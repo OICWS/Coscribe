@@ -104,7 +104,7 @@ def _pages(run: int, pages: tuple[Page, ...], collection: str) -> list[Row]:
 
 def _run(request: Dispatch, read: Read) -> train.Run:
     batch = request.batch
-    path = f"{train.REPO}/{train.CALLEE}@{train.MAIN}"
+    path = f"{train.REPO}/{train.CALLEE}@{batch.base}"
     for row in (read.attempt, read.latest):
         for repo in (row["repository"], row["head_repository"]):
             _require(_id(repo["id"]) == REPOSITORY_ID and repo["full_name"] == train.REPO)
@@ -120,7 +120,7 @@ def _run(request: Dispatch, read: Read) -> train.Run:
             and row["conclusion"] == "success"
             and type(row["referenced_workflows"]) is list
         )
-        # Only the exact main reference is supported by this diagnostic.
+        # GitHub pins the path to a commit and reports the branch in a separate field.
         (callee,) = (
             w
             for w in row["referenced_workflows"]

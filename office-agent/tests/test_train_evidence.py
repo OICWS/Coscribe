@@ -81,7 +81,7 @@ def _pages(key: str, rows: list[Row]) -> tuple[adapter.Page, ...]:
 
 def _fixture(count: int = 2) -> Case:
     repo = dict(id=REPO, full_name="OICWS/Coscribe")
-    callee = dict(path=f"OICWS/Coscribe/{t.CALLEE}@refs/heads/main", ref=t.MAIN, sha=BASE)
+    callee = dict(path=f"OICWS/Coscribe/{t.CALLEE}@{BASE}", ref=t.MAIN, sha=BASE)
     run = dict(
         repository=repo,
         head_repository=repo.copy(),
@@ -306,6 +306,33 @@ def test_both_run_reads_must_match(key: str, value: Any) -> None:
             adapter.diagnose(request, ledger, read, push, enabled=True).outcome == "FULL_REQUIRED"
         )
         row[key] = saved
+
+
+@pytest.mark.parametrize("view", ["attempt", "latest"])
+@pytest.mark.parametrize(
+    "fault", ["branch-path", "other-sha", "other-ref", "other-path", "fork", "duplicate", "no-ref"]
+)
+def test_callee_requires_pinned_path_sha_and_independent_main_ref(view: str, fault: str) -> None:
+    request, ledger, read, push = _fixture()
+    callees = getattr(read, view)["referenced_workflows"]
+    callee = callees[0]
+    if fault == "branch-path":
+        callee["path"] = f"{t.REPO}/{t.CALLEE}@{t.MAIN}"
+    elif fault == "other-sha":
+        callee["sha"] = HEAD
+    elif fault == "other-ref":
+        callee["ref"] = "refs/heads/other"
+    elif fault == "other-path":
+        callee["path"] = f"{t.REPO}/{t.CALLEE}@{HEAD}"
+    elif fault == "fork":
+        callee["path"] = f"fork/Coscribe/{t.CALLEE}@{BASE}"
+    elif fault == "duplicate":
+        callees.append(callee.copy())
+    else:
+        del callee["ref"]
+    assert (
+        adapter.diagnose(request, ledger, read, push, enabled=True).outcome == "FULL_REQUIRED"
+    )
 
 
 def test_every_lane_requires_the_original_check_and_steps() -> None:
