@@ -129,6 +129,43 @@ def test_refuse_unreadable_and_ambiguous_packages() -> None:
         inspect_document(data.getvalue())
 
 
+@pytest.mark.parametrize(
+    ("part", "old", "new", "reason"),
+    [
+        ("[Content_Types].xml", "document.main+xml", "template.main+xml", "content type"),
+        (
+            "_rels/.rels",
+            'Target="word/document.xml"',
+            'TargetMode="External" Target="word/document.xml"',
+            "document relationship",
+        ),
+        (
+            "_rels/.rels",
+            "</Relationships>",
+            f'<Relationship Id="r3" Type="{LINKS}/officeDocument" TargetMode="External" '
+            'Target="another.docx"/></Relationships>',
+            "document relationship",
+        ),
+        (
+            "word/_rels/document.xml.rels",
+            'Target="options.xml"',
+            'TargetMode="External" Target="options.xml"',
+            "settings relationship",
+        ),
+    ],
+)
+def test_no_edit_anchor_for_a_mismatched_type_or_ambiguous_link(
+    part: str, old: str, new: str, reason: str
+) -> None:
+    changed = BytesIO()
+    with ZipFile(BytesIO(_word(_p("Hello")))) as original, ZipFile(changed, "w") as wrong:
+        for name in original.namelist():
+            data = original.read(name)
+            wrong.writestr(name, data.replace(old.encode(), new.encode()) if part == name else data)
+    with pytest.raises(ValueError, match=reason):
+        inspect_document(changed.getvalue())
+
+
 def test_inspecting_one_page_does_not_expand_the_entire_table(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
