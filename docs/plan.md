@@ -3,7 +3,7 @@
 Short on purpose: the live backlog and decisions, not a release log. Shipped work is in
 [docs/log/](log/) and the older [roadmap index](../office-agent/ROADMAP.md); design is in
 [decisions](decisions/) and [ARCHITECTURE](../ARCHITECTURE.md). Keep this file under 150 lines.
-Last reviewed: 2026-12-26.
+Last reviewed: 2026-12-27.
 
 ## Direction and assigned work
 
@@ -18,8 +18,8 @@ order, owners, budgets and stop rules; [workflow.md](workflow.md) owns how work 
   slide editing, interrupted runs, provider fixtures, search, paging and CI (R trial #2023).
   The W5 pin is fixed; keep other dependency/hold gates. E1/session.py, F1 and Q wait for #1926.
 - #1693/#1745 are O1/O2; #1764/#1765 resumed as O3/O4. #1926/#1927, Bug 398 and #1986 are Duet's queue.
-  The [bug register #1609](https://github.com/OICWS/Coscribe/issues/1609) tracks individual defects.
-- Recurring research/maintenance: #1533, #2004 (instruction hygiene), #2006 (context engineering),
+  The [bug register #2065](https://github.com/OICWS/Coscribe/issues/2065) tracks individual defects.
+- Recurring maintenance: #2064. Current roles and temporary rules: #2063. Research: #1533, #2006 (context engineering),
   #1912 (search) and #1992 (provider contracts). Each implementation needs its assigned scope.
 - MCP 0.2.0 is published ([release](log/2026-12-21-mcp-020-published.md), #1275); 0.2.1 waits for
   Collins. GitHub's MCP directory listing and per-user authorization for writable HTTP still need work.

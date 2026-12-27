@@ -105,3 +105,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0097](0097-a-new-sheet-is-added-to-the-workbooks-own-parts.md) | A new sheet is added to the workbook's own parts (accepted; extends 0091 and 0094; extended by 0098) |
 | [0098](0098-charts-and-settings-are-written-into-the-workbooks-own-parts.md) | Charts and settings are written into the workbook's own parts (accepted; extends 0091, 0094 and 0097) |
 | [0099](0099-workspace-memory.md) | Keep project references separate from permissions (proposed, extends 0044) |
+| [0100](0100-standing-issues-and-what-the-maintainer-decides.md) | A few standing issues, and agents decide technical questions (accepted; builds on 0071) |
