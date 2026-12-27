@@ -50,6 +50,8 @@ own PR. Only Collins names a replacement when Duet cannot merge (decision 0089).
 | Why the system is shaped as it is | `docs/decisions/`, `ARCHITECTURE.md`, component cards | The PR that changes it |
 | Ideas and findings nobody has committed to | `docs/plan.md` | Anyone |
 
+Issues, PRs, comments and commit messages are in English.
+
 A comment is an event, not a store: when it holds something that stays true, fold it into the body
 or description too. GitHub Projects is not used.
 
