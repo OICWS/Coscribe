@@ -24,12 +24,13 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
 
 from ..runtime import tool_metadata
+from ._plugin_components import component_path, components, has_components
 
 logger = logging.getLogger(__name__)
 
@@ -168,7 +169,9 @@ class SkillInfo:
         return self.dir.name.lower()
 
 
-def load_skills(skills_dir: str | Path, *, create_if_missing: bool = True) -> list[SkillInfo]:
+def load_skills(
+    skills_dir: str | Path, *, create_if_missing: bool = True, include_conflicts: bool = False
+) -> list[SkillInfo]:
     """Scan skills_dir's immediate subdirectories for a SKILL.md each.
 
     A subdirectory without one isn't a skill (silently skipped); a SKILL.md
@@ -176,7 +179,24 @@ def load_skills(skills_dir: str | Path, *, create_if_missing: bool = True) -> li
     write but got wrong -- logged and skipped, not fatal to startup. A folder's own
     `.coscribe/skills` is only read, never made (`create_if_missing=False`).
     """
-    return _scan_skills_dir(Path(skills_dir), create_if_missing=create_if_missing)
+    scanned = _scan_skills_dir(Path(skills_dir), create_if_missing=create_if_missing)
+    if include_conflicts:
+        return scanned
+    # Keep the single-copy contract for callers such as trusted workspace folders.
+    return list(_preferred_skills(scanned).values())
+
+
+def _preferred_skills(skills: list[SkillInfo]) -> dict[str, SkillInfo]:
+    # Keep Settings' bundled priority. Among user copies preserve what the old
+    # model actually read: the last standalone skill, otherwise the first plugin.
+    selected: dict[str, SkillInfo] = {}
+    for skill in skills:
+        prior = selected.get(skill.name)
+        if prior is None or (
+            skill.plugin_dir is None and not prior.dir.is_relative_to(_BUILTIN_SKILLS_DIR)
+        ):
+            selected[skill.name] = skill
+    return selected
 
 
 _BUILTIN_SKILLS_DIR = Path(__file__).resolve().parent.parent / "builtin_skills"
@@ -205,7 +225,7 @@ def _scan_skills_dir(root: Path, *, create_if_missing: bool) -> list[SkillInfo]:
         if entry.name.startswith(".") or not entry.is_dir():
             continue
         if is_plugin_dir(entry):
-            skills += _plugin_skills(entry, {skill.name for skill in skills})
+            skills += _plugin_skills(entry)
             continue
         skill_md = entry / "SKILL.md"
         if not skill_md.is_file():
@@ -231,6 +251,20 @@ _UNUSED_PARTS = (
 _MANIFEST_PATHS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "plugin.json")
 
 
+def plugin_requirements(manifest: dict[str, Any], paths: set[str]) -> list[str]:
+    """Configuration is metadata. Detecting it never registers a service or grants access."""
+    kinds = (
+        ("mcp", "mcpServers", (".mcp.json", "mcp.json")),
+        ("app", "apps", (".app.json",)),
+        ("hooks", "hooks", ("hooks", "hooks.json")),
+        ("commands", "commands", ("commands",)),
+        ("agents", "agents", ("agents",)),
+        ("lsp", "lspServers", (".lsp.json",)),
+        ("connectors", "connectors", ("connectors", ".connectors.json", "connectors.json")),
+    )
+    return [kind for kind, key, files in kinds if manifest.get(key) or paths.intersection(files)]
+
+
 def plugin_manifest(plugin_dir: Path) -> dict[str, Any] | None:
     """The plugin's manifest, or None when it has none or it isn't a JSON object."""
     import json
@@ -249,57 +283,67 @@ def plugin_manifest(plugin_dir: Path) -> dict[str, Any] | None:
 
 def is_plugin_dir(path: Path) -> bool:
     # A folder with its own SKILL.md and nothing else is a one-skill plugin, read as a skill.
-    return any((path / relative).is_file() for relative in _MANIFEST_PATHS) or (
-        (path / "skills").is_dir() and not (path / "SKILL.md").is_file()
-    )
+    if any((path / relative).is_file() for relative in _MANIFEST_PATHS):
+        return True
+    if (path / "SKILL.md").is_file():
+        # A standalone skill can also carry inert declarations. A folder such as
+        # agents/ containing only an editor's YAML metadata is still a lone skill.
+        return has_components(path) and bool(components(path, {}))
+    return (path / "skills").is_dir() or has_components(path)
 
 
-def _plugin_skill_roots(plugin_dir: Path, manifest: dict[str, Any] | None) -> list[Path]:
-    declared = (manifest or {}).get("skills")
-    if isinstance(declared, str):
-        declared = [declared]
-    if not isinstance(declared, list) or not declared:
-        declared = ["skills"]
-    roots = []
-    resolved_plugin = plugin_dir.resolve()
-    for relative in declared:
-        if not isinstance(relative, str):
+def _skill_candidates(declared: object, tree: Path | set[PurePosixPath]) -> list[PurePosixPath]:
+    """A declared root is itself one skill or holds skills one level down. A checkout
+    and a Git tree (the folders with a SKILL.md) must give the same candidates."""
+    roots = declared if isinstance(declared, list) else [declared]
+    candidates: list[PurePosixPath] = []
+    for value in roots:
+        if not isinstance(value, str) or not value or "\\" in value or ":" in value:
             continue
-        candidate = (plugin_dir / relative).resolve()
-        # A manifest is someone else's file: a path out of the plugin is not followed.
-        if candidate.is_relative_to(resolved_plugin) and candidate.is_dir():
-            roots.append(candidate)
-    return roots
+        root = PurePosixPath(value)
+        if root.is_absolute() or ".." in root.parts:
+            continue
+        if isinstance(tree, Path):
+            folder = tree / root
+            boundary = tree.resolve()
+            if not folder.resolve().is_relative_to(boundary) or not folder.is_dir():
+                continue
+            paths = [folder] if (folder / "SKILL.md").is_file() else sorted(folder.iterdir())
+            matches = [
+                PurePosixPath(p.relative_to(tree))
+                for p in paths
+                if (p / "SKILL.md").resolve().is_relative_to(boundary)
+                and (p / "SKILL.md").is_file()
+            ]
+        else:
+            matches = [root] if root in tree else sorted(p for p in tree if p.parent == root)
+        candidates.extend(p for p in matches if not p.name.startswith("."))
+    return list(dict.fromkeys(candidates))
 
 
-def _plugin_skills(plugin_dir: Path, taken: set[str]) -> list[SkillInfo]:
-    manifest = plugin_manifest(plugin_dir)
-    plugin_name = str((manifest or {}).get("name") or plugin_dir.name)
+def _default_skill_root(tree: Path | set[PurePosixPath], has_manifest: bool) -> str:
+    has_root = (tree / "SKILL.md").is_file() if isinstance(tree, Path) else PurePosixPath() in tree
+    if not has_root or (has_manifest and _skill_candidates("skills", tree)):
+        return "skills"
+    return "."
+
+
+def _plugin_skills(plugin_dir: Path) -> list[SkillInfo]:
+    manifest = plugin_manifest(plugin_dir) or {}
+    plugin_name = str(manifest.get("name") or plugin_dir.name)
     skills: list[SkillInfo] = []
-    for skills_root in _plugin_skill_roots(plugin_dir, manifest):
-        # A root that is itself one skill (`"skills": "./my-skill"`) counts as that skill.
-        candidates = (
-            [skills_root]
-            if (skills_root / "SKILL.md").is_file()
-            else sorted(p for p in skills_root.iterdir() if p.is_dir())
-        )
-        for skill_dir in candidates:
-            skill_md = skill_dir / "SKILL.md"
-            if skill_dir.name.startswith(".") or not skill_md.is_file():
-                continue
-            try:
-                skill = _parse_skill(skill_dir, skill_md)
-            except Exception:
-                logger.warning("Skipping skill in %r: failed to parse SKILL.md", skill_dir)
-                continue
-            if skill.name in taken:
-                logger.warning(
-                    "Skipping %r in plugin %r: a skill has that name", skill.name, plugin_name
-                )
-                continue
-            skill.plugin, skill.plugin_dir = plugin_name, plugin_dir
-            taken.add(skill.name)
-            skills.append(skill)
+    default = _default_skill_root(
+        plugin_dir, any((plugin_dir / p).is_file() for p in _MANIFEST_PATHS)
+    )
+    for candidate in _skill_candidates(manifest.get("skills", default), plugin_dir):
+        skill_dir = plugin_dir / candidate
+        try:
+            skill = _parse_skill(skill_dir, skill_dir / "SKILL.md")
+        except Exception:
+            logger.warning("Skipping skill in %r: failed to parse SKILL.md", skill_dir)
+            continue
+        skill.plugin, skill.plugin_dir = plugin_name, plugin_dir
+        skills.append(skill)
     return skills
 
 
@@ -362,11 +406,25 @@ def save_uploaded_skill(skills_dir: str | Path, filename: str, content: bytes) -
         (target / "SKILL.md").write_bytes(content)
         return _parse_skill(target, target / "SKILL.md")
     if suffix in (".zip", ".skill", ".plugin"):
-        return _save_uploaded_skill_archive(root, content)
+        uploaded = _save_uploaded_skill_archive(root, content)
+        assert isinstance(uploaded, SkillInfo)
+        return uploaded
     raise SkillUploadError(f"Unsupported file type {suffix!r} -- use .md, .zip, .skill or .plugin")
 
 
-def _save_uploaded_skill_archive(root: Path, content: bytes) -> SkillInfo:
+def save_uploaded_plugin(root: Path, filename: str, content: bytes) -> SkillInfo | Path:
+    """A metadata-only package has a folder but no synthetic skill or slash command."""
+    root.mkdir(parents=True, exist_ok=True)
+    if Path(filename).suffix.lower() in (".zip", ".skill", ".plugin"):
+        return _save_uploaded_skill_archive(
+            root, content, package_name=Path(filename).stem or "plugin"
+        )
+    return save_uploaded_skill(root, filename, content)
+
+
+def _save_uploaded_skill_archive(
+    root: Path, content: bytes, *, package_name: str | None = None
+) -> SkillInfo | Path:
     import io
     import json
     import zipfile
@@ -385,7 +443,7 @@ def _save_uploaded_skill_archive(root: Path, content: bytes) -> SkillInfo:
                         manifest = json.loads(zf.read(manifest_name).decode("utf-8"))
                     except (UnicodeDecodeError, ValueError) as exc:
                         raise SkillUploadError(f"{manifest_name} isn't valid JSON") from exc
-                fallback = plugin_prefix.rstrip("/") or "plugin"
+                fallback = plugin_prefix.rstrip("/") or package_name or "plugin"
                 name = (
                     str(manifest.get("name") or fallback)
                     if isinstance(manifest, dict)
@@ -395,7 +453,13 @@ def _save_uploaded_skill_archive(root: Path, content: bytes) -> SkillInfo:
                 if target.exists():
                     raise SkillUploadError(f"A skill or plugin named {name!r} already exists")
                 _extract(zf, plugin_prefix, target)
-                skills = _plugin_skills(target, set())
+                skills = _plugin_skills(target)
+                if (
+                    not skills
+                    and package_name
+                    and components(target, plugin_manifest(target) or {})
+                ):
+                    return target
                 if not skills:
                     import shutil
 
@@ -437,7 +501,12 @@ def _plugin_prefix(names: list[str]) -> str | None:
         if any(prefix + m in names for m in _MANIFEST_PATHS):
             return prefix
         if prefix + "SKILL.md" not in names and any(
-            n.startswith(prefix + "skills/") and n.endswith("/SKILL.md") for n in names
+            n.startswith(prefix)
+            and (
+                component_path(n[len(prefix) :])
+                or (n.startswith(prefix + "skills/") and n.endswith("/SKILL.md"))
+            )
+            for n in names
         ):
             return prefix
     return None
@@ -455,6 +524,8 @@ def _extract(zf: Any, prefix: str, target: Path) -> None:
 
             shutil.rmtree(target, ignore_errors=True)
             raise SkillUploadError("Archive contains an entry outside its own folder")
+        if dest.name == ".coscribe-source.json":
+            continue
         if member.endswith("/"):
             dest.mkdir(parents=True, exist_ok=True)
         else:

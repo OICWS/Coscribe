@@ -15,7 +15,13 @@ from langchain_core.tools import BaseTool
 
 from ..config import Settings
 from ..runtime import Environments
-from ..tools import SCHEDULED_THREAD_PREFIX, WorkspaceScope, load_builtin_skills, load_skills
+from ..tools import (
+    SCHEDULED_THREAD_PREFIX,
+    PluginSwitches,
+    SkillInventory,
+    WorkspaceScope,
+    disabled_skill_names,
+)
 from .agent_assembly import AgentAssembly
 from .events import EventSink
 from .folder_access import current_access, join_library
@@ -33,6 +39,7 @@ class ReconfigureHost(Protocol):
     extra_folders: list[Path]
     enabled_skill_names: set[str]
     skills_by_slug: dict[str, Any]
+    _browser_enabled: bool
     _workspace_explicit: bool
     _instructions: str
     _base_tools: list[Callable[..., Any] | BaseTool]
@@ -256,6 +263,25 @@ class SessionReconfigurer:
         kept = {Path(f).expanduser().resolve() for f in stored[1:]}
         host.extra_folders[:] = [f for f in host.extra_folders if f.expanduser().resolve() in kept]
 
+    async def refresh_plugins(self, websocket: EventSink) -> bool:
+        """A global change also applies to an open chat before its next command."""
+        host = self._host
+        state = host.settings.state_dir
+        skills = SkillInventory(host.settings.skills_dir, state)
+        wanted = set(skills.selected) - disabled_skill_names(state)
+        browser = PluginSwitches(state).enabled("browser")
+        if (
+            host.enabled_skill_names != wanted
+            or host.skills_by_slug != skills.commands(wanted)
+            or host._browser_enabled != browser
+        ):
+            previous = host.lg_agent
+            await self.set_enabled_skills(wanted, websocket, announce=False)
+            if host.lg_agent is previous:
+                return False
+            host._browser_enabled = browser
+        return True
+
     async def set_enabled_skills(
         self, skill_names: set[str], websocket: EventSink, *, announce: bool = True
     ) -> None:
@@ -288,11 +314,9 @@ class SessionReconfigurer:
             return
         host.lg_agent = new_lg_agent
         host._gated_tool_risks = new_gated_tool_risks
-        # Re-scanned so a skill /create-skill just wrote is usable as /<slug> in this same
-        # session, and the lookup (unrestricted by enabled_skill_names) matches the disk.
-        host.skills_by_slug = {
-            skill.slug: skill
-            for skill in load_builtin_skills() + load_skills(host.settings.skills_dir)
-        }
+        # A skill just saved via /create-skill must work in this same chat.
+        host.skills_by_slug = SkillInventory(
+            host.settings.skills_dir, host.settings.state_dir
+        ).commands(host.enabled_skill_names)
         if announce:
             await host.send_state(websocket)

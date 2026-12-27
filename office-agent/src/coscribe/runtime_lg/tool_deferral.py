@@ -296,6 +296,9 @@ def build_search_tools_tool(
     built once per call, not per search -- cheap either way at this
     tool count, but no reason to re-tokenize every description on every
     query within one conversation."""
+    # Subagents and workflow agents build their own search index. Leave the
+    # fixed binding intact while excluding disabled plugins from all searches.
+    deferred_tools = [t for t in deferred_tools if not getattr(t, "__coscribe_plugin_off__", False)]
     entries = [_build_entry(tool) for tool in deferred_tools]
     tools_by_name = {_tool_name(tool): tool for tool in deferred_tools}
     index = _catalog_index(deferred_tools)

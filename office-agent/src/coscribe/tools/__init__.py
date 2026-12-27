@@ -11,6 +11,7 @@ from .web import (
 
 # isort: split
 from . import document_files
+from ._plugin_switches import PluginSwitches
 from ._thumbnail import render_single_page_preview
 from ._workspace import WorkspaceScope
 from .bookkeeping import (
@@ -209,9 +210,9 @@ from .pptx_templates import (
     format_template_listing,
     load_pptx_templates,
 )
-from .skill_catalog import SOURCE_MARKER as SKILL_SOURCE_MARKER
 from .skill_catalog import (
     SkillCatalogError,
+    SkillInventory,
     all_skills,
     disabled_skill_names,
     enabled_skill_names,
@@ -221,8 +222,8 @@ from .skill_catalog import (
     plugin_file,
     remove_skill,
     set_skill_enabled,
-    skill_source,
 )
+from .skill_catalog import skill_source as skill_source
 from .skills import (
     SKILL_SAVE_CURATOR_INSTRUCTIONS,
     SkillInfo,
@@ -234,6 +235,9 @@ from .skills import (
     save_uploaded_skill,
     slugify_skill_name,
 )
+
+# Keep the old marker available to callers importing it by name.
+SKILL_SOURCE_MARKER = SkillInventory.marker
 
 __all__ = [
     "DesignSystemError",
@@ -263,12 +267,13 @@ __all__ = [
     "NotBuiltFromPages",
     "PresentationToolkit",
     "SKILL_SAVE_CURATOR_INSTRUCTIONS",
-    "SKILL_SOURCE_MARKER",
     "SkillCatalogError",
+    "SkillInventory",
     "all_skills",
     "disabled_skill_names",
     "get_plugin",
     "PluginSources",
+    "PluginSwitches",
     "install_plugin",
     "load_catalog",
     "pdf_page_count",
@@ -333,7 +338,6 @@ __all__ = [
     "step_history",
     "secret_names_used",
     "set_skill_enabled",
-    "skill_source",
     "with_secrets",
     "BROWSER_HOST",
     "browser_run",

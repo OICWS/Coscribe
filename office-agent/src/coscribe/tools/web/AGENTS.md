@@ -21,7 +21,7 @@ setting (`runtime/proxy.py`) or secret storage (`runtime/`).
 
 ## Depends on
 `coscribe.needs_permission`, `coscribe.runtime`, `coscribe.tools._document_commit`,
-`coscribe.tools._workspace`.
+`coscribe.tools._plugin_switches`, `coscribe.tools._workspace`.
 
 ## Invariants
 - A secret's value never reaches the model: `HttpRequest` substitutes it after the model's call

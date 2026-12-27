@@ -20,8 +20,16 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from coscribe_dashboard import is_dashboard
 
+from ..config import Settings
 from ..runtime import Agent, ToolMetadata, get_tool_metadata
-from ..tools import Capabilities, WorkspaceScope, load_builtin_skills
+from ..tools import (
+    Capabilities,
+    PluginSwitches,
+    SkillInventory,
+    WorkspaceScope,
+    build_browser_tools,
+    load_builtin_skills,
+)
 from .design_canvas import is_canvas
 
 if TYPE_CHECKING:
@@ -59,7 +67,7 @@ def tool_refusal(
     host: ApprovalHost, name: str, args: dict[str, Any], writers: Collection[str]
 ) -> tuple[Literal["capability_off", "delegate_active"], str] | None:
     """Check before asking for approval. A handoff keeps the child's own approvals intact."""
-    held = plugin_refusal(name, host.enabled_skill_names)
+    held = plugin_refusal(name, host.enabled_skill_names, host.settings)
     if held:
         return "capability_off", held
     metadata = host.tool_catalog().get(name)
@@ -134,23 +142,38 @@ def capability_refusal(
     return _ARTIFACTS_OFF.format(kind=kind)
 
 
-def held_plugin_tools(enabled_skills: set[str]) -> dict[str, str]:
+def held_plugin_tools(enabled_skills: set[str], settings: Settings | None = None) -> dict[str, str]:
     """The built-in tools whose plugin is off, each with its plugin's name. A plugin is off when
     none of its skills is on (Settings › Plugins switches them together)."""
     plugins: dict[str, tuple[set[str], bool]] = {}
+    selected = None
+    if settings and (settings.state_dir / "skill-sources.json").is_file():
+        selected = SkillInventory(settings.skills_dir, settings.state_dir).selected
     for skill in load_builtin_skills():
         if skill.plugin and skill.builtin_tools():
             tools, on = plugins.get(skill.plugin, (set(), False))
             plugins[skill.plugin] = (
                 tools | set(skill.builtin_tools()),
-                on or skill.name in enabled_skills,
+                on
+                or (
+                    skill.name in enabled_skills
+                    and (selected is None or selected.get(skill.name) == skill)
+                ),
             )
+    if (
+        settings
+        and settings.browser_host_token
+        and not PluginSwitches(settings.state_dir).enabled("browser")
+    ):
+        plugins["Browser"] = ({t.__name__ for t in build_browser_tools("__settings__")}, False)
     return {tool: plugin for plugin, (tools, on) in plugins.items() if not on for tool in tools}
 
 
-def plugin_refusal(name: str, enabled_skills: set[str]) -> str | None:
+def plugin_refusal(
+    name: str, enabled_skills: set[str], settings: Settings | None = None
+) -> str | None:
     """Why this tool may not run, None when its plugin is on or it belongs to none."""
-    plugin = held_plugin_tools(enabled_skills).get(name)
+    plugin = held_plugin_tools(enabled_skills, settings).get(name)
     return None if plugin is None else _PLUGIN_OFF.format(plugin=plugin)
 
 
@@ -199,11 +222,13 @@ def hold_to_capabilities(
     return dataclasses.replace(agent, tools=[guard(tool) for tool in agent.tools])
 
 
-def hold_to_plugins(agent: Agent, enabled_skills: set[str]) -> Agent:
+def hold_to_plugins(
+    agent: Agent, enabled_skills: set[str], settings: Settings | None = None
+) -> Agent:
     """The agent with each built-in tool of a switched-off plugin refusing. It stays in the list
     with its schema, as a file tool held by its switch does; where the tools are searched for,
-    it is also left out of the search (`AgentAssembly.build_lg_agent`)."""
-    held = held_plugin_tools(enabled_skills)
+    it is also left out of discovery for chat, delegated agents and workflows."""
+    held = held_plugin_tools(enabled_skills, settings)
 
     def guard(tool: Callable[..., Any]) -> Any:
         plugin = held.get(getattr(tool, "__name__", ""))
@@ -213,6 +238,8 @@ def hold_to_plugins(agent: Agent, enabled_skills: set[str]) -> Agent:
         def check(args: Mapping[str, Any]) -> None:
             raise TurnedOff(_PLUGIN_OFF.format(plugin=plugin))
 
-        return _held(tool, check)
+        wrapped = _held(tool, check)
+        wrapped.__coscribe_plugin_off__ = True
+        return wrapped
 
     return dataclasses.replace(agent, tools=[guard(tool) for tool in agent.tools])

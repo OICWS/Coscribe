@@ -24,9 +24,8 @@ from ..tools import (
     SCHEDULED_THREAD_PREFIX,
     ConversationTranscript,
     WorkspaceScope,
+    all_skills,
     disabled_skill_names,
-    load_builtin_skills,
-    load_skills,
 )
 from .chat_store import ChatSaver, FullHistoryRequired
 from .checkpoints import (
@@ -425,8 +424,10 @@ class CheckpointConversations:
     ) -> WorkspaceScope | None:
         def skill_reference(name: str, path: str) -> Path:
             if name not in disabled_skill_names(settings.state_dir):
-                local = load_skills(settings.skills_dir, create_if_missing=False)
-                skills = {s.name: s for s in load_builtin_skills() + local}
+                skills = {
+                    s.name: s
+                    for s in all_skills(settings.skills_dir, settings.state_dir, create=False)
+                }
                 if name in skills:
                     return skills[name].reference(path)
             raise PermissionError("Skill unavailable")

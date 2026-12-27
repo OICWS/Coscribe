@@ -417,7 +417,7 @@ class AgentAssembly:
         core_names, defer = self.tool_binding(model_string, lg_tools)
         if defer:
             # A tool searched for is not in any schema, so a switched-off plugin's is not found.
-            held = held_plugin_tools(self._host.enabled_skill_names)
+            held = held_plugin_tools(self._host.enabled_skill_names, self._host.settings)
             lg_tools = [
                 t for t in lg_tools if tool_name(t) in core_names or tool_name(t) not in held
             ]
@@ -485,7 +485,7 @@ class AgentAssembly:
         """The coordinator's agent with its file-writing tools following Settings › Capabilities."""
         host = self._host
         agent = hold_to_capabilities(agent, host.settings.state_dir, host.workspace_scope)
-        return hold_to_plugins(agent, host.enabled_skill_names)
+        return hold_to_plugins(agent, host.enabled_skill_names, host.settings)
 
     def _max_turns(self) -> int | None:
         """A conversation has no cap unless one is set: its person stops a reply that runs on.

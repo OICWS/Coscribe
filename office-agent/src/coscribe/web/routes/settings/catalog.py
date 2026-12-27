@@ -13,9 +13,10 @@ from ....coordinator import build_coordinator_agent
 from ....runtime import get_tool_metadata
 from ....tool_titles import tool_title
 from ....tools import (
+    PluginSwitches,
+    SkillInventory,
+    disabled_skill_names,
     is_read_only,
-    load_builtin_skills,
-    load_skills,
 )
 from ....workflows import describe_params, tool_description
 from ...state import AppState
@@ -51,14 +52,10 @@ def router(state: AppState) -> APIRouter:
         # Marked, so that the page says what they do in its own language; a skill's text is its
         # author's.
         commands = [{**command, "source": "app"} for command in FIXED_COMMANDS]
-        for skill in load_builtin_skills() + load_skills(settings.skills_dir):
-            # skill.slug, not skill.name -- "name" here means "the literal
-            # token typed after /", same as every FIXED_COMMANDS entry
-            # above (e.g. "accept-edits", not a display label); a skill's
-            # own display name can contain spaces ("Skill Creator") and
-            # was never usable as that token to begin with -- see
-            # conversation/session.py's skills_by_slug for the matching half.
-            commands.append({"name": skill.slug, "description": skill.description})
+        skills = SkillInventory(settings.skills_dir, settings.state_dir)
+        enabled = set(skills.selected) - disabled_skill_names(settings.state_dir)
+        for slug, skill in skills.commands(enabled).items():
+            commands.append({"name": slug, "description": skill.description})
         return commands
 
     @router.get("/api/tools")
@@ -83,8 +80,11 @@ def router(state: AppState) -> APIRouter:
                     "read_only": is_read_only(connector_tool),
                 }
             )
+        browser = PluginSwitches(settings.state_dir).enabled("browser")
         for tool in agent.tools:
             metadata = get_tool_metadata(tool)
+            if metadata.category == "browser" and not browser:
+                continue
             doc = inspect.getdoc(tool) or ""
             # The docstring's first sentence, which often wraps past its
             # first line.

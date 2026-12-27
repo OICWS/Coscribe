@@ -29,6 +29,7 @@ from .tools import (
     ScheduledTriggerStore,
     WorkspaceScope,
     adopt_running_command,
+    all_skills,
     build_background_task_tools,
     build_browser_tools,
     build_conversation_tools,
@@ -51,10 +52,8 @@ from .tools import (
     format_memory_section,
     format_skill_listing,
     format_template_listing,
-    load_builtin_skills,
     load_memory,
     load_pptx_templates,
-    load_skills,
     parse_run_thread_id,
 )
 from .workflows import allowed_to_run
@@ -727,7 +726,7 @@ def build_coordinator_agent(
     if settings.code_module_enabled:
         instructions = f"{instructions}\n\n{CODE_MODULE_INSTRUCTIONS}"
     instructions = f"{instructions}\n\n{SECRETS_INSTRUCTIONS}"
-    skills = load_builtin_skills() + load_skills(settings.skills_dir)
+    skills = all_skills(settings.skills_dir, settings.state_dir)
     if skill_names is not None:
         skills = [skill for skill in skills if skill.name in skill_names]
     if skills:

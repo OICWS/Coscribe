@@ -23,6 +23,10 @@ class SkillEnabledUpdate(BaseModel):
     enabled: bool
 
 
+class SkillSourceSelection(BaseModel):
+    source_id: str
+
+
 class PluginSourceAdd(BaseModel):
     address: str
 

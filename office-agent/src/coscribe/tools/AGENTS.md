@@ -20,9 +20,9 @@ permissions: `validate_mcp_config`, `load_mcp_server_configs`, `prepare_for_conn
 `load_skills`, `load_builtin_skills`, `all_skills`, `enabled_skill_names`, `disabled_skill_names`,
 `set_skill_enabled`, `remove_skill`, `skill_source`, `save_uploaded_skill`, `slugify_skill_name`,
 `format_skill_listing`, `format_template_listing`, `load_pptx_templates`, `build_skill_tools`,
-`SKILL_SAVE_CURATOR_INSTRUCTIONS`, `SKILL_SOURCE_MARKER`; the skill catalog: `SkillCatalogError`,
+`SKILL_SAVE_CURATOR_INSTRUCTIONS`, `SKILL_SOURCE_MARKER`; the skill catalog: `SkillCatalogError`, `SkillInventory`,
 `load_catalog`, `get_plugin`, `plugin_file`, `install_plugin`; the sources the person adds to
-Discover (a GitHub repository's `marketplace.json`): `PluginSources`. A folder of the skills directory is a skill or a plugin in the Claude and Codex
+Discover (a GitHub repository's `marketplace.json`): `PluginSources`, `PluginSwitches`. A folder of the skills directory is a skill or a plugin in the Claude and Codex
 format (decision 0058); a plugin's skills carry its name in `SkillInfo.plugin`. Design
 systems (decision 0020): `DesignSystemStore`, `DesignSystemError`, `as_deck_design_system`,
 `build_design_system_tools`. Folders, files and conversions: `document_files` (`check_page_inputs`, `check_preview` and `preview_bytes` check current preview sources before rendering or delivery. Its `write_state_json` stages a private record beside its destination and uses Windows replace retry without reserving a document. `move_document` reserves both names and moves companions before confirming the registry. `_move_doc.py` rebinds picture URLs, comment anchors and history in the staged Doc), `WorkspaceScope`, `build_file_tools` (it takes the office tools and folds their Word, Excel, PowerPoint and PDF

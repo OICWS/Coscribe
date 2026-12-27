@@ -23,13 +23,14 @@ import re
 import shutil
 import uuid
 from collections.abc import Callable
-from functools import partial
+from functools import partial, wraps
 from pathlib import Path
 from typing import Any, Literal
 
 from ...needs_permission import SIGN_IN_MARK, SITE_MARK, NeedsPermission
 from ...runtime import NetworkGuard, SecretError, placeholders_in, tool_metadata
 from .._document_commit import publish_new
+from .._plugin_switches import PluginSwitches
 from .._workspace import WorkspaceScope
 from ._browser_data import data_tools
 from ._browser_forms import form_tools, wait_for_any
@@ -239,6 +240,8 @@ def page_screenshot(
     """The conversation's current page as a PNG under the state folder:
     its file name, or None when there's no page to capture. Blocks; call
     it off the server's loop."""
+    if not PluginSwitches(state_dir).enabled("browser"):
+        return None
     args: dict[str, Any] = {"saved_workflow": True} if saved_workflow else {}
     try:
         result = host.call("screenshot", args, thread_id, DEFAULT_TIMEOUT)
@@ -768,7 +771,24 @@ def build_browser_tools(
         # Arbitrary script with the user's logins behind it.
         "RunPageScript": "EXEC",
     }
+
+    def guard(tool: Callable[..., Any]) -> Callable[..., Any]:
+        if state_dir is None:
+            return tool
+        switches = PluginSwitches(state_dir)
+
+        # A saved workflow or an existing conversation may hold a reference across a toggle.
+        @wraps(tool)
+        def checked(*args: Any, **kwargs: Any) -> Any:
+            if not switches.enabled("browser"):
+                raise BrowserUnavailableError(
+                    "The Browser plugin is turned off (Settings › Plugins)."
+                )
+            return tool(*args, **kwargs)
+
+        return checked
+
     return [
-        tool_metadata(fns[name], name=name, risk_category=risk, category="browser")
+        tool_metadata(guard(fns[name]), name=name, risk_category=risk, category="browser")
         for name, risk in risks.items()
     ]

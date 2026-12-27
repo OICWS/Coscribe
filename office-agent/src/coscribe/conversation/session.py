@@ -51,12 +51,11 @@ from ..tools import (
     QUESTION_TOOL_NAMES,
     TASK_DRAFT_TOOL_NAMES,
     BackgroundTask,
+    PluginSwitches,
     ScheduledTriggerStore,
+    SkillInventory,
     SubAgentTask,
     WorkspaceScope,
-    enabled_skill_names,
-    load_builtin_skills,
-    load_skills,
     parse_run_thread_id,
     request_detach,
     stop_commands,
@@ -242,14 +241,13 @@ class ChatSessionLG(PermissionModes):
         self.pending_save_skill_proposal: dict[str, Any] | None = None
 
         self.enabled_skill_names: set[str] = set(enabled_skill_names or ())
+        self._browser_enabled = PluginSwitches(settings.state_dir).enabled("browser")
         self._checkpointer = checkpointer
         self._checkpoint_upkeep = CheckpointUpkeep(self)
         agent = self._build_agent()
-        # An explicit /slug invocation is available even for a disabled listing. The
-        # display name can contain spaces, which the command parser splits on.
-        self.skills_by_slug = {
-            skill.slug: skill for skill in load_builtin_skills() + load_skills(settings.skills_dir)
-        }
+        self.skills_by_slug = SkillInventory(settings.skills_dir, settings.state_dir).commands(
+            self.enabled_skill_names
+        )
 
         # Model switches rebuild the graph and model-specific tools, reusing base tools.
         self._custom_providers = custom_providers
@@ -1088,11 +1086,8 @@ class ChatSessionLG(PermissionModes):
             "UserPromptSubmit",
             {"event": "UserPromptSubmit", "thread_id": self.thread_id, "text": text},
         )
-        # Skills are switched on and off globally in Settings; a conversation
-        # that's already open picks the change up at its next turn.
-        wanted_skills = enabled_skill_names(self.settings.skills_dir, self.settings.state_dir)
-        if wanted_skills != self.enabled_skill_names:
-            await self.set_enabled_skills(wanted_skills, websocket, announce=False)
+        if not await self._reconfigurer.refresh_plugins(websocket):
+            return None
         # A notice isn't the user's reply to anything, nor a command.
         stripped_lower = "" if notice else text.strip().lower()
 
