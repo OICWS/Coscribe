@@ -17,7 +17,7 @@ It holds one batch of at most about 25 tasks, one row each:
 
 - The ID is `<batch>-<number>` and is never used again. A task that needs two PRs becomes two rows, such as
   `49-1a` and `49-1b`.
-- Every row has one owner. Assign a waiting row to nobody rather than to two. No executor assigns
+- A row has one owner, or none while it waits. Never two. No executor assigns
   itself, and no label or issue status claims a task.
 - Split work by component (`docs/components.md`), so two owners never change the same files. Where
   that cannot be avoided, one row depends on the other.

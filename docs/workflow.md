@@ -8,7 +8,7 @@ merger also read [coordination.md](coordination.md). Branches, commits and check
 ## How to join
 
 1. Read [Current roles and temporary rules](https://github.com/OICWS/Coscribe/issues/2063). It is the only place that names who has each role.
-   If you are not named, you are an executor.
+   If you are not named, you are an executor. The coordinator registers you before your first PR.
 2. Open the Plan issue, linked at the top of [plan.md](plan.md), and find the rows with your name as owner.
    A row is your task: its ID, the files you may change and its done-when.
 3. **No row, no work.** Don't pick one yourself. Tell whoever started you that you have no task, and
@@ -27,7 +27,7 @@ merger also read [coordination.md](coordination.md). Branches, commits and check
 | Planner | Sets a batch's goal and order with Collins, from evidence |
 | Coordinator | Turns the batch into rows, assigns each one, keeps the Plan issue current |
 | Executor | Does its own rows, one PR per task, and answers review findings |
-| Reviewer | Reviews the head of every PR independently. Never the session that wrote it |
+| Reviewer | Reviews the head of every PR independently. Never the session that wrote it: another session of the same agent may |
 | Merger | The only one that merges. Works through the merge checklist |
 | Tester | Tests like a user, records defects, takes screenshots, writes the daily report |
 | Batch acceptance | Samples a finished batch with a model that built none of it |
@@ -56,12 +56,14 @@ and the writer brings it in. A body says what is true now, in at most about 8,00
 
 ## Starting a task
 
-- `## Issue` in the PR holds `Task: 49-3` (several: `Task: 49-3, 49-4`) and `Closes #N` or `Part of #N`.
+- `## Issue` in the PR holds `Task: 49-3` (several: `Task: 49-3, 49-4`) and `Closes #N` or `Part of #N`
+  (the Plan issue when the row links no other).
   A defect says `Fixes bug N in #<register>` instead of `Task:`. A maintenance task has an ID like `M4`.
-  `PR text` fails a PR without an ID, or with an ID that an older open PR has.
+  `PR text` checks that a PR has an ID and that no older open PR has the same one.
 - A small change (under about 200 lines, no hot file or invariant path), or a task Collins gave you
   directly, writes `none: <why>`. A person writes `Contributor: human` under `## Area`.
-- Add a `Touches:` line. Need a file outside your row? Ask the coordinator first.
+- Add a `Touches:` line. The row's tests, its log entry and the documents it makes untrue
+  always belong to it. For any other file outside the row, ask the coordinator first.
 - Before you change a shared interface, open a PR or finish, look at the open PRs on the same files
   again and merge `origin/main`.
 - **Dependencies.** Don't build on another executor's unmerged branch. You may stack on your own open
@@ -109,7 +111,7 @@ that a later session would reopen gets a decision record in the PR that makes it
 
 ## Review and merge
 
-- **Review.** Comment `@codex review` after the last push. Answer every finding in its own thread with
+- **Review.** Comment `@codex review` after the last push (not needed when only documentation changed). Answer every finding in its own thread with
   the change and the commit, then Resolve it. If you don't fix it, say why and leave it open. Ask for
   the review again.
 - **Hold.** Anyone who finds a serious problem in an open PR (lost data, a broken feature, a security

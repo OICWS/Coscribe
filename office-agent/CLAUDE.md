@@ -156,8 +156,8 @@ Nothing is pushed to `main` directly.
 - The `PR text` check fails a title that is not `[area] goal`, a branch that is not `<area>/<slug>`
   (areas as above) and a description missing a section of the template that every PR fills in, or
   an `## Issue` with no `Closes #N`, `Part of #N` or `none: <why>` (`scripts/pr_format.py`;
-  Dependabot is exempt). It also fails a PR without a task ID, or with one that an older open PR
-  has (`scripts/pr_task.py`).
+  Dependabot is exempt). It also reports a PR without a task ID, or with one that an older open PR
+  has, and fails it once `required_from` in `scripts/pr_labels.toml` is set (`scripts/pr_task.py`).
 - A change to `office-agent/frontend/src/` (not its tests) shows screenshots under `## Screenshots`
   in the description (before and after, light and dark where colours changed), or says
   `Screenshots: none (<why>)`; the `PR text` check fails without one (`scripts/screenshots.py`).

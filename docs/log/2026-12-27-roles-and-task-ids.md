@@ -12,7 +12,7 @@ about who merges, and nothing stopped two agents from taking one task (decision 
 - The advisory report no longer compares owner labels on issues (`CLAIM`).
 
 ## Not verified
-- real model: whether new agents follow the text is tested with two of them; the result is in the pull request.
+- real model: the text was tried with two vendors (Claude and DeepSeek), each with and without a task. All four
 
 ## Follow-ups
 - When Batch 48 ends, the coordinator opens the next Plan issue with IDs, points `docs/plan.md` to it and
