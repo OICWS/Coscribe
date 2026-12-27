@@ -480,15 +480,20 @@ def _engines_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _search_tool(providers: dict[str, dict[str, str]]) -> Any:
-    return build_websearch_tools(None, lambda: providers)[0]
+    return build_websearch_tools(
+        None, lambda: providers, current_model=lambda: ("ds:local-test", providers),
+        paid_search_enabled=lambda: True,
+    )[0]
 
 
-def test_web_search_falls_back_to_the_providers_own_search(
+def test_web_search_uses_the_current_providers_own_search_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import httpx
 
-    _engines_blocked(monkeypatch)
+    monkeypatch.setattr(
+        websearch, "_free_search", lambda *_: pytest.fail("free engines asked first")
+    )
     seen = _deepseek(
         monkeypatch,
         lambda request: httpx.Response(
@@ -501,24 +506,32 @@ def test_web_search_falls_back_to_the_providers_own_search(
         ),
     )
 
-    found = _search_tool(_DEEPSEEK)("httpx " + "timeout " * 30, max_results=3)
+    query = "httpx " + "timeout " * 30 + "site:public.example"
+    found = _search_tool(_DEEPSEEK)(query, max_results=3)
 
     assert found == [{"title": "Timeouts", "url": "https://www.python-httpx.org/", "snippet": "S"}]
     request = seen[0]
     assert str(request.url) == "https://api.deepseek.com/v1/tools/search"
     assert request.headers["authorization"] == "Bearer sk-test"
     body = __import__("json").loads(request.content)
-    assert body["count"] == 3 and len(body["query"]) == 128
+    assert body == {"count": 3, "query": query}
 
 
-def test_web_search_uses_the_free_engines_first(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_web_search_with_paid_search_off_uses_only_free_engines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     def text(self: object, query: str, **kwargs: Any) -> list[dict[str, str]]:
         return [{"title": "T", "href": "https://example.com", "body": "B"}]
 
     monkeypatch.setattr("ddgs.ddgs.DDGS.text", text)
     seen = _deepseek(monkeypatch, lambda request: pytest.fail("the provider was asked"))
 
-    assert _search_tool(_DEEPSEEK)("anything")[0]["url"] == "https://example.com"
+    tool = build_websearch_tools(
+        None, lambda: _DEEPSEEK,
+        current_model=lambda: pytest.fail("current credentials read while disabled"),
+        paid_search_enabled=lambda: False,
+    )[0]
+    assert tool("anything")[0]["url"] == "https://example.com"
     assert seen == []
 
 
@@ -536,7 +549,7 @@ def test_web_search_says_both_ways_failed(monkeypatch: pytest.MonkeyPatch) -> No
         _search_tool(_DEEPSEEK)("anything")
     assert "from this network" in str(raised.value) and "sk-test" not in str(raised.value)
 
-    with pytest.raises(_search.SearchUnreachableError, match="DeepSeek found nothing either"):
+    with pytest.raises(_search.SearchUnreachableError, match="DeepSeek found nothing"):
         _search_tool(_DEEPSEEK)("anything")
 
 
@@ -641,7 +654,7 @@ def test_read_web_page_keeps_a_limited_conversation_off_the_provider(
     assert seen == []
 
 
-def test_web_search_reads_the_providers_only_once_the_free_engines_fail(
+def test_web_search_without_current_model_callback_uses_no_configured_credentials(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def text(self: object, query: str, **kwargs: Any) -> list[dict[str, str]]:
@@ -678,11 +691,15 @@ def test_web_search_says_the_provider_settings_could_not_be_read(
 ) -> None:
     _engines_blocked(monkeypatch)
 
-    def broken() -> dict[str, dict[str, str]]:
+    def broken() -> tuple[str, dict[str, dict[str, str]]]:
         raise ValueError("provider 'kimi' has no api_key")
 
-    with pytest.raises(_search.SearchUnreachableError, match="couldn't read the model provider"):
-        build_websearch_tools(None, broken)[0]("anything")
+    with pytest.raises(
+        _search.SearchUnreachableError, match="couldn't read the current model provider"
+    ):
+        build_websearch_tools(
+            None, current_model=broken, paid_search_enabled=lambda: True
+        )[0]("anything")
 
 
 def test_read_web_page_falls_back_when_a_proxy_never_answers(
@@ -703,3 +720,35 @@ def test_read_web_page_falls_back_when_a_proxy_never_answers(
     page = build_websearch_tools(None, lambda: _DEEPSEEK)[1]("https://example.com/a")
 
     assert page["content"] == "Hello"
+
+
+@pytest.mark.parametrize("route", ["off", "unsupported", "limited", "timeout"])
+def test_web_search_preserves_a_free_refusal_after_provider_selection(
+    monkeypatch: pytest.MonkeyPatch, route: str,
+) -> None:
+    from unittest.mock import Mock
+
+    import httpx
+
+    def failure(request: httpx.Request) -> httpx.Response:
+        if route == "timeout":
+            raise httpx.ReadTimeout("synthetic", request=request)
+        return httpx.Response(429)
+
+    _served_engines(monkeypatch, 429, {"retry-after": "120"})
+    seen = _deepseek(monkeypatch, failure)
+    free = Mock(wraps=websearch._free_search)
+    monkeypatch.setattr(websearch, "_free_search", free)
+    model = "other:model" if route == "unsupported" else "ds:model"
+    search = build_websearch_tools(
+        current_model=lambda: (model, _DEEPSEEK),
+        paid_search_enabled=lambda: route != "off",
+    )[0]
+    with pytest.raises(_search.SearchEmptyError, match="refused the request") as caught:
+        search("public query")
+    assert caught.value.refused
+    free.assert_called_once_with("public query", 5)
+    assert {engine for _, engine in _search._refusals} == set(_search.engine_names())
+    paid = route in ("timeout", "limited")
+    assert len(seen) == int(paid)
+    assert ("DeepSeek" in str(caught.value)) == paid

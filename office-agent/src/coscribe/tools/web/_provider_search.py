@@ -8,18 +8,18 @@ wherever the person can chat at all. Which providers have a search is data in `r
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
 
-from ...runtime import configured_proxy
+from ...runtime import HEADER_PREFIX, configured_proxy, current_agent
 from ...runtime.models import provider_web_search
 
 _TIMEOUT = httpx.Timeout(20.0, connect=6.0)
-# The search API refuses longer queries outright.
-_MAX_QUERY_CHARS = 128
+# DeepSeek Search request contract: https://api-docs.deepseek.com/api/search/
+_MAX_QUERY_CHARS = 10_000
 
 
 class ProviderSearchError(RuntimeError):
@@ -141,11 +141,13 @@ class DeepSeekSearch:
         return data
 
     def search(self, query: str, max_results: int) -> list[dict[str, str]]:
+        if not query.strip() or len(query) > _MAX_QUERY_CHARS:
+            raise ProviderSearchError(
+                "DeepSeek needs a nonblank query of 1 to 10000 Unicode characters."
+            )
         data = _search_json(
-            self.name,
-            f"{self.origin}{self.search_path}",
-            self.api_key,
-            {"query": query[:_MAX_QUERY_CHARS], "count": max(1, min(max_results, 50))},
+            self.name, f"{self.origin}{self.search_path}", self.api_key,
+            {"query": query, "count": max(1, min(max_results, 50))},
         )
         return _results(self.name, data, "results", "url", "snippet", self.api_key)
 
@@ -155,16 +157,89 @@ class DeepSeekSearch:
         return str(data.get("title") or ""), str(data.get("content") or "")
 
 
+@dataclass(frozen=True)
+class ZaiSearch:
+    origin: str
+    search_path: str
+    api_key: str = field(repr=False)
+
+    name = "Z.AI"
+
+    def search(self, query: str, max_results: int) -> list[dict[str, str]]:
+        data = _search_json(
+            self.name, f"{self.origin}{self.search_path}", self.api_key,
+            {"search_query": query, "search_engine": "search-prime",
+             "count": max(1, min(max_results, 50))},
+        )
+        return _results(self.name, data, "search_result", "link", "content", self.api_key)
+
+
 ProviderSearch = DeepSeekSearch
+DirectSearch = DeepSeekSearch | ZaiSearch
 CustomProviders = Callable[[], Mapping[str, Mapping[str, str]]]
+CurrentModel = Callable[[], tuple[str, Mapping[str, Mapping[str, str]]] | None]
+# The exact chat API endpoints are the ones for which the separate search price is verified.
+# Coding plans, gateways and other regional endpoints may have different account terms.
+_DIRECT = {
+    ("api.deepseek.com", ""): "deepseek",
+    ("api.deepseek.com", "/v1"): "deepseek",
+    ("api.z.ai", "/api/paas/v4"): "zai",
+}
+
+
+def current_provider_search(current_model: CurrentModel | None) -> DirectSearch | None:
+    """Only the connection the active model actually uses, never a different configured key."""
+    # Delegates share the callable but can run a different model, even after the parent
+    # switches accounts. A saved tool step has no selected chat model either.
+    if current_model is None or current_agent.get():
+        return None
+    try:
+        binding = current_model()
+    except (OSError, ValueError, RuntimeError):
+        raise ProviderSearchError("Coscribe couldn't read the current model provider.") from None
+    # A switch can be pending or rolled back while an earlier graph still has the tool.
+    if binding is None:
+        return None
+    model, providers = binding
+    name, separator, model_id = model.partition(":")
+    if not separator or not name.strip() or not model_id.strip():
+        return None
+    config = providers.get(name)
+    if not config or not config.get("api_key", "").strip() or config.get("api_format") == "azure":
+        return None
+    # A manually configured connection can override the chat account in its headers.
+    # Neither copy those headers to search nor send a different bearer in their place.
+    if any(key.startswith(HEADER_PREFIX) for key in config):
+        return None
+    base = config.get("base_url", "").strip()
+    try:
+        parts = urlsplit(base)
+        if (
+            parts.scheme != "https" or parts.port not in (None, 443)
+            or parts.username is not None or parts.password is not None
+            or parts.query or parts.fragment
+        ):
+            return None
+    except ValueError:
+        return None
+    provider = _DIRECT.get((parts.hostname or "", parts.path.rstrip("/")))
+    info = provider_web_search(name, base) if provider else None
+    if info is None or info.provider != provider or info.kind != "search_api":
+        return None
+    origin = f"https://{parts.hostname}"
+    if provider == "deepseek":
+        return DeepSeekSearch(origin, info.search, info.fetch, config["api_key"])
+    if provider == "zai":
+        return ZaiSearch(origin, info.search, config["api_key"])
+    return None
+
+
 # The request and answer shapes this module speaks, by models.dev provider id.
 _SEARCH_APIS = {"deepseek": DeepSeekSearch}
 
 
 def provider_search(custom_providers: CustomProviders | None) -> ProviderSearch | None:
-    """The search of the first configured provider that has one (`runtime.models`), or None.
-    Read at each call: the person may add a provider mid-conversation. ProviderSearchError when
-    the provider settings can't be read, so a failed search says why it had no fallback."""
+    """The separate WebFetch fallback. Read on demand because providers can change."""
     if custom_providers is None:
         return None
     try:
