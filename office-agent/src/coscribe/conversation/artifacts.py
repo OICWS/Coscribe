@@ -293,7 +293,11 @@ class ArtifactRegistry:
             self._adopt(locations, folders, thread_id, owner)
 
     def _adopt(
-        self, locations: list[str], folders: list[str], thread_id: str, owner: dict[str, str] | None
+        self,
+        locations: list[str],
+        folders: list[str],
+        thread_id: str,
+        owner: dict[str, str] | None = None,
     ) -> None:
         known = self.entries(changing=True)
         have = {os.path.normcase(e["location"]) for e in known}
