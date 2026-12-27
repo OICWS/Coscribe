@@ -138,10 +138,11 @@ def _test_target(settings: Settings) -> str:
 
 def _write(payload: ProxyUpdate) -> None:
     with edit_env() as update:
-        values = update.values
+        values = update.resolved_values()
         setting = _setting(payload, values)
         changes = update.changes
-        changes[MODE_ENV] = setting.mode
+        if setting.mode != values.get(MODE_ENV):
+            changes[MODE_ENV] = setting.mode
         if setting.mode == "system":
             # Leave variables set by hand under System alone.
             if _saved_mode(values) != "system":
@@ -150,9 +151,14 @@ def _write(payload: ProxyUpdate) -> None:
 
         url = proxy_url(setting)
         if setting.mode == "manual":
-            changes[ADDRESS_ENV] = setting.address
-            changes[BYPASS_ENV] = setting.bypass
-            changes[USERNAME_ENV] = setting.username or None
+            # Leave unchanged expressions in place instead of copying expanded values to disk.
+            for key, value in (
+                (ADDRESS_ENV, setting.address),
+                (BYPASS_ENV, setting.bypass),
+                (USERNAME_ENV, setting.username),
+            ):
+                if value != (values.get(key) or ""):
+                    changes[key] = value or None
             same = (
                 _saved_mode(values) == "manual"
                 and setting.address == values.get(ADDRESS_ENV)

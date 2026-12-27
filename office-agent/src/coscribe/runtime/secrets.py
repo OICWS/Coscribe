@@ -14,6 +14,7 @@ from threading import RLock
 from typing import Any
 from uuid import uuid4
 
+from dotenv.main import resolve_variables
 from dotenv.parser import parse_stream
 
 from ..state_files import read_bytes_with_retry, write_state_text
@@ -227,6 +228,12 @@ class EnvUpdate:
             raise EnvSaveError("Could not read the settings file.")
         self.values = {line.key: line.value for line in self._lines if line.key is not None}
         self.changes: dict[str, str | None] = {}
+
+    def resolved_values(self) -> dict[str, str | None]:
+        """Compare against what dotenv_values displays, without changing the stored text."""
+        # Interpolation depends on file order, including repeated keys.
+        pairs = ((line.key, line.value) for line in self._lines if line.key is not None)
+        return dict(resolve_variables(pairs, override=True))
 
     def stage(self, ref: str, value: str) -> str:
         marker = env_value_for_storage(ref, value)

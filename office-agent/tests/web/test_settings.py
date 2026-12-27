@@ -1230,6 +1230,43 @@ def test_a_manual_proxy_keeps_its_password_in_the_keychain_and_never_sends_it_ba
     assert os.environ["HTTPS_PROXY"] == "http://alice:hunter2@proxy.corp:8080"
 
 
+def test_proxy_bypass_edit_preserves_interpolation_and_saved_binding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    vault = _install_fake_keyring(monkeypatch)
+    path = tmp_path / ".env"
+    path.write_text("", encoding="utf-8")
+    manual = {"mode": "manual", "address": "http://proxy.example:8080", "username": "alice"}
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        assert client.put("/api/settings/proxy", json={**manual, "password": "saved"}).is_success
+        original = dict(vault.store)
+        marker = dotenv_values(path)["HTTPS_PROXY"]
+        bindings = (
+            "CORP_MODE=manual\n"
+            "CORP_USER=alice\n"
+            "COSCRIBE_PROXY_MODE=${CORP_MODE}\n"
+            "COSCRIBE_PROXY_ADDRESS=http://${CORP_HOST}:8080\n"
+            "COSCRIBE_PROXY_USERNAME=${CORP_USER} # managed\n"
+            "CORP_USER=bob\n"
+            f"HTTPS_PROXY={marker}\n"
+            "HTTP_PROXY=${HTTPS_PROXY}\n"
+            "https_proxy=${HTTPS_PROXY}\n"
+            "http_proxy=${HTTPS_PROXY}\n"
+        )
+        monkeypatch.setenv("CORP_HOST", "proxy.example")
+        path.write_text(bindings + "COSCRIBE_PROXY_BYPASS=.old\n", encoding="utf-8")
+        current = client.get("/api/settings/proxy").json()
+        assert current["password_set"] and {key: current[key] for key in manual} == manual
+        updated = client.put("/api/settings/proxy", json={**manual, "bypass": ".corp"}).json()
+        assert updated["password_set"] and updated["bypass"] == ".corp"
+        assert path.read_text(encoding="utf-8").startswith(bindings)
+        assert vault.store == original
+        prepare_env()
+        assert os.environ["HTTPS_PROXY"] == "http://alice:saved@proxy.example:8080"
+        assert ".corp" in os.environ["NO_PROXY"].split(",")
+
+
 def test_a_saved_password_is_not_sent_to_a_different_proxy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
