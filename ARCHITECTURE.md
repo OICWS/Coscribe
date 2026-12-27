@@ -75,11 +75,14 @@ tools, and repeat work on a schedule. It needs only a model API key.
   The app and the `coscribe-mcp` adapter share all five: `coscribe-pdf` reads PDFs;
   `coscribe-pptx`, also a command of its own, does page discovery, compilation, slide checks and
   the build manifest. Its wheel also carries `coscribe_ooxml`, the standalone schema checks used by Word and PowerPoint.
-  `coscribe-docx` provides Word parsing and comparison; `coscribe-xlsx` provides worksheet
-  reading and comparison. `coscribe-dashboard`, also a command of its own, reads a page's
+  [`coscribe-docx`](office-agent/packages/coscribe-docx/README.md) and
+  [`coscribe-xlsx`](office-agent/packages/coscribe-xlsx/README.md) inspect and compare files.
+  They also verify copies after changes to Word paragraphs or existing Excel inputs.
+  The Excel engine checks formula results and chart points against the changed inputs.
+  `coscribe-dashboard`, also a command of its own, reads a page's
   companion data and renders its HTML with embedded datasets, source details and optional d3.
-  The PPTX Pages and Dashboard plugins in
-  `plugins/` hold the guides other agents follow with those tools. The app reads source documents, keeps history and runs the editor
+  The guides in `plugins/` explain how other agents use the tools exposed through MCP.
+  The app handles folder grants, keeps history and runs the editor
   ([decision 0069](docs/decisions/0069-office-engines-are-packages-the-app-and-plugins-share.md)).
 
 ## Key decisions
