@@ -1,14 +1,30 @@
 # coscribe-docx
 
-Compare two Word packages in memory with Python 3.11.5 or later and lxml.
+Inspect and compare Word packages in memory with Python 3.11.5 or later and lxml.
 No Office process, app, transport or writer is required.
 
 ```python
-from coscribe_docx import Target, compare
+from coscribe_docx import Target, compare, inspect_document
+
+page = inspect_document(original_bytes, limit=50)
+for item in page.paragraphs:
+    print(item.paragraph, item.place, item.paragraph_id, item.text, item.reason)
 
 report = compare(original_bytes, edited_bytes, [Target(paragraph_id="00000002")])
 print(report.requested, report.collateral, report.unverified)
 ```
+
+An inspection lists body paragraphs, including each table cell's paragraphs and
+the paragraphs in text boxes. The paragraph number is the one used in the
+comparison. The location counts tables, grid columns and rows from one. A
+merged cell appears at its start. Headers, footers and notes stay outside
+this list. The revision is the SHA-256 digest of the complete file.
+
+Use `next_offset` for the next page until it is `None`. Start over when the
+revision changes. Each page holds at most 100 paragraphs and 32,000 characters
+of original text. Oversize paragraphs have no text and carry a reason, so no
+truncated text can be mistaken for a complete anchor. Check both the document
+and the paragraph for refusals.
 
 A text target selects a paragraph by original ID or by an exact, unique original
 anchor such as `Target(anchor="Quarterly report")`. An anchor spells a tab as `\t`, a line

@@ -11,7 +11,7 @@ implementation in `toolkit.py`; a changed signature also changes the tool's file
 layout (`tools/office/`), or an editor for a Word file: the app has none (decision 0027).
 
 ## Public interface
-`DocxToolkit`, `build_docx_tools`, `docx_from_doc`, a Word file made from a Doc's parsed blocks (`office/doc_body.py`) for an export, `review_findings`, the tracked changes and open comments left in a finished file, for CheckDocument, and `changes_outside_the_body`, the tracked changes by header, footer and note part, and `REVISION_KINDS`, the names of every tracked-change element; the Word preview uses both. Import them from `coscribe.tools.office.docx`; the coordinator
+`DocxToolkit`, `build_docx_tools`, `inspect_docx` for bounded paragraph anchors, `docx_from_doc`, a Word file made from a Doc's parsed blocks (`office/doc_body.py`) for an export, `review_findings`, the tracked changes and open comments left in a finished file, for CheckDocument, and `changes_outside_the_body`, the tracked changes by header, footer and note part, and `REVISION_KINDS`, the names of every tracked-change element; the Word preview uses both. Import them from `coscribe.tools.office.docx`; the coordinator
 reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
@@ -21,6 +21,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 `coscribe.tools.office.table_layout`, `coscribe.tools.office.toolkit`.
 
 ## Invariants
+- `inspect_docx` uses `coscribe_docx.inspect_document` under the read scope and path lock.
 - `WriteDocument` binds its destination and optional template before rendering. On
   replacement, `WholeFileWrite` verifies the complete package and reports the prior part count.
 - For paragraph, structure, media, design and review edits, `_verified.py` uses
@@ -32,8 +33,7 @@ reaches them through `coscribe.tools.office.document_tools`.
   words) finds its place with `coscribe_docx.read_paragraph` (given `fields_into`) and changes it through
   `_native_docx_tracks/spans.py`. Never join `w:t` texts to search a paragraph: that hides tabs,
   breaks and fields. `ParagraphEdit` compares the saved paragraph with the text the request asks
-  for and with everything beside it, and for a tracked edit rejects it on a copy to see the
-  original come back.
+  for and with everything beside it, and for a tracked edit rejects it on a copy to see the original come back.
 - A Doc's export writes its parsed blocks (`_doc_body.py`: callout frames, native charts, list start numbers, task boxes); it does not read markdown, and `WriteDocument` does not run it.
 - A write is validated against the ECMA-376 schema before the file is touched, so a bad edit
   raises instead of producing a file Word repairs. A fault the file already had passes: give
@@ -45,7 +45,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 - Read or list text with the walk in `coscribe_docx` (`blocks`, `texts`), which also reaches content controls, inner tables and text boxes. Find a part by its link (`Package`), never by its name. A Strict Open XML file is read, and refused before an edit is saved. A new tracked change takes an unused ID (`_ChangeIdCounter.after`, `_next_markup_id`): two with one ID are settled together.
 
 ## Tests
-`tests/test_verified_whole_file_writers.py`,
+`tests/test_docx_inspection.py`, `tests/test_verified_whole_file_writers.py`,
 `tests/test_verified_docx.py`, `tests/test_verified_word_writers.py`, `tests/test_edit_word_text.py` (every text edit on every kind of paragraph content),
 `tests/test_documents_tool.py`, `tests/test_docx_structure_tool.py` (also for a file without the styles asked for), `tests/test_docx_review_tool.py`,
 `tests/test_docx_golden.py` (canonical XML goldens), `tests/test_docx_embed.py`,
@@ -57,4 +57,4 @@ accepted there; an embedded file's icon double-clicked there opens the file; a g
 inserted by `InsertWordDesign` matches the one Word's Insert menu adds.
 
 ## Reviewed
-2026-10-17 (first card); 2026-12-05 (read against the code for `InsertWordDesign`); 2026-12-08 (read against the code for Edit in a Word file); 2026-12-23 (read against the code for text edits, then for tracked changes); 2026-12-24 (read against the code for missing styles); 2026-12-25 (read against the code for forms).
+2026-10-17 (first card); 2026-12-05 (read against the code for `InsertWordDesign`); 2026-12-08 (read against the code for Edit in a Word file); 2026-12-23 (read against the code for text edits, then for tracked changes); 2026-12-24 (read against the code for missing styles); 2026-12-25 (read against the code for forms). 2026-12-27 (read against bounded paragraph inspection).

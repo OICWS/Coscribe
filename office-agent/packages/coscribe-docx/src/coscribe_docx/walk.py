@@ -143,7 +143,7 @@ def _number(properties: Any, name: str) -> int:
     return int(node.get(W + "val", "0")) if node is not None else 0
 
 
-def _cells(row: Any, first: bool) -> Iterator[Cell]:
+def _cells(row: Any, first: bool) -> Iterator[tuple[Any, int]]:
     column = 1 + _number(row.find(W + "trPr"), "gridBefore")
     for cell in _held(row, {W + "tc"}):
         look = cell.find(W + "tcPr")
@@ -151,8 +151,13 @@ def _cells(row: Any, first: bool) -> Iterator[Cell]:
         goes_on = [m.tag for m in merges if m.get(W + "val", "continue") == "continue"]
         # Word shows nothing of the cells that a merged one covers.
         if not goes_on or (first and goes_on == [W + "vMerge"]):
-            yield Cell(cell, column, list(blocks(cell)))
+            yield cell, column
         column += max(1, _number(look, "gridSpan"))
+
+
+def _rows(table: Any) -> Iterator[Iterator[tuple[Any, int]]]:
+    for i, row in enumerate(_held(table, {W + "tr"})):
+        yield _cells(row, not i)
 
 
 def blocks(story: Any) -> Iterator[Block]:
@@ -160,10 +165,38 @@ def blocks(story: Any) -> Iterator[Block]:
         if element.tag == W + "p":
             yield _paragraph(element)
         elif element.tag == W + "tbl":
-            rows = _held(element, {W + "tr"})
-            yield Table(element, [list(_cells(row, not at)) for at, row in enumerate(rows)])
+            rows = [[Cell(c, col, list(blocks(c))) for c, col in row] for row in _rows(element)]
+            yield Table(element, rows)
         else:
             yield Unread(element, ELSEWHERE[element.tag])
+
+
+def paragraph_places(story: Any, path: str = "") -> Iterator[tuple[str, Any]]:
+    """Addresses without materializing a whole table to return its first few cells."""
+    paragraph = table = 0
+    for child in _held(story, {W + "p", W + "tbl"}):
+        if child.tag == W + "p":
+            paragraph += 1
+            place = f"{path}paragraph {paragraph}"
+            yield place, child
+            for number, box in enumerate(_boxes(child), 1):
+                if next(box.iterancestors(W + "del", W + "moveFrom"), None) is None:
+                    yield from paragraph_places(box, f"{place}, text box {number}, ")
+        else:
+            table += 1
+            for row, cells in enumerate(_rows(child), 1):
+                for cell, column in cells:
+                    at = f"{path}table {table}, row {row}, column {column}, "
+                    yield from paragraph_places(cell, at)
+
+
+def paragraph_line(element: Any, limit: int) -> str | None:
+    """Keep a very long text node out of the per-character map."""
+    own = (t for t in element.iter(W + "t") if next(t.iterancestors(W + "p")) is element)
+    if sum(len(t.text or "") for t in own) > limit:
+        return None
+    line = _line(read_paragraph(element))
+    return line if len(line) <= limit else None
 
 
 def inner_texts(at: Place, story: Iterable[Block], way: str = "") -> Iterator[Text]:
