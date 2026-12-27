@@ -23,8 +23,10 @@ from langchain.agents.middleware import (
     SummarizationMiddleware,
     hook_config,
 )
+from langchain_core.exceptions import ContextOverflowError
 from langchain_core.messages import AIMessage, HumanMessage, ToolCall, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
+from langchain_core.runnables import RunnableConfig, RunnableLambda
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphBubbleUp
@@ -441,20 +443,13 @@ class _SteerMiddleware(AgentMiddleware):
         }
 
 
+_TOO_LONG = "Could not compact the full history. Try a larger context window."
 _AUTO_COMPACT_PROMPT = COMPACT_INSTRUCTIONS + "\n<messages>\n{messages}\n</messages>"
 
 
 class _CompactMiddleware(SummarizationMiddleware):
-    """LangChain's summarization with what an office conversation needs kept.
-
-    The middleware's defaults summarize only the last 4,000 tokens of what it drops
-    (`trim_tokens_to_summarize`), so the user's first request and the files made early on were
-    lost at the first compaction; and it keeps the last 20 messages whatever their size, so a
-    few large tool results could leave the conversation over the trigger again at once. Here
-    the summary reads everything it replaces: that is about the trigger's size, which is under
-    the context window, since the check runs before every model call. The kept tail is
-    measured in tokens, and the open tasks follow the summary, read from their store rather
-    than from the summarized transcript."""
+    """Summarize the whole visible prefix, beyond LangChain's default last 4,000 tokens.
+    Keep a token-bounded tail and restore open tasks from their store on success."""
 
     def __init__(
         self,
@@ -464,32 +459,43 @@ class _CompactMiddleware(SummarizationMiddleware):
         notes: Sequence[str] = (),
         select_messages: Callable[[list[Any]], list[Any]] | None = None,
     ) -> None:
+        def prompt(messages: list[Any]) -> str:
+            if select_messages:
+                with WorkspaceScope.without_scratch():
+                    messages = select_messages(messages)
+            if not messages:
+                raise ValueError("No messages are available to compact.")
+            return self._format_summary_prompt(messages)
+
+        def text(reply: AIMessage) -> str:
+            if not (summary := reply.text.strip()):
+                raise ValueError("The model returned an empty summary. Nothing was compacted.")
+            return summary
+
+        # Keep the usual retry policy but skip the fallback that discards the middle.
+        def summarize(messages: list[Any], config: RunnableConfig) -> str:
+            try:
+                return text(self._summary_model.invoke(prompt(messages), config))
+            except ContextOverflowError as exc:
+                raise ContextOverflowError(_TOO_LONG) from exc
+
+        async def asummarize(messages: list[Any], config: RunnableConfig) -> str:
+            request = await asyncio.to_thread(prompt, messages)
+            try:
+                return text(await self._summary_model.ainvoke(request, config))
+            except ContextOverflowError as exc:
+                raise ContextOverflowError(_TOO_LONG) from exc
+
         super().__init__(
             model=model,
             trigger=("tokens", trigger_tokens),
             keep=("tokens", max(1, trigger_tokens // 8)),
             summary_prompt=_AUTO_COMPACT_PROMPT,
             trim_tokens_to_summarize=None,
+            summarizer=RunnableLambda(summarize, afunc=asummarize),
         )
         self.open_tasks = open_tasks
         self.notes = list(notes)
-        self._select_messages = select_messages
-
-    # Only the summary request gets a filtered copy. LangChain still partitions the
-    # original messages, preserving the retained tail, IDs and compaction metadata.
-    def _create_summary(self, messages_to_summarize: list[Any]) -> str:
-        if self._select_messages:
-            with WorkspaceScope.without_scratch():
-                messages_to_summarize = self._select_messages(messages_to_summarize)
-        return super()._create_summary(messages_to_summarize)
-
-    async def _acreate_summary(self, messages_to_summarize: list[Any]) -> str:
-        if self._select_messages:
-            with WorkspaceScope.without_scratch():
-                messages_to_summarize = await asyncio.to_thread(
-                    self._select_messages, messages_to_summarize
-                )
-        return await super()._acreate_summary(messages_to_summarize)
 
     def _with_tasks(self, update: dict[str, Any] | None, state: Any) -> dict[str, Any] | None:
         if update is None:
