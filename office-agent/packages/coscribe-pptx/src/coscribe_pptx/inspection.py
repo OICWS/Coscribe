@@ -11,6 +11,7 @@ from zipfile import ZipFile
 
 from pptx import Presentation
 
+from . import native_frame
 from .selection import SelectionNode, native_tree
 
 MAX_DECK_BYTES = 64 * 1024 * 1024
@@ -92,6 +93,8 @@ def _objects(slide: Any) -> tuple[ShapeSnapshot, ...]:
             and not el.xpath(".//a:extLst | .//p:extLst")
         ):
             actions.append("delete")
+        if not blocked:
+            actions.extend(native_frame.actions(el))
         if "text" not in actions:
             refusals["text"] = blocked or "Text needs one unlocked plain run."
         if "fill" not in actions:
