@@ -67,7 +67,7 @@ from ..code_runtime import (
     shutdown_code_services,
 )
 from ..config import Settings
-from ..conversation import ChatSessionLG, ThreadMetaStore
+from ..conversation import ArtifactRegistry, ChatSessionLG, ThreadMetaStore
 from ..runtime import (
     LLMClient,
     ToolMetadata,
@@ -568,15 +568,21 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
         whether any checkpoint existed."""
         checkpointer = checkpointer_holder["checkpointer"]
         await checkpointer.setup()  # see list_threads' identical comment
-        cursor = await checkpointer.conn.execute(
-            "SELECT 1 FROM checkpoints WHERE thread_id = ? LIMIT 1", (thread_id,)
-        )
+        lookup = "SELECT 1 FROM checkpoints WHERE thread_id = ? LIMIT 1"
+        cursor = await checkpointer.conn.execute(lookup, (thread_id,))
         existed = await cursor.fetchone() is not None
+        retain = (
+            ArtifactRegistry(settings.state_dir).before_deletion(thread_id) if existed else None
+        )
         await checkpointer.adelete_thread(thread_id)
         await asyncio.to_thread(ToolMetadata.delete_effects, settings.state_dir, thread_id)
         thread_files.delete(thread_id)
         ThreadMetaStore(settings.state_dir).delete(thread_id)
         sessions.pop(thread_id, None)
+        if retain is not None:
+            cursor = await checkpointer.conn.execute(lookup, (thread_id,))
+            if await cursor.fetchone() is None:
+                retain()
         return existed
 
     scheduler = Scheduler(
