@@ -45,8 +45,8 @@ reaches them through `coscribe.tools.office.document_tools`.
 - Read or list text with the walk in `coscribe_docx` (`blocks`, `texts`), which also reaches content controls, inner tables and text boxes. Find a part by its link (`Package`), never by its name. A Strict Open XML file is read, and refused before an edit is saved. A new tracked change takes an unused ID (`_ChangeIdCounter.after`, `_next_markup_id`): two with one ID are settled together.
 
 ## Tests
-`tests/test_docx_inspection.py`, `tests/test_verified_whole_file_writers.py`,
-`tests/test_verified_docx.py`, `tests/test_verified_word_writers.py`, `tests/test_edit_word_text.py` (every text edit on every kind of paragraph content),
+`tests/test_verified_whole_file_writers.py`,
+`tests/test_verified_docx.py` (inspection, locations and saved edits), `tests/test_verified_word_writers.py`, `tests/test_edit_word_text.py` (every text edit on every kind of paragraph content),
 `tests/test_documents_tool.py`, `tests/test_docx_structure_tool.py` (also for a file without the styles asked for), `tests/test_docx_review_tool.py`,
 `tests/test_docx_golden.py` (canonical XML goldens), `tests/test_docx_embed.py`,
 `tests/test_word_designs.py`, `tests/test_docx_unshown.py` (also forms).
