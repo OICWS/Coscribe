@@ -1657,4 +1657,4 @@ and nightly. Documentation-only pull requests and documentation-only pushes to `
 the documentation checks. Other runs use `bash scripts/check.sh`: a pull request selects
 tests or runs the full suite (decision 0059, `scripts/ci_scope.py`); other pushes to `main`
 and nightly CI run the full suite. The browser suite runs separately as described in
-`../docs/workflow.md`.
+`../docs/coordination.md`.

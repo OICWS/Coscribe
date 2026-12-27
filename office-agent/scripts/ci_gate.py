@@ -78,17 +78,17 @@ def open_pulls() -> list[dict[str, Any]]:
         page += 1
 
 
-def _policy() -> dict[str, Any]:
+def policy() -> dict[str, Any]:
     return tomllib.loads(Path(__file__).with_name("pr_labels.toml").read_text(encoding="utf-8"))
 
 
 def _owners() -> list[str]:
-    owners: list[str] = _policy()["owners"]
+    owners: list[str] = policy()["owners"]
     return owners
 
 
 def _max_open(name: str) -> int:
-    limits = _policy()["max_open"]
+    limits = policy()["max_open"]
     return int(limits.get(name, limits["default"]))
 
 

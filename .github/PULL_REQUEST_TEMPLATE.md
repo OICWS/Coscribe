@@ -4,7 +4,7 @@
 
 ## Issue
 
-<!-- Use `Closes #N` for the task delivered. Verify Development. `Part of #N` gives context only. For partial work say here what remains open. Use `none: <why>` only for a small change (under about 200 lines, no hot file or invariant path). -->
+<!-- `Task: <ID>` from the Plan issue (several: `Task: 49-3, 49-4`), or `Fixes bug N in #<register>`. Then use `Closes #N` for the task delivered. Verify Development. `Part of #N` gives context only. For partial work say here what remains open. Use `none: <why>` only for a small change (under about 200 lines, no hot file or invariant path). -->
 
 ## Area
 

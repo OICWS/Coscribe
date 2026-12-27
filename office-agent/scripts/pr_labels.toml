@@ -11,6 +11,12 @@ codex = 8
 dots = 16
 planner = 8
 
+# When a pull request must name its task (pr_task.py): opened at or after this time, as in
+# "2027-01-05T00:00:00Z". Empty: a missing ID is only reported. The coordinator sets it in the
+# pull request that points docs/plan.md to the first Plan issue with task IDs.
+[tasks]
+required_from = ""
+
 # One matching topic suffices for a mixed change.
 [topics]
 python = ["*.py", "*.pyi", "*/uv.lock", "*/pyproject.toml"]
