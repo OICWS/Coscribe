@@ -35,9 +35,9 @@ reaches them through `coscribe.tools.office.document_tools`.
   breaks and fields. `ParagraphEdit` uses `coscribe_docx.verification` to compare the saved paragraph with the text the request asks
   for and with everything beside it, and for a tracked edit rejects it on a copy to see the original come back.
 - A Doc's export writes its parsed blocks (`_doc_body.py`: callout frames, native charts, list start numbers, task boxes); it does not read markdown, and `WriteDocument` does not run it.
-- A write is validated against the ECMA-376 schema before the file is touched, so a bad edit
-  raises instead of producing a file Word repairs. A fault the file already had passes: give
-  `assert_wml_valid` the part as it was (`before`).
+- Validate the XML against ECMA-376 before publication. Registered edits allow existing
+  faults by giving `assert_wml_valid` the original part (`before`). A verified copy requires
+  both the original and saved document XML to pass the schema in full.
 - Heavy libraries (`mammoth`, `python-docx`, `markdownify`) are imported inside the method that needs them (startup time); tool signatures name no library type.
 - A Word document gains a document style, not a script route (`docs/decisions/0013-word-documents-gain-a-document-style-not-a-script-route.md`).
 - An address of a form's place counts fields and tables in the order of `_form.py`, in the read and in `fill` alike, and is bound to its element before a call's first operation. An answer over an older one needs `old` (a check box does not); what Word itself would refuse (a lock, protection, a bound value) is refused by name.

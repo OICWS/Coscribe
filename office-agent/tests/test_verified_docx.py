@@ -447,7 +447,7 @@ def test_copy_respects_separate_read_and_write_grants_and_rechecks_source(
     assert not list(root.glob("*.docx"))
     save("first.docx")
     first = (root / "first.docx").read_bytes()
-    with pytest.raises(FileExistsError):
+    with pytest.raises(FileExistsError, match="File already exists"):
         save("first.docx")
     assert source.read_bytes() == original and (root / "first.docx").read_bytes() == first
 
@@ -462,3 +462,78 @@ def test_copy_respects_separate_read_and_write_grants_and_rechecks_source(
         save("second.docx")
     assert source.read_bytes() == b"written by another editor"
     assert not (root / "second.docx").exists()
+
+
+def test_only_verified_copies_require_a_clean_original(tmp_path: Path) -> None:
+    from coscribe_docx import EditRefused, ParagraphReplacement
+
+    from .test_ooxml_validate import _faulty_document
+
+    source = tmp_path / "budget.docx"
+    _faulty_document().save(source)
+    original = source.read_bytes()
+    toolkit = DocxToolkit(tmp_path)
+    page = docx.inspect_docx(toolkit, source.name)
+    old, new = "The budget is due in May.", "The budget is due in July."
+    with pytest.raises(EditRefused, match="original Word file.*schema.*2 format errors"):
+        docx.edit_docx_copy(
+            toolkit, source.name, "copy.docx", page.revision, [ParagraphReplacement(1, old, new)]
+        )
+    assert not (tmp_path / "copy.docx").exists()
+    working = tmp_path / "working.docx"
+    working.write_bytes(original)
+    tools = {tool.__name__: tool for tool in build_docx_tools(toolkit)}
+    tools["ReplaceDocumentText"](path=working.name, find="May", replace="July", track_changes=False)
+    assert Document(working).paragraphs[0].text == new
+    assert source.read_bytes() == original
+    existing, retained = validate([source, working])
+    assert existing.total() == 2 and retained == existing
+
+
+@pytest.mark.parametrize("held", ["source.docx", "copy.docx"])
+def test_a_copy_reserves_both_paths_before_editing(tmp_path: Path, held: str) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from coscribe_docx import ParagraphReplacement
+
+    from coscribe.tools._document_commit import ReservationBusy, reserve_files
+
+    source = tmp_path / "source.docx"
+    _inspection_sample(source)
+    original = source.read_bytes()
+    toolkit = DocxToolkit(tmp_path)
+    with ThreadPoolExecutor(max_workers=1) as pool, reserve_files(tmp_path / held):
+        operation = pool.submit(
+            docx.edit_docx_copy,
+            toolkit,
+            source.name,
+            "copy.docx",
+            sha256(original).hexdigest(),
+            [ParagraphReplacement(1, "Offer\t£15", "Offer\t£18")],
+        )
+        with pytest.raises(ReservationBusy):
+            operation.result(timeout=10)
+    assert source.read_bytes() == original and not (tmp_path / "copy.docx").exists()
+
+
+def test_registered_editor_keeps_the_full_name_of_the_inspected_part(tmp_path: Path) -> None:
+    from zipfile import ZipFile
+
+    doc = Document()
+    doc.add_paragraph("Status: draft")
+    base = BytesIO()
+    doc.save(base)
+    path = tmp_path / "report.docx"
+    with ZipFile(base) as src, ZipFile(path, "w") as dst:
+        for name in src.namelist():
+            value = src.read(name)
+            if name in {"[Content_Types].xml", "_rels/.rels"}:
+                value = value.replace(b"word/", b"Xword/")
+            dst.writestr("X" + name if name.startswith("word/") else name, value)
+    result = _edit(path)
+    assert result["receipt"]["requested"] == ["paragraph 1"]
+    assert Document(path).paragraphs[0].text == "Status: approved"
+    assert (
+        docx.inspect_docx(DocxToolkit(tmp_path), path.name).paragraphs[0].text == "Status: approved"
+    )
+    assert not any(validate([path]))

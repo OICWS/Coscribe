@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from hashlib import sha256
 from io import BytesIO
 from itertools import groupby
+from threading import Lock
 from typing import TYPE_CHECKING, Any
 from zipfile import ZipFile
 
@@ -22,6 +24,7 @@ from .verification import check_paragraphs, checked_receipt
 if TYPE_CHECKING:
     from coscribe_docx_tracks.spans import Change, Plan
 
+_WORD_SCHEMA_LOCK = Lock()
 _SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 _FIELDS = {W + tag for tag in ("fldChar", "instrText", "fldSimple", "sdt")}
 _REVISIONS = {W + tag for tag in ("ins", "del", "moveFrom", "moveTo", "rPrChange", "pPrChange")}
@@ -178,12 +181,33 @@ def _check_parts(data: bytes, candidate: bytes, main: str) -> bytes:
         return saved.read(main)
 
 
+def _validate_xml(document: Any, *, original: bool) -> None:
+    from coscribe_docx_tracks._ooxml import WORD_SCHEMA, ooxml_errors
+
+    # The schema walker needs element names. Ignore XML comments and processing
+    # instructions only in its private view, never in the bytes written or compared.
+    view = document
+    if next(document.iter(etree.Comment, etree.ProcessingInstruction), None) is not None:
+        view = deepcopy(document)
+        etree.strip_elements(view, etree.Comment, etree.ProcessingInstruction, with_tail=False)
+    # lxml stores the last validation's error log on the cached schema. A valid
+    # file checked in another thread must not clear this file's errors.
+    with _WORD_SCHEMA_LOCK:
+        errors = ooxml_errors(view, WORD_SCHEMA)
+    if errors:
+        # Raw validation messages may quote the user's document.
+        where = "original Word file" if original else "edited Word copy"
+        raise EditRefused(
+            f"The {where} fails Word XML schema validation "
+            f"({len(errors)} format {'error' if len(errors) == 1 else 'errors'}). "
+            "No copy was saved."
+        )
+
+
 def edit_document(
     data: bytes, revision: str, operations: Sequence[ParagraphReplacement]
 ) -> EditResult:
     """Check all targets against one revision, then verify the entire saved package."""
-    from coscribe_docx_tracks._ooxml import assert_wml_valid
-
     if sha256(data).hexdigest() != revision:
         raise StaleRevision("The Word file changed. Inspect it again.")
     requests = _requests(operations)
@@ -193,7 +217,6 @@ def edit_document(
     targets = _bind(package, requests)
     document = package.document
     into = fields_into(document)
-    plans = {}
     for index, element in targets.items():
         if element in into or next(element.iter(*_FIELDS), None) is not None:
             raise EditRefused(f"Paragraph {index} contains a field or content control.")
@@ -202,7 +225,12 @@ def edit_document(
             or next(element.iter(*_REVISIONS), None) is not None
         ):
             raise EditRefused(f"Paragraph {index} contains pending revisions.")
-        plans[element] = _replace(document, element, requests[index])
+    # A verified copy must start from a valid document. An edit cannot waive
+    # an existing fault or silently repair an unrelated part of the source.
+    _validate_xml(document, original=True)
+    plans = {
+        element: _replace(document, element, requests[index]) for index, element in targets.items()
+    }
     # Preserve processing instructions and comments outside the document element too.
     body = serialized(document.getroottree())
     planned = body_fields(body)
@@ -229,10 +257,5 @@ def edit_document(
             break
     if remaining:
         raise ValueError(f"Word save refused, missing paragraph {min(remaining)}.")
-    # The validator walks element names. XML comments and processing instructions
-    # already matched byte for byte above and have no names in the Word schema.
-    etree.strip_elements(
-        saved.document, etree.Comment, etree.ProcessingInstruction, with_tail=False
-    )
-    assert_wml_valid(saved.document, "Word paragraph edit")
+    _validate_xml(saved.document, original=False)
     return EditResult(candidate, sha256(candidate).hexdigest(), (package.main,), receipt)

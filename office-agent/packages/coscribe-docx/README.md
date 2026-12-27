@@ -49,16 +49,21 @@ in the document points to. A bookmark that lost one of its ends is a `split book
 
 ## Edit a new copy
 
+Both the original and proposed main document XML must pass the Word schema.
+An existing format error stops a copy edit and the refusal identifies the
+source. Inspection remains available. Registered app edits keep their
+existing policy for faults that were already present.
+
 Use the paragraph number returned by inspection, even for repeated text or
 a cell inside a nested table. Send the complete original text of the
 paragraph and the complete replacement.
 
 ```python
 from pathlib import Path
-from coscribe_docx import ParagraphReplacement, edit_copy, inspect_document
+from coscribe_docx import ParagraphReplacement, edit_copy, inspect_file
 
 source = Path("quote.docx")
-page = inspect_document(source.read_bytes())
+page = inspect_file(source)
 item = page.paragraphs[0]
 if page.reason or item.reason or item.text != "Estimate £120":
     raise ValueError("Inspect the estimate before editing it.")

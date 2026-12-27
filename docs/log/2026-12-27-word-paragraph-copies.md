@@ -12,6 +12,10 @@ Its existing Edit, MultiEdit and tracked-change tools keep their current
 grants, tool schemas and commit behavior. The new copy interface is a
 library call. The standalone wheel contains the run editor and validator.
 
+The copy API checks the original and edited main document XML separately.
+It identifies an existing format error before changing any text. The
+registered app tools keep their existing policy for pre-existing faults.
+
 ## Verification
 
 On 38 synthetic documents from the app's Word writer tests, the installed

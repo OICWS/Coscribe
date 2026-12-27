@@ -5,6 +5,7 @@ from __future__ import annotations
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 from zipfile import ZipFile
 
 import pytest
@@ -358,3 +359,65 @@ def test_the_destination_is_verified_and_a_concurrent_replacement_is_left_alone(
         )
     assert source.read_bytes() == data
     assert target.read_bytes() == b"written by someone else"
+
+
+def test_a_copy_rejects_an_existing_schema_error_before_any_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    border = '<w:pBdr><w:top w:val="single" w:sz="4" w:color="FF000000"/></w:pBdr>'
+    data = _word(_p("Price").replace("<w:p>", f"<w:p><w:pPr>{border}</w:pPr>"))
+    source, output = tmp_path / "source.docx", tmp_path / "output.docx"
+    source.write_bytes(data)
+    page = inspect_file(source)
+    assert page.paragraphs[0].text == "Price"
+
+    def unexpected(*args: object) -> None:
+        pytest.fail("An invalid original reached the run writer.")
+
+    monkeypatch.setattr(editing, "_replace", unexpected)
+    with pytest.raises(EditRefused, match="original Word file.*schema.*1 format error") as error:
+        edit_copy(source, output, page.revision, [ParagraphReplacement(1, "Price", "Cost")])
+    assert "FF000000" not in str(error.value)
+    assert source.read_bytes() == data and not output.exists()
+
+
+def test_a_schema_error_in_the_saved_document_is_a_separate_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe_docx_tracks import _ooxml
+    from lxml import etree
+
+    data = _word(_p("Old"))
+    source, output = tmp_path / "source.docx", tmp_path / "output.docx"
+    source.write_bytes(data)
+    validate = _ooxml.ooxml_errors
+
+    def fault_in_saved_view(root: Any, schema: Path) -> list[str]:
+        if root.findtext(".//" + W + "t") == "New":
+            etree.SubElement(root, W + "b")
+        return validate(root, schema)
+
+    monkeypatch.setattr(_ooxml, "ooxml_errors", fault_in_saved_view)
+    with pytest.raises(EditRefused, match="edited Word copy.*schema"):
+        edit_copy(source, output, _revision(data), [ParagraphReplacement(1, "Old", "New")])
+    assert source.read_bytes() == data and not output.exists()
+
+
+def test_parallel_edits_keep_their_own_schema_results() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    border = '<w:pBdr><w:top w:val="single" w:sz="4" w:color="FF000000"/></w:pBdr>'
+    valid = _word(_p("Price"))
+    invalid = _word(_p("Price").replace("<w:p>", f"<w:p><w:pPr>{border}</w:pPr>"))
+
+    def edit(source: bytes) -> str:
+        try:
+            saved = _edit(source, ParagraphReplacement(1, "Price", "Cost"))
+        except EditRefused as exc:
+            assert "original Word file" in str(exc) and "1 format error" in str(exc)
+            return "refused"
+        assert inspect_document(saved).paragraphs[0].text == "Cost"
+        return "saved"
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        assert list(pool.map(edit, [valid, invalid] * 32)) == ["saved", "refused"] * 32
