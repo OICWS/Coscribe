@@ -141,3 +141,21 @@ def test_an_unrecorded_drawing_or_changed_source_is_never_assumed_current(tmp_pa
     _office_save(deck, "")
     result = read_deck(deck)
     assert [s["drawingMatchesPage"] for s in result["slides"]] == [False, False, True]
+
+
+def test_relative_property_namespace_on_an_office_extension_remains_readable(
+    tmp_path: Path,
+) -> None:
+    deck = _deck(tmp_path, ("01.svg", _CHART))
+    with ZipFile(deck) as z:
+        parts = {name: z.read(name) for name in z.namelist()}
+    page = "ppt/slides/slide1.xml"
+    parts[page] = parts[page].replace(
+        b"</p:sld>",
+        b'<p:extLst><p:ext uri="vendor"><x:item xmlns:x="properties"/></p:ext></p:extLst></p:sld>',
+    )
+    with ZipFile(deck, "w") as z:
+        for name, value in parts.items():
+            z.writestr(name, value)
+    opened = read_deck(deck)
+    assert opened["changed"] and not opened["slides"][0]["drawingMatchesPage"]

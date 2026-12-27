@@ -26,6 +26,7 @@ _P = f"{{{P_NS}}}"
 _ID = f"{{{R_NS}}}id"
 _C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 _A16 = "{http://schemas.microsoft.com/office/drawing/2014/main}"
+_LINKS = etree.XPath("descendant-or-self::*[@r:*]", namespaces={"r": R_NS})
 _BLANK = etree.fromstring(
     f'<a:xfrm xmlns:a="{A_NS}"><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>'
     '<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm>'
@@ -73,7 +74,7 @@ def _relationships(tree: Any, slide: Any) -> list[tuple[str, str, str, bool]]:
         if not r.is_external and r.reltype in (RT.CHART, RT.NOTES_SLIDE)
     }
     refs = []
-    for node in tree.iter():
+    for node in _LINKS(tree) if numbers else ():
         for name, value in node.attrib.items():
             if value not in numbers or not name.startswith(f"{{{R_NS}}}"):
                 continue
@@ -100,5 +101,10 @@ def drawing_digest(slide: Any) -> str:
     links = _relationships(tree, slide)
     key = ["drawing-v1", slide.slide_id, str(slide.part.partname), links]
     digest = hashlib.sha256(json.dumps(key, separators=(",", ":")).encode())
-    digest.update(etree.tostring(tree, method="c14n"))
+    try:
+        digest.update(etree.tostring(tree, method="c14n"))
+    except etree.C14NError:
+        # A relative property namespace has no canonical form. Keep the
+        # more restrictive byte comparison and still let the panel open.
+        digest.update(b"raw\0" + etree.tostring(tree))
     return digest.hexdigest()
