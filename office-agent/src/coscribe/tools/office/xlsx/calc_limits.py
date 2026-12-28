@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .affected import Area, Cell, Reached, References, Unsupported, _area, formulas, spread
+from .calc_ranges import bounded_conditionals
 from .number_text import exact, number_sections, pick_section
 
 _SUBTOTAL = re.compile(r"\bSUBTOTAL\s*\(", re.IGNORECASE)
@@ -569,14 +570,40 @@ def _conditional(
         return None
     if any(len(a) != 1 or a[0].subtype != "RANGE" for a in operands):
         raise Unsupported("a calculated conditional range")
-    refs = [a[0].value for a in ranges]
-    if all(
+    return _calculate_conditional(
+        book,
+        sheet,
+        name,
+        [a[0].value for a in ranges],
+        criteria,
+        amount[0].value if amount else None,
+        checks,
+    )
+
+
+def _calculate_conditional(
+    book: Any,
+    sheet: str,
+    name: str,
+    refs: list[str],
+    criteria: list[str | None],
+    amount: str | None,
+    checks: list[_AmountCheck],
+) -> str | None:
+    refs, amount, bounded = bounded_conditionals(book, sheet, refs, amount, criteria)
+    if bounded:
+        shapes = {_shape(ref) for ref in refs + ([amount] if amount else [])}
+        if len(shapes) != 1:
+            if name.endswith("S"):
+                return "#VALUE!"
+            raise Unsupported("a stretched whole-column or table amount range")
+    elif all(
         _text_only(book, sheet, r)
         for r, c in zip(refs, criteria, strict=True)
         if _text_comparison(c)
     ):
         return None
-    return _aggregate(name, refs, criteria, amount[0].value if amount else None, checks)
+    return _aggregate(name, refs, criteria, amount, checks)
 
 
 def _aggregate(

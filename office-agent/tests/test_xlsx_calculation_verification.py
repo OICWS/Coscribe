@@ -1507,3 +1507,207 @@ def test_recalculate_does_not_certify_wrong_array_cache(tmp_path: Path) -> None:
         registered["RecalculateSpreadsheet"](path=path.name)
     assert all(f"Sheet!{address}" in str(exc.value) for address in ("E1", "F1"))
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("operation", ["write", "recalculate", "candidate"])
+@pytest.mark.parametrize("scope", ["whole", "table", "table#Data"])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_whole_column_and_table_exclusions_verify_the_same_totals(
+    tmp_path: Path, operation: str, scope: str, mixed: bool
+) -> None:
+    from coscribe.tools.office.xlsx.calc import recalculate
+
+    path = tmp_path / "ledger.xlsx"
+    book = Workbook()
+    data = book.active
+    data.append(["Status", "Amount"])
+    for row in [
+        ("Open", 1),
+        ("Cancelled", 2),
+        (7 if mixed else "Paid", 4 if operation == "write" else 5),
+        (None if mixed else "Open", 10),
+    ]:
+        data.append(row)
+    if scope.startswith("table"):
+        # Deliberately different from every legitimate amount. The table
+        # data selector must not include the totals row.
+        data.append(["Totals", 1000])
+        data.add_table(
+            Table(displayName="Orders", ref="A1:B6", totalsRowCount=1, totalsRowShown=True)
+        )
+        status, amount = (
+            ("Orders[Status]", "Orders[Amount]")
+            if scope == "table"
+            else ("Orders[[#Data],[Status]]", "Orders[[#Data],[Amount]]")
+        )
+    else:
+        status, amount = "$A:$A", "$B:$B"
+    formulas = [
+        f'=SUMIFS({amount},{status},"<>Cancelled")',
+        f'=AVERAGEIFS({amount},{status},"<>Cancelled")',
+        f'=_xlfn.MAXIFS({amount},{status},"<>Cancelled")',
+        f'=_xlfn.MINIFS({amount},{status},"<>Cancelled")',
+        f'=SUMIF({status},"<>Cancelled",{amount})',
+        f'=AVERAGEIF({status},"<>Cancelled",{amount})',
+        "=IFERROR(E1,0)*2",
+    ]
+    expected = [16, 16 / 3, 10, 1, 16, 16 / 3, 32]
+    if scope.startswith("table"):
+        formulas.extend([f'=COUNTIFS({status},"<>Cancelled")', f'=COUNTIF({status},"<>Cancelled")'])
+        expected.extend([3, 3])
+    for index, formula in enumerate(formulas, 1):
+        data[f"E{index}"] = formula
+    book.save(path)
+    if operation == "candidate":
+        result = recalculate(path)
+    else:
+        tools = {t.__name__: t for t in build_spreadsheet_tools(tmp_path)}
+        tools["ReadSpreadsheet"](path=path.name, sheet="Sheet", cell_range="A1:E7")
+        if operation == "write":
+            result = _write(path, "Sheet", "B4", [5])["recalc"]
+        else:
+            result = tools["RecalculateSpreadsheet"](path=path.name)
+    assert not result.get("unchecked")
+    assert [
+        c.value for c in load_workbook(path, data_only=True).active["E"][: len(expected)]
+    ] == pytest.approx(expected)
+    assert [c.value for c in load_workbook(path).active["E"][: len(formulas)]] == formulas
+
+
+def test_whole_column_uses_all_amount_rows_across_sheets(tmp_path: Path) -> None:
+    from coscribe.tools.office.xlsx.calc import recalculate
+
+    path = tmp_path / "cross-sheet.xlsx"
+    book = Workbook()
+    book.active.title = "Data Sheet"
+    book.active["A2"], book.active["A3"] = "Open", "Cancelled"
+    amounts = book.create_sheet("Amounts")
+    amounts["B2"], amounts["B3"], amounts["B8"] = -2, -3, -5
+    # A formatted but empty distant row is not an amount.
+    amounts["B200000"].number_format = "0.00"
+    summary = book.create_sheet("Summary")
+    summary["E1"] = "=SUMIFS(Amounts!B:B,'Data Sheet'!A:A,\"<>Cancelled\")"
+    summary["E2"] = "=_xlfn.MAXIFS(Amounts!B:B,'Data Sheet'!A:A,\"<>Cancelled\")"
+    summary["E3"] = "=AVERAGEIFS(Amounts!B:B,'Data Sheet'!A:A,\"<>Cancelled\")"
+    book.save(path)
+    report = recalculate(path)
+    assert not report.get("unchecked")
+    saved = load_workbook(path, data_only=True)["Summary"]
+    assert [saved[f"E{i}"].value for i in (1, 2, 3)] == [-7, -2, -3.5]
+
+
+def test_whole_column_dependency_includes_new_rows_after_a_verified_save(tmp_path: Path) -> None:
+    path = tmp_path / "growing.xlsx"
+    book = Workbook()
+    book.active.append(["Status", "Amount"])
+    book.active.append(["Open", 5])
+    formula = '=SUMIFS(B:B,A:A,"<>Cancelled")'
+    book.active["E1"] = formula
+    book.active["F1"] = "=E1*2"
+    book.save(path)
+    tools = {t.__name__: t for t in build_spreadsheet_tools(tmp_path)}
+    tools["RecalculateSpreadsheet"](path=path.name)
+    assert load_workbook(path, data_only=True).active["E1"].value == 5
+    _write(path, "Sheet", "B10", [7])
+    saved = load_workbook(path, data_only=True).active
+    assert (saved["E1"].value, saved["F1"].value) == (12, 24)
+    assert load_workbook(path).active["E1"].value == formula
+
+
+def test_nonidentical_extended_ranges_keep_excel_shape_error(tmp_path: Path) -> None:
+    from coscribe.tools.office.xlsx.calc import recalculate
+
+    path = tmp_path / "shapes.xlsx"
+    book = Workbook()
+    sheet = book.active
+    for row in [
+        ("Status", "Amount", "Status", "Amount"),
+        ("Open", 1, "Open", 1),
+        ("Cancelled", 2, "Cancelled", 2),
+        ("Paid", 3, None, None),
+    ]:
+        sheet.append(row)
+    sheet.add_table(Table(displayName="LongTable", ref="A1:B4"))
+    sheet.add_table(Table(displayName="ShortTable", ref="C1:D3"))
+    sheet["E1"] = '=SUMIFS(LongTable[Amount],ShortTable[Status],"<>Cancelled")'
+    sheet["E2"] = '=SUMIFS(B:B,A2:A4,"<>Cancelled")'
+    book.save(path)
+    report = recalculate(path)
+    assert not report.get("unchecked")
+    saved = load_workbook(path, data_only=True).active
+    assert [saved["E1"].value, saved["E2"].value] == ["#VALUE!", "#VALUE!"]
+
+
+@pytest.mark.parametrize("case", ["count", "countifs", "large", "array", "unknown_table"])
+def test_unprovable_whole_column_or_table_still_refuses_safely(tmp_path: Path, case: str) -> None:
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    path = tmp_path / "unsafe.xlsx"
+    book = Workbook()
+    sheet = book.active
+    for row in [("Status", "Amount"), ("Open", 1), ("Cancelled", 2), (7, 3)]:
+        sheet.append(row)
+    if case in ("count", "countifs"):
+        function = "COUNTIF" if case == "count" else "COUNTIFS"
+        formula = f'={function}(A:A,"<>Cancelled")'
+    elif case == "unknown_table":
+        sheet.add_table(Table(displayName="Orders", ref="A1:B4"))
+        formula = '=SUMIFS(Orders[[#All],[Amount]],Orders[[#All],[Status]],"<>Cancelled")'
+    else:
+        formula = '=SUMIFS(B:B,A:A,"<>Cancelled")'
+        if case == "large":
+            sheet["B100001"] = 9
+        elif case == "array":
+            sheet["C1"] = ArrayFormula("C1:C4", "=B1:B4*2")
+    sheet["E1"] = formula
+    sheet["F1"] = "=IFERROR(E1,0)*2"
+    book.save(path)
+    before = path.read_bytes()
+    tools = {t.__name__: t for t in build_spreadsheet_tools(tmp_path)}
+    with pytest.raises(ValueError, match="unverified") as exc:
+        tools["RecalculateSpreadsheet"](path=path.name)
+    assert all(f"Sheet!{address}" in str(exc.value) for address in ("E1", "F1"))
+    assert path.read_bytes() == before
+
+
+def test_whole_column_aggregate_uses_a_second_numeric_predicate(tmp_path: Path) -> None:
+    from coscribe.tools.office.xlsx.calc import recalculate
+
+    path = tmp_path / "filtered.xlsx"
+    book = Workbook()
+    for row in [
+        ("Status", "Amount", "Level"),
+        ("Cancelled", 2, 8),
+        ("Open", 3, 1),
+        (7, 4, 2),
+        (None, 5, 3),
+    ]:
+        book.active.append(row)
+    book.active["E1"] = '=SUMIFS(B:B,A:A,"<>Cancelled",C:C,">=2")'
+    book.active["E2"] = '=_xlfn.MAXIFS(B:B,A:A,"<>Cancelled",C:C,">=2")'
+    book.save(path)
+    result = recalculate(path)
+    assert not result.get("unchecked")
+    saved = load_workbook(path, data_only=True).active
+    assert [saved["E1"].value, saved["E2"].value] == [9, 5]
+
+
+@pytest.mark.parametrize("scope", ["whole", "table"])
+@pytest.mark.parametrize(("criterion", "value"), [("1,234", 1234), ("-1,234.5", -1234.5)])
+def test_existing_ambiguous_grouped_number_refusal_is_preserved(
+    tmp_path: Path, scope: str, criterion: str, value: float
+) -> None:
+    path = tmp_path / "grouped.xlsx"
+    book = Workbook()
+    for row in [("Status", "Amount"), (value, 1), ("Open", 3), (7, 4)]:
+        book.active.append(row)
+    if scope == "table":
+        book.active.add_table(Table(displayName="Orders", ref="A1:B4"))
+        status, amount = "Orders[Status]", "Orders[Amount]"
+    else:
+        status, amount = "A:A", "B:B"
+    book.active["E1"] = f'=SUMIFS({amount},{status},"<>{criterion}")'
+    book.active["F1"] = "=E1*2"
+    book.save(path)
+    refused, _ = _verified_or_untouched(path, "recalculate")
+    assert refused
