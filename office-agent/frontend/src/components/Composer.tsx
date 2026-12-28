@@ -10,9 +10,10 @@ import { useWindowFileDrop } from "../lib/useWindowFileDrop";
 import { ArtifactChip } from "./ArtifactChip";
 import { useComposerUploads } from "../lib/useComposerUploads";
 import { ThreadIdContext } from "./threadContext";
+import { useRestoredDraft } from "./chatlog/index";
 import type { CommandInfo } from "../types/session";
 import type { BrowserCapture } from "./BrowserPanel";
-import { attachedFilesNote, attachmentKind, pairPictures, type AttachmentView } from "../lib/attachments";
+import { attachedFilesNote, attachmentKind, type AttachmentView } from "../lib/attachments";
 import { AttachmentCard, AttachmentDialog } from "./Attachments";
 import { PlusIcon, ReturnIcon } from "./icons";
 import { StopRingIcon } from "./StopRingIcon";
@@ -218,24 +219,10 @@ export function Composer({
     onExternalPptxCaptureConsumed();
   }, [externalPptxCapture, onExternalPptxCaptureConsumed]);
 
-  useEffect(() => {
-    if (externalDraft === null) return;
-    // Ahead of what is typed, never instead of it: the text here is nowhere else.
-    setValue((typed) => (typed.trim() ? `${externalDraft.text.trimEnd()}\n\n${typed}` : externalDraft.text));
-    const { images, files } = pairPictures(externalDraft.images ?? [], externalDraft.files ?? []);
-    if (images.length > 0) {
-      setPendingImages((prev) => [...prev, ...images.map((image, i) => ({ name: `Image ${prev.length + i + 1}`, ...image }))]);
-    }
-    if (files.length > 0) {
-      setPendingFiles((prev) => [...prev, ...files.map((path) => ({ name: path.split(/[\\/]/).pop() ?? path, path }))]);
-    }
-    onExternalTextConsumed();
-    requestAnimationFrame(() => {
-      resize();
-      textareaRef.current?.focus();
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [externalDraft, onExternalTextConsumed]);
+  useRestoredDraft(externalDraft, onExternalTextConsumed, setValue, setPendingImages, setPendingFiles, () => {
+    resize();
+    textareaRef.current?.focus();
+  });
 
   const resize = () => {
     const el = textareaRef.current;

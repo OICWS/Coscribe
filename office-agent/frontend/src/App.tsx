@@ -60,7 +60,7 @@ import { useOnboarding } from "./components/onboarding";
 import { ArtifactsPage } from "./components/artifacts";
 import { ContextRing, SessionsPage } from "./components/sessions";
 import { useSteerNotes, type ComposerDraft } from "./lib/steerNotes";
-import { BackgroundTasks, DetachScript, OpenConnector, OpenDesignSystem, QuestionActionsContext, questionActions, SteerActionsContext, ViewFile } from "./components/chatlog/index";
+import { BackgroundTasks, DetachScript, OpenConnector, OpenDesignSystem, QuestionActionsContext, questionActions, SteerActionsContext, useSendRecovery, ViewFile } from "./components/chatlog/index";
 import { canOpenPanelWindows, focusPanelWindow, usePanelWindows } from "./lib/panelWindows";
 import { WorkflowDraftPage } from "./components/workflow";
 import { useRunWorkflow, WorkflowRunView, type WorkflowAnswer } from "./components/workflow";
@@ -160,6 +160,7 @@ function App() {
   // Same pattern again, for SkillsTab's "Create a skill" prefilling the
   // composer's own text (not an image) -- see onCreateSkill below.
   const [pendingComposerDraft, setPendingComposerDraft] = useState<ComposerDraft | null>(null);
+  const pendingSends = useSendRecovery(setPendingComposerDraft, dispatch);
   const [composerHasDraft, setComposerHasDraft] = useState(false);
   const artifactStart = useArtifactStart(threadId);
   const [navMode, setNavMode] = useState<NavMode>(() => (readPage().view === "scheduled" ? "run" : "create"));
@@ -302,11 +303,15 @@ function App() {
       // A fresh (re)connect gets its own fresh "state"+"history" pair --
       // anything queued against the *previous* connection's already-seen
       // history is now stale and must wait for the new one instead.
-      if (status !== "open") dispatch({ type: "local_connection_reset" });
+      if (status !== "open") {
+        pendingSends.disconnected(threadId);
+        dispatch({ type: "local_connection_reset" });
+      }
     };
     const socket = connect(
       `${threadId}?identity=1&pages=1`,
       (event) => {
+        pendingSends.receive(threadId, event, threadIdRef.current === threadId);
         if (event.type === "thread_titled") {
           renameThreadLocally(threadId, event.title);
           return;
@@ -344,7 +349,7 @@ function App() {
     );
     socketRef.current = socket;
     return () => socket.close();
-  }, [threadId, renameThreadLocally, connectionAttempt]);
+  }, [threadId, renameThreadLocally, connectionAttempt, pendingSends]);
 
   // A new conversation's summary and title become available after its first turn.
   useEffect(() => {
@@ -612,6 +617,7 @@ function App() {
     if (pendingQuestion) onAnswerQuestion(pendingQuestion.id, null);
     // A send and its optimistic row belong to this already-received replay.
     const requestId = crypto.randomUUID();
+    if (!payload.isInstant) pendingSends.remember(threadId, requestId, { text: payload.displayText, images: payload.images, files: payload.files });
     socket.send({ type: "user_message", request_id: requestId, text: payload.outgoingText, images: payload.images, open_file, ...artifactStart.take(payload.displayText) });
     dispatch({
       type: "local_user_message", requestId, text: payload.displayText, instant: payload.isInstant,

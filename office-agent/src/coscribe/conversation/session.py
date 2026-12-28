@@ -61,7 +61,7 @@ from ..tools import (
     stop_commands,
 )
 from ..workflows import StepContext, WorkflowDraft
-from . import tool_hooks
+from . import events, tool_hooks
 from .activity import query_activity
 from .agent_assembly import (
     AgentAssembly,
@@ -73,8 +73,9 @@ from .agent_assembly import (
 from .approval_resume import ApprovalResumer
 from .approvals import ApprovalDecider, can_resolve_approvals
 from .edit_preview import build_document_edit_preview
-from .events import EventSink, QueuedSteer, TurnSocket, deliver_steers, keeps_running
-from .history import CheckpointUpkeep, ConversationHistory, Saved
+from .events import EventSink, QueuedSteer, Saved, TurnSocket, deliver_steers, keeps_running
+from .events import confirm as _confirm
+from .history import CheckpointUpkeep, ConversationHistory
 from .prompts import INIT_PROMPT
 from .reconfigure import SessionReconfigurer
 from .skill_save import SkillSave
@@ -88,22 +89,15 @@ from .turn_text import (
     TITLE_INSTRUCTIONS,
     PermissionModes,
     design_system_for_start,
-    failed_turn_event,
     open_question_note,
     reject_stale_file,
     title_for_goal,
     usage_after_compaction,
-    usage_event,
 )
 from .user_edits import user_edits_note
 from .workflow_drafting import WorkflowDrafting
 
 logger = logging.getLogger(__name__)
-
-
-async def _confirm(turn: chat_turn.ChatInput, saved: Saved | None, *, failed: bool = False) -> None:
-    if saved is not None:
-        await saved(turn.message.id, failed=failed)
 
 
 # Tests construct the channel by this name.
@@ -178,6 +172,7 @@ class ChatSessionLG(PermissionModes):
         # The socket of the turn now (or last) running: where a sub-agent's
         # approval goes when no browser tab is watching (the CLI).
         self._turn_websocket: Any = None
+        self.send_receipts = events.SendReceipts()
         # Approval request ids that belong to sub-agents, which a Stop of
         # the parent's turn must not deny.
         self._subagent_request_ids: set[str] = set()
@@ -996,6 +991,11 @@ class ChatSessionLG(PermissionModes):
     async def _handle_pending_skill_save_proposal(self, text: str, websocket: EventSink) -> None:
         await self._skill_save._handle_pending_skill_save_proposal(text, websocket)
 
+    async def finish_send_request(
+        self, request_id: str | None, origin: Any, *, completed: bool
+    ) -> None:
+        await self.send_receipts.finish(self, request_id, origin, completed=completed)
+
     async def handle_user_message(
         self,
         text: str,
@@ -1005,49 +1005,53 @@ class ChatSessionLG(PermissionModes):
         design_system: str | None = None,
         open_file: dict[str, str] | None = None,
         saved: Saved | None = None,
+        request_id: str | None = None,
     ) -> None:
-        if self.is_workflow_run():
-            await websocket.send_json(
-                {"type": "error", "message": "A workflow run doesn't take messages."}
-            )
-            return
-        if not self.model_string:
-            await websocket.send_json(
-                {"type": "error", "message": "Add a model in Settings > Providers first."}
-            )
-            return
-        if await self._checkpoint_upkeep.refuses_turn(websocket):
-            return
-        meta = None
-        try:
-            async with self._approval_resumer.input_turn(websocket) as admitted:
-                if not admitted:
-                    return
-                meta = ThreadMetaStore(self.settings.state_dir)
-                if meta.get(self.thread_id)["archived"]:
-                    meta.update(self.thread_id, archived=False)
-                self._current_turn_task = asyncio.current_task()
-                if open_file is not None and await reject_stale_file(self, open_file, websocket):
-                    return
-                if self._suggestion_task is not None:
-                    self._suggestion_task.cancel()
-                self._report_turns_in_row = 0
-                self.turn_running = True
-                await self._handle_user_message_locked(
-                    text,
-                    websocket,
-                    images=images,
-                    artifact=artifact,
-                    design_system=design_system_for_start(self, artifact, design_system),
-                    open_file=open_file,
-                    saved=saved,
+        async with self.send_receipts.turn(self, websocket, request_id):
+            if self.is_workflow_run():
+                await websocket.send_json(
+                    {"type": "error", "message": "A workflow run doesn't take messages."}
                 )
-        finally:
-            if meta is not None:
-                self.turn_running = False
-                # Unwatched turns, including stopped ones, stay visible in the sidebar.
-                meta.mark_finished(self.thread_id, watched=self._live_websocket is not None)
-                self.schedule_inbox_delivery()
+                return
+            if not self.model_string:
+                await websocket.send_json(
+                    {"type": "error", "message": "Add a model in Settings > Providers first."}
+                )
+                return
+            if await self._checkpoint_upkeep.refuses_turn(websocket):
+                return
+            meta = None
+            try:
+                async with self._approval_resumer.input_turn(websocket) as admitted:
+                    if not admitted:
+                        return
+                    meta = ThreadMetaStore(self.settings.state_dir)
+                    if meta.get(self.thread_id)["archived"]:
+                        meta.update(self.thread_id, archived=False)
+                    self.send_receipts.admitted(self, websocket)
+                    if open_file is not None and await reject_stale_file(
+                        self, open_file, websocket
+                    ):
+                        return
+                    if self._suggestion_task is not None:
+                        self._suggestion_task.cancel()
+                    self._report_turns_in_row = 0
+                    self.turn_running = True
+                    await self._handle_user_message_locked(
+                        text,
+                        websocket,
+                        images=images,
+                        artifact=artifact,
+                        design_system=design_system_for_start(self, artifact, design_system),
+                        open_file=open_file,
+                        saved=saved,
+                    )
+            finally:
+                if meta is not None:
+                    self.turn_running = False
+                    # Unwatched turns, including stopped ones, stay visible in the sidebar.
+                    meta.mark_finished(self.thread_id, watched=self._live_websocket is not None)
+                    self.schedule_inbox_delivery()
 
     @recorded_turn
     async def _handle_user_message_locked(
@@ -1239,9 +1243,12 @@ class ChatSessionLG(PermissionModes):
                         pass
                     else:
                         continue
-                await _confirm(turn_input, saved, failed=True)
-                with contextlib.suppress(Exception):  # The tab may have closed mid-turn.
-                    await websocket.send_json(failed_turn_event(exc))
+                await self._turn_streamer.publish_failure(
+                    websocket,
+                    turn_input.message.id,
+                    exc,
+                    lambda: _confirm(turn_input, saved, failed=True),
+                )
                 return
 
         if self._stop_requested:
@@ -1251,15 +1258,9 @@ class ChatSessionLG(PermissionModes):
             if reply_text.strip() and not self._pending_approvals and not self._pending_questions:
                 if memory := self._assembly.memory_turn:
                     await asyncio.to_thread(memory.capture)
-        await websocket.send_json({"type": "agent_message", "text": shown})
-        await _confirm(turn_input, saved)
-        # self._last_usage_metadata is set by _stream_turn (see its
-        # docstring) -- None if the model never populated usage_metadata at
-        # all, in which case the event is omitted entirely rather than
-        # showing a fabricated number.
-        if self._last_usage_metadata is not None:
-            await websocket.send_json(usage_event(self._last_usage_metadata))
-        await websocket.send_json({"type": "tasks_changed"})
+        await self._turn_streamer.publish_final(
+            websocket, shown, lambda: _confirm(turn_input, saved)
+        )
         self._offer_suggestion(websocket, text, reply_text)
         self._assembly.save_offer.consider(websocket, text)
         if self._wants_title():
