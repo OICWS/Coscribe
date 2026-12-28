@@ -423,3 +423,75 @@ def test_mismatched_stored_list_value_and_date_are_refused(monkeypatch: pytest.M
     for op in (FormAnswer("Ink", "Blue", "Red"), FormAnswer("Due", "2026-01-01", "2026-01-02")):
         with pytest.raises(EditRefused, match="Unexpected saved"):
             _fill(data, op)
+
+
+def _amount(picture: str) -> bytes:
+    fmt = f'<w:format w:val="{picture}"/>' if picture else ""
+    spec = f'<w:textInput><w:type w:val="number"/>{fmt}</w:textInput>'
+    return _form(_control("Consent", _BOX, "☐") + _legacy("Amount", "FORMTEXT", spec))
+
+
+@pytest.mark.parametrize(
+    ("picture", "value"),
+    [
+        ("", "A12"),
+        ("", "1/2"),
+        ("#,##0.00", "50%"),
+        ("#,##0.00", "1 2"),
+        ("#,##0.00", "12.345"),
+        ("$#,##0.00", "10$20"),
+        ("0.00%", "0.2333%"),
+    ],
+)
+def test_a_legacy_number_must_retain_its_value_and_unit(
+    tmp_path: Path, picture: str, value: str
+) -> None:
+    source = tmp_path / "amount.docx"
+    data = _amount(picture)
+    source.write_bytes(data)
+    with pytest.raises(EditRefused, match="Amount.*number"):
+        fill_copy(
+            source,
+            tmp_path / "bad.docx",
+            sha256(data).hexdigest(),
+            [_ON, FormAnswer("Amount", "", value)],
+        )
+    assert source.read_bytes() == data and list(tmp_path.iterdir()) == [source]
+
+
+@pytest.mark.parametrize(
+    ("picture", "value", "display"),
+    [
+        ("", "-12.3", "-12.3"),
+        ("0.00%", "50%", "50.00%"),
+        ("$#,##0.00", "-$1,234.500", "-$1,234.50"),
+        ("#,##0.00;(#,##0.00)", "-12", "(12.00)"),
+    ],
+)
+def test_legacy_numbers_with_exact_formats(picture: str, value: str, display: str) -> None:
+    result = _fill(_amount(picture), FormAnswer("Amount", "", value))
+    assert inspect_form(result).fields[1].value == display
+
+
+@pytest.mark.parametrize(
+    ("picture", "value", "wrong"),
+    [("0.00%", "50%", "51.00%"), ("$0.00", "1", "1.00")],
+)
+def test_legacy_number_check_catches_an_incorrect_formatter(
+    monkeypatch: pytest.MonkeyPatch, picture: str, value: str, wrong: str
+) -> None:
+    monkeypatch.setattr(filling, "_number", lambda *_: wrong)
+    with pytest.raises(EditRefused, match="Amount.*number"):
+        _fill(_amount(picture), FormAnswer("Amount", "", value))
+
+
+def test_legacy_number_must_fit_after_formatting() -> None:
+    spec = (
+        '<w:textInput><w:type w:val="number"/><w:maxLength w:val="4"/>'
+        '<w:format w:val="0.00"/></w:textInput>'
+    )
+    data = _form(_legacy("Amount", "FORMTEXT", spec))
+    with pytest.raises(EditRefused, match="Amount.*length"):
+        _fill(data, FormAnswer("Amount", "", "12"))
+    saved = _fill(data, FormAnswer("Amount", "", "1"))
+    assert inspect_form(saved).fields[0].value == "1.00"

@@ -5,13 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
-from decimal import InvalidOperation
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 
 from . import editing
 from .editing import EditRefused, EditResult, StaleRevision
 from .fields import body_fields, compare_fields
-from .filling import Form, _day, _pictured
+from .filling import _NUMBER, _PICTURE, Form, _day, _pictured
 from .form_inspection import MAX_FIELDS, FormField, FormValue, form_fields, holder
 from .form_proof import Answer, check_answers
 from .forms import CHECK, DATE, LIST, Field
@@ -57,6 +57,35 @@ def _target(items: dict[str, tuple[Field, FormField]], op: FormAnswer) -> tuple[
     return matches[0]
 
 
+def _check_number(field: Field, value: str, shown: str) -> None:
+    # A legacy FORMTEXT stores only the display. The registered app formatter
+    # can round or strip signs. A checked copy must preserve the exact amount.
+    node = field.element.find(f"{W}ffData/{W}textInput/{W}format")
+    picture = node.get(W + "val", "") if node is not None else ""
+    match = _PICTURE.fullmatch(picture)
+    currency, percent = (match[1], match[4]) if match else ("", "")
+    error = f"{field.said} needs an exact number in its format, without rounding or a unit change."
+
+    def amount(text: str, *, formatted: bool) -> Decimal:
+        text = text.strip()
+        if text.startswith("(") and text.endswith(")") and match and match[5]:
+            text = "-" + text[1:-1]
+        if percent and not text.endswith(percent):
+            raise EditRefused(error)
+        text = text.removesuffix(percent).rstrip()
+        if currency:
+            sign = "-" if text.startswith("-") else ""
+            if formatted and not text.startswith(currency, len(sign)):
+                raise EditRefused(error)
+            text = sign + text[len(sign) :].removeprefix(currency)
+        if not text.isascii() or not _NUMBER.fullmatch(text):
+            raise EditRefused(error)
+        return Decimal(text.replace(",", ""))
+
+    if amount(value, formatted=False) != amount(shown, formatted=True):
+        raise EditRefused(error)
+
+
 def _expected(field: Field, item: FormField, value: FormValue) -> Answer:
     if field.kind == CHECK:
         if type(value) is not bool:
@@ -82,7 +111,13 @@ def _expected(field: Field, item: FormField, value: FormValue) -> Answer:
             and date.fromisoformat(value).isoformat() != value
         ):
             raise EditRefused(f"{field.said} requires a YYYY-MM-DD date.")
-        return Answer(_pictured(field.element, value, field.said))
+        shown = _pictured(field.element, value, field.said)
+        if kind is not None and kind.get(W + "val") == "number":
+            _check_number(field, value, shown)
+        # Word only has room for maxLength characters, including any grouping
+        # separators or currency signs that the display format adds.
+        Form._check_text(field, shown, field.said)
+        return Answer(shown)
     if (
         "\n" in value
         and holder(field).tag == W + "p"
