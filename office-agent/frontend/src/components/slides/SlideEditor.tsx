@@ -475,7 +475,7 @@ function EditorBar({
   onComment: (at: CommentStart) => void;
   onMore: () => void;
 }) {
-  const { format, actions } = useFormatting(slide.doc, at, text.typing === at, text.stop, slide.change);
+  const { format, actions } = useFormatting(slide.doc, at, text, slide.change);
   const canvas = slideCanvas(slide.doc?.documentElement.getAttribute("data-page-size"));
   const colours = slide.doc ? sourceColours(writeSection(slide.doc)) : [];
   const [x, y, , h] = frame?.box ?? box;

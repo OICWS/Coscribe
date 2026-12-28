@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from functools import cached_property
 from pathlib import Path
@@ -321,6 +322,18 @@ def _text_comparison(criterion: str | None) -> bool:
         return False
     value = criterion[2:]
     operand = value.strip()
+    if value != operand and _NUMBER.fullmatch(operand):
+        # The native predicate treats the padded number differently from
+        # the bare number, while text equality includes matching numeric
+        # cells. Do not publish either guess as a verified result.
+        raise Unsupported("a number or a text label with surrounding whitespace")
+    if operand.endswith("%") and _NUMBER.fullmatch(operand[:-1]):
+        # A percent spelling may denote either a text code or a numeric
+        # fractional value. The engine's native predicate skips numbers;
+        # the text rewrite instead includes even the matching fraction.
+        raise Unsupported("a percentage or a numeric-looking label")
+    if re.search(r"[*?~]", value):
+        return False  # Wildcards and escapes remain with the native predicate.
     if re.fullmatch(r"[0-9]+(?:[./-][0-9]+)+", operand) and not _NUMBER.fullmatch(operand):
         # Only the year can occupy more than two digits in a calendar
         # date. Codes with two long fields cannot be month/day/year in
@@ -330,19 +343,35 @@ def _text_comparison(criterion: str | None) -> bool:
             return True
         if len(fields) == 2:
             raise Unsupported("a partial date or a numeric label")
-    # A date-like fragment inside a product code is still text. Keep the
-    # calculator's predicate for numeric punctuation, exponents and clocks
-    # only when the whole operand fits, including an ISO time or AM/PM.
-    if re.search(r"[0-9][./-][0-9]", value) and re.fullmatch(
-        r"[\d\W]+(?:E[+-]?\d+%?|T\d\d?:\d\d[\d:.,+-]*Z?|[AP]M)?", operand, re.I
+    # Never let the calculator guess whether punctuation denotes text or a
+    # date. In a mixed range it may silently skip all numbers even when the
+    # operand does not match any cell. Only delegate known date spellings.
+    if (
+        re.search(r"[0-9][./-][0-9]", value)
+        and re.fullmatch(r"[\d\W]+(?:E[+-]?\d+%?|T\d\d?:\d\d[\d:.,+-]*Z?|[AP]M)?", operand, re.I)
+        and not _NUMBER.fullmatch(operand)
     ):
+        if match := re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", operand):
+            year, month, day = map(int, match.groups())
+        elif match := re.fullmatch(
+            r"(\d{1,2})/(\d{1,2})/(\d{4})",
+            operand,
+            re.I,
+        ):
+            month, day, year = map(int, match.groups())
+        else:
+            raise Unsupported("a numeric-looking label or localized date")
+        try:
+            date(year, month, day)
+        except ValueError as exc:
+            raise Unsupported("a localized or invalid date") from exc
         return False
     # Numbers, dates, booleans, Excel errors, wildcards and bare <> have
     # separate predicates. Only ordinary literal text needs an equality test.
     return bool(
         value
         and not _NUMBER.fullmatch(value)
-        and not re.search(r"[*?~]|^[#]", value)
+        and not value.startswith("#")
         and value.casefold() not in ("true", "false")
     )
 
@@ -612,6 +641,54 @@ def _arguments(tokens: list[Any], start: int) -> tuple[list[list[Any]], int]:
         if token.type != "WHITE-SPACE":
             args[-1].append(token)
     raise Unsupported("an incomplete conditional formula")
+
+
+_ARRAY_IF_AGGREGATES = frozenset({"AVERAGE", "MEDIAN", "COUNT"})
+_SINGLE_CELL = re.compile(r"\$?[A-Za-z]{1,3}\$?[0-9]+")
+
+
+def unverified_array_aggregate(text: str) -> bool:
+    """An array IF result can be mistaken for zeros or for a nonnumeric value.
+
+    Only called for XML array formulas. Token nesting matters: an outer IF
+    selecting between ordinary totals or a quoted function name is harmless.
+    A known scalar IF is not the array-result defect either.
+    """
+    from openpyxl.formula import Tokenizer
+    from openpyxl.formula.tokenizer import TokenizerError
+
+    if not re.search(r"\b(?:AVERAGE|MEDIAN|COUNT)\s*\(", text, re.I) or not re.search(
+        r"\bIF\s*\(", text, re.I
+    ):
+        return False
+    try:
+        tokens = Tokenizer("=" + text).items
+        parents: list[str] = []
+        for i, token in enumerate(tokens):
+            if token.type != "FUNC":
+                continue
+            if token.subtype == "CLOSE":
+                parents.pop()
+                continue
+            name = token.value[:-1].upper().removeprefix("_XLFN.")
+            if name == "IF" and any(parent in _ARRAY_IF_AGGREGATES for parent in parents):
+                args, _ = _arguments(tokens, i)
+                # Named ranges, arrays, mixed references and nested calls may
+                # all produce arrays. Only plain single-cell IFs are known scalar.
+                if any(
+                    t.type in ("ARRAY", "FUNC")
+                    or (
+                        t.subtype == "RANGE"
+                        and not _SINGLE_CELL.fullmatch(t.value.rpartition("!")[2])
+                    )
+                    for part in args
+                    for t in part
+                ):
+                    return True
+            parents.append(name)
+    except (TokenizerError, Unsupported, IndexError):
+        return True
+    return False
 
 
 def _conditions(

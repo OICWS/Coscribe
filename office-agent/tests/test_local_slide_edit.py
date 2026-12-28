@@ -233,13 +233,25 @@ def test_reopen_after_interruption_keeps_package_source_and_history_together(
 
 
 @pytest.mark.parametrize("anchor", ["middle", "end"])
-def test_title_whose_width_moves_its_left_edge_uses_full_save(tmp_path: Path, anchor: str) -> None:
+def test_title_whose_width_moves_its_left_edge_keeps_its_anchor(
+    tmp_path: Path, anchor: str
+) -> None:
     title = _TITLE.replace('x="80"', f'x="640" text-anchor="{anchor}"')
     deck = _deck(tmp_path, ("01.svg", title), ("02.svg", _OTHER))
+    before = _parts(deck)
+    first = Presentation(deck).slides[0].shapes.title
     result = save_slide(deck, 0, **_change(deck))
-    assert result["name"] == "01.html"
+    assert result["name"] == "01.svg"
     assert "Bravo" in slide_parts(deck, 0, tmp_path)["source"]
-    assert result["receipt"]["unverified"] == ["Visual fidelity of slide 1 after SVG conversion"]
+    assert result["receipt"]["unverified"] == []
+    saved = Presentation(deck).slides[0].shapes.title
+    fraction = 0.5 if anchor == "middle" else 1
+    assert saved.left + saved.width * fraction == pytest.approx(
+        first.left + first.width * fraction, rel=0, abs=2
+    )
+    after = _parts(deck)
+    assert before.keys() == after.keys()
+    assert [k for k in before if before[k] != after[k]] == ["ppt/slides/slide1.xml"]
 
 
 def test_title_language_change_uses_full_save(tmp_path: Path) -> None:
