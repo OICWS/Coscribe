@@ -7,6 +7,9 @@ page read-only (#2083).
 
 - Write the effect and its duration on an SVG page. Removing a transition
   clears both fields. Repeating a request leaves the existing files alone.
+- The panel shows the saved Fade, Push or Magic transition. Changing the
+  effect keeps its duration. Removing it leaves the drawing and named
+  groups in place, and undo restores the original package.
 - Compare the page build with the checked native edit. Bind the exact saved
   package and undo state, including original workbooks and picture inputs.
 - Refuse a fallback that would discard a transition, animation or link. Edits
