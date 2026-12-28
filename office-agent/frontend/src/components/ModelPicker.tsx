@@ -1,3 +1,4 @@
+import { readStored, writeStored } from "../lib/storage";
 import { chat } from "../lib/chatCopy";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { rememberModel, splitChoices, type ModelChoice } from "../lib/pickerModels";
@@ -15,7 +16,7 @@ const RECENT_KEY = "coscribe.recentModels";
 
 function loadRecent(): string[] {
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    const stored: unknown = JSON.parse(readStored(RECENT_KEY) ?? "[]");
     return Array.isArray(stored) ? stored.filter((v): v is string => typeof v === "string") : [];
   } catch {
     return [];
@@ -24,7 +25,7 @@ function loadRecent(): string[] {
 
 function saveRecent(recent: string[]) {
   try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
+    writeStored(RECENT_KEY, JSON.stringify(recent));
   } catch {
     // Without storage the menu falls back to the configured order.
   }

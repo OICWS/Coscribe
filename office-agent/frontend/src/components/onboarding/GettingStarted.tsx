@@ -1,3 +1,4 @@
+import { readStored, writeStored } from "../../lib/storage";
 import { copy, type CopyKey } from "../../lib/onboardingCopy";
 import { formatNumber } from "../../lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -29,11 +30,7 @@ const HIDDEN_KEY = "coscribe-getting-started-hidden";
 const RECHECK_MS = 10_000;
 
 function readHidden(): boolean {
-  try {
-    return localStorage.getItem(HIDDEN_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readStored(HIDDEN_KEY) === "1";
 }
 
 /** A ring that fills with the share of steps done. */
@@ -196,11 +193,7 @@ export function GettingStarted() {
 
   if (hidden) return null;
   const hide = () => {
-    try {
-      localStorage.setItem(HIDDEN_KEY, "1");
-    } catch {
-      // Private mode: it hides for this visit only.
-    }
+    writeStored(HIDDEN_KEY, "1");
     setHidden(true);
   };
 
