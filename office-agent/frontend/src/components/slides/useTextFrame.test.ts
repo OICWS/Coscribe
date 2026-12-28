@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Box } from "../../lib/slideSource";
-import { textBarPosition } from "./useTextFrame";
+import { textBarBox, textBarPosition } from "./useTextFrame";
 
 it("centres the bar on the column and keeps it in the scrolled viewport at either edge", () => {
   const visible: Box = [100, 0, 800, 600];
@@ -24,4 +24,21 @@ it("uses the stage margin when a bar below the first line would cover the body",
   const heading: Box = [30, 45, 220, 18];
   expect(textBarPosition(heading, [], visible, 400, 40).above).toBe(false);
   expect(textBarPosition(heading, [[30, 108, 135, 20]], visible, 400, 40).above).toBe(true);
+});
+
+it("keeps the full SVG title hit area available for a second click", () => {
+  const target: Box = [93.84, 12.5, 233.28, 103.95];
+  const lines: Box = [93.84, 5, 233.28, 72];
+  const zoom = 1518 / 1920;
+  const frame = textBarBox(target, lines, true);
+  const bar = textBarPosition(frame.map(n => n * zoom) as Box, [], [0, 0, 1518, 854], 400, 40);
+  expect(frame[1]).toBe(lines[1]);
+  expect(bar.top).toBeGreaterThan((target[1] + target[3]) * zoom);
+});
+
+it("still follows wrapped lines inside a taller layout box", () => {
+  const target: Box = [120, 88, 800, 580];
+  const lines: Box = [120, 96, 800, 62];
+  expect(textBarBox(target, lines, false)).toEqual(lines);
+  expect(textBarBox(target, undefined, true)).toEqual(target);
 });
