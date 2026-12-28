@@ -1,5 +1,13 @@
 # Coscribe MCP changelog
 
+## Unreleased
+
+The new DOCX Editing guide for Claude Code and Codex uses two local stdio
+tools in a checkout build. The HTTP tool set is unchanged.
+
+- `inspect_docx` — Read a .docx revision and exact paragraph text with body and table locations.
+- `edit_docx` — Replace inspected text in a new .docx copy and verify the saved paragraphs.
+
 ## 0.2.1 (2026-12-27)
 
 **If you relied on a clean `check_edit` receipt from 0.2.0, run the check again.** 0.2.0

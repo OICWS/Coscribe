@@ -12,7 +12,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import comparison, dashboards, decks, pdf, sheets
+from . import comparison, dashboards, decks, pdf, sheets, word
 from .workspace import local_entry, scoped_path
 
 # One entry per engine adapter; the next engine adds its module here.
@@ -41,6 +41,7 @@ def create_server(root: Path, *, writable: bool = False) -> FastMCP:
     if writable:
         comparison.register_local(server, root)
         decks.register_local(server, root)
+        word.register_local(server, root)
         dashboards.register_build(server, root)
     return server
 
