@@ -2,8 +2,8 @@
 """Web tests: compaction, paging back, editing and rewinding a message."""
 
 import asyncio
-import sys
 import threading
+from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
 
@@ -18,7 +18,7 @@ from langchain_core.messages import (
 from langchain_core.messages.ai import UsageMetadata
 from langchain_core.outputs import ChatGenerationChunk
 
-from coscribe.conversation.history import chat_turn
+from coscribe.conversation.history import ConversationHistory, chat_turn
 from coscribe.conversation.session import ChatSessionLG
 from coscribe.tools import TaskToolkit
 from coscribe.web.routes import ws as ws_routes
@@ -1126,6 +1126,22 @@ def test_rejoin_completed_or_inflight_reply_has_one_authoritative_history(
             assert len(model.received) == 1
 
 
+def _during_call(monkeypatch: pytest.MonkeyPatch, owner, method: str) -> ContextVar[bool]:
+    """Mark the real async call's context, even when mutmut wraps its implementation."""
+    active: ContextVar[bool] = ContextVar(method, default=False)
+    original = getattr(owner, method)
+
+    async def observed(*args, **kwargs):
+        token = active.set(True)
+        try:
+            return await original(*args, **kwargs)
+        finally:
+            active.reset(token)
+
+    monkeypatch.setattr(owner, method, observed)
+    return active
+
+
 def test_stale_initial_snapshot_cannot_replace_the_completed_reply(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1134,12 +1150,13 @@ def test_stale_initial_snapshot_cannot_replace_the_completed_reply(
     release_model, release_snapshot = asyncio.Event(), asyncio.Event()
     base_page = chat_turn.history_page
     base_turn = ChatSessionLG._run_model_turn
+    replaying = _during_call(monkeypatch, ConversationHistory, "send_history")
     snapshots = 0
 
     async def delayed_page(*args, **kwargs):
         nonlocal snapshots
         page = await base_page(*args, **kwargs)
-        if sys._getframe(1).f_code.co_name in ("send_history", "_send_history"):
+        if replaying.get():
             snapshots += 1
             if snapshots == 2:
                 snapshot_captured.set()
@@ -1169,14 +1186,23 @@ def test_stale_initial_snapshot_cannot_replace_the_completed_reply(
             assert entered.wait(10)
             _receive_until(ws, "agent_delta")
         with client.websocket_connect(path) as ws:
-            assert snapshot_captured.wait(10)
-            client.portal.call(release_model.set)
-            assert model_done.wait(10)
-            client.portal.call(release_snapshot.set)
+            try:
+                assert snapshot_captured.wait(10)
+                client.portal.call(release_model.set)
+                assert model_done.wait(10)
+            finally:
+                # A failing assertion must not leave the test's held read/turn alive
+                # while the TestClient closes its checkpointer.
+                client.portal.call(release_model.set)
+                client.portal.call(release_snapshot.set)
             events = []
             while not {"history", "tasks_changed"} <= {e["type"] for e in events}:
                 events.append(ws.receive_json())
             histories = [e for e in events if e["type"] == "history"]
+            assert len(histories) == 2
+            assert not any(
+                e["kind"] == "agent" and e["text"] == "half reply" for e in histories[0]["entries"]
+            )
             assert [e["text"] for e in histories[-1]["entries"] if e["kind"] == "agent"] == [
                 "half reply"
             ]
@@ -1194,10 +1220,11 @@ def test_rejoin_while_send_prepares_reconciles_only_when_outcome_known(
     entered = threading.Event()
     release = asyncio.Event()
     wait = SessionStartHooks.wait
+    preparing = _during_call(monkeypatch, ws_routes, "_message")
     ready = ws_routes._model_ready
 
     async def delayed_wait(self, thread_id):
-        if sys._getframe(1).f_code.co_name == "_message" and not entered.is_set():
+        if preparing.get() and not entered.is_set():
             entered.set()
             await asyncio.wait_for(release.wait(), 20)
         await wait(self, thread_id)
@@ -1264,10 +1291,12 @@ def test_preparing_send_that_finishes_during_history_read_stays_reconcilable(
     wait = SessionStartHooks.wait
     page = chat_turn.history_page
     finish = ChatSessionLG.finish_send_request
+    preparing = _during_call(monkeypatch, ws_routes, "_message")
+    replaying = _during_call(monkeypatch, ConversationHistory, "send_history")
     snapshots = 0
 
     async def delayed_wait(self, thread_id):
-        if sys._getframe(1).f_code.co_name == "_message" and not entered.is_set():
+        if preparing.get() and not entered.is_set():
             entered.set()
             await asyncio.wait_for(release_prepare.wait(), 20)
         await wait(self, thread_id)
@@ -1275,7 +1304,7 @@ def test_preparing_send_that_finishes_during_history_read_stays_reconcilable(
     async def delayed_page(*args, **kwargs):
         nonlocal snapshots
         snapshot = await page(*args, **kwargs)
-        if sys._getframe(1).f_code.co_name in ("send_history", "_send_history"):
+        if replaying.get():
             snapshots += 1
             if snapshots == 2:
                 captured.set()
@@ -1321,9 +1350,10 @@ def test_exception_in_preparation_settles_request_without_executing_it(
     entered = threading.Event()
     release = asyncio.Event()
     wait = SessionStartHooks.wait
+    preparing = _during_call(monkeypatch, ws_routes, "_message")
 
     async def failed_wait(self, thread_id):
-        if sys._getframe(1).f_code.co_name == "_message" and not entered.is_set():
+        if preparing.get() and not entered.is_set():
             entered.set()
             await asyncio.wait_for(release.wait(), 20)
             raise RuntimeError("scripted preparation failure")
