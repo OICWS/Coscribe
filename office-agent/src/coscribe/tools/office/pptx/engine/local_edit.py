@@ -65,7 +65,7 @@ class Edit:
     allow: Callable[[], None]
 
 
-def _inputs(
+def live_inputs(
     files: list[Path],
     folder: Path,
     root: Path,
@@ -139,7 +139,7 @@ def plan(
     files = page_files(page.parent, (".svg", ".html"))
     if not _sources_match(files, manifest):
         return None
-    inputs = _inputs(files, page.parent, root, check.original, manifest, index)
+    inputs = live_inputs(files, page.parent, root, check.original, manifest, index)
     if inputs is None:
         return None
     check_pictures(manifest, inputs, restoring=True)
@@ -481,16 +481,16 @@ def stage(
     write_manifest(work, record)
     record_state(work, files, "you")
     receipt = check.verify(candidate)
-    _verify_revision(work, candidate, record, files)
-    pictures = _inputs(files, folder, root, check.original, manifest, index)
+    verify_revision(work, candidate, record, files)
+    pictures = live_inputs(files, folder, root, check.original, manifest, index)
     if pictures is None:
         raise UnsafeRebuild("unavailable picture")
     check_pictures(manifest, pictures, restoring=True)
     return report, receipt
 
 
-def _verify_revision(
-    work: Path, candidate: Path, record: dict[str, Any], files: list[Path]
+def verify_revision(
+    work: Path, candidate: Path, record: dict[str, Any], files: list[Path], *, author: str = "you"
 ) -> None:
     """Bind the final staging directory to the exact package and authorized SVG sources."""
     if (
@@ -510,7 +510,7 @@ def _verify_revision(
     snapshot = work / HISTORY / state["dir"]
     members = [*files, work / COMMENTS] if (work / COMMENTS).is_file() else files
     if (
-        state.get("by") != "you"
+        state.get("by") != author
         or any(state.get(key) != record.get(key) for key in ("slide_ids", "pictures", "template"))
         or state.get("digest") != state_digest(work, files)
         or not snapshot.is_dir()

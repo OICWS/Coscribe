@@ -1,0 +1,157 @@
+"""A transition requested by a tool belongs to the generated slide, including after a rebuild."""
+
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from lxml import etree
+from PIL import Image
+from pptx import Presentation
+
+from coscribe.tools.office.pptx import (
+    SectionError,
+    read_deck,
+    save_slide,
+    slide_parts,
+    step_history,
+)
+from coscribe.tools.office.pptx.edit_commit import DeckEdit
+from coscribe.tools.office.pptx.engine import build_deck
+
+from .test_deck_edit import _deck
+from .test_deck_edit_safety import _snapshot
+from .test_local_slide_edit import _OTHER, _parts
+from .tools.office.pptx.helpers import _tools_by_name
+
+# A KPI group from the model's review, with speaker notes and a chart.
+_PAGE = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+<text id="title" x="64" y="118" font-size="40">Sales</text>
+<g id="insight"><rect x="64" y="186" width="320" height="238" fill="#EFF6FF"/>
+<text x="80" y="300" font-size="46">55.4%</text></g>
+<g id="month-chart" data-pptx-replace-with="chart"><metadata type="application/json">
+{"x":520,"y":190,"width":620,"height":400,"type":"column",
+"categories":["7 月","8 月","9 月"],
+"series":[{"name":"销售额（万元）","values":[547.7,476.1,533.3]}]}
+</metadata></g><desc id="notes">Q3 review</desc></svg>"""
+
+
+def _call(deck: Path, name: str = "fade") -> object:
+    tool = _tools_by_name(deck.parent)["SetTransition"]
+    return tool(path=deck.name, slide=1, transition=name, duration=0.8)
+
+
+@pytest.mark.parametrize("effect", ["fade", "push", "morph"])
+def test_transition_reopens_for_a_word_edit_and_survives_rebuild(
+    tmp_path: Path, effect: str
+) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
+    original, before = deck.read_bytes(), _parts(deck)
+    _call(deck, effect)
+    assert read_deck(deck)["changed"] is False
+    source = tmp_path / "pages/01.svg"
+    svg = etree.parse(source)
+    assert svg.getroot().get("data-transition") == effect
+    assert svg.getroot().get("data-transition-ms") == "800"
+    after = _parts(deck)
+    assert before.keys() == after.keys()
+    assert [key for key in before if before[key] != after[key]] == ["ppt/slides/slide1.xml"]
+    step_history(deck, -1, resource_root=tmp_path)
+    assert deck.read_bytes() == original
+    step_history(deck, 1, resource_root=tmp_path)
+    d = slide_parts(deck, 0, tmp_path, bind_objects=True)
+    result = save_slide(
+        deck,
+        0,
+        source=d["source"].replace(">Sales<", ">Costs<"),
+        version=d["version"],
+        removed_ids=[],
+        resource_root=tmp_path,
+    )
+    assert result["name"] == "01.svg"
+    staged = _parts(deck)["ppt/slides/slide1.xml"]
+    assert build_deck(tmp_path / "pages", deck, resource_root=tmp_path).ok
+    assert _parts(deck)["ppt/slides/slide1.xml"] == staged
+    assert Presentation(deck).slides[0].shapes.title.text == "Costs"
+    assert b'dur="800"' in staged
+    assert b"insight" in staged
+
+
+def test_none_removes_the_previous_transition_from_svg(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE))
+    _call(deck)
+    _call(deck, "none")
+    assert read_deck(deck)["changed"] is False
+    assert "data-transition" not in (tmp_path / "pages/01.svg").read_text(encoding="utf-8")
+    assert not Presentation(deck).slides[0].element.xpath(".//p:transition")
+
+
+def test_a_transition_cannot_absorb_a_replaced_picture(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
+    Image.new("RGB", (96, 44), "orange").save(tmp_path / "pages/assets/photo.png")
+    before = _snapshot(tmp_path)
+    with pytest.raises(ValueError):
+        _call(deck)
+    assert _snapshot(tmp_path) == before
+
+
+def test_unexpected_transition_bytes_leave_all_files_alone(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE))
+    original = _snapshot(tmp_path)
+    prepare = DeckEdit.prepare
+
+    def corrupt(edit, inputs, stage):
+        report = prepare(edit, inputs, stage)
+        changed = Presentation(stage)
+        changed.slides[0].shapes.title.text = "unrequested"
+        changed.save(stage)
+        return report
+
+    with patch.object(DeckEdit, "prepare", corrupt), pytest.raises(ValueError):
+        _call(deck)
+    assert _snapshot(tmp_path) == original
+
+
+def test_repeating_an_effect_does_not_repack_or_add_history(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE))
+    _call(deck)
+    before = _snapshot(tmp_path)
+    _call(deck)
+    assert _snapshot(tmp_path) == before
+
+
+def test_picture_replaced_after_a_tool_build_is_not_published(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
+    photo = tmp_path / "pages/assets/photo.png"
+    initial = _snapshot(tmp_path)
+    prepare = DeckEdit.prepare
+
+    def swap(edit, inputs, stage):
+        report = prepare(edit, inputs, stage)
+        Image.new("RGB", (22, 22), "orange").save(photo)
+        return report
+
+    with patch.object(DeckEdit, "prepare", swap), pytest.raises(ValueError):
+        _call(deck)
+    initial[photo.relative_to(tmp_path)] = photo.read_bytes()
+    assert _snapshot(tmp_path) == initial
+
+
+def test_conversion_must_not_erase_the_transition_tool(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
+    _call(deck)
+    state = slide_parts(deck, 0, tmp_path, bind_objects=True)
+    source = etree.fromstring(state["source"].encode())
+    title = source.find('p[@id="title"]')
+    title.text = "Edited"
+    title.set("style", title.get("style").replace("60px", "58px"))
+    before = _snapshot(tmp_path)
+    with pytest.raises(SectionError, match="remove"):
+        save_slide(
+            deck,
+            0,
+            source=etree.tostring(source, encoding="unicode"),
+            version=state["version"],
+            resource_root=tmp_path,
+            removed_ids=[],
+        )
+    assert _snapshot(tmp_path) == before

@@ -1,0 +1,17 @@
+# Keep a slide transition when editing and rebuilding (shipped)
+
+SetTransition used to change the finished file and leave every generated
+page read-only (#2083).
+
+## Shipped
+
+- Write the effect and its duration on an SVG page. Removing a transition
+  clears both fields. Repeating a request leaves the existing files alone.
+- Compare the page build with the checked native edit. Bind the exact saved
+  package and undo state, including original workbooks and picture inputs.
+- Refuse a fallback that would discard a transition, animation or link. Edits
+  on imported presentations still use the native path.
+
+## Not verified
+
+- Office on Windows for playback, including Morph.

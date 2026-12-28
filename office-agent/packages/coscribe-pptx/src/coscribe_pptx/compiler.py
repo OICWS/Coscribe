@@ -36,6 +36,7 @@ from .icons import expand_icons
 from .lines import native_lines
 from .template import Example, canvas, layout, open_template, renumber, start_from
 from .theme import apply_cjk_font_fix
+from .transitions import TRANSITIONS, set_slide_transition
 
 SVG_NS = "http://www.w3.org/2000/svg"
 EMU_PER_PX = utils.EMU_PER_PX
@@ -318,6 +319,14 @@ def _compile_page(
     notes = _notes(root)
     if notes:
         slide.notes_slide.notes_text_frame.text = "\n".join(notes)
+    if transition := root.get("data-transition"):
+        try:
+            duration_ms = int(root.get("data-transition-ms", "1000"))
+            if transition not in TRANSITIONS or duration_ms < 0:
+                raise ValueError
+            set_slide_transition(slide.element, transition, duration_ms / 1000)
+        except (OverflowError, ValueError):
+            report.errors.append("invalid slide transition or duration")
 
 
 _SVG_TEXT = "{http://www.w3.org/2000/svg}text"
