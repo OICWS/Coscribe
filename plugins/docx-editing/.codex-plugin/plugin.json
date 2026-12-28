@@ -1,0 +1,7 @@
+{
+  "name": "docx-editing",
+  "author": {"name": "Coscribe"},
+  "license": "MIT",
+  "version": "0.1.0",
+  "description": "Locate paragraph and table text in an existing Word document and verify edits to a new copy using Coscribe MCP."
+}

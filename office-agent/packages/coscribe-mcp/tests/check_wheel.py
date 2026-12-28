@@ -7,9 +7,11 @@ import importlib.util
 import json
 import re
 import shutil
+from hashlib import sha256
 from importlib.metadata import metadata, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from coscribe_mcp.http import authenticated_app
 from coscribe_mcp.server import create_server
@@ -45,6 +47,56 @@ async def _pdf_check(session: ClientSession, root: Path) -> None:
         refused = await session.call_tool("check_edit", {**args, "before": str(FIXTURE)})
         assert refused.isError
         assert source.read_bytes() == before and target.read_bytes() == candidate
+
+
+async def _word_check(session: ClientSession, root: Path) -> None:
+    source = root / "report.docx"
+    output = root / "new report.docx"
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    package = "http://schemas.openxmlformats.org/package/2006"
+    paragraph = "<w:p><w:r><w:t>April</w:t></w:r></w:p>"
+    with ZipFile(source, "w") as archive:
+        archive.writestr(
+            "[Content_Types].xml",
+            f'<Types xmlns="{package}/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.'
+            'relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/'
+            'vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+        )
+        archive.writestr(
+            "_rels/.rels",
+            f'<Relationships xmlns="{package}/relationships">'
+            f'<Relationship Id="r1" Type="{rel}/officeDocument" Target="word/document.xml"/>'
+            "</Relationships>",
+        )
+        archive.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            f"<w:body>{paragraph}<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid>"
+            f"<w:tr><w:tc>{paragraph}</w:tc></w:tr></w:tbl></w:body></w:document>",
+        )
+    original = source.read_bytes()
+    page = await session.call_tool("inspect_docx", {"path": source.name, "offset": 1})
+    assert not page.isError and page.structuredContent, page
+    [cell] = page.structuredContent["paragraphs"]
+    assert cell["paragraph"] == 2 and "table 1, row 1, column 1" in cell["place"]
+    request = {
+        "path": source.name,
+        "output": output.name,
+        "revision": page.structuredContent["revision"],
+        "operations": [{"paragraph": 2, "old_text": cell["text"], "new_text": "May"}],
+    }
+    result = await session.call_tool("edit_docx", request)
+    assert not result.isError and result.structuredContent, result
+    report = result.structuredContent
+    assert report["source_revision"] == sha256(original).hexdigest()
+    assert report["receipt"]["requested"] == ["paragraph 2"]
+    assert (await session.call_tool("edit_docx", request)).isError
+    assert source.read_bytes() == original
+    assert report["revision"] == sha256(output.read_bytes()).hexdigest()
+    saved = await session.call_tool("inspect_docx", {"path": report["path"]})
+    assert not saved.isError and saved.structuredContent, saved
+    assert [p["text"] for p in saved.structuredContent["paragraphs"]] == ["April", "May"]
 
 
 async def check() -> None:
@@ -84,7 +136,9 @@ async def check() -> None:
                 json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
             )
             response.raise_for_status()
-            assert "read_sheet" in {t["name"] for t in response.json()["result"]["tools"]}
+            http_tools = {t["name"] for t in response.json()["result"]["tools"]}
+            assert "read_sheet" in http_tools
+            assert {"inspect_docx", "edit_docx"}.isdisjoint(http_tools)
         parameters = StdioServerParameters(command=command, args=["--root", directory])
         async with (
             stdio_client(parameters) as (reader, writer),
@@ -101,6 +155,8 @@ async def check() -> None:
                 "check_edit",
                 "inspect_deck",
                 "edit_deck",
+                "inspect_docx",
+                "edit_docx",
                 "build_dashboard",
                 "check_dashboard",
             }, tools
@@ -125,6 +181,7 @@ async def check() -> None:
                 ],
             }, page
             await _pdf_check(session, Path(directory))
+            await _word_check(session, Path(directory))
             pages = Path(directory) / "slides"
             pages.mkdir()
             (pages / "01.svg").write_text(
@@ -150,7 +207,7 @@ async def check() -> None:
                 "path": "sales.html",
             }, built
             assert "window.coscribe=" in Path(directory, "sales.html").read_text(encoding="utf-8")
-    print("Read PDF page 2, built and checked a presentation and a Dashboard over stdio.")
+    print("Read PDF page 2, edited Word and checked a presentation and a Dashboard over stdio.")
 
 
 if __name__ == "__main__":
