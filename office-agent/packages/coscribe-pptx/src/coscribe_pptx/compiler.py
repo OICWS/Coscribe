@@ -380,15 +380,19 @@ def _plain_line(tspan: ET.Element) -> bool:
 def _append_line(above: ET.Element, below: ET.Element) -> None:
     x = above.get("x", "0")
     if not len(above):
-        first = ET.SubElement(above, _SVG_TSPAN, {"x": x})
+        # The compiler uses ElementTree and the panel uses lxml. A child must
+        # belong to the same implementation as the text that contains it.
+        first = above.makeelement(_SVG_TSPAN, {"x": x})
+        above.append(first)
         first.text, above.text = above.text, None
     step = float(below.get("y", "0")) - float(above.get("y", "0"))
     step -= sum(float(t.get("dy", "0")) for t in above)
     # Each line its own paragraph: readers that split a box's text by paragraph find both lines,
     # and those that join paragraphs find the label whole.
-    line = ET.SubElement(
-        above, _SVG_TSPAN, {"x": x, "dy": f"{step:g}", "data-paragraph-soft-break": "0"}
+    line = above.makeelement(
+        _SVG_TSPAN, {"x": x, "dy": f"{step:g}", "data-paragraph-soft-break": "0"}
     )
+    above.append(line)
     line.text = below.text
 
 
