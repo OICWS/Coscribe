@@ -30,7 +30,7 @@ from lxml import etree
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
-from . import retained_png
+from . import retained_png, svg_inline
 from .history import COMMENTS, HISTORY, read_log, record_state, state_digest
 from .panel_check import PanelCheck, Receipt, dependencies_of, links_of, pictures_of
 from .picture_inputs import check_pictures
@@ -289,8 +289,14 @@ def _objects(
     changed = change_objects(
         page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width
     )
+    selection = None
     if changed is None:
-        return None
+        selection = svg_inline.project(
+            page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width
+        )
+        if selection is None:
+            return None
+        changed = selection.page
 
     ids = _shape_ids(slide, changed, lambda svg: _compile(page, svg, root))
     if ids is None:
@@ -298,10 +304,26 @@ def _objects(
     px = check.prs.slide_width / CANVAS[0]
 
     def allow() -> None:
+        if selection is not None:
+            change = selection.page.changes[0]
+            ident = ids[change.key]
+            check.scope.request(index + 1, int(ident), "text_format")
+            at = f"slide {index + 1} shape {ident}"
+            # Splitting one text run changes the run boundaries reported as
+            # words. The trial independently proves every character and style.
+            check.scope.consequences.add(f"words {at}")
+            check.scope.consequences.update(f"{edge} {at}" for edge in change.edges)
+            if _shape(slide, ident).find(f"./*/{_P}cNvPr").get("name") != change.key:
+                check.scope.consequences.add(f"name {at}")
+            return
         for change in changed.changes:
             _allow(check, index + 1, slide, ids[change.key], change)
 
     def apply(saved: Any, built: Any) -> None:
+        if selection is not None:
+            ident = ids[selection.page.changes[0].key]
+            svg_inline.apply(selection, _shape(saved, ident), _shape(built, ident), px)
+            return
         for change in changed.changes:
             _apply(saved, built, ids[change.key], change, px, changed.scale)
 
