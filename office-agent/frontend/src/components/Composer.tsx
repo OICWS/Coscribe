@@ -27,21 +27,7 @@ import type { CompactionState } from "../state/reducer";
  * turn (see session.py's _handle_user_message_locked). */
 const INSTANT_COMMANDS = new Set(["/plan", "/accept-edits", "/compact", "/clear"]);
 
-export interface ComposerSendPayload {
-  /** What the chat-log bubble shows. The raw typed text, plus any pasted
-   * content collapsed into a "Pasted content" chip below it (see submit()
-   * in Composer.tsx) -- unlike a file attachment (which points at a path
-   * already on disk) or an image (rendered from its own `images` field
-   * below), pasted text has nowhere else to live once the turn is sent, so
-   * dropping it here would make it permanently unrecoverable from the chat
-   * log, not just temporarily hidden. */
-  displayText: string;
-  /** What actually gets sent as user_message.text -- includes the
-   * workspace attachment note, if any. */
-  outgoingText: string;
-  images?: string[];
-  /** Workspace paths of the files sent along, shown as cards in the conversation. */
-  files?: string[];
+export interface ComposerSendPayload extends SteerDraft {
   isInstant: boolean;
 }
 
@@ -299,16 +285,14 @@ export function Composer({
     // locator, not just a loose description -- see PptxShapeOverlay's
     // own comment), so it's used verbatim instead of wrapped in the
     // browser-panel-specific phrasing.
-    const picksWithText = pendingImages.filter((img) => img.text);
-    if (picksWithText.length > 0) {
-      const note = picksWithText.map(pickNote).join("\n");
-      outgoingText = outgoingText ? `${outgoingText}\n\n${note}` : note;
-    }
+    const pickText = pendingImages.filter((img) => img.text).map(pickNote).join("\n");
+    if (pickText) outgoingText = outgoingText ? `${outgoingText}\n\n${pickText}` : pickText;
     const commandWord = text.trim().split(/\s+/, 1)[0]?.toLowerCase();
     const message = {
       // With only attachments the bubble has no text: the cards say what was sent.
       displayText: displayText || (pendingImages.length > 0 || pendingFiles.length > 0 ? "" : "(attachment sent)"),
       outgoingText,
+      ...(pickText ? { recoveryText: [displayText, pickText].filter(Boolean).join("\n\n") } : {}),
       images: pendingImages.length > 0 ? pendingImages.map((f) => f.dataUrl) : undefined,
       files: savedPaths.length > 0 ? savedPaths : undefined,
     };

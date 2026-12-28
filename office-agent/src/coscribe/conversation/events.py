@@ -130,6 +130,7 @@ class SendReceipts:
         self._known: set[str] = set()
         self._pending: set[str] = set()
         self._saved: dict[str, str] = {}
+        self._handled: set[str] = set()
         self._offline_failure_id: str | None = None
 
     def accept(self, request_id: str | None) -> bool:
@@ -146,6 +147,13 @@ class SendReceipts:
     ) -> None:
         if cut is None and request_id and request_id in self._pending and visible:
             self._saved[request_id] = message_id
+
+    def record_handled(self, websocket: EventSink) -> None:
+        """The dialogue consumed this input without adding a history row."""
+        if isinstance(websocket, TurnSocket):
+            key = websocket.request_id
+            if key is not None and key in self._pending:
+                self._handled.add(key)
 
     def snapshot(self) -> _Snapshot:
         return _Snapshot(set(self._pending), set(self._known))
@@ -168,9 +176,14 @@ class SendReceipts:
             # A send may finish during this read. Until its saved input is
             # visible, this snapshot cannot declare that request unconfirmed.
             pending = snapshot.pending | self._pending | (self._known - snapshot.known)
-            pending_requests = sorted(pending - set(saved_requests))
+            handled_requests = sorted(self._handled)
+            pending_requests = sorted(pending - set(saved_requests) - set(handled_requests))
             status.update(
-                HistoryReceipt(saved_requests=saved_requests, pending_requests=pending_requests)
+                HistoryReceipt(
+                    saved_requests=saved_requests,
+                    pending_requests=pending_requests,
+                    handled_requests=handled_requests,
+                )
             )
         return HistoryEnvelope(type="history", **status)
 
@@ -191,7 +204,17 @@ class SendReceipts:
             return
         self._pending.discard(request_id)
         target = host._live_websocket
-        if target is None or target is origin:
+        if target is None:
+            return
+        if target is origin:
+            handled_request_id = request_id if request_id in self._handled else None
+            if handled_request_id is not None:
+                with suppress(Exception):
+                    await target.send_json(
+                        TasksChangedEvent(
+                            type="tasks_changed", handled_request_id=handled_request_id
+                        )
+                    )
             return
         # Capture the new tab's own replay cursor before any await.
         history = host._history

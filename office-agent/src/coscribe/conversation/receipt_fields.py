@@ -10,12 +10,14 @@ class HistoryReceipt(TypedDict, total=False):
     interrupted_reply: bool
     saved_requests: list[str]
     pending_requests: list[str]
+    handled_requests: list[str]
 
 
 class StoppedReceipt(TypedDict, total=False):
-    """A deliberate Stop may settle a draft without a saved user message."""
+    """An explicit Stop or consumed dialogue input may settle without a saved message."""
 
     stopped_request_id: str
+    handled_request_id: str
 
 
 class HistoryEnvelope(HistoryReceipt):

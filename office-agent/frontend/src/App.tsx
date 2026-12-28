@@ -617,7 +617,7 @@ function App() {
     if (pendingQuestion) onAnswerQuestion(pendingQuestion.id, null);
     // A send and its optimistic row belong to this already-received replay.
     const requestId = crypto.randomUUID();
-    if (!payload.isInstant) pendingSends.remember(threadId, requestId, { text: payload.displayText, images: payload.images, files: payload.files });
+    if (!payload.isInstant) pendingSends.remember(threadId, requestId, payload);
     socket.send({ type: "user_message", request_id: requestId, text: payload.outgoingText, images: payload.images, open_file, ...artifactStart.take(payload.displayText) });
     dispatch({
       type: "local_user_message", requestId, text: payload.displayText, instant: payload.isInstant,

@@ -116,6 +116,7 @@ export interface HistoryEvent {
   interrupted_reply?: boolean;
   saved_requests?: string[];
   pending_requests?: string[];
+  handled_requests?: string[];
   type: "history";
   /** Only active pages have a cursor. Older compacted epochs stay read-only. */
   page_cursor?: string;
@@ -477,6 +478,7 @@ export interface UsageEvent {
 
 export interface TasksChangedEvent {
   stopped_request_id?: string;
+  handled_request_id?: string;
   type: "tasks_changed";
 }
 

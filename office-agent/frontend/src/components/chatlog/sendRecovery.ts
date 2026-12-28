@@ -1,7 +1,7 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { pairPictures } from "../../lib/attachments";
 import { chat } from "../../lib/chatCopy";
-import type { ComposerDraft } from "../../lib/steerNotes";
+import type { ComposerDraft, SteerDraft } from "../../lib/steerNotes";
 import type { ChatAction } from "../../state/reducer";
 import type { WsServerEvent } from "../../types/wire";
 
@@ -20,7 +20,8 @@ class SendRecovery {
     this.dispatch = dispatch;
   }
 
-  remember(thread: string, id: string, draft: ComposerDraft): void {
+  remember(thread: string, id: string, send: SteerDraft): void {
+    const draft = { text: send.recoveryText ?? send.displayText, images: send.images, files: send.files };
     const pending = this.threads.get(thread) ?? new Map<string, PendingSend>();
     this.threads.set(thread, pending);
     pending.set(id, { draft, uncertain: false });
@@ -35,14 +36,17 @@ class SendRecovery {
     if (!pending) return;
     if (event.type === "message_saved") pending.delete(event.request_id);
     // Generic task completion may belong to a previous turn.
-    if (event.type === "tasks_changed" && event.stopped_request_id) pending.delete(event.stopped_request_id);
+    if (event.type === "tasks_changed") {
+      if (event.stopped_request_id) pending.delete(event.stopped_request_id);
+      if (event.handled_request_id) pending.delete(event.handled_request_id);
+    }
     if (event.type !== "history" || !current) return;
     // A withheld history, or any missing receipt metadata, proves nothing.
     const { saved_requests: saved, pending_requests: waiting } = event;
     if (!saved || !waiting) return;
     const recovered: ComposerDraft[] = [];
     for (const [id, entry] of pending) {
-      if (saved.includes(id)) pending.delete(id);
+      if (saved.includes(id) || event.handled_requests?.includes(id)) pending.delete(id);
       else if (entry.uncertain && !waiting.includes(id)) {
         recovered.push(entry.draft);
         pending.delete(id);
