@@ -186,11 +186,38 @@ it("waits for the package declarations before offering to open a mixed plugin", 
   expect(box.textContent).toContain("reviewer");
 });
 
+const pressComponent = (name: string) =>
+  act(async () => [...box.querySelectorAll("button")].find((b) => b.textContent?.startsWith(name))!.click());
+
 async function openService(name: string) {
   await render();
   await press("Open declarations");
-  await act(async () => [...box.querySelectorAll("button")].find((b) => b.textContent?.startsWith(name))!.click());
+  await pressComponent(name);
 }
+
+it("offers the declared URL again after disconnecting without closing Settings", async () => {
+  const original = globalThis.fetch;
+  let connected = true;
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    if (path === "/api/mcp/servers/personal" && init?.method === "DELETE") {
+      connected = false;
+      return Response.json({});
+    }
+    if (path === "/api/mcp/servers" && !connected && (init?.method ?? "GET") === "GET") return Response.json({});
+    if (path === "/api/skills/packages") {
+      return Response.json([{ ...kit, name: "declarations", source_id: "declarations", components: [
+        { kind: "connector", name: "remote", path: ".mcp.json", ...(connected ? { server: "personal" } : { setup: true }) },
+      ] }]);
+    }
+    return original(path, init);
+  });
+  await openService("remote");
+  await press("Disconnect");
+  await pressComponent("remote");
+  const fields = document.querySelectorAll<HTMLInputElement>('[role="dialog"] input');
+  expect([...fields].map((field) => field.value)).toEqual(["remote", "https://custom.example/mcp"]);
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
 
 it("opens the matched catalog page for a service declared with another name", async () => {
   await openService("notes");

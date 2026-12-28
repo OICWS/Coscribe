@@ -109,7 +109,10 @@ function useConnectorData(start: string | null) {
   return { rows, apps, notice, opened, status, refresh, setNotice, setOpenName, pollLiveServers, withPending, setPolicies, backToList };
 }
 
-function connectorActions({ apps, withPending, setNotice, setOpenName, refresh, pollLiveServers }: ReturnType<typeof useConnectorData>) {
+function connectorActions(
+  { apps, withPending, setNotice, setOpenName, refresh, pollLiveServers }: ReturnType<typeof useConnectorData>,
+  refreshPackages: () => void,
+) {
   const performAdd = (name: string, server: LocalServerArgs | RemoteServerArgs) =>
     withPending(name, async () => {
       setNotice(null);
@@ -155,6 +158,7 @@ function connectorActions({ apps, withPending, setNotice, setOpenName, refresh, 
     setNotice(null);
     refresh();
     pollLiveServers();
+    refreshPackages();
   };
 
   const reconnect = (name: string) =>
@@ -187,7 +191,7 @@ export function useConnectors(start: string | null, tab: Tab, setTab: (tab: Tab)
   const [adding, setAdding] = useState<ConnectorDraft | null>(null);
   const data = useConnectorData(start);
   const { rows, apps, notice, opened, status, refresh, setNotice, setOpenName, setPolicies, backToList } = data;
-  const { performAdd, needsSetup, connectCatalog, signIn, disconnect, reconnect, checkUpdate, applyUpdate } = connectorActions(data);
+  const { performAdd, needsSetup, connectCatalog, signIn, disconnect, reconnect, checkUpdate, applyUpdate } = connectorActions(data, refreshPackages);
   let detail = null;
   // Discover is the store: a connector opened there shows its store page
   // whether or not it was added; Yours opens the page that manages it.
