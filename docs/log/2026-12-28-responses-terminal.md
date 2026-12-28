@@ -5,6 +5,7 @@ A stream could end without its final reply event and be accepted as complete.
 In a controlled test, an incomplete file-tool request modified a temporary fixture.
 
 ## Shipped
+- The Settings connection test reports an unfinished response as a failed connection or tool-result step instead of treating it as successful.
 - Require the existing adapter finish signal for explicitly configured
   Responses connections. This does not change the provider request, routing,
   credentials, approvals or tool list.

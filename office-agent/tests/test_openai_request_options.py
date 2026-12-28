@@ -577,3 +577,43 @@ async def test_responses_eof_is_not_a_completed_graph_reply(
         assert extract_text(history[-1].content) == "Finished answer"
     else:
         assert not any(isinstance(m, ToolMessage) for m in history)
+
+
+@pytest.mark.parametrize("cut", [1, 2])
+async def test_responses_provider_probe_rejects_a_missing_reply_terminal(
+    monkeypatch: pytest.MonkeyPatch, cut: int
+) -> None:
+    from coscribe.web.routes.settings.provider_checks import check_provider_connection
+
+    seen = []
+
+    def respond(request: http.Request) -> http.Response:
+        assert request.url.path == "/v1/responses"
+        body = json.loads(request.content)
+        seen.append(body)
+        complete = _responses_stream(body)
+        if len(seen) != cut:
+            return complete
+        # A gateway supplying only Chat Completions [DONE] after a Responses
+        # delta has not supplied a complete Responses reply.
+        first = complete.text.split("\n\n", 1)[0]
+        return http.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            text=f"{first}\n\ndata: [DONE]\n\n",
+        )
+
+    _intercept(monkeypatch, respond)
+    error = await check_provider_connection(
+        {
+            "base_url": "https://gateway.example.test/v1",
+            "api_key": "fixture",
+            "api_format": "responses",
+        },
+        "test-model",
+    )
+    stage = "connection" if cut == 1 else "tool result"
+    assert error == (
+        f"The provider ended the reply early during the {stage}. Check the API format and model ID."
+    )
+    assert len(seen) == cut
