@@ -424,12 +424,17 @@ def _tick(found: Field, on: bool) -> None:
         text.getparent().replace(text, node)
 
 
-def box_look(found: Field, on: bool) -> tuple[Any, str, str, bool]:
+def box_mark(found: Field, on: bool) -> tuple[str, str, bool]:
     box = found.element.find(f"{W}sdtPr/{W14}checkbox")
     sign = box.find(W14 + ("checkedState" if on else "uncheckedState"))
     code = sign.get(W14 + "val", "") if sign is not None else ""
     font = sign.get(W14 + "font", "") if sign is not None else ""
     code, font = code or ("2612" if on else "2610"), font or "MS Gothic"
+    return code, font, font.lower() in _SYMBOL_FONTS
+
+
+def box_look(found: Field, on: bool) -> tuple[Any, str, str, bool]:
+    code, font, symbol = box_mark(found, on)
     content = found.element.find(W + "sdtContent")
     first = next(content.iter(W + "r"), None)
     look = first.find(W + "rPr") if first is not None else None
@@ -439,7 +444,6 @@ def box_look(found: Field, on: bool) -> tuple[Any, str, str, bool]:
         fonts = etree.Element(W + "rFonts")
         style = look.find(W + "rStyle")
         look.insert(0 if style is None else 1, fonts)
-    symbol = font.lower() in _SYMBOL_FONTS
     if not symbol:
         fonts.attrib.clear()
         fonts.attrib.update({W + name: font for name in _FONTS[:3]} | {W + "hint": "eastAsia"})

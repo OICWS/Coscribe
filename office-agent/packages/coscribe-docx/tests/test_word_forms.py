@@ -170,6 +170,9 @@ def test_body_table_and_legacy_answers_are_read_back_from_a_new_copy(tmp_path: P
         (_control("Total", _BOX, "☐ keep this note"), "disagrees"),
         (_control("Total", _BOX.replace('val="0"', 'val="maybe"'), "☐"), "Invalid"),
         (_control("Total", _BOX.replace("2611", "0000"), "☐"), "symbol"),
+        (_control("Total", _BOX.replace("2611", "0020"), "☐"), "symbol"),
+        (_control("Total", _BOX.replace("2611", "2610"), "☐"), "same symbol"),
+        (_control("Total", _BOX.replace("Segoe UI Symbol", "Wingdings"), "☐"), "symbol"),
         (
             _control("Total", _BOX.replace("<w14:checked ", "<w14:checked/><w14:checked "), "☐"),
             "Ambiguous",

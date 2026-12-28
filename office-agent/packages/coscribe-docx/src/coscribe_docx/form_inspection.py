@@ -11,7 +11,7 @@ from itertools import islice
 from typing import Any
 
 from .editing import EditRefused
-from .filling import _day, box_look
+from .filling import _day, box_mark
 from .forms import CHECK, DATE, LIST, Field, field_parts, iter_fields, local, result_text
 from .inspection import MAX_TEXT, inspect_package
 from .package import W14, Package, W
@@ -76,6 +76,19 @@ def _plain(node: Any, *, checkbox: bool = False) -> bool:
     return node.tag in _PLAIN and not node.attrib
 
 
+def _mark(field: Field, on: bool) -> tuple[str, str] | None:
+    code, font, symbol = box_mark(field, on)
+    number = int(code, 16)
+    if symbol:
+        # A w:sym stores a font slot as F0xx. Truncating a Unicode character
+        # to its low byte can select an unrelated mark in a symbol font.
+        if number >> 8 not in (0, 0xF0) or (number & 0xFF) <= 0x20:
+            return None
+        return f"F0{number & 0xFF:02X}", font
+    mark = chr(number)
+    return (mark, "") if mark.isprintable() and not mark.isspace() else None
+
+
 def _box_reason(field: Field, box: Any, parent: Any) -> str | None:
     # Word can ignore the w14 extension. The fallback glyph must tell the same story.
     tags = [n.tag for n in box]
@@ -86,26 +99,28 @@ def _box_reason(field: Field, box: Any, parent: Any) -> str | None:
             if node.get(W14 + "val", "1") not in _SWITCHES:
                 return "Invalid check box state."
         elif node.tag in (W14 + "checkedState", W14 + "uncheckedState"):
-            code = node.get(W14 + "val", "")
-            if not re.fullmatch("[0-9a-fA-F]{4}", code) or not chr(int(code, 16)).isprintable():
-                # Symbol fonts may use Word's private-use F0xx range.
-                if not re.fullmatch("[fF]0[0-9a-fA-F]{2}", code):
-                    return "Unsupported check box symbol."
+            if not re.fullmatch("[0-9a-fA-F]{4}", node.get(W14 + "val", "")):
+                return "Unsupported check box symbol."
         else:
             return "Unsupported check box property."
+    current, other = _mark(field, field.checked), _mark(field, not field.checked)
+    if current is None or other is None:
+        return "Unsupported check box symbol."
+    if current == other:
+        return "Both check box states use the same symbol."
     marks = [n for run in parent.iterfind(W + "r") for n in run if n.tag != W + "rPr"]
     if len(marks) != 1:
         return "Expected a single displayed check box symbol."
     mark = marks[0]
-    _, code, font, symbol = box_look(field, field.checked)
-    if symbol:
+    character, font = current
+    if font:
         if (
             mark.tag == W + "sym"
             and mark.get(W + "font") == font
-            and mark.get(W + "char", "").upper() == f"F0{int(code, 16) & 0xFF:02X}"
+            and mark.get(W + "char", "").upper() == character
         ):
             return None
-    elif mark.tag == W + "t" and mark.text == chr(int(code, 16)):
+    elif mark.tag == W + "t" and mark.text == character:
         return None
     return "The displayed symbol disagrees with the check box state."
 
