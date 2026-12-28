@@ -156,7 +156,16 @@ function alignBaseline(field: HTMLTextAreaElement | null) {
   const { fontBoundingBoxAscent, fontBoundingBoxDescent } = context.measureText(field.value || "M");
   const baseline = Math.floor((parseFloat(style.lineHeight) + fontBoundingBoxAscent - fontBoundingBoxDescent) / 2);
   const shift = parseFloat(style.fontSize) - baseline;
-  if (Number.isFinite(shift)) field.style.setProperty("--native-baseline", `${shift}px`);
+  if (!Number.isFinite(shift)) return;
+  field.style.removeProperty("--native-baseline");
+  // CSS clips negative padding. In a centred box the other edge has to
+  // supply the missing half of the shift when an inset reaches zero.
+  let offset = shift;
+  if (style.alignContent.includes("center")) {
+    offset += Math.max(0, shift - parseFloat(style.paddingBottom));
+    offset -= Math.max(0, -shift - parseFloat(style.paddingTop));
+  }
+  field.style.setProperty("--native-baseline", `${offset}px`);
 }
 
 /** Constrain the original run to the renderer's lines without inserting
@@ -164,8 +173,10 @@ function alignBaseline(field: HTMLTextAreaElement | null) {
 function fitPreview(field: HTMLTextAreaElement, object?: NativeObject) {
   field.style.removeProperty("padding-inline");
   field.style.removeProperty("letter-spacing");
-  const lines = object?.textStyle?.previewLines;
-  if (!lines || field.value !== object.text) return;
+  if (!object?.text || field.value !== object.text) return;
+  const { previewLines, previewWidth } = object.textStyle ?? {};
+  if (!previewLines && !previewWidth) return;
+  const lines = previewLines ?? [object.text];
   const style = getComputedStyle(field);
   const ctx = document.createElement("canvas").getContext("2d");
   if (!ctx) return;
@@ -174,9 +185,15 @@ function fitPreview(field: HTMLTextAreaElement, object?: NativeObject) {
   const right = parseFloat(style.paddingRight);
   const available = field.clientWidth - left - right;
   const widths = lines.map((line) => ctx.measureText(line).width);
-  const spacing = Math.min(0, ...widths.map((w, i) => (available - 1 - w) / lines[i].length));
+  // A substitute can be a whole character wider than the Office line
+  // even with the same breaks. Ignore small differences from hinting.
+  const painted = (previewWidth ?? 1) * field.clientWidth;
+  const limit = Math.max(...widths) - painted > parseFloat(style.fontSize)
+    ? Math.min(available - 1, painted) : available - 1;
+  const spacing = Math.min(0, ...widths.map((w, i) => (limit - w) / lines[i].length));
   if (spacing < -0.1 * parseFloat(style.fontSize)) return;
   if (spacing < 0) field.style.letterSpacing = `${spacing}px`;
+  if (!previewLines) return;
   const longest = Math.max(...widths.map((w, i) => w + lines[i].length * spacing));
   const extra = Math.max(0, available - longest - 1);
   const start = style.textAlign === "center" ? extra / 2 : style.textAlign === "right" ? extra : 0;
