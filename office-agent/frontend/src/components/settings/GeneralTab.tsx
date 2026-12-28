@@ -11,7 +11,8 @@ import { SessionsTab } from "./SessionsTab";
 import { ProxySection } from "./ProxySection";
 import { SegmentedControl } from "./SegmentedControl";
 import { SelectMenu } from "../SelectMenu";
-import { SettingRow, SettingRows, SettingsSection, fieldClass } from "./SettingRow";
+import { ProblemReportButton } from "../problemReport";
+import { SettingRow, SettingRows, SettingsSection, fieldClass, secondaryButtonClass } from "./SettingRow";
 
 interface GeneralTabProps {
   values: Record<string, string>;
@@ -140,6 +141,20 @@ function ProfileSection({ values, onChange }: Omit<GeneralTabProps, "onStatus">)
   );
 }
 
+function HelpSection() {
+  return (
+    <SettingsSection title={t("help")}>
+      <SettingRows>
+        <SettingRow
+          label={t("problemReport")}
+          description={t("problemReportInfo")}
+          control={<ProblemReportButton check className={secondaryButtonClass} />}
+        />
+      </SettingRows>
+    </SettingsSection>
+  );
+}
+
 export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
   const { uiLanguage } = useAppearance();
   const modeProps = {
@@ -220,6 +235,8 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
           />
         </SettingRows>
       </SettingsSection>
+
+      <HelpSection />
 
       <details className="group" open={uiLanguage === "en"}>
         <summary className="hidden w-fit cursor-pointer list-none items-center gap-2 pb-3 text-[17px] font-semibold [&:lang(zh)]:flex">
