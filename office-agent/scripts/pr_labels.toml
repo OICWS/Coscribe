@@ -6,16 +6,15 @@ kinds = ["bug", "enhancement", "documentation", "task", "dependencies"]
 # Only the maintainer raises one.
 [max_open]
 default = 5
-codex = 8
-# Temporary, back to 8 when the maintainer ends it (decision 0092).
-dots = 16
+codex = 16
+dots = 8
 planner = 8
 
 # When a pull request must name its task (pr_task.py): opened at or after this time, as in
 # "2027-01-05T00:00:00Z". Empty: a missing ID is only reported. The coordinator sets it in the
 # pull request that points docs/plan.md to the first Plan issue with task IDs.
 [tasks]
-required_from = ""
+required_from = "2026-12-28T03:32:19Z"
 
 # One matching topic suffices for a mixed change.
 [topics]
