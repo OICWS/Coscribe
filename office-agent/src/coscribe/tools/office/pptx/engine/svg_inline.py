@@ -68,8 +68,21 @@ def _selection(
     if len(pairs) != 1:
         return None
     old, new = pairs[0]
-    if old.tag != "p" or new.tag != old.tag or old.attrib != new.attrib or old.tail != new.tail:
+    if old.tag != "p" or new.tag != old.tag or old.tail != new.tail:
         return None
+    # Without a range the toolbar changes the paragraph's weight or slant.
+    # Compare those per character too, but keep all other attributes exact.
+    if old.attrib != new.attrib:
+        left, right = _style(old), _style(new)
+        for prop in ("font-weight", "font-style"):
+            left.pop(prop, None)
+            right.pop(prop, None)
+        if left != right or "style" not in new.attrib:
+            return None
+        attributes = dict(new.attrib)
+        attributes["style"] = old.get("style", "")
+        if attributes != old.attrib:
+            return None
     saved, wanted = _runs(old), _runs(new)
     if not wanted or _plain(saved) != _plain(wanted) or _letters(saved) == _letters(wanted):
         return None

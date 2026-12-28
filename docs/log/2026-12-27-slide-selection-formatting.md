@@ -8,6 +8,8 @@ page to an HTML section for that edit loses the named groups (#2083).
 - The page editor can save bold, italic, underline and colour selections
   as spans of the original SVG text. It checks the words and the style of
   each character, the measured text frame and the untouched neighbours.
+- When the toolbar changes a whole box, the same character check handles
+  its weight and slant. The other paragraph and box properties must match.
 - Splitting a mixed Chinese and Latin run keeps its proofing language and
   East Asian font. A subsequent selection can split it again.
 - A colour or underline across a uniform font keeps the exact original

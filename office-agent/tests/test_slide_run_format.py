@@ -5,10 +5,12 @@ from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 import pytest
+from coscribe_pptx.manifest import MANIFEST, read_manifest
 from pptx import Presentation
 
 from coscribe.tools.office.pptx import save_slide, slide_parts, step_history
-from coscribe.tools.office.pptx.engine import build_deck, local_edit
+from coscribe.tools.office.pptx.engine import build_deck, local_edit, svg_inline
+from coscribe.tools.office.pptx.engine.history import slide_id
 from coscribe.tools.office.pptx.engine.panel_revision import UnexpectedChange
 
 from .test_deck_edit import _deck
@@ -158,3 +160,48 @@ def test_colour_only_keeps_the_exact_unsplit_title_frame(
     assert str(runs[1].font.color.rgb) == "1E293B"
     step_history(deck, -1, resource_root=tmp_path)
     assert deck.read_bytes() == original
+
+
+@pytest.mark.parametrize("attr,value", [("font-weight", "700"), ("font-style", "italic")])
+def test_format_bar_without_a_range_styles_only_its_object(
+    tmp_path: Path, attr: str, value: str
+) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
+    initial, before = deck.read_bytes(), _parts(deck)
+    shown = slide_parts(deck, 0, tmp_path, bind_objects=True)
+    body = ET.fromstring(shown["source"])
+    item = body.find('./p[@id="cover-hit"]')
+    item.set("style", item.get("style") + f";{attr}:{value}")
+    result = save_slide(
+        deck,
+        0,
+        version=shown["version"],
+        source=ET.tostring(body, encoding="unicode"),
+        removed_ids=[],
+        resource_root=tmp_path,
+    )
+    assert result["name"] == "01.svg" and not result["receipt"]["unverified"]
+    shapes = Presentation(deck).slides[0].shapes
+    group = next(s for s in shapes if s.name == "cover-stats")
+    label = next(s for s in group.shapes if s.name == "cover-hit")
+    run = label.text_frame.paragraphs[0].runs[0]
+    assert run.text == "55.4%"
+    assert run.font.bold if attr == "font-weight" else run.font.italic
+    after = _parts(deck)
+    assert before.keys() == after.keys()
+    assert [k for k in before if before[k] != after[k]] == ["ppt/slides/slide1.xml"]
+    step_history(deck, -1, resource_root=tmp_path)
+    assert deck.read_bytes() == initial
+
+
+def test_whole_object_toggle_cannot_hide_a_change_in_spacing(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE))
+    shown = slide_parts(deck, 0, tmp_path, bind_objects=True)
+    body = ET.fromstring(shown["source"])
+    item = body.find('./p[@id="cover-hit"]')
+    item.set("style", item.get("style") + ";font-weight:700;letter-spacing:4px")
+    submitted = ET.tostring(body, encoding="unicode")
+
+    page = tmp_path / "pages/01.svg"
+    identity = slide_id(read_manifest(page.parent / MANIFEST), page.stem)
+    assert svg_inline.project(page, identity, shown["source"], submitted, tmp_path, 1.5) is None
