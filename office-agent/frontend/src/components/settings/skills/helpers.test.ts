@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { SkillInfo } from "../../../types/settings";
+import type { SkillInfo } from "../../../types/plugins";
 import { buildFileTree, entryMatches, extension, listEntries, matches, PREVIEWABLE, shortDate, withoutFrontmatter } from "./helpers";
 
 describe("extension", () => {
@@ -98,4 +98,14 @@ describe("listEntries", () => {
     expect(entryMatches("brie", kit)).toBe(true);
     expect(entryMatches("nothing", kit)).toBe(false);
   });
+});
+
+it("keeps same-name package folders separate in the list", () => {
+  const skills = ["a", "b"].map((folder): SkillInfo => ({
+    name: "summary", description: "Summarize", source: "custom", origin: "local",
+    enabled: folder === "a", updated: "2026-12-01", source_id: folder + "/skills/summary",
+    conflict: true, package_id: folder, plugin: "work",
+    plugin_info: { source_id: folder, name: "work", description: "", version: "", author: "", tools: [], unused: [] },
+  }));
+  expect(listEntries(skills)).toHaveLength(2);
 });
