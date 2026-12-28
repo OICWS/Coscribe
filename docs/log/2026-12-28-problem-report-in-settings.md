@@ -10,4 +10,4 @@ Why: a person whose window works but whose Coscribe misbehaves looks in Settings
 - Windows: the row in the desktop app.
 
 ## Follow-ups
-- A report when the server does not start, after 49-21 changes `office-agent-desktop/src/main/`.
+- A report when the server does not start.
