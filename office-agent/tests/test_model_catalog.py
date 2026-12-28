@@ -139,6 +139,26 @@ def test_the_bundled_catalog_and_overrides_load() -> None:
         assert key in data["models"], f"override for a model the catalog lacks: {key}"
 
 
+def test_native_openai_alias_is_selectable_and_has_sol_capability() -> None:
+    from coscribe.web.provider_catalog import BUILTIN_PROVIDERS, builtin_models, model_row
+
+    provider = next(p for p in BUILTIN_PROVIDERS if p["key"] == "openai")
+    models, default = builtin_models(
+        provider,
+        {
+            "COSCRIBE_OPENAI_MODELS": "gpt-5.6",
+            "COSCRIBE_OPENAI_DEFAULT_MODEL": "gpt-5.6",
+        },
+    )
+    assert models == ["gpt-5.6"] and default == "gpt-5.6"
+    row = model_row(default, "openai")
+    assert row["known"] and row["id"] == "gpt-5.6"
+    alias = model_info(default, provider="openai")
+    sol = model_info("gpt-5.6-sol", provider="openai")
+    assert alias is not None and sol is not None
+    assert alias.zero_temperature is sol.zero_temperature is False
+
+
 def test_the_web_search_rows_name_catalog_providers_and_their_source() -> None:
     from coscribe.runtime.models import provider_web_search
     from coscribe.runtime.models import web_search as web_search_table

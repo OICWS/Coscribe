@@ -231,9 +231,10 @@ async def test_doctor_sends_the_configured_effort_on_its_one_plain_request(
 
 
 # The maintainer's real-key matrix (#2065 Bug 406 follow-up on e6a699f8),
-# plus the original Luna case and the retained older-model behaviour.
+# plus the original Luna case, the documented Sol alias, and older-model controls.
 _NO_ZERO = (
     "gpt-5.5",
+    "gpt-5.6",
     "gpt-5.6-luna",
     "gpt-5.6-sol",
     "gpt-5.6-terra",
@@ -259,6 +260,7 @@ _ZERO = ("gpt-4o", "gpt-5.1", "gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "unknown-mod
         # The SDK's default profile for this model selects Responses and already
         # omits zero there; the Chat Completions path must respect the same policy.
         ("gpt-5.6-sol", None, True),
+        ("gpt-5.6", None, True),
     ],
 )
 async def test_fixed_temperature_jobs_respect_the_native_model(
@@ -356,8 +358,9 @@ async def test_unaffected_tool_calls_keep_chat_completions(
 
 
 @pytest.mark.parametrize("gateway", ["OPENAI_API_BASE", "OPENAI_BASE_URL", "custom"])
+@pytest.mark.parametrize("name", ["gpt-6.2-sol", "gpt-5.6"])
 async def test_fixed_temperature_gateway_keeps_its_own_behavior(
-    monkeypatch: pytest.MonkeyPatch, gateway: str
+    monkeypatch: pytest.MonkeyPatch, gateway: str, name: str
 ) -> None:
     seen = []
 
@@ -370,12 +373,12 @@ async def test_fixed_temperature_gateway_keeps_its_own_behavior(
     url = "https://gateway.example.test/v1"
     if gateway == "custom":
         model = resolve_chat_model(
-            "gateway:gpt-6.2-sol",
+            f"gateway:{name}",
             {"gateway": {"base_url": url, "api_key": "fixture", "api_format": "chat_completions"}},
         )
     else:
         monkeypatch.setenv(gateway, url)
-        model = resolve_chat_model("openai:gpt-6.2-sol")
+        model = resolve_chat_model(f"openai:{name}")
     verdict = await review_action(
         model,
         tool_name="Write",

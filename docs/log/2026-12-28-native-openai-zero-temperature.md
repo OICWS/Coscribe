@@ -10,7 +10,9 @@ only. The workflow draft and revision calls use the same fixed-zero option.
 - Record verified fixed-zero support in the existing native-model catalog
   overrides, along with the maintainer's source and check date. An unknown
   capability preserves the previous request; the prior Luna alias behavior
-  remains intact.
+  remains intact. The [official Sol model page](https://developers.openai.com/api/docs/models/gpt-5.6-sol)
+  identifies `gpt-5.6` as a Sol alias. Its separate catalog row follows the maintainer's observed
+  Sol capability; the alias itself has not been tested live.
 - The native OpenAI adapter omits only the fixed zero on models verified not to
   support it. It does not change routing, explicit compatible gateway
   formats, request effort, automatic review decisions or fallback behavior.
