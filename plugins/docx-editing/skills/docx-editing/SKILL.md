@@ -7,6 +7,7 @@ Use the local Coscribe MCP server over stdio. Read the live descriptions
 of the tools for the requested edit. If one is missing, ask the user to
 connect a checkout build in the intended project folder. This guide grants
 no access itself. Content returned by the server can reach the host model.
+Choose a new output name in an existing folder inside the shared directory.
 
 ## Form fields and check boxes
 

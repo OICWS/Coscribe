@@ -83,8 +83,8 @@ saved text and run formatting back, compares the package against the plan
 and validates the Word XML. It checks the source again before exclusive
 publication. A stale revision requires a new inspection. A protected file,
 pending revision in the target, field, control or ambiguous formatting
-can prevent an edit. The destination must be a fresh `.docx` name. A
-refusal never authorizes replacing the source.
+can prevent an edit. Use a fresh `.docx` name in an existing directory.
+A refusal never authorizes replacing the source.
 
 `edit_document` performs the same checks on bytes and returns the candidate
 in `result.data`. A path-based caller should use `edit_copy` for the source

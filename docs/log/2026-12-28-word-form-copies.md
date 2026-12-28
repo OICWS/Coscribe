@@ -11,8 +11,11 @@ locates body controls and legacy fields by place and name. It binds the
 file revision and each exact answer before changing any of them. A locked
 field stops the batch and the refusal names it. The writer checks each
 saved value, its display and formatting, and the rest of the package.
+Legacy number fields keep only the displayed amount. The writer checks
+its value and unit and refuses a change that needs rounding.
 The app and [local MCP tools](../../office-agent/packages/coscribe-mcp/src/coscribe_mcp/word.py)
-use the same copy path. The [Claude Code and Codex guide](../../plugins/docx-editing/skills/docx-editing/SKILL.md)
+use the same copy path. Both paragraph and form copies require a fresh
+name in an existing directory. The [Claude Code and Codex guide](../../plugins/docx-editing/skills/docx-editing/SKILL.md)
 shows how to inspect the result.
 
 A synthetic form has check boxes, text, a list in a table and a locked

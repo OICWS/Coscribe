@@ -539,6 +539,10 @@ def test_form_copy_checks_both_grants_reservations_and_the_source_at_publish(
         docx.inspect_docx_form(DocxToolkit(root), str(source))
     page = docx.inspect_docx_form(toolkit, str(source), limit=2)
     assert page == inspect_form(data, limit=2)
+    assert page.next_offset == 2
+    assert docx.inspect_docx_form(toolkit, str(source), offset=2, limit=1) == inspect_form(
+        data, offset=2, limit=1
+    )
     answer = [FormAnswer("Contact", False, True, "f1")]
 
     def fill(path: str) -> Any:
@@ -569,6 +573,53 @@ def test_form_copy_checks_both_grants_reservations_and_the_source_at_publish(
         fill("later.docx")
     assert source.read_bytes() == b"saved by somebody else"
     assert not (root / "later.docx").exists()
+
+
+@pytest.mark.parametrize("form", [False, True])
+def test_copy_requires_an_existing_parent_and_a_fresh_name_before_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: bool
+) -> None:
+    from coscribe_docx import FormAnswer, ParagraphReplacement, edit_copy, fill_copy
+
+    from coscribe.tools.office.docx import toolkit as host
+
+    from .openxml.word import registration_form
+
+    source = tmp_path / "form.docx"
+    registration_form(source)
+    original = source.read_bytes()
+    revision = sha256(original).hexdigest()
+    toolkit = DocxToolkit(tmp_path)
+    answers = [FormAnswer("Contact", False, True, "f1")]
+    changes = [ParagraphReplacement(1, "Open day", "Welcome")]
+    missing = tmp_path / "missing" / "copy.docx"
+    with pytest.raises(ValueError, match="output directory") as standalone:
+        if form:
+            fill_copy(source, missing, revision, answers)
+        else:
+            edit_copy(source, missing, revision, changes)
+
+    def unexpected(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("The app passed an ineligible destination to the copy writer.")
+
+    monkeypatch.setattr(host, "fill_copy" if form else "edit_copy", unexpected)
+
+    def save(path: Path) -> None:
+        if form:
+            docx.fill_docx_form_copy(toolkit, source.name, str(path), revision, answers)
+        else:
+            docx.edit_docx_copy(toolkit, source.name, str(path), revision, changes)
+
+    with pytest.raises(FileExistsError) as occupied:
+        save(source)
+    assert str(occupied.value) == f"File already exists: {source}"
+    with pytest.raises(ValueError) as directory:
+        save(tmp_path)
+    assert str(directory.value) == f"Path is a directory: {tmp_path}"
+    with pytest.raises(ValueError) as app:
+        save(missing)
+    assert str(app.value) == str(standalone.value)
+    assert not missing.parent.exists() and source.read_bytes() == original
 
 
 def test_registered_editor_keeps_the_full_name_of_the_inspected_part(tmp_path: Path) -> None:

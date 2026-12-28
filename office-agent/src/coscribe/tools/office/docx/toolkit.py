@@ -119,6 +119,19 @@ def inspect_docx(
     return inspect_file(toolkit._check_readable(path), offset=offset, limit=limit)
 
 
+def _copy_target(toolkit: DocxToolkit, path: str) -> Path:
+    # _check_writable creates missing parents even for a refused edit. These
+    # copy APIs require a fresh name in a directory that already exists.
+    target = toolkit._scope.resolve(path, write=True)
+    if target.is_dir():
+        raise ValueError(f"Path is a directory: {path}")
+    if target.exists():
+        raise FileExistsError(f"File already exists: {path}")
+    if not target.parent.is_dir():
+        raise ValueError("The output directory does not exist.")
+    return target
+
+
 def edit_docx_copy(
     toolkit: DocxToolkit,
     /,
@@ -129,7 +142,7 @@ def edit_docx_copy(
 ) -> EditResult:
     """A new copy under the app's existing grants and file reservations."""
     source = toolkit._check_readable(path)
-    target = toolkit._check_writable(output_path, overwrite=False)
+    target = _copy_target(toolkit, output_path)
     with reserve_files(source, target):
         return edit_copy(source, target, revision, operations, publish=publish_copy)
 
@@ -152,7 +165,7 @@ def fill_docx_form_copy(
 ) -> EditResult:
     """Bind both paths under the app's grants before filling a separate copy."""
     source = toolkit._check_readable(path)
-    target = toolkit._check_writable(output_path, overwrite=False)
+    target = _copy_target(toolkit, output_path)
     with reserve_files(source, target):
         return fill_copy(source, target, revision, operations, publish=publish_copy)
 
