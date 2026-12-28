@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from coscribe_pptx import convert_page
@@ -276,19 +276,45 @@ def _shown(old: etree._Element, new: etree._Element, change: Change) -> bool:
     return True
 
 
-def _proved(rendered: str, slide: str, before: etree._Element, changes: list[Change]) -> bool:
-    """The converted page shows every change as it was asked for, and nothing else about the
-    page differs."""
+def _anchored(old: etree._Element, new: etree._Element, change: Change) -> Change:
+    """The left edge implied by the requested anchor and the measured new line.
+
+    Keep the requested width here. The native writer checks the left-edge
+    delta against this projection and measures text width independently.
+    """
+    if not change.words:
+        return change
+    fraction = {"center": 0.5, "right": 1.0}.get(_style(old).get("text-align", ""))
+    measured = _box(_style(new))
+    if fraction is None or measured is None:
+        return change
+    left, top, width, height = change.after
+    expected = left + fraction * (width - measured[2])
+    return replace(change, after=(expected, top, width, height))
+
+
+def _proved(
+    rendered: str, slide: str, before: etree._Element, changes: list[Change]
+) -> tuple[Change, ...] | None:
+    """Prove the requested edits, including any movement implied by text alignment.
+    Everything else must match the original page.
+    """
     actual = parse(rendered)
     bind_ids(actual, slide)
     if len(actual) != len(before):
-        return False
+        return None
     wanted = {change.key: change for change in changes}
+    proved = []
     for old, new in zip(before, actual, strict=True):
         change = wanted.get(old.get("id", ""))
-        if change is not None and not _shown(old, new, change):
-            return False
-    return canonical(actual) == canonical(before)
+        if change is not None:
+            change = _anchored(old, new, change)
+            if not _shown(old, new, change):
+                return None
+            proved.append(change)
+    if len(proved) != len(changes) or canonical(actual) != canonical(before):
+        return None
+    return tuple(proved)
 
 
 def _content(element: etree._Element) -> list[bytes | str | None]:
@@ -358,6 +384,7 @@ def change_objects(
     except (ValueError, KeyError):
         # A length with a unit or a list of positions.
         return None
-    if not _proved(rendered, slide, before, changes):
+    proved = _proved(rendered, slide, before, changes)
+    if proved is None:
         return None
-    return Changed(result, labelled, tuple(changes), scale)
+    return Changed(result, labelled, proved, scale)
