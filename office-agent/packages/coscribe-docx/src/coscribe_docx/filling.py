@@ -104,13 +104,21 @@ def _set_paragraphs(first: Any, words: str, look: Any) -> None:
 class Form:
     """The places of one document as it was read: every address is bound before any edit."""
 
-    def __init__(self, root: Any, prompts: set[str], protection: str = "none") -> None:
+    def __init__(
+        self,
+        root: Any,
+        prompts: set[str],
+        protection: str = "none",
+        *,
+        selected: list[Field] | None = None,
+    ) -> None:
         self.root = root
+        self._describe = selected is None
         self.body = root.find(W + "body")
-        self.fields = {found.id: found for found in fields(self.body)}
-        story = list(blocks(self.body))
-        self.story: list[Block] = story
-        self.cells = {place.id: place for _, places in tables(story) for place in places}
+        bound = fields(self.body) if selected is None else selected
+        self.fields = {found.id: found for found in bound}
+        self.story: list[Block] = list(blocks(self.body)) if selected is None else []
+        self.cells = {place.id: place for _, places in tables(self.story) for place in places}
         self.prompts = prompts
         self.protection = protection
 
@@ -186,7 +194,8 @@ class Form:
             for one in (found, copy):
                 if one is not None:
                     write(one)
-            return f"{found.said}: {_cut(said)}{self._around(found.element)}"
+            context = self._around(found.element) if self._describe else ""
+            return f"{found.said}: {_cut(said)}{context}"
 
         return run
 
@@ -211,10 +220,7 @@ class Form:
         if limit is not None and len(value) > int(limit.get(W + "val", "0")) > 0:
             raise ValueError(f"{what} takes {limit.get(W + 'val')} characters at most")
 
-    def _answer(self, found: Field, words: str) -> None:
-        if not found.control:
-            _set_result(found.element, words)
-            return
+    def answer_look(self, found: Field) -> Any:
         properties, content = found.element.find(W + "sdtPr"), found.element.find(W + "sdtContent")
         first = next(content.iter(W + "r"), None)
         look = first.find(W + "rPr") if first is not None else None
@@ -225,6 +231,14 @@ class Form:
         style = look.find(W + "rStyle")
         if found.prompt and style is not None and style.get(W + "val") in self.prompts:
             look.remove(style)
+        return look
+
+    def _answer(self, found: Field, words: str) -> None:
+        if not found.control:
+            _set_result(found.element, words)
+            return
+        properties, content = found.element.find(W + "sdtPr"), found.element.find(W + "sdtContent")
+        look = self.answer_look(found)
         for prompt in properties.findall(W + "showingPlcHdr"):
             properties.remove(prompt)
         paragraphs = list(content.iter(W + "p"))
@@ -398,12 +412,25 @@ def _tick(found: Field, on: bool) -> None:
         state = etree.Element(W14 + "checked")
         box.insert(0, state)
     state.set(W14 + "val", "1" if on else "0")
+    look, code, font, symbol = box_look(found, on)
+    content = found.element.find(W + "sdtContent")
+    holder = next(content.iter(W + "p"), content)
+    _set_runs(holder, chr(int(code, 16)), look)
+    if symbol:
+        text = next(holder.iter(W + "t"))
+        node = etree.Element(W + "sym")
+        node.set(W + "font", font)
+        node.set(W + "char", f"F0{int(code, 16) & 0xFF:02X}")
+        text.getparent().replace(text, node)
+
+
+def box_look(found: Field, on: bool) -> tuple[Any, str, str, bool]:
+    box = found.element.find(f"{W}sdtPr/{W14}checkbox")
     sign = box.find(W14 + ("checkedState" if on else "uncheckedState"))
     code = sign.get(W14 + "val", "") if sign is not None else ""
     font = sign.get(W14 + "font", "") if sign is not None else ""
     code, font = code or ("2612" if on else "2610"), font or "MS Gothic"
     content = found.element.find(W + "sdtContent")
-    holder = next(content.iter(W + "p"), content)
     first = next(content.iter(W + "r"), None)
     look = first.find(W + "rPr") if first is not None else None
     look = deepcopy(look) if look is not None else etree.Element(W + "rPr")
@@ -416,13 +443,7 @@ def _tick(found: Field, on: bool) -> None:
     if not symbol:
         fonts.attrib.clear()
         fonts.attrib.update({W + name: font for name in _FONTS[:3]} | {W + "hint": "eastAsia"})
-    _set_runs(holder, chr(int(code, 16)), look)
-    if symbol:
-        text = next(holder.iter(W + "t"))
-        node = etree.Element(W + "sym")
-        node.set(W + "font", font)
-        node.set(W + "char", f"F0{int(code, 16) & 0xFF:02X}")
-        text.getparent().replace(text, node)
+    return look, code, font, symbol
 
 
 def _choice(found: Field, value: str, what: str) -> tuple[str, str]:

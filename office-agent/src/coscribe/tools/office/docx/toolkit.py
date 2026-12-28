@@ -7,12 +7,17 @@ from pathlib import Path
 from typing import Any
 
 from coscribe_docx import (
+    MAX_FIELDS,
     MAX_PARAGRAPHS,
     DocumentSnapshot,
     EditResult,
+    FormAnswer,
+    FormSnapshot,
     ParagraphReplacement,
     edit_copy,
+    fill_copy,
     inspect_file,
+    inspect_form_file,
 )
 from coscribe_docx.package import Package
 from coscribe_ooxml import assert_wml_valid, upright_picture
@@ -127,6 +132,29 @@ def edit_docx_copy(
     target = toolkit._check_writable(output_path, overwrite=False)
     with reserve_files(source, target):
         return edit_copy(source, target, revision, operations, publish=publish_copy)
+
+
+@locked_by_path
+def inspect_docx_form(
+    toolkit: DocxToolkit, /, path: str, *, offset: int = 0, limit: int = MAX_FIELDS
+) -> FormSnapshot:
+    """Inspect native form fields under the workspace read grant."""
+    return inspect_form_file(toolkit._check_readable(path), offset=offset, limit=limit)
+
+
+def fill_docx_form_copy(
+    toolkit: DocxToolkit,
+    /,
+    path: str,
+    output_path: str,
+    revision: str,
+    operations: Sequence[FormAnswer],
+) -> EditResult:
+    """Bind both paths under the app's grants before filling a separate copy."""
+    source = toolkit._check_readable(path)
+    target = toolkit._check_writable(output_path, overwrite=False)
+    with reserve_files(source, target):
+        return fill_copy(source, target, revision, operations, publish=publish_copy)
 
 
 class DocxToolkit(WorkspaceToolkit):

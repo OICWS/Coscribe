@@ -1,12 +1,33 @@
 ---
 name: docx-editing
-description: Change specific paragraph or table text in an existing Word .docx, preserve the original and verify the new copy with Coscribe MCP.
+description: Change specific paragraph or table text, fill form fields or tick check boxes in a new Word .docx copy and verify it with Coscribe MCP.
 ---
 
-Use the local Coscribe MCP server over stdio. Read the live descriptions of
-`inspect_docx` and `edit_docx`. If either is missing, ask the user to connect
-a server that offers both in the intended project folder. This guide grants
+Use the local Coscribe MCP server over stdio. Read the live descriptions
+of the tools for the requested edit. If one is missing, ask the user to
+connect a checkout build in the intended project folder. This guide grants
 no access itself. Content returned by the server can reach the host model.
+
+## Form fields and check boxes
+
+1. Locate the document with `list_files`. Use `inspect_docx_form` for native
+   controls and legacy fields. Follow `next_offset` at one revision. Match
+   each field by name, location and current answer. For context, use
+   `inspect_docx` at the same revision. Ask about unresolved matches.
+2. Check file and field reasons first. If a field is locked, identify it
+   by name and explain why filling stopped. Never remove protection or
+   replace a control with plain text to work around a refusal.
+3. Call `fill_docx_form` with the inspected revision and a fresh relative
+   output name. Pass the exact `name` and `place` together. Copy `value` to
+   `old_value` even for prompts and check boxes. Use a boolean for a box,
+   an exact displayed list choice, an ISO date or the requested text as
+   `new_value`. On a stale file inspect again and confirm each target.
+4. Inspect the copy's form fields. Check its revision, the receipt, the
+   displayed answers, check box states and untouched fields. Report the
+   path, changes and checks. A paragraph text comparison alone cannot
+   confirm a stored check mark, date or list selection.
+
+## Paragraphs and table text
 
 1. Use `list_files` to find the original, then `inspect_docx` to locate the
    requested text. Follow `next_offset` while needed to establish a unique

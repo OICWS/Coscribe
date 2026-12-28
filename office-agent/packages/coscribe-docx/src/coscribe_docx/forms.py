@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .package import W14, W
-from .text_map import read_paragraph
+from .text_map import SYMBOLS, read_paragraph
 from .walk import MC, Block, Cell, Table
 
 CHECK, LIST, DATE, TEXT = "check box", "list", "date", "text field"
@@ -136,7 +136,12 @@ def _value(properties: Any, name: str) -> str:
     return str(node.get(W + "val", "")) if node is not None else ""
 
 
-def _control(sdt: Any) -> Field | None:
+def result_text(nodes: Iterable[Any]) -> str:
+    """Read a plain answer, including its outer spaces, without a per-character edit map."""
+    return "".join((n.text or "") if n.tag == W + "t" else SYMBOLS.get(n.tag, "") for n in nodes)
+
+
+def _control(sdt: Any, *, exact: bool = False) -> Field | None:
     properties, content = sdt.find(W + "sdtPr"), sdt.find(W + "sdtContent")
     if properties is None or not _is_place(content):
         return None
@@ -145,15 +150,15 @@ def _control(sdt: Any) -> Field | None:
         return None
     name = _value(properties, "alias") or _value(properties, "tag")
     prompt = is_on(kinds.get("showingPlcHdr"))
-    text = _shown(content)
-    if name.startswith("goog_rdk") and not (prompt and text):
+    text = result_text(content.iter()) if exact else _shown(content)
+    if name.startswith("goog_rdk") and not (prompt and text.strip()):
         # Google Docs wraps plain words in a control when it saves a Word file.
         return None
     box = properties.find(W14 + "checkbox")
     holders = list(content.iter(W + "p")) or [content]
-    if box is None and not text and any(more_than_text(holder) for holder in holders):
+    if box is None and not text.strip() and any(more_than_text(holder) for holder in holders):
         return None  # A picture or an equation is an answer, though not one of words.
-    found = Field("", TEXT, sdt, name, prompt or not text, text)
+    found = Field("", TEXT, sdt, name, prompt or not text.strip(), text)
     if box is not None:
         found.kind, found.prompt = CHECK, False
         checked = box.find(W14 + "checked")
@@ -164,18 +169,18 @@ def _control(sdt: Any) -> Field | None:
             value = item.get(W + "value", "")
             if shown := item.get(W + "displayText") or value:
                 # The first item often only repeats the prompt.
-                if not (prompt and shown == text):
+                if not (prompt and shown == text.strip()):
                     found.choices.append((shown, value))
     elif "date" in kinds:
         found.kind = DATE
     return found
 
 
-def _older(begin: Any) -> Field | None:
+def _older(begin: Any, *, exact: bool = False) -> Field | None:
     data = begin.find(W + "ffData")
-    parts = field_parts(begin)
     if data is None:
         return None
+    parts = field_parts(begin)
     found = Field("", TEXT, begin, _value(data, "name"), False, "")
     if parts.end is None:
         found.locked = "it does not end in its own paragraph"
@@ -191,13 +196,20 @@ def _older(begin: Any) -> Field | None:
         found.choices = [(entry, str(at)) for at, entry in enumerate(entries)]
         # Until somebody chooses, it shows its default or else its first entry.
         found.prompt = choices.find(W + "result") is None
-        chosen = int(_value(choices, "result") or _value(choices, "default") or 0)
+        index = _value(choices, "result") or _value(choices, "default") or "0"
+        if exact and (not index.isdecimal() or len(index) > 10 or int(index) >= len(entries)):
+            found.locked = "Invalid legacy list index."
+            return found
+        chosen = int(index)
         found.text = entries[chosen] if chosen < len(entries) else ""
     else:
         given = data.find(W + "textInput")
         given = given if given is not None else data
-        shown = read_paragraph(next(begin.iterancestors(W + "p"))).characters
-        found.text = "".join(c.text for c in shown if c.element in parts.result)
+        if exact:
+            found.text = result_text(parts.result)
+        else:
+            shown = read_paragraph(next(begin.iterancestors(W + "p"))).characters
+            found.text = "".join(c.text for c in shown if c.element in parts.result)
         found.prompt = found.text.strip() in ("", _value(given, "default").strip()) and all(
             node.tag in PLAIN for node in parts.result
         )
@@ -209,19 +221,25 @@ def _older(begin: Any) -> Field | None:
 def fields(root: Any) -> list[Field]:
     """Every field of the story in order, `f1` first. One in a text box counts once, though the
     file keeps the box a second time for older programs."""
-    found: list[Field] = []
+    return list(iter_fields(root))
+
+
+def iter_fields(root: Any, *, exact: bool = False) -> Iterator[Field]:
+    """Use the same addresses for an app read and a page of exact copy anchors."""
+    count = 0
     for element in root.iter(W + "sdt", W + "fldChar"):
         if element.tag == W + "fldChar" and element.get(W + "fldCharType") != "begin":
             continue
         around = {node.tag for node in element.iterancestors()}
         if around & {MC + "Fallback", W + "del", W + "moveFrom"}:
             continue
-        place = _control(element) if element.tag == W + "sdt" else _older(element)
+        read = _control if element.tag == W + "sdt" else _older
+        place = read(element, exact=exact)
         if place is not None:
-            place.id = f"f{len(found) + 1}"
+            count += 1
+            place.id = f"f{count}"
             place.locked = place.locked or locked_by_control(element)
-            found.append(place)
-    return found
+            yield place
 
 
 def twin(found: Field) -> Field | None:
