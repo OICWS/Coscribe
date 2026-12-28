@@ -82,14 +82,14 @@ function CategoryButton({ cat, selected, onPick }: {
     <button
       type="button" data-tour={`settings-${cat.id}`}
       aria-current={selected ? "page" : undefined}
-      aria-label={t(cat.label)}
+      aria-label={t(cat.label)} title={t(cat.label)}
       className={`flex min-h-9 items-center gap-3 rounded-lg px-3 text-left text-[15px] [&:lang(zh)]:text-base ${
         selected ? "bg-[var(--card-bg)] font-medium text-[var(--fg)]" : "text-[var(--fg)]/80 hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
       }`}
       onClick={() => onPick(cat.id)}
     >
       <cat.icon className="h-[18px] w-[18px] shrink-0" />
-      <span className="min-w-0">{t(cat.label)}</span>
+      <span className="min-w-0 max-sm:sr-only">{t(cat.label)}</span>
     </button>
   );
 }
@@ -252,8 +252,8 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
         >
           <CloseIcon className="h-[18px] w-[18px]" />
         </button>
-        <nav className="flex w-[240px] shrink-0 flex-col border-r border-[var(--border)]">
-          <div className="p-4 pb-3">
+        <nav className="flex w-[76px] shrink-0 sm:w-[164px] md:w-[240px] flex-col border-r border-[var(--border)]">
+          <div className="p-4 pb-3 max-sm:focus-within:relative max-sm:focus-within:z-20 max-sm:focus-within:w-[min(260px,80vw)]">
             <SettingsSearch
               categories={GROUPS.flatMap((g) => g.categories)}
               onPickCategory={setCategory}
@@ -265,7 +265,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
           <div className="mb-3 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-2 pt-2">
             {GROUPS.map((group) => (
               <div key={group.label} className="flex flex-col gap-0.5">
-                {group.label !== "settings" && <div className="mb-1 px-3 text-[13px] text-[var(--muted)]">{t(group.label)}</div>}
+                {group.label !== "settings" && <div className="mb-1 px-3 text-[13px] text-[var(--muted)] max-sm:sr-only">{t(group.label)}</div>}
                 {group.categories.map((cat) => (
                   <CategoryButton
                     key={cat.id} cat={cat} selected={category === cat.id}
@@ -279,7 +279,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
         <div className="flex min-w-0 flex-1 flex-col">
           {/* The first heading sits level with the search box (both centred 34px down); the
            * right padding keeps rows clear of the close button as they scroll past it. */}
-          <div ref={content} className="mb-3 mr-1.5 mt-3 min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] pl-10 pr-16 pt-[9px]">
+          <div ref={content} className="mb-3 mr-1.5 mt-3 min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] pl-3 pr-3 pt-12 md:pl-10 md:pr-16 md:pt-[9px]">
             <div className="pb-8">
               {category === "general" && <GeneralTab values={values} onChange={(k, v) => setValues({ ...values, [k]: v })} onStatus={setStatus} />}
               {category === "workspace" && <WorkspaceTab dirEntries={dirEntries} onDirEntriesChange={setDirEntries} />}

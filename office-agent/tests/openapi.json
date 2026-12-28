@@ -4982,6 +4982,52 @@
         "summary": "Sign In Mcp Server"
       }
     },
+    "/api/mcp/servers/{name}/tool": {
+      "get": {
+        "operationId": "get_connector_tool_api_mcp_servers__name__tool_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tool",
+            "required": true,
+            "schema": {
+              "title": "Tool",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Connector Tool"
+      }
+    },
     "/api/memory": {
       "get": {
         "operationId": "get_memory_api_memory_get",
