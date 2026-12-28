@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from functools import cached_property
 from pathlib import Path
@@ -321,6 +322,18 @@ def _text_comparison(criterion: str | None) -> bool:
         return False
     value = criterion[2:]
     operand = value.strip()
+    if value != operand and _NUMBER.fullmatch(operand):
+        # The native predicate treats the padded number differently from
+        # the bare number, while text equality includes matching numeric
+        # cells. Do not publish either guess as a verified result.
+        raise Unsupported("a number or a text label with surrounding whitespace")
+    if operand.endswith("%") and _NUMBER.fullmatch(operand[:-1]):
+        # A percent spelling may denote either a text code or a numeric
+        # fractional value. The engine's native predicate skips numbers;
+        # the text rewrite instead includes even the matching fraction.
+        raise Unsupported("a percentage or a numeric-looking label")
+    if re.search(r"[*?~]", value):
+        return False  # Wildcards and escapes remain with the native predicate.
     if re.fullmatch(r"[0-9]+(?:[./-][0-9]+)+", operand) and not _NUMBER.fullmatch(operand):
         # Only the year can occupy more than two digits in a calendar
         # date. Codes with two long fields cannot be month/day/year in
@@ -330,19 +343,35 @@ def _text_comparison(criterion: str | None) -> bool:
             return True
         if len(fields) == 2:
             raise Unsupported("a partial date or a numeric label")
-    # A date-like fragment inside a product code is still text. Keep the
-    # calculator's predicate for numeric punctuation, exponents and clocks
-    # only when the whole operand fits, including an ISO time or AM/PM.
-    if re.search(r"[0-9][./-][0-9]", value) and re.fullmatch(
-        r"[\d\W]+(?:E[+-]?\d+%?|T\d\d?:\d\d[\d:.,+-]*Z?|[AP]M)?", operand, re.I
+    # Never let the calculator guess whether punctuation denotes text or a
+    # date. In a mixed range it may silently skip all numbers even when the
+    # operand does not match any cell. Only delegate known date spellings.
+    if (
+        re.search(r"[0-9][./-][0-9]", value)
+        and re.fullmatch(r"[\d\W]+(?:E[+-]?\d+%?|T\d\d?:\d\d[\d:.,+-]*Z?|[AP]M)?", operand, re.I)
+        and not _NUMBER.fullmatch(operand)
     ):
+        if match := re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", operand):
+            year, month, day = map(int, match.groups())
+        elif match := re.fullmatch(
+            r"(\d{1,2})/(\d{1,2})/(\d{4})",
+            operand,
+            re.I,
+        ):
+            month, day, year = map(int, match.groups())
+        else:
+            raise Unsupported("a numeric-looking label or localized date")
+        try:
+            date(year, month, day)
+        except ValueError as exc:
+            raise Unsupported("a localized or invalid date") from exc
         return False
     # Numbers, dates, booleans, Excel errors, wildcards and bare <> have
     # separate predicates. Only ordinary literal text needs an equality test.
     return bool(
         value
         and not _NUMBER.fullmatch(value)
-        and not re.search(r"[*?~]|^[#]", value)
+        and not value.startswith("#")
         and value.casefold() not in ("true", "false")
     )
 
