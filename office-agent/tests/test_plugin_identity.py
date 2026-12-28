@@ -140,3 +140,23 @@ def test_development_copies_keep_distinct_commands_and_switches(tmp_path: Path) 
     set_skill_enabled(tmp_path, dev.identity, False)
     assert dev.identity not in enabled_skill_names(root, tmp_path)
     assert "sample:onboarding" in enabled_skill_names(root, tmp_path)
+
+
+def test_member_paths_distinguish_matching_directories_under_different_roots(
+    tmp_path: Path,
+) -> None:
+    package = tmp_path / "kit"
+    for root in ("skills", "extra"):
+        folder = package / root / "start"
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(
+            f"---\nname: onboarding\ndescription: Start\n---\nFrom {root}", encoding="utf-8"
+        )
+    (package / "plugin.json").write_text('{"skills":["skills","extra"]}', encoding="utf-8")
+    inventory = all_skills(tmp_path)
+    members = [member for member in inventory if member.plugin == "kit"]
+    assert len(members) == 2
+    for member in members:
+        assert inventory.lookup()[member.identity] is member
+        assert inventory.lookup(commands=True)[member.command] is member
+    assert "kit:start" not in inventory.lookup(commands=True)

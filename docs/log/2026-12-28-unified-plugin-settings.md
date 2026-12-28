@@ -23,6 +23,9 @@
   copy through discovery, slash commands, invocation, switches, file reads,
   export and removal. Reject stale source selections. Test a connector-only
   package and one with no supported content.
+- Upload a plugin with two onboarding skills in different folders. Open and
+  read both, toggle one and verify the other keeps its command and identity.
+  Also check equal folder names under two declared skill roots.
 - Run the web app with two local MCP providers and a mixed package. Exercise
   the connector flow, credentials in a disposable keychain, tool permissions,
   and preview, install and remove the Legal skills. Delay the package request

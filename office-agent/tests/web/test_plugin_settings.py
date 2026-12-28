@@ -207,3 +207,58 @@ def test_uploaded_copy_cannot_take_over_builtin(
         ).is_success
         assert not copies()["builtin"]["enabled"]
         assert len(copies()) == 1
+
+
+def test_one_package_can_contain_two_skills_with_the_same_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools import all_skills, build_skill_tools
+
+    teams = ("sales", "engineering")
+    package = archive(
+        "kit",
+        {
+            f"skills/{team}/SKILL.md": f"---\nname: onboarding\ndescription: Join\n---\nFor {team}"
+            for team in teams
+        },
+    )
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        assert client.post("/api/skills/upload", files={"file": ("kit.zip", package)}).is_success
+
+        def members():
+            return {
+                row["source_id"].rsplit("/", 1)[-1]: row
+                for row in client.get("/api/skills").json()
+                if row["plugin"] == "kit"
+            }
+
+        rows = members()
+        assert set(rows) == set(teams)
+        assert {r["identity"] for r in rows.values()} == {
+            f"kit:skills:{team}:onboarding" for team in teams
+        }
+        inventory = all_skills(tmp_path / "skills")
+        load, read = build_skill_tools(inventory)
+        with pytest.raises(ValueError):
+            load("kit:onboarding")
+        for team, row in rows.items():
+            key = row["identity"]
+            assert load(key).endswith(f"For {team}")
+            assert read(key, "SKILL.md").endswith(f"For {team}")
+            assert inventory.lookup(commands=True)[f"kit:{team}"] is inventory.lookup()[key]
+            response = client.get(
+                f"/api/skills/{key}/files/SKILL.md", params={"source_id": row["source_id"]}
+            )
+            assert response.json()["content"].endswith(f"For {team}")
+
+        sales = rows["sales"]
+        assert client.post(
+            f"/api/skills/{sales['identity']}/enabled",
+            params={"source_id": sales["source_id"]},
+            json={"enabled": False},
+        ).is_success
+        updated = members()
+        assert not updated["sales"]["enabled"] and updated["engineering"]["enabled"]
+        assert updated["engineering"]["identity"] == rows["engineering"]["identity"]
+        commands = {c["name"] for c in client.get("/api/commands").json()}
+        assert "kit:engineering" in commands and "kit:sales" not in commands

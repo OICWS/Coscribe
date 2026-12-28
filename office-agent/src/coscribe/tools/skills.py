@@ -127,6 +127,8 @@ class SkillInfo:
     ambiguous: bool = False
     ambiguous_slug: bool = False
     qualifier: str = ""
+    member_prefix: str = ""
+    command_path: str = ""
 
     @property
     def builtin(self) -> bool:
@@ -135,7 +137,7 @@ class SkillInfo:
     @property
     def identity(self) -> str:
         if self.plugin:
-            return f"{self.qualifier}{self.plugin}:{self.name}"
+            return f"{self.qualifier}{self.plugin}:{self.member_prefix}{self.name}"
         origin = "builtin" if self.builtin else "local"
         return f"{origin}:{self.dir.name}"
 
@@ -146,7 +148,8 @@ class SkillInfo:
     @property
     def command(self) -> str:
         if self.plugin:
-            return f"{self.qualifier}{slugify_skill_name(self.plugin)}:{self.slug}"
+            key = self.command_path or self.slug
+            return f"{self.qualifier}{slugify_skill_name(self.plugin)}:{key}"
         return self.identity.lower()
 
     def reference(self, path: str) -> Path:
@@ -423,7 +426,31 @@ def _plugin_skills(plugin_dir: Path) -> list[SkillInfo]:
             continue
         skill.plugin, skill.plugin_dir = plugin_name, plugin_dir
         skills.append(skill)
+    _qualify_members(plugin_dir, skills)
     return skills
+
+
+def _qualify_members(folder: Path, skills: list[SkillInfo]) -> None:
+    # Manifest roots can contribute the same frontmatter name or directory slug.
+    # Qualify only the colliding keys, before any disabled members are filtered out.
+    names = Counter(s.name for s in skills)
+    slugs = Counter(s.slug for s in skills)
+    for skill in skills:
+        if names[skill.name] == 1 and slugs[skill.slug] == 1:
+            continue
+        # Each path must fit in one HTTP route segment and a lower-case command.
+        parts = skill.dir.relative_to(folder).parts
+        member = (
+            ":".join(
+                part if re.fullmatch(r"[a-z0-9_.-]+", part) else "~" + part.encode().hex()
+                for part in parts
+            )
+            or "."
+        )
+        if names[skill.name] > 1:
+            skill.member_prefix = member + ":"
+        if slugs[skill.slug] > 1:
+            skill.command_path = member
 
 
 def parse_skill_frontmatter(text: str) -> tuple[str, str, str]:

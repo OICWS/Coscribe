@@ -12,6 +12,19 @@ makes the core itself plugins (npm code in-process, outside its sandbox, by its 
 secure); Claude and Codex keep the host fixed.
 
 ## Decision
+
+One organised folder is one plugin. People manage it in Settings › Plugins. The design
+separates three layers.
+
+| Layer | Responsibility |
+| --- | --- |
+| Distribution | Agent Plugins, Claude and Codex formats describe the folder and where to find its contents. |
+| Components | A plugin can declare any combination of skills, commands, hooks, agents, local MCP servers and connectors. |
+| Host | Coscribe owns model adapters, tool execution, permissions, approvals, the sandbox and stopping a run. |
+
+The host decides which declarations it can run and which actions need approval. A folder
+can describe more components than the current host supports.
+
 - **A plugin is a folder.** Read a root `plugin.json` first. The recognised
   [Agent Plugins 1.1.0 schema](https://agent-plugins.org/specification) selects its fixed
   locations, including `skills/<name>/SKILL.md` and `mcp.json`. Other root manifests keep
@@ -22,6 +35,8 @@ secure); Claude and Codex keep the host fixed.
   independently. An imported copy of a bundled plugin has a separate local qualifier,
   for example `local:pptx-pages:PPTX Pages`. The bundled copy keeps its switch and
   sole ownership of its tools. A development checkout can also carry a folder qualifier.
+  If a single plugin repeats a skill name, include the relative folder in that key,
+  for example `kit:skills:sales:onboarding`. Unique slash commands keep their spelling.
   Files, slash commands, switches and removal resolve the same owner.
 - **Three sources of ability**: built-in tools, which only built-in plugins bring; a plugin's own
   scripts, run as any script is (0021, 0022, a missing package through 0057); and connectors.
