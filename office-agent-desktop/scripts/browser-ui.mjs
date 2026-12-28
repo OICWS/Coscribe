@@ -83,9 +83,94 @@ export async function checkBrowserOverlay(app, window, until) {
     writeFileSync(join(process.env.COSCRIBE_BROWSER_SCREENSHOT_DIR, "context-full-app.png"), Buffer.from(png, "base64"));
   }
   const page = await area.boundingBox();
-  await popup.evaluate((element, x) => { element.style.left = `${x}px`; }, page.x + 20);
-  await until("an overlapping card to preserve the page image", 5000, async () =>
-    (await bounds())?.x < 0 && await area.locator("img").isVisible());
+  let pageErrors = 0, consoleErrors = 0, crashes = 0;
+  const onPageError = () => { pageErrors++; };
+  const onConsole = message => { if (message.type() === "error") consoleErrors++; };
+  const onCrash = () => { crashes++; };
+  window.on("pageerror", onPageError);
+  window.on("console", onConsole);
+  window.on("crash", onCrash);
+  try {
+    await popup.evaluate((element, x) => { element.style.left = `${x}px`; }, page.x + 20);
+    await until("an overlapping card to preserve the page image", 5000, async () =>
+      (await bounds())?.x < 0 && await area.locator("img").isVisible());
+  } catch (error) {
+    // Only inspect the synthetic page's geometry, not its text, URLs, or image data.
+    // A diagnostic failure must not replace the original failed assertion.
+    try {
+      // Evidence has its own short deadline; a stuck renderer must not delay
+      // the failed smoke assertion or listener cleanup.
+      const bounded = async read => {
+        let timer;
+        try {
+          return await Promise.race([
+            Promise.resolve().then(read).then(
+              value => ({ status: "fulfilled", value }),
+              () => ({ status: "rejected" }),
+            ),
+            new Promise(resolve => {
+              timer = setTimeout(() => resolve({ status: "timed-out" }), 1000);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      const [native, renderer] = await Promise.all([
+        bounded(bounds),
+        bounded(() => window.evaluate(() => {
+          const box = element => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return { x, y, width, height };
+          };
+          const pageArea = document.querySelector('[data-testid="browser-page-area"]');
+          const areaBox = pageArea ? box(pageArea) : null;
+          const overlays = [...document.querySelectorAll("[data-native-overlay]")].map(element => {
+            const rect = box(element);
+            return {
+              ...rect,
+              overlaps: Boolean(areaBox && rect.width > 0 && rect.height > 0 &&
+                areaBox.width > 0 && areaBox.height > 0 &&
+                rect.x < areaBox.x + areaBox.width && rect.x + rect.width > areaBox.x &&
+                rect.y < areaBox.y + areaBox.height && rect.y + rect.height > areaBox.y),
+            };
+          });
+          const images = [...(pageArea?.querySelectorAll("img") ?? [])].map(image => {
+            const rect = box(image);
+            const style = getComputedStyle(image);
+            return {
+              ...rect, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight,
+              complete: image.complete,
+              visible: rect.width > 0 && rect.height > 0 && style.visibility === "visible",
+            };
+          });
+          return { areaBox, overlays, images };
+        })),
+      ]);
+      console.log("Browser overlap failure diagnostics", JSON.stringify({
+        intendedLeft: page.x + 20,
+        originalNativeBounds: original,
+        nativeStatus: native.status,
+        nativeBoundsAvailable: native.status === "fulfilled",
+        nativeBounds: native.status === "fulfilled" ? native.value ?? null : null,
+        rendererStatus: renderer.status,
+        rendererAvailable: renderer.status === "fulfilled",
+        renderer: renderer.status === "fulfilled" ? renderer.value : null,
+        pageErrors, consoleErrors, crashes,
+      }));
+    } catch {
+      try {
+        console.log("Browser overlap failure diagnostics unavailable", { pageErrors, consoleErrors, crashes });
+      } catch {
+        // Logging must not replace the failed assertion either.
+      }
+    }
+    throw error;
+  } finally {
+    for (const [event, listener] of [["pageerror", onPageError], ["console", onConsole], ["crash", onCrash]]) {
+      try { window.off(event, listener); } catch { /* Keep the smoke result, even if the page has closed. */ }
+    }
+  }
   await window.keyboard.press("Escape");
   await until("the live page to return after the card closes", 5000, async () =>
     (await bounds())?.x >= 0 && await area.locator("img").count() === 0);

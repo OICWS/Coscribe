@@ -11,3 +11,5 @@ export { BackgroundTasks, DetachScript, MessageActionsContext, NO_CONNECTOR_TOOL
 export { type TaskDraftItem } from "./types";
 export { questionActions } from "./QuestionCards";
 export { useBackgroundLog } from "./useBackgroundLog";
+
+export { useRestoredDraft, useSendRecovery } from "./sendRecovery";

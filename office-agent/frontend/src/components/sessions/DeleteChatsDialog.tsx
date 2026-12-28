@@ -1,3 +1,4 @@
+import { readStored, writeStored } from "../../lib/storage";
 import { formatNumber } from "../../lib/i18n";
 import { navCopy } from "../../lib/navigationCopy";
 import { useEffect, useState } from "react";
@@ -42,10 +43,10 @@ export function DeleteChatsDialog({
   const many = targets.length > 1;
   const listing = useOwnFiles(targets);
   const files = listing?.items ?? null;
-  const [trashFiles, setTrashFiles] = useState(() => localStorage.getItem(TRASH_FILES_KEY) === "1");
+  const [trashFiles, setTrashFiles] = useState(() => readStored(TRASH_FILES_KEY) === "1");
   const choose = (on: boolean) => {
     setTrashFiles(on);
-    localStorage.setItem(TRASH_FILES_KEY, on ? "1" : "0");
+    writeStored(TRASH_FILES_KEY, on ? "1" : "0");
   };
   const count = files?.length ?? 0;
   return (

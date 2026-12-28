@@ -272,6 +272,9 @@ declare global {
   interface Window {
     coscribeDesktop: {
       platform?: string;
+      readUiPreference?: (key: string) => string | null | undefined;
+      writeUiPreference?: (key: string, value: string) => boolean;
+      setUiArtifactPin?: (id: string, pinned: boolean) => string | undefined;
       showAppMenu?(x: number, y: number): void;
       setTitleBarColors?(color: string, symbolColor: string): void;
       setUiLanguage?(lang: UiLanguage): void;

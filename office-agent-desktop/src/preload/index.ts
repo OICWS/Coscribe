@@ -113,6 +113,9 @@ const SESSION_ATTENTION_CHANNEL = "session:attention";
 contextBridge.exposeInMainWorld("coscribeDesktop", {
   /** The page draws the window's top bar (see main/windowChrome.ts). */
   platform: process.platform,
+  readUiPreference: (key: string): string | null | undefined => ipcRenderer.sendSync("ui-preference:read", key),
+  writeUiPreference: (key: string, value: string): boolean => ipcRenderer.sendSync("ui-preference:write", key, value),
+  setUiArtifactPin: (id: string, pinned: boolean): string | undefined => ipcRenderer.sendSync("ui-preference:pin", id, pinned),
 
   /** Opens the application menu at a point in the window, in CSS pixels. */
   showAppMenu(x: number, y: number): void {
