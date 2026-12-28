@@ -160,3 +160,18 @@ it("opens the connector catalog page directly from the chat deep link without co
   expect(buttons("Connect")).toHaveLength(1);
   expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
+
+it("waits for the package declarations before offering to open a mixed plugin", async () => {
+  const original = globalThis.fetch;
+  let release!: (result: Response) => void;
+  const pending = new Promise<Response>((resolve) => { release = resolve; });
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+    path === "/api/skills/packages" ? pending : original(path, init));
+  await render();
+  expect(buttons("Open Browser")).toHaveLength(1);
+  expect(buttons("Open b:shared")).toHaveLength(1);
+  expect(buttons("Open toolkit")).toHaveLength(0);
+  await act(async () => release(Response.json([kit])));
+  await press("Open toolkit");
+  expect(box.textContent).toContain("reviewer");
+});

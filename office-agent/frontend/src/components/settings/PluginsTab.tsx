@@ -156,10 +156,13 @@ export function PluginsTab({ initialFilter, start, onCreateSkill, onOpenBrowser,
 function PluginList({ plugins, onCreateSkill }: { plugins: ReturnType<typeof usePlugins>; onCreateSkill: () => void }) {
   const { status, error, retry, packages, builtins, filter, setFilter, setView, tab, setTab, search, setSearch, sorted, setSorted,
     connections, setRemoveTarget, toggle, removeDialog, alert, entries } = plugins;
-  const visible = entries.filter((e) => inFilter(e, filter) && entryMatches(search, e));
+  // A partial row can show a connector-only package as disabled, or omit the
+  // connector from a mixed package. Standalone rows can render immediately.
+  const packagesReady = status === "success" && packages.status === "success";
+  const visible = entries.filter((e) => (e.kind === "skill" || packagesReady) && inFilter(e, filter) && entryMatches(search, e));
   const tools = filter === "skills" ? [] : builtins.data.filter((item) => matches(search, sk(item.id), item.id, sk(item.id, {}, "en"), ...item.tools));
   const connectors = filter === "skills" ? [] : connections.yours;
-  const loaded = status === "success" && packages.status === "success" &&
+  const loaded = packagesReady &&
     (filter === "skills" || (builtins.status === "success" && connections.status === "success"));
   const market = tab === "discover";
   const yours = () => { setTab("yours"); setSearch(""); };
@@ -194,25 +197,25 @@ function PluginList({ plugins, onCreateSkill }: { plugins: ReturnType<typeof use
 
       {alert}
       {connections.notice}
-          <FetchRetry status={status} error={error} onRetry={retry} />
-          <FetchRetry status={packages.status} error={packages.error} onRetry={packages.retry} />
-          {filter !== "skills" && (
-            <>
-              <FetchRetry status={builtins.status} error={builtins.error} onRetry={builtins.retry} />
-              <FetchRetry status={connections.status} onRetry={connections.refresh} />
-            </>
-          )}
-          <YoursSections sorted={sorted} foldIncluded={filter !== "skills" && !search.trim()}
-            onReconnect={connections.reconnect} onDisconnect={connections.disconnect}
-            onShowAll={market ? yours : undefined} entries={visible} builtins={tools} connectors={connectors}
-            onConnector={connections.openRow} onBuiltin={(id) => setView({ kind: "builtin", id })}
-            onOpen={(e) => setView({ kind: e.kind === "plugin" ? "installed" : "detail", key: entryKey(e) })}
-            onToggle={(e) => toggle(e.kind === "plugin" ? e : e.skill)}
-            onRemove={(e) => setRemoveTarget(e.kind === "plugin" ? e : e.skill)}
-          />
-          {!market && loaded && !visible.length && !tools.length && !connectors.length && (
-            <p className="text-sm text-[var(--muted)]">{search.trim() ? sk("noMatch", { name: search.trim() }) : sk("empty")}</p>
-          )}
+      <FetchRetry status={status} error={error} onRetry={retry} />
+      <FetchRetry status={packages.status} error={packages.error} onRetry={packages.retry} />
+      {filter !== "skills" && (
+        <>
+          <FetchRetry status={builtins.status} error={builtins.error} onRetry={builtins.retry} />
+          <FetchRetry status={connections.status} onRetry={connections.refresh} />
+        </>
+      )}
+      <YoursSections sorted={sorted} foldIncluded={filter !== "skills" && !search.trim()}
+        onReconnect={connections.reconnect} onDisconnect={connections.disconnect}
+        onShowAll={market ? yours : undefined} entries={visible} builtins={tools} connectors={connectors}
+        onConnector={connections.openRow} onBuiltin={(id) => setView({ kind: "builtin", id })}
+        onOpen={(e) => setView({ kind: e.kind === "plugin" ? "installed" : "detail", key: entryKey(e) })}
+        onToggle={(e) => toggle(e.kind === "plugin" ? e : e.skill)}
+        onRemove={(e) => setRemoveTarget(e.kind === "plugin" ? e : e.skill)}
+      />
+      {!market && loaded && !visible.length && !tools.length && !connectors.length && (
+        <p className="text-sm text-[var(--muted)]">{search.trim() ? sk("noMatch", { name: search.trim() }) : sk("empty")}</p>
+      )}
       {market ? (
         <DiscoverPane search={search} filter={filter} sorted={sorted} connectors={filter === "skills" ? [] : connections.cards}
           onOpen={(id) => setView({ kind: "plugin", id })} />
