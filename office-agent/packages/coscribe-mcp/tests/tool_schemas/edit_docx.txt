@@ -1,0 +1,7 @@
+Replace inspected text in a new .docx copy and verify the saved paragraphs.
+
+Use relative paths and a fresh output. From inspect_docx take one revision,
+each one-based paragraph number and its entire non-empty text as old_text.
+Supply the whole new_text once per target. The batch allows 100 paragraphs
+and 32,000 characters each for originals and replacements. Inspect the copy
+and check its revision and intended text. A refusal stops the batch.

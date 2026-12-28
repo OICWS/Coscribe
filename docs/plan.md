@@ -3,26 +3,21 @@
 Short on purpose: the live backlog and decisions, not a release log. Shipped work is in
 [docs/log/](log/) and the older [roadmap index](../office-agent/ROADMAP.md); design is in
 [decisions](decisions/) and [ARCHITECTURE](../ARCHITECTURE.md). Keep this file under 150 lines.
-Last reviewed: 2026-12-27.
+Last reviewed: 2026-12-28.
 
 ## Direction and assigned work
 
 Coscribe's value is reliable, verifiable Office work, with the strongest proven capabilities also
 available as standalone plugins sharing the app's engines (maintainer, 2026-11-25; decision 0069).
-The [Plan issue #1341](https://github.com/OICWS/Coscribe/issues/1341) owns the accepted queue,
+The [Batch 49 Plan issue #2102](https://github.com/OICWS/Coscribe/issues/2102) owns the accepted queue,
 order, owners, budgets and stop rules; [workflow.md](workflow.md) owns how work is done.
-- Current batch 48: W1–W4 merged; W5 is pinned to #2014's merge `5cc3b92d` (main CI passed).
-  The W5 comparison and batch acceptance remain. #2006 is offline preparation only until W5
-  is reported; no production system prompt or fixed-tool-list change before then.
-- The extended dots block in #1341 owns A1–R, including grant safety, Office/browser efficiency,
-  slide editing, interrupted runs, provider fixtures, search, paging and CI (R trial #2023).
-  The W5 pin is fixed; keep other dependency/hold gates. E1/session.py, F1 and Q wait for #1926.
-- #1693/#1745 are O1/O2; #1764/#1765 resumed as O3/O4. #1926/#1927, Bug 398 and #1986 are Duet's queue.
-  The [bug register #2065](https://github.com/OICWS/Coscribe/issues/2065) tracks individual defects.
+- The batch covers taking back file changes, recovering dropped replies and keeping generated decks editable.
+  Work only on assigned rows; the Plan identifies shared paths and dependencies.
+- W5 (49-25) compares against #2014's merge `5cc3b92d`. The system prompt, skills and fixed tool list
+  stay frozen until its report. The [bug register #2065](https://github.com/OICWS/Coscribe/issues/2065) tracks defects.
 - Recurring maintenance: #2064. Current roles and temporary rules: #2063. Research: #1533, #2006 (context engineering),
   #1912 (search) and #1992 (provider contracts). Each implementation needs its assigned scope.
-- MCP 0.2.0 is published ([release](log/2026-12-21-mcp-020-published.md), #1275); 0.2.1 waits for
-  Collins. GitHub's MCP directory listing and per-user authorization for writable HTTP still need work.
+- MCP 0.2.1 is published ([release](log/2026-12-27-mcp-0-2-1-published.md), #1275). GitHub's MCP directory listing and per-user authorization for writable HTTP still need work.
 - Plugin direction (#1261): Dashboard's [live check passed](https://github.com/OICWS/Coscribe/issues/1261#issuecomment-7775749469)
   and PPTX Editing [phase 1 shipped](log/2026-12-17-pptx-editing-plugin.md); its live fidelity/advantage
   comparison against Anthropic's PPTX skill gates phase 2. P covers verified Word and Excel edits in shared engines and local plugins. Design and Doc need the app.
@@ -82,7 +77,7 @@ order, owners, budgets and stop rules; [workflow.md](workflow.md) owns how work 
 
 ## Evaluation: existing follow-ups, not a new campaign
 
-Use #1341 and the approved eval split/limits (office-agent/evals/README.md); do not rerun historical
+Use the current Plan and the approved eval split/limits (office-agent/evals/README.md); do not rerun historical
 scores or held-out tasks to maintain this page. W5 is the next assigned comparison, results internal
 unless Collins decides otherwise. Other benchmark reruns stay under their existing approval gates.
 - Historical dev cases to recheck only when assigned: Word effects, template gallery and footnote
