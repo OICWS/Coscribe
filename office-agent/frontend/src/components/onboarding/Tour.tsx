@@ -55,7 +55,7 @@ const STOPS: Stop[] = [
     body: "workspaceHint",
   },
   {
-    target: "settings-connectors",
+    target: "settings-plugins",
     settings: "connectors",
     title: "plugins",
     body: "pluginsHint",

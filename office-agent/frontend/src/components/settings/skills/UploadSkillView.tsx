@@ -1,6 +1,7 @@
 import { sk } from "../../../lib/skillsCopy";
 import { useRef, useState } from "react";
-import { uploadSkill } from "../../../lib/rest";
+import { uploadSkill } from "../../../lib/pluginRest";
+import { primaryButtonClass } from "../SettingRow";
 import { ArrowLeftIcon, UploadIcon } from "../../icons";
 
 /** Settings > Skills > Add > Upload skill (no security-scan UI: we don't
@@ -83,7 +84,7 @@ export function UploadSkillView({ onBack, onUploaded }: { onBack: () => void; on
         <button
           type="button"
           disabled={!file || saving}
-          className="rounded-md bg-[var(--accent)] px-4 py-1.5 text-sm font-medium text-[var(--accent-fg)] disabled:opacity-40"
+          className={primaryButtonClass}
           onClick={save}
         >
           {saving ? sk("saving") : sk("save")}

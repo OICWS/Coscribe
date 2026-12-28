@@ -66,6 +66,8 @@ Add a key or token once, give it to the workspaces that need it and specify whic
 
 ## Browser · Logins and browsing data {#browser}
 
+In the desktop app, **Open links in built-in browser** controls where links open. Manage allowed sites in **Workspaces**.
+
 Manage saved website logins under **Login information**. In the desktop app, **Clear browsing data** removes cookies and site data and signs you out of sites in Coscribe’s browser. Your saved logins and your own browser are unaffected.
 
 ## Activity · Decisions and changes {#activity}
@@ -85,6 +87,6 @@ Review tool approvals, rejections and settings changes recorded on this computer
 
 Nothing is cleared while Coscribe is working or waiting for your answer. Clearing can't be undone, except for files moved to the Recycle Bin.
 
-## Plugins, Connectors, Design systems {#skills-connectors-design-systems}
+## Plugins and design systems {#skills-connectors-design-systems}
 
 See [Skills and plugins](../customize/skills.md), [Connectors](../customize/connectors.md) and [Design systems](../customize/design-systems.md).

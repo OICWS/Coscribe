@@ -913,8 +913,9 @@ any words you wrote on it.
 Every skill is a folder with a `SKILL.md` (YAML frontmatter
 `name`+`description`, then markdown instructions), optionally with
 reference files and scripts beside it -- the same format [Claude Code's
-Skills](https://code.claude.com/docs/en/skills) use. A plugin is a folder of
-skills (decision 0058). Settings → Plugins lists them in three groups:
+Skills](https://code.claude.com/docs/en/skills) use. A plugin can contain skills, connectors or both (decision 0058). **Settings → Plugins**
+lists installed plugins and includes filters for **All**, **Connectors** and **Skills**.
+**Find and add more plugins** opens the marketplace. Skills can come from these sources.
 
 - **Built into Coscribe**: *PPTX Pages*, *PPTX Slides*, *PPTX Editing*, *Excel
   Spreadsheets*, *Word Documents*, *Docs*, *Design*, *Dashboard*, *markdown* and *Skill
@@ -923,7 +924,7 @@ skills (decision 0058). Settings → Plugins lists them in three groups:
   Coscribe can bring a tool. Switched off, its skill is not offered and its tool is neither
   found by the model nor run: the model is told the plugin is off and does the work another
   way. The tools bound to the model keep their shape (decision 0001).
-- **From Anthropic** (the **Discover** tab): skills from
+- **From Anthropic** (in the marketplace): skills from
   [anthropics/skills](https://github.com/anthropics/skills) that work with
   Coscribe's own tools (algorithmic-art, brand-guidelines, canvas-design and more) and from
   [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins)
@@ -933,8 +934,8 @@ skills (decision 0058). Settings → Plugins lists them in three groups:
   catalog with `scripts/build_skill_catalog.py <clone>`). Anthropic's
   docx/pdf/pptx/xlsx skills aren't offered: their license forbids
   redistribution, and Coscribe's built-in skills cover those formats.
-  A removed skill shows up in Discover again.
-- **From your sources**: Discover's **Add a source** takes a GitHub repository with a
+  A removed skill can be installed again in the marketplace.
+- **From your sources**: The marketplace's **Add a source** takes a GitHub repository with a
   `marketplace.json` in the Claude form (in `.claude-plugin/`) or the Codex form (in
   `.agents/plugins/`), such as a company's own or `openai/plugins`. Coscribe
   reads it through GitHub's API at its branch's current commit and lists the plugins inside
@@ -946,17 +947,17 @@ skills (decision 0058). Settings → Plugins lists them in three groups:
   `./skills`), whether dropped in by hand, uploaded (Add → Upload a plugin or skill,
   `.zip`/`.skill`/`.plugin`/`.md`) or written with Add → Create with Coscribe. A folder there may also be a whole Claude or Codex plugin (a
   `plugin.json` in `.claude-plugin/`, `.codex-plugin/` or its root, and a
-  `skills/` folder): it is one row with its skill count.
+  `skills/` folder): it has one row with its component types.
 
-Clicking a plugin opens its page: its author, version and description, its
-skills as chips, and the parts Coscribe reads but does not use (commands,
-agents, hooks, MCP servers, apps, LSP servers). No connector is listed on a
-plugin: when a skill needs an outside service, the model offers one of
-Coscribe's own connectors in the conversation. A plugin's MCP servers are never added or
-started; loading one of its skills tells the model their names and hosts and points it to
-`FindConnector` and `OfferConnector`. On/off, Remove and Export act on
-the whole plugin. Clicking a skill opens it: **Overview** (description, the
-Coscribe tools it mentions) and **Contents** (its file tree; Markdown
+Open a plugin to see its source, version, license when declared, skills and connectors.
+A configured connector opens its existing page when its name and endpoint or local
+command and arguments match. Installing starts no services, adds no connectors and
+grants no permissions. A package containing only commands, agents or hooks cannot be added.
+
+When two skills share a name, invoke them separately with commands such as
+`/sales:onboarding` and `/support:onboarding`. A unique skill still accepts its short
+command. Switches and files belong to the selected skill. **Overview** shows its
+description and the tools it mentions. **Files** shows its file tree (Markdown
 renders with a preview/source toggle, other text files show with line
 numbers); a plugin's skill goes back to its plugin and is removed only with
 it. The ⋮ menu turns a skill off, exports it or removes it. **Export as .zip** gives the
@@ -1189,9 +1190,8 @@ offering that connector again in the conversation. A connector still connecting 
 conversation starts can be waited for with `WaitForMcpServers`; its tools come in the next turn,
 since a turn's tool list is fixed.
 
-**Settings → Connectors** lists the catalog and your own connectors
-(Type Local or Web, "Custom" for ones you added; Status a check when
-connected, Connect for a catalog one not added yet). **Add → Add custom
+**Settings → Plugins → Connectors** filters your installed plugins.
+**Find and add more plugins** opens the marketplace. **Add → Add custom
 connector** takes a name and an MCP server URL, or -- "Run a local command
 instead" -- a command, arguments and environment variables (one
 `KEY=value` per line). `env` and header values are never echoed back to

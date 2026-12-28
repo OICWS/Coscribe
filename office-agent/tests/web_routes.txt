@@ -74,6 +74,9 @@ GET /api/settings/activity
 GET /api/settings/activity/file
 GET /api/settings/proxy
 GET /api/skills
+GET /api/skills/builtins
+GET /api/skills/connector-setup
+GET /api/skills/packages
 GET /api/skills/plugins
 GET /api/skills/plugins/{plugin_id}
 GET /api/skills/plugins/{plugin_id}/files/{path:path}
