@@ -112,6 +112,17 @@ returns bytes in `result.data` only after reopening the package. A stale revisio
 `StaleRevision`. An unsupported target or invalid operation raises `ValueError`.
 The caller controls where to publish the result and must check for concurrent writes.
 
+For a text shape offering `format`, pass the properties as JSON in `value`.
+For example, `{"selection":[3,6],"bold":true,"color":"#16335C"}` emphasises
+the fourth through sixth characters. The selection counts Unicode code points
+from zero and excludes the end. Each paragraph break counts as one newline. Omit it for all words.
+Other properties are `italic`, `underline`, `font`, `sizePt`, and whole-paragraph
+`align` (`left`, `center` or `right`). Fields, explicit line breaks and locked
+text cannot be formatted this way. A split keeps each run's link and existing
+attributes. Change words and format the same shape in separate revisions.
+Reinspect the result before another edit, since a multi-run title
+can still be formatted but no longer offers plain-text replacement.
+
 ## Compile from strings
 
 Each

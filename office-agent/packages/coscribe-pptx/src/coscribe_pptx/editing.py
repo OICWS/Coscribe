@@ -19,6 +19,7 @@ from PIL import Image
 from pptx import Presentation
 from pptx.oxml.shapes.picture import CT_Picture
 
+from . import native_format
 from .appearance import set_fill
 from .inspection import MAX_DECK_BYTES, inspect_deck
 from .references import Removed, remove_shape
@@ -182,6 +183,11 @@ def edit_deck(
         raise ValueError("oversized presentation or empty edit")
     if hashlib.sha256(data).hexdigest() != expected_revision:
         raise StaleRevision("presentation changed")
+    # A format can split one run into several. The inspected plaintext
+    # target and the scope for its wording no longer apply after that.
+    formatted = {(op.slide_id, op.shape_id) for op in operations if op.action == "format"}
+    if any(op.action == "text" and (op.slide_id, op.shape_id) in formatted for op in operations):
+        raise ValueError("Change words and formatting on the same shape in separate revisions")
     operations = [
         replace(op, image=upright_picture(op.image)) if op.action == "picture" else op
         for op in operations
@@ -233,9 +239,21 @@ def edit_deck(
                     or op.image
                 ):
                     raise ValueError("unsupported object")
+                number = scope.slides[str(slide.part.partname).lstrip("/")]
+                if op.action == "format":
+                    shape = next((s for s in slide.shapes if s.shape_id == op.shape_id), None)
+                    if shape is None:
+                        raise ValueError("object already deleted")
+                    if native_format.apply(shape, op.value):
+                        # Only run boundaries changed. The writer compared every
+                        # paragraph's content before and after the split.
+                        scope.consequences.add(f"words slide {number} shape {target}")
+                    scope.request(number, target, "text_format")
+                    affected[sid, target] = None
+                    continue
                 removed = _change(slide, op)
                 if removed is not None:
-                    scope.removes(scope.slides[str(slide.part.partname).lstrip("/")], removed)
+                    scope.removes(number, removed)
             number = scope.slides[str(slide.part.partname).lstrip("/")]
             scope.request(number, target, op.action)
             affected[sid, target] = None
