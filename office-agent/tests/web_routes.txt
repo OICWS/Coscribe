@@ -161,6 +161,7 @@ POST /api/mcp/servers/{name}/reconnect
 POST /api/mcp/servers/{name}/signin
 POST /api/memory
 POST /api/node-env/packages
+POST /api/problem-report
 POST /api/providers
 POST /api/providers/models
 POST /api/providers/test

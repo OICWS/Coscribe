@@ -232,7 +232,8 @@ task's run follows the task's own approval setting instead.
   Edge or Chrome, the script
   container's last self-test and the command sandbox. Web UI only; the results show as a card above the message box, problems first, each
   with its next step and, where the fix is in Settings, a link there. Nothing
-  goes to the conversation.
+  goes to the conversation. The card can also save a problem report: a file with versions, these
+  results and where the code failed, which you read first (decision 0102).
 - `/fork [name]` -- copy this conversation into a new one and open it; the original stays as
   it is. The copy keeps the task list, the environment (so the same folders) and the sidebar
   group, and is called "<title> (fork)" without a name. Both conversations work on the same files. Not during a reply or while an

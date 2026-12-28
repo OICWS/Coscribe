@@ -137,7 +137,8 @@ Every decision goes to an audit log, and Hooks (`PreToolUse`,
 interrupt events) let a user add their own checks. How each turn went (its model
 calls, tokens and failed tools, never its words) is kept in a file on the machine
 (decision 0045); one failed turn leaves it only as a file the person saves from the
-conversation's menu (decision 0052).
+conversation's menu (decision 0052), and a problem with the app itself only as a report
+they read and save, which copies no text from a log or an error (decision 0102).
 
 Scripts (`RunPython`, `RunNode`, background scripts and
 commands) are approved like any other action, and on Windows they also run in

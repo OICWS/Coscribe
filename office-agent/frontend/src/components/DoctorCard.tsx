@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { runDoctor } from "../lib/rest";
 import type { DoctorCheck } from "../types/session";
 import { CheckIcon, CloseIcon } from "./icons";
+import { ProblemReportButton } from "./problemReport";
 
 type Report = { status: "running" } | { status: "done"; checks: DoctorCheck[] } | { status: "failed"; message: string };
 
@@ -112,6 +113,9 @@ function DoctorCard({
             <CheckRow key={check.id} check={check} onOpenSettings={onOpenSettings} />
           ))}
         </ul>
+      )}
+      {report.status !== "running" && (
+        <footer className="border-t border-[var(--border)] px-4 py-2 text-xs"><ProblemReportButton check={report.status === "failed"} className="text-[var(--accent)] hover:underline" /></footer>
       )}
     </section>
   );

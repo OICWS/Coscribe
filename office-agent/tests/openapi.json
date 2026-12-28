@@ -1223,6 +1223,33 @@
         "title": "PluginSourceAdd",
         "type": "object"
       },
+      "ProblemReport": {
+        "description": "A report on the app itself, for the person to read and save (decision 0102).",
+        "properties": {
+          "check": {
+            "default": false,
+            "title": "Check",
+            "type": "boolean"
+          },
+          "crash": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindowCrash"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "words": {
+            "default": "",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "title": "ProblemReport",
+        "type": "object"
+      },
       "ProviderHeader": {
         "properties": {
           "name": {
@@ -2416,6 +2443,25 @@
           "waiting"
         ],
         "title": "WebhookSample",
+        "type": "object"
+      },
+      "WindowCrash": {
+        "description": "What the crash screen caught. Only its type and places in Coscribe's own code are kept.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "stack": {
+            "default": "",
+            "title": "Stack",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "WindowCrash",
         "type": "object"
       },
       "WorkflowAnswer": {
@@ -5281,6 +5327,43 @@
           }
         },
         "summary": "Get Preview"
+      }
+    },
+    "/api/problem-report": {
+      "post": {
+        "description": "The file for the person's own window to show and then save; it goes nowhere else.",
+        "operationId": "report_api_problem_report_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProblemReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report"
       }
     },
     "/api/providers": {

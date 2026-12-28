@@ -329,6 +329,12 @@ layer = "ui"
 owner = ["@OICWS"]
 
 [[component]]
+name = "frontend.problemReport"
+path = "office-agent/frontend/src/components/problemReport"
+layer = "ui"
+owner = ["@OICWS"]
+
+[[component]]
 name = "frontend.sessions"
 path = "office-agent/frontend/src/components/sessions"
 layer = "ui"

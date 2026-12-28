@@ -80,7 +80,7 @@ import type { Autonomy, Workflow } from "../types/workflow";
 // console message point at the actual HTTP failure, not a JSON parse
 // artifact -- callers that want a visible in-UI message still need their
 // own .catch, this only makes the underlying failure legible.
-async function checkOk(res: Response): Promise<void> {
+export async function checkOk(res: Response): Promise<void> {
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     throw new Error(`${res.status} ${res.statusText} from ${res.url}${body ? `: ${body.slice(0, 200)}` : ""}`);
