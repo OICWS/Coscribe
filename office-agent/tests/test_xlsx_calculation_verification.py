@@ -1373,3 +1373,137 @@ def test_padded_numeric_label_and_matching_number_are_ambiguous(
     # values and yields 14. Do not guess the user's numeric interpretation.
     refused, _ = _verified_or_untouched(path, operation)
     assert refused
+
+
+@pytest.mark.parametrize("operation", ["write", "recalculate", "candidate"])
+@pytest.mark.parametrize(
+    ("formula", "before_value", "after_value"),
+    [
+        ('AVERAGE(IF(A1:A4<>"Skip",B1:B4))', 16 / 3, 17 / 3),
+        ('AVERAGE(IF(A1:A4="Keep",B1:B4))', 4, 4),
+        ('MEDIAN(IF(A1:A4="Keep",B1:B4))', 4, 4),
+        ('COUNT(IF(A1:A4<>"Skip",B1:B4))', 3, 3),
+        ('AVERAGE(IF(A1:A4<>"Skip",B1:B4,FALSE))', 4, 4.25),
+        ('MEDIAN(IF(A1:A4="Skip",FALSE,B1:B4))', 3, 3.5),
+        ('COUNT(IF(A1:A4<>"Skip",B1:B4,0))', 4, 4),
+        ('COUNT(IF(A1:A4<>"Skip",B1:B4,""))', 3, 3),
+        ('IFERROR(AVERAGE(IF(A1:A4<>"Skip",B1:B4)),0)*2', 32 / 3, 34 / 3),
+    ],
+)
+def test_array_if_aggregate_does_not_publish_wrong_cache(
+    tmp_path: Path, operation: str, formula: str, before_value: float, after_value: float
+) -> None:
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    path = tmp_path / "array.xlsx"
+    book = Workbook()
+    for row in [("Skip", 1), (7, 2 if operation == "write" else 3), ("Keep", 4), (8, 10)]:
+        book.active.append(row)
+    book.active["E1"] = ArrayFormula("E1", "=" + formula)
+    book.active["F1"] = "=IFERROR(E1,0)*2"
+    book.save(path)
+    if operation == "write":
+        # Independently seeded correct pre-edit numeric caches. The affected
+        # edit must not quietly replace them with an incorrect number.
+        _seed(path, {"E1": ("n", str(before_value)), "F1": ("n", str(2 * before_value))})
+    refused, total = _verified_or_untouched(path, operation)
+    assert refused or total == pytest.approx(after_value)
+
+
+@pytest.mark.parametrize(
+    ("formula", "expected"),
+    [
+        ('SUM(IF(A1:A4<>"Skip",B1:B4))', 17),
+        ('MIN(IF(A1:A4<>"Skip",B1:B4))', 3),
+        ('MAX(IF(A1:A4<>"Skip",B1:B4))', 10),
+        ('SMALL(IF(A1:A4<>"Skip",B1:B4),1)', 3),
+        ('STDEV(IF(A1:A4<>"Skip",B1:B4))', 3.785938897200183),
+        ("AVERAGE(B1:B4)", 4.5),
+        ("MEDIAN(B1:B4)", 3.5),
+        ("COUNT(B1:B4)", 4),
+        ('AVERAGE(IF(A1="Skip",B1))', 1),
+        ('IF(A1="Skip",AVERAGE(B1:B4),0)', 4.5),
+    ],
+)
+def test_other_array_aggregates_and_scalar_if_still_calculate(
+    tmp_path: Path, formula: str, expected: float
+) -> None:
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    from coscribe.tools.office.xlsx.calc import recalculate
+
+    path = tmp_path / "control.xlsx"
+    book = Workbook()
+    for row in [("Skip", 1), (7, 3), ("Keep", 4), (8, 10)]:
+        book.active.append(row)
+    book.active["E1"] = ArrayFormula("E1", "=" + formula)
+    book.save(path)
+    report = recalculate(path)
+    assert not report.get("unchecked")
+    assert load_workbook(path, data_only=True).active["E1"].value == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    ("formula", "array_ref"),
+    [
+        ('COUNT(IF(Flags<>"Skip",Amounts))', "E1"),
+        ('MEDIAN(IF(Flags="Keep",Amounts))', "E1:E1"),
+        ("COUNT(IF({TRUE,FALSE,TRUE,FALSE},{1,2,3,4}))", "E1"),
+        ('AVERAGE(IFERROR(IF(A1:A4<>"Skip",B1:B4),0))', "E1"),
+    ],
+)
+def test_array_if_uncertainty_covers_named_ranges_and_nested_arguments(
+    tmp_path: Path, formula: str, array_ref: str
+) -> None:
+    from openpyxl.workbook.defined_name import DefinedName
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    path = tmp_path / "named.xlsx"
+    book = Workbook()
+    for row in [("Skip", 1), (7, 3), ("Keep", 4), (8, 10)]:
+        book.active.append(row)
+    book.defined_names.add(DefinedName("Flags", attr_text="Sheet!$A$1:$A$4"))
+    book.defined_names.add(DefinedName("Amounts", attr_text="Sheet!$B$1:$B$4"))
+    book.active["E1"] = ArrayFormula(array_ref, "=" + formula)
+    book.active["F1"] = "=IFERROR(E1,0)*2"
+    book.save(path)
+    refused, _ = _verified_or_untouched(path, "recalculate")
+    assert refused
+
+
+def test_quoted_and_sibling_if_do_not_hide_verified_array_total(tmp_path: Path) -> None:
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    from coscribe.tools.office.xlsx.calc import recalculate
+
+    path = tmp_path / "control.xlsx"
+    book = Workbook()
+    for row in [("Skip", 1), (7, 3), ("Keep", 4), (8, 10)]:
+        book.active.append(row)
+    book.active["E1"] = ArrayFormula("E1", '=AVERAGE(B1:B4)+IF(A1="Skip",1,0)')
+    book.active["E2"] = ArrayFormula("E2", '=AVERAGE(B1:B4)&"IF("')
+    book.save(path)
+    report = recalculate(path)
+    assert not report.get("unchecked")
+    saved = load_workbook(path, data_only=True).active
+    assert saved["E1"].value == 5.5
+    assert saved["E2"].value == "4.5IF("
+
+
+def test_recalculate_does_not_certify_wrong_array_cache(tmp_path: Path) -> None:
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    path = tmp_path / "previously-wrong.xlsx"
+    book = Workbook()
+    for row in [("Skip", 1), (7, 3), ("Keep", 4), (8, 10)]:
+        book.active.append(row)
+    book.active["E1"] = ArrayFormula("E1", '=AVERAGE(IF(A1:A4<>"Skip",B1:B4))')
+    book.active["F1"] = "=IFERROR(E1,0)*2"
+    book.save(path)
+    _seed(path, {"E1": ("n", "4.25"), "F1": ("n", "8.5")})
+    before = path.read_bytes()
+    registered = {t.__name__: t for t in build_spreadsheet_tools(tmp_path)}
+    with pytest.raises(ValueError, match="unverified") as exc:
+        registered["RecalculateSpreadsheet"](path=path.name)
+    assert all(f"Sheet!{address}" in str(exc.value) for address in ("E1", "F1"))
+    assert path.read_bytes() == before

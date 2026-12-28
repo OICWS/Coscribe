@@ -643,6 +643,54 @@ def _arguments(tokens: list[Any], start: int) -> tuple[list[list[Any]], int]:
     raise Unsupported("an incomplete conditional formula")
 
 
+_ARRAY_IF_AGGREGATES = frozenset({"AVERAGE", "MEDIAN", "COUNT"})
+_SINGLE_CELL = re.compile(r"\$?[A-Za-z]{1,3}\$?[0-9]+")
+
+
+def unverified_array_aggregate(text: str) -> bool:
+    """An array IF result can be mistaken for zeros or for a nonnumeric value.
+
+    Only called for XML array formulas. Token nesting matters: an outer IF
+    selecting between ordinary totals or a quoted function name is harmless.
+    A known scalar IF is not the array-result defect either.
+    """
+    from openpyxl.formula import Tokenizer
+    from openpyxl.formula.tokenizer import TokenizerError
+
+    if not re.search(r"\b(?:AVERAGE|MEDIAN|COUNT)\s*\(", text, re.I) or not re.search(
+        r"\bIF\s*\(", text, re.I
+    ):
+        return False
+    try:
+        tokens = Tokenizer("=" + text).items
+        parents: list[str] = []
+        for i, token in enumerate(tokens):
+            if token.type != "FUNC":
+                continue
+            if token.subtype == "CLOSE":
+                parents.pop()
+                continue
+            name = token.value[:-1].upper().removeprefix("_XLFN.")
+            if name == "IF" and any(parent in _ARRAY_IF_AGGREGATES for parent in parents):
+                args, _ = _arguments(tokens, i)
+                # Named ranges, arrays, mixed references and nested calls may
+                # all produce arrays. Only plain single-cell IFs are known scalar.
+                if any(
+                    t.type in ("ARRAY", "FUNC")
+                    or (
+                        t.subtype == "RANGE"
+                        and not _SINGLE_CELL.fullmatch(t.value.rpartition("!")[2])
+                    )
+                    for part in args
+                    for t in part
+                ):
+                    return True
+            parents.append(name)
+    except (TokenizerError, Unsupported, IndexError):
+        return True
+    return False
+
+
 def _conditions(
     book: Any,
     sheet: str,
