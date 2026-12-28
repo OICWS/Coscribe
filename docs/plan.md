@@ -21,8 +21,7 @@ order, owners, budgets and stop rules; [workflow.md](workflow.md) owns how work 
   The [bug register #2065](https://github.com/OICWS/Coscribe/issues/2065) tracks individual defects.
 - Recurring maintenance: #2064. Current roles and temporary rules: #2063. Research: #1533, #2006 (context engineering),
   #1912 (search) and #1992 (provider contracts). Each implementation needs its assigned scope.
-- MCP 0.2.0 is published ([release](log/2026-12-21-mcp-020-published.md), #1275); 0.2.1 waits for
-  Collins. GitHub's MCP directory listing and per-user authorization for writable HTTP still need work.
+- MCP 0.2.1 is published ([release](log/2026-12-27-mcp-0-2-1-published.md), #1275). GitHub's MCP directory listing and per-user authorization for writable HTTP still need work.
 - Plugin direction (#1261): Dashboard's [live check passed](https://github.com/OICWS/Coscribe/issues/1261#issuecomment-7775749469)
   and PPTX Editing [phase 1 shipped](log/2026-12-17-pptx-editing-plugin.md); its live fidelity/advantage
   comparison against Anthropic's PPTX skill gates phase 2. P covers verified Word and Excel edits in shared engines and local plugins. Design and Doc need the app.
