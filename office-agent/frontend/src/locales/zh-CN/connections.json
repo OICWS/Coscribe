@@ -106,7 +106,10 @@
   "searchTools": "搜索工具",
   "noTools": "没有匹配的工具",
   "mixed": "多种权限",
-  "applies": "仅应用于匹配的 {count} 个工具",
+  "applies": {
+    "one": "仅应用于匹配的 {count} 个工具",
+    "other": "仅应用于匹配的 {count} 个工具"
+  },
   "toolName": "工具名称",
   "inputs": "输入参数",
   "inputRequired": "必填",
