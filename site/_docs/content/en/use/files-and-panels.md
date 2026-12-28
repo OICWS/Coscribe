@@ -39,6 +39,7 @@ Open panels from the conversation toolbar. Arrange them side by side or open mos
 |---|---|
 | The task list and what each step started | **Task details** |
 | A plan and its steps awaiting review | **Plan** |
+| Workspace goal, preferences and notes | [**Memory**](../customize/instructions.md#workspace-memory) |
 | Folders and file previews | **Files** |
 | A webpage | [**Browser**](browser.md) lets you take turns with AI on desktop. In the web app, you control the page manually. |
 | Scripts and commands still running | **Background tasks** lets you stop them. Coscribe reports the results in the conversation when they finish. |

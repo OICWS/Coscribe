@@ -11,7 +11,7 @@ Type <kbd>/</kbd> and a few letters to narrow the list. Press <kbd>Enter</kbd> t
 
 | To do this | Type |
 |---|---|
-| Summarize earlier messages to make room for more. See [Conversation length](../use/models.md#watch-the-context). | `/compact` |
+| Request a summary of earlier messages to make room for more. See [Conversation length](../use/models.md#watch-the-context). | `/compact` |
 | Archive the conversation and start a new one in the same workspace. | `/clear` |
 | Copy the conversation into a new one and open it. See [Copy a conversation](../use/conversations.md#copy-a-conversation). | `/fork [name]` |
 | Explore the workspace and write or refresh `OVERVIEW.md` at its root. | `/init` |
@@ -62,6 +62,6 @@ Press <kbd>?</kbd> anywhere outside a text box, or click the keyboard icon at th
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> | Choose a workspace. |
 | <kbd>Ctrl</kbd> + <kbd>,</kbd> | Open settings. |
 | <kbd>Ctrl</kbd> + <kbd>W</kbd> | Leave the conversation and start a new one. |
-| <kbd>Ctrl</kbd> + <kbd>F</kbd> | Find in the page. <kbd>F3</kbd> and <kbd>Shift</kbd> + <kbd>F3</kbd> go to the next and previous match. |
+| <kbd>Ctrl</kbd> + <kbd>F</kbd> | Find in the page. In a partially loaded conversation, only loaded messages are searched. Scroll up to load more. <kbd>F3</kbd> and <kbd>Shift</kbd> + <kbd>F3</kbd> go to the next and previous match. |
 | <kbd>Alt</kbd> + <kbd>←</kbd> / <kbd>Alt</kbd> + <kbd>→</kbd> | Back to the previous page, or forward again. |
 | <kbd>Ctrl</kbd> + <kbd>/</kbd> | Show the shortcuts list. |

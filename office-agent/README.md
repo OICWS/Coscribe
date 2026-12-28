@@ -194,11 +194,13 @@ task's run follows the task's own approval setting instead.
   similar in this chat" button is the narrower choice: it lets the same
   tool, or a command line with the same program, run without asking for the
   rest of the conversation.
-- `/compact` -- summarize the current thread's message history down to a
-  single note, freeing up context for the rest of a long-running session.
-  Does nothing if there's not much yet to compact. This also happens
-  automatically once a turn's usage crosses `COSCRIBE_AUTO_COMPACT_THRESHOLD`
-  of the model's context window (default 0.8); from half that size, older
+- `/compact` -- request a summary of the current thread in a single note.
+  A short thread or pending approval prevents compaction. If the history
+  exceeds the model's context window or the summary is empty, the previous
+  history stays in place. For overflow, try a model with a larger window.
+  Coscribe also tries to summarize automatically when a turn's usage
+  crosses `COSCRIBE_AUTO_COMPACT_THRESHOLD` of the model's context window
+  (default 0.8). From half that size, older
   tool results (not the plan, skills or answers) are left out of what the
   model is sent, and the model calls the tool again if it needs one -- see
   [Scheduled / unattended runs](#scheduled--unattended-runs) below for why.
@@ -1068,13 +1070,14 @@ The Coordinator can hand a self-contained task to a sub-agent
   (`Read`, `Grep`, `Glob` and `FileInfo`, plus every tool with
   `category="documents"` and no approval requirement), so passing
   `file_path` lets it independently read the actual file rather than just
-  trusting the Coordinator's own summary. Passing `preview_name` (a write
-  tool's own `preview_path`, when it returned one) goes further: the
-  Reviewer is shown the actual rendered image, not a description of it --
-  real vision, not just text. This is genuinely useful, not just plumbing:
-  live-tested against a real full-bleed background-image slide, it
-  independently named the exact legibility problem, suggested the right
-  fix (a semi-transparent overlay), and separately caught a stray bullet
+  trusting the Coordinator's own summary. Pass a write tool's `preview_path`
+  as `preview_name` to request a layout check. The Reviewer sees the
+  rendered image only if its model supports vision and the preview is
+  available. Otherwise the image is omitted and the result says
+  "Layout not checked." Treat the layout as unverified even if the text
+  review passes. In a live test on a slide with a full-bleed background,
+  the Reviewer independently identified the legibility problem, suggested
+  the right fix (a semi-transparent overlay), and caught a stray bullet
   point and an alignment inconsistency nobody had pointed out to it.
   **Cross-provider verification** (a follow-up pass to the initial
   Gemini-only test above): `ReviewWork`'s image content block is the
