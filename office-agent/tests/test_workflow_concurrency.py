@@ -85,3 +85,19 @@ def test_the_cleanup_starts_for_every_line_it_removes(line: str) -> None:
     markers = ["https://claude.", "claude-projects-attribution"]
     assert all(f"'{marker}'" in condition for marker in markers)
     assert any(marker in line for marker in markers)
+
+
+def test_pair_hint_only_changes_queue_placement_not_test_selection_or_cancellation() -> None:
+    workflow = _load("office-agent-ci.yml")
+    concurrency = workflow.pop("concurrency")
+    group = " ".join(concurrency["group"].split())
+    assert group.index("format('prefix-linux-") < group.index("format('ci-pair-final-")
+    assert group.index("format('ci-pair-final-") < group.index("format('ci-{0}-{1}'")
+    assert "github.event.head_commit.id == github.sha" in group
+    assert "github.event.commits[0].id == github.sha && !github.event.commits[1]" in group
+    binding = (
+        "format('[ci-pair:{0}:{1}] (#', github.event.before, github.event.head_commit.tree_id)"
+    )
+    assert binding in group
+    assert concurrency["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
+    assert "ci-pair" not in json.dumps(workflow)
