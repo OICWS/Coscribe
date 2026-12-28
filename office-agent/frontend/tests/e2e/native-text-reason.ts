@@ -301,3 +301,44 @@ deck.save(str(path))
   expect(readFileSync(file)).toEqual(original);
 });
 }
+
+test("PowerPoint controls stay reachable when only part of the selected box is on screen", async ({ page }) => {
+  test.skip(!WORKSPACE);
+  const name = freshDeckName();
+  const file = join(WORKSPACE!, name, "native-chart-text.pptx");
+  execFileSync("python", ["-c", `
+from pathlib import Path
+from pptx import Presentation
+from pptx.util import Inches
+import sys
+path = Path(sys.argv[1])
+path.parent.mkdir()
+deck = Presentation()
+deck.slide_width, deck.slide_height = Inches(40 / 3), Inches(7.5)
+title = deck.slides.add_slide(deck.slide_layouts[5]).shapes.title
+title.left, title.width, title.top = Inches(1), Inches(10), Inches(2)
+title.height = Inches(1)
+title.text = "Quarterly results"
+deck.save(path)
+`, file]);
+  await openNative(page, name, file, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540"><text x="432" y="196">Quarterly results</text></svg>');
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "100%", exact: true }).click();
+  const title = page.getByRole("button", { name: /Select Title .*Quarterly results/ });
+  await title.click();
+  const stage = page.locator("[data-slide-stage]");
+  const bar = page.locator("[data-format-bar]");
+  const check = async (left: number) => {
+    await stage.evaluate((el, x) => { el.scrollLeft = x; }, left);
+    await expect.poll(() => bar.evaluate((el) => {
+      const stage = el.closest<HTMLElement>("[data-slide-stage]")!;
+      const edge = stage.getBoundingClientRect().left;
+      const { left, right } = el.getBoundingClientRect();
+      return Math.min(left - edge, edge + stage.clientWidth - right);
+    })).toBeGreaterThanOrEqual(0);
+  };
+  await check(500);
+  await check(0);
+  await bar.getByLabel("Edit text").click();
+  await expect(page.getByLabel("Object text")).toHaveValue("Quarterly results");
+});
