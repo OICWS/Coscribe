@@ -123,7 +123,7 @@ export function PluginsTab({ initialFilter, start, onCreateSkill, onOpenBrowser,
       <>
         {alert}
         <InstalledPluginView
-          entry={installed} onBack={back} connectors={connections.rows} onConnector={connections.openRow} onCustom={connections.onCustom}
+          entry={installed} onBack={back} connectors={connections.rows} onConnector={connections.openRow} onCustom={connections.openDraft}
           onOpenSkill={(skill) => setView({ kind: "detail", key: skillKey(skill) })}
           onToggle={() => toggle(installed)} onRemove={() => setRemoveTarget(installed)}
         />

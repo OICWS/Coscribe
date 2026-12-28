@@ -51,7 +51,7 @@ def router(state: AppState) -> APIRouter:
         # author's.
         commands = [{**command, "source": "app"} for command in FIXED_COMMANDS]
         for skill in all_skills(settings.skills_dir, state_dir=settings.state_dir):
-            name = skill.command if skill.plugin or skill.ambiguous_slug else skill.slug
+            name = skill.command if skill.ambiguous_slug else skill.slug
             commands.append({"name": name, "description": skill.description})
         return commands
 

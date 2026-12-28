@@ -38,7 +38,17 @@ beforeEach(() => {
         { ...sameName("local/toolkit/skills/summary"), name: "summary", conflict: false, plugin: "toolkit", plugin_info: kit },
         ...["a", "b"].map((source) => ({ ...sameName(source), identity: source + ":shared" })),
       ]);
-      case "/api/skills/packages": return Response.json([kit, { ...kit, name: "declarations", source_id: "declarations", components: kit.components?.slice(0, 1) }]);
+      case "/api/skills/packages": return Response.json([kit, { ...kit, name: "declarations", source_id: "declarations", components: [
+        kit.components![0],
+        { kind: "connector", name: "notes", catalog: "provider", path: ".mcp.json" },
+        { kind: "connector", name: "remote", path: ".mcp.json", setup: true },
+        { kind: "mcp", name: "runner", path: ".mcp.json", setup: true },
+      ] }]);
+      case "/api/skills/connector-setup?source_id=declarations&name=remote&path=.mcp.json&kind=connector":
+        return Response.json({ server_url: "https://custom.example/mcp" });
+      case "/api/skills/connector-setup?source_id=declarations&name=runner&path=.mcp.json&kind=mcp":
+        return Response.json({ command: "demo", args: ["--dir", "My Files"] });
+      case "/api/secrets": return Response.json({ secrets: [] });
       case "/api/skills/builtins": return Response.json([{ id: "browser", enabled: true, tools: ["open"] }]);
       case "/api/skills/b%3Ashared/files?source_id=b": return Response.json({ files: ["SKILL.md"] });
       case "/api/skills/b%3Ashared/files/SKILL.md?source_id=b": return Response.json({ content: "From B" });
@@ -47,7 +57,7 @@ beforeEach(() => {
       case "/api/skills/toolkit/files/LICENSE.txt?plugin=true&source_id=local%2Ftoolkit": return Response.json({ content: "license text" });
       case "/api/tools": return Response.json({ tools: [] });
       case "/api/mcp/catalog": return Response.json([{ name: "provider", title: "Service", description: "Hosted service", server_url: "https://example.com" }]);
-      case "/api/mcp/servers": return Response.json({ personal: { connected: true, tools: [] } });
+      case "/api/mcp/servers": return init?.method === "POST" ? Response.json({ rejected: {}, connected: true }) : Response.json({ personal: { connected: true, tools: [] } });
       case "/api/mcp/oauth-apps": return Response.json({ saved: [], redirect_uri: "" });
       case "/api/skills/plugins":
       case "/api/skills/sources": return Response.json([]);
@@ -174,4 +184,39 @@ it("waits for the package declarations before offering to open a mixed plugin", 
   await act(async () => release(Response.json([kit])));
   await press("Open toolkit");
   expect(box.textContent).toContain("reviewer");
+});
+
+async function openService(name: string) {
+  await render();
+  await press("Open declarations");
+  await act(async () => [...box.querySelectorAll("button")].find((b) => b.textContent?.startsWith(name))!.click());
+}
+
+it("opens the matched catalog page for a service declared with another name", async () => {
+  await openService("notes");
+  expect(box.querySelector("h2")?.textContent).toBe("Service");
+  expect(buttons("Connect")).toHaveLength(1);
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
+it.each([
+  ["remote", ["remote", "https://custom.example/mcp"]],
+  ["runner", ["runner", "demo", '["--dir","My Files"]']],
+] as const)("prefills %s for confirmation without starting a service", async (name, values) => {
+  await openService(name);
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog).toBeTruthy();
+  expect([...dialog!.querySelectorAll("input")].map((field) => field.value)).toEqual(values);
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
+it("preserves an argument with spaces when the user confirms the local service", async () => {
+  await openService("runner");
+  const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find((button) => button.textContent === "Continue");
+  await act(async () => confirm!.click());
+  expect(requests.filter((r) => r.method !== "GET")).toEqual([{
+    method: "POST", path: "/api/mcp/servers",
+    body: { name: "runner", command: "demo", args: ["--dir", "My Files"], env: {} },
+  }]);
 });

@@ -49,7 +49,9 @@ can describe more components than the current host supports.
   controls where links open.
 - **Settings › Plugins lists connectors and skills together.** A folder can declare a
   connector alone or alongside skills. Its page may show the connector's state and link to
-  the matching configuration. Installing does not add a server, start a service, sign in
+  the matching configuration. A matching catalog URL leads to the catalog page. Other
+  addresses and local commands may prefill setup for the user to confirm.
+  Installing does not add a server, start a service, sign in
   or grant access. The existing connector login, tool policies and approval flow still apply.
   The model can still offer a connector during a conversation (0046).
 - **Commands, agents and hooks are informational.** A package with just these components

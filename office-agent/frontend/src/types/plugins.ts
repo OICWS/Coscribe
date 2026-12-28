@@ -22,7 +22,16 @@ export interface SkillInfo {
   plugin_info: InstalledPluginInfo | null;
 }
 
+export interface ConnectorDraft {
+  name: string;
+  server_url?: string;
+  command?: string;
+  args?: string[];
+}
+
 export interface PluginComponent {
+  catalog?: string;
+  setup?: boolean;
   server?: string;
   path?: string;
   model?: string;

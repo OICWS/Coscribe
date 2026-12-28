@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { sk } from "../../../lib/skillsCopy";
 import { cx } from "../../../lib/connectionsCopy";
 import { primaryButtonClass } from "../SettingRow";
 import { ConnectorIcon } from "../ConnectorIcon";
-import type { PluginComponent, SkillInfo } from "../../../types/plugins";
+import { getConnectorDraft } from "../../../lib/pluginRest";
+import type { ConnectorDraft, PluginComponent, SkillInfo } from "../../../types/plugins";
 import { ToggleSwitch } from "../../ToggleSwitch";
 import { skillSource, canToggle, isBuiltin, shortDate, tabClass, type ListEntry } from "./helpers";
 import { SkillBadge } from "./badges";
@@ -18,7 +19,7 @@ type PluginEntry = Extract<ListEntry, { kind: "plugin" }>;
 export function InstalledPluginView({ entry, onBack, connectors, onConnector, onCustom, onOpenSkill, onToggle, onRemove }: {
   entry: PluginEntry;
   connectors: ConnectorRow[];
-  onCustom: () => void;
+  onCustom: (draft: ConnectorDraft) => void;
   onConnector: (name: string) => void;
   onBack: () => void;
   onOpenSkill: (skill: SkillInfo) => void;
@@ -28,6 +29,25 @@ export function InstalledPluginView({ entry, onBack, connectors, onConnector, on
   const { info, skills } = entry;
   const editable = canToggle(entry);
   const [declaration, setDeclaration] = useState<PluginComponent>();
+  const request = useRef<AbortController | null>(null);
+  const [setupError, setSetupError] = useState(false);
+  useEffect(() => () => request.current?.abort(), [info.source_id]);
+
+  const openDeclaration = async (part: PluginComponent) => {
+    request.current?.abort();
+    setSetupError(false);
+    if (part.catalog) return onConnector(part.catalog);
+    if (!part.setup || !info.source_id) return setDeclaration(part);
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      const draft = await getConnectorDraft(info.source_id, part, controller.signal);
+      if (!controller.signal.aborted) onCustom(draft);
+    } catch {
+      if (!controller.signal.aborted) setSetupError(true);
+    }
+  };
+
   const [initial, setInitial] = useState<string>();
   const [files, setFiles] = useState(false);
   const openFile = (path: string) => { setDeclaration(undefined); setInitial(path); setFiles(true); };
@@ -40,7 +60,7 @@ export function InstalledPluginView({ entry, onBack, connectors, onConnector, on
       <p className="text-sm text-[var(--muted)]">{sk("connectorSetup")}</p>
       {declaration.path && <button type="button" onClick={() => openFile(declaration.path!)}
         className="w-fit break-all text-left text-sm text-[var(--accent)] underline">{declaration.path}</button>}
-      <button type="button" className={`${primaryButtonClass} w-fit`} onClick={onCustom}>{cx("customAdd")}</button>
+      <button type="button" className={`${primaryButtonClass} w-fit`} onClick={() => onCustom({ name: declaration.name })}>{cx("customAdd")}</button>
     </div>
   );
   return (
@@ -58,7 +78,8 @@ export function InstalledPluginView({ entry, onBack, connectors, onConnector, on
         <div className="grid grid-cols-1 gap-6 @2xl:grid-cols-[minmax(0,1fr)_12rem]">
           <div className="flex min-w-0 flex-col gap-5 text-sm leading-relaxed [overflow-wrap:anywhere]">
             {info.description && <p className="text-[15px]">{info.description}</p>}
-            <ComponentGroups onDeclaration={setDeclaration} onFile={openFile} items={info.components} connectors={connectors} onConnector={onConnector} skills={skills} onSkill={onOpenSkill} />
+            {setupError && <p role="alert" className="text-[var(--danger)]">{sk("connectionError")}</p>}
+            <ComponentGroups onDeclaration={openDeclaration} onFile={openFile} items={info.components} connectors={connectors} onConnector={onConnector} skills={skills} onSkill={onOpenSkill} />
             {info.tools.length > 0 && <p>{sk("builtInTools", { count: info.tools.length, tools: info.tools.join(", ") })}</p>}
             {info.unused.includes("LSP servers") && <p className="text-[var(--muted)]">LSP · {sk("notSupported")}</p>}
           </div>

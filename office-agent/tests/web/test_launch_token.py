@@ -221,6 +221,7 @@ AUDITED_READ_ONLY_GETS = {
     "/api/settings/proxy",
     "/api/skills",
     "/api/skills/builtins",
+    "/api/skills/connector-setup",
     "/api/skills/packages",
     "/api/skills/sources",
     "/api/skills/plugins",

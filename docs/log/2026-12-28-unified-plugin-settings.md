@@ -6,14 +6,19 @@
   Find and add more plugins opens the marketplace. The installed preview,
   search, filters and Add menu use the same module.
 - Inspect the contents and files of a package. A connector declaration leads
-  to its separately configured service or to setup. Adding the package never
-  configures a service, signs in, starts a process or grants access. Packages
-  with only unsupported components cannot be installed.
+  to its separately configured service. An exact address match opens the
+  catalog page. For other services, the custom form shows the declared name
+  and URL or the command and arguments for confirmation. It reads those
+  values on demand and leaves headers and environment variables blank.
+  Adding a package never configures a service, signs in, starts a process
+  or grants access. Packages with only unsupported components cannot be installed.
 - Browser shows its existing tools and links to workspace site permissions.
   Settings and the desktop panel share the preference for opening links.
 - Keep every same-named skill addressable by its qualified name. File and
   switch operations check the selected source. Short names work while unique.
-  Preserve existing switch values, including old disabled names.
+  Preserve existing switch values, including old disabled names. Typing a
+  short prefix in the slash menu finds each enabled qualified command.
+  Disabling a skill hides its command and prevents invocation in open chats.
 - Recognise Agent Plugins 1.1.0 before the legacy root, Claude and Codex
   manifest rules. Decision 0058 documents the boundary for declarations.
 
@@ -26,6 +31,10 @@
 - Upload a plugin with two onboarding skills in different folders. Open and
   read both, toggle one and verify the other keeps its command and identity.
   Also check equal folder names under two declared skill roots.
+- Check the Notion and Linear catalog matches with different declaration
+  names. Reject a stale source or file path. Verify a local argument with a
+  space stays intact after confirmation. Disable an unambiguous skill in
+  an open chat and check both spellings are refused before a model call.
 - Run the web app with two local MCP providers and a mixed package. Exercise
   the connector flow, credentials in a disposable keychain, tool permissions,
   and preview, install and remove the Legal skills. Delay the package request

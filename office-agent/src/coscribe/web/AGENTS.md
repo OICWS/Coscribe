@@ -39,6 +39,9 @@ None re-exported: `__all__` is empty. Entry points: `create_app_lg` and `main` i
   is not a read must carry it, so a new GET route must change nothing
   (`tests/web/test_launch_token.py` lists the audited ones); tests use `TokenClient` from
   `tests/web/helpers.py`.
+- `GET /api/skills/connector-setup` reads a single installed declaration by source, path,
+  kind and name. Keep command arguments and URLs out of the package list. The form needs
+  no saved credentials, environment variables or headers.
 - Hosted connectors sign in once in the user's own browser; the catalog lists no shared client
   secret (`docs/decisions/0004-connectors-sign-in-once-in-the-browser.md`).
 - A new route test goes into the file of its domain under `tests/web/`, shared fakes into

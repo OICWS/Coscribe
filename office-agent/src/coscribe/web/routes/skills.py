@@ -37,6 +37,7 @@ from ...tools import (
     set_skill_enabled,
     skill_source,
 )
+from ..connector_catalog import MCP_CATALOG
 from ..schemas import (
     PluginSourceAdd,
     SkillEnabledUpdate,
@@ -197,6 +198,26 @@ def _source_row(source: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _connector_draft(
+    parts: list[dict[str, Any]], path: str, kind: str, name: str
+) -> dict[str, Any] | None:
+    if kind not in ("connector", "mcp"):
+        return None
+    for part in parts:
+        if (part["path"], part["kind"], part["name"]) != (path, kind, name):
+            continue
+        if url := part.get("endpoint"):
+            return {"server_url": url}
+        args = part.get("args", [])
+        if (
+            part.get("command")
+            and isinstance(args, list)
+            and all(isinstance(arg, str) for arg in args)
+        ):
+            return {"command": part["command"], "args": args}
+    return None
+
+
 def _package_routes(router: APIRouter, state: AppState) -> None:
     def builtin_plugins() -> list[dict[str, Any]]:
         tools = [tool.__name__ for tool in build_browser_tools("__settings__")]
@@ -211,6 +232,9 @@ def _package_routes(router: APIRouter, state: AppState) -> None:
             if path and path.is_file()
             else {}
         )
+        catalog = {
+            entry["server_url"]: entry["name"] for entry in MCP_CATALOG if entry.get("server_url")
+        }
         for package in items:
             for part in package["components"]:
                 if part["kind"] not in ("mcp", "connector"):
@@ -220,12 +244,30 @@ def _package_routes(router: APIRouter, state: AppState) -> None:
                 url = part.pop("endpoint", None)
                 command = part.pop("command", None)
                 args = part.pop("args", [])
+                service = catalog.get(url)
                 if (url and url == config.get("server_url")) or (
                     command and command == config.get("command") and args == config.get("args", [])
                 ):
                     part["server"] = name
+                elif service and service not in configured:
+                    part["catalog"] = service
+                elif service and configured[service].get("server_url") == url:
+                    part["server"] = service
+                elif url or command:
+                    part["setup"] = True
         return items
 
+    def connector_setup(source_id: str, path: str, kind: str, name: str) -> JSONResponse:
+        """Read one declaration for confirmation. Never copy headers, env or saved credentials."""
+        inventory = all_skills(state.settings.skills_dir)
+        for package in inventory.packages():
+            if package["source_id"] == source_id:
+                draft = _connector_draft(package["components"], path, kind, name)
+                if draft:
+                    return JSONResponse(draft)
+        return JSONResponse({"error": "Connector declaration unavailable."}, status_code=404)
+
+    router.add_api_route("/api/skills/connector-setup", connector_setup, methods=["GET"])
     router.add_api_route("/api/skills/builtins", builtin_plugins, methods=["GET"])
     router.add_api_route("/api/skills/packages", packages, methods=["GET"])
 

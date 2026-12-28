@@ -23,6 +23,7 @@ import { NoticeText } from "./connectors/NoticeText";
 import { notifyPendingChanged, pendingConnectorAdds, subscribePendingChanged } from "./connectors/pending";
 import type { ConnectorRow, LocalServerArgs, Notice, RemoteServerArgs } from "./connectors/types";
 
+import type { ConnectorDraft } from "../../types/plugins";
 import type { Tab } from "./skills/types";
 import { matches } from "./skills/helpers";
 import { sk } from "../../lib/skillsCopy";
@@ -183,7 +184,7 @@ function connectorActions({ apps, withPending, setNotice, setOpenName, refresh, 
 }
 
 export function useConnectors(start: string | null, tab: Tab, setTab: (tab: Tab) => void, search: string, refreshPackages: () => void) {
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<ConnectorDraft | null>(null);
   const data = useConnectorData(start);
   const { rows, apps, notice, opened, status, refresh, setNotice, setOpenName, setPolicies, backToList } = data;
   const { performAdd, needsSetup, connectCatalog, signIn, disconnect, reconnect, checkUpdate, applyUpdate } = connectorActions(data);
@@ -240,10 +241,11 @@ export function useConnectors(start: string | null, tab: Tab, setTab: (tab: Tab)
   }] : []);
   const dialog = adding && (
     <AddCustomConnectorDialog
+      initial={adding}
       existing={rows.map((r) => r.name)}
-      onClose={() => setAdding(false)}
+      onClose={() => setAdding(null)}
       onAdd={(name, server) => {
-        setAdding(false);
+        setAdding(null);
         setOpenName(name);
         void performAdd(name, server).then(refreshPackages);
       }}
@@ -251,7 +253,8 @@ export function useConnectors(start: string | null, tab: Tab, setTab: (tab: Tab)
   );
   return {
     detail, dialog, yours, rows, openRow, status, refresh, disconnect, reconnect,
-    onCustom: () => setAdding(true),
+    onCustom: () => setAdding({ name: "" }),
+    openDraft: setAdding,
     notice: notice && <NoticeText notice={notice} />,
     cards,
   };

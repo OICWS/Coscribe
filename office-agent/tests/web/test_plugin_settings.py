@@ -77,6 +77,76 @@ def test_settings_routes_never_connect_or_grant(
         assert not (tmp_path / "skills/connections").exists()
 
 
+def test_connector_setup_is_scoped_to_the_clicked_declaration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "mcp.json"
+    declarations = {
+        "notes": {"url": "https://mcp.notion.com/mcp"},
+        "issues": {"server_url": "https://mcp.linear.app/mcp"},
+        "notion": {"url": "https://other.example/mcp", "headers": {"X-Key": "private"}},
+        "runner": {"command": "demo", "args": ["--dir", "My Files"], "env": {"KEY": "private"}},
+    }
+    plugin = archive("services", {".mcp.json": json.dumps({"mcpServers": declarations})})
+    with _client_lg(
+        tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[]), mcp_config_path=config
+    ) as client:
+        assert client.post(
+            "/api/skills/upload", files={"file": ("services.zip", plugin)}
+        ).is_success
+        package = next(
+            p for p in client.get("/api/skills/packages").json() if p["name"] == "services"
+        )
+        rows = {p["name"]: p for p in package["components"]}
+        assert rows["notes"]["catalog"] == "notion"
+        assert rows["issues"]["catalog"] == "linear"
+        assert "catalog" not in rows["notion"]
+        assert "private" not in json.dumps(package)
+
+        def setup(name, **changes):
+            row = rows[name]
+            params = {
+                "source_id": package["source_id"],
+                "name": name,
+                "path": row["path"],
+                "kind": row["kind"],
+                **changes,
+            }
+            return client.get("/api/skills/connector-setup", params=params)
+
+        assert setup("notion").json() == {"server_url": "https://other.example/mcp"}
+        assert setup("runner").json() == {"command": "demo", "args": ["--dir", "My Files"]}
+        assert setup("runner", source_id="missing").status_code == 404
+        assert setup("runner", path="elsewhere").status_code == 404
+        assert setup("runner", kind="connector").status_code == 404
+        assert not config.exists()
+        assert not client.get("/api/mcp/servers").json()
+
+
+def test_unique_plugin_slash_command_uses_short_name_until_disabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin = archive(
+        "hr", {"skills/leave/SKILL.md": "---\nname: leave\ndescription: PTO\n---\nLeave"}
+    )
+    model = FakeToolCallingChatModel(responses=[])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        assert client.post("/api/skills/upload", files={"file": ("hr.zip", plugin)}).is_success
+        commands = {c["name"] for c in client.get("/api/commands").json()}
+        assert "leave" in commands and "hr:leave" not in commands
+        with client.websocket_connect("/ws/t_disabled_slash") as ws:
+            ws.receive_json()
+            ws.receive_json()
+            assert client.post("/api/skills/hr:leave/enabled", json={"enabled": False}).is_success
+            commands = {c["name"] for c in client.get("/api/commands").json()}
+            assert {"leave", "hr:leave"}.isdisjoint(commands)
+            for command in ("/leave", "/hr:leave"):
+                ws.send_json({"type": "user_message", "text": command})
+                error = _receive_until(ws, "error")[-1]
+                assert f"Unknown command: {command}." in error["message"]
+            assert not model.received
+
+
 def test_unsupported_only_and_builtin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
         plugin = archive(

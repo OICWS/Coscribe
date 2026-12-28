@@ -1,5 +1,7 @@
 import type {
   BuiltinPlugin,
+  ConnectorDraft,
+  PluginComponent,
   InstalledPluginInfo,
   SkillPlugin,
   SkillPluginDetail,
@@ -13,6 +15,12 @@ import { getJson, sendForResult } from "./rest";
 export const getSkills = () => getJson<SkillsResponse>("/api/skills");
 
 export const getInstalledPlugins = () => getJson<InstalledPluginInfo[]>("/api/skills/packages");
+
+export async function getConnectorDraft(sourceId: string, part: PluginComponent, signal: AbortSignal): Promise<ConnectorDraft> {
+  const params = new URLSearchParams({ source_id: sourceId, name: part.name, path: part.path ?? "", kind: part.kind });
+  const draft = await getJson<Omit<ConnectorDraft, "name">>(`/api/skills/connector-setup?${params}`, signal);
+  return { ...draft, name: part.name };
+}
 
 export const getBuiltinPlugins = () => getJson<BuiltinPlugin[]>("/api/skills/builtins");
 
