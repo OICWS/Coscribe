@@ -142,15 +142,18 @@ async def test_stdio_reads_page_text_and_enforces_its_root(tmp_path: Path) -> No
             "inspect_deck",
             "inspect_docx",
             "edit_docx",
+            "inspect_xlsx",
+            "edit_xlsx",
             "build_dashboard",
             "check_dashboard",
         }
         snapshots = Path(__file__).with_name("tool_schemas")
-        for name in ("check_edit", "inspect_docx", "edit_docx"):
+        for name in ("check_edit", "inspect_docx", "edit_docx", "inspect_xlsx", "edit_xlsx"):
             expected = (snapshots / f"{name}.txt").read_text(encoding="utf-8").strip()
             assert inspect.cleandoc(tools[name].description or "") == expected
             assert tools[name].annotations.openWorldHint is False
         assert tools["edit_docx"].annotations.destructiveHint is False
+        assert tools["edit_xlsx"].annotations.destructiveHint is False
         readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
         limit = (snapshots / "check_edit.txt").read_text(encoding="utf-8").rsplit("\n\n", 1)[-1]
         assert " ".join(limit.split()) in " ".join(readme.split())
@@ -158,6 +161,7 @@ async def test_stdio_reads_page_text_and_enforces_its_root(tmp_path: Path) -> No
             "build_deck",
             "edit_deck",
             "edit_docx",
+            "edit_xlsx",
             "build_dashboard",
         }
         result = await session.call_tool(
@@ -278,8 +282,8 @@ def test_http_requires_the_bearer_token_and_lists_only_readable_files(tmp_path: 
         ).json()["result"]["isError"]
         names = {t["name"] for t in rpc("tools/list", {}).json()["result"]["tools"]}
         assert names == {"list_files", "read_pdf", "read_sheet", "check_deck", "check_dashboard"}
-        for name in ("inspect_docx", "edit_docx"):
-            denied = rpc("tools/call", {"name": name, "arguments": {"path": "local.docx"}})
+        for name in ("inspect_docx", "edit_docx", "inspect_xlsx", "edit_xlsx"):
+            denied = rpc("tools/call", {"name": name, "arguments": {"path": f"local.{name[-4:]}"}})
             assert "Unknown tool" in denied.json()["result"]["content"][0]["text"]
         denied = rpc(
             "tools/call",

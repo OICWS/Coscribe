@@ -41,6 +41,7 @@ def create_server(root: Path, *, writable: bool = False) -> FastMCP:
     if writable:
         comparison.register_local(server, root)
         decks.register_local(server, root)
+        sheets.register_local(server, root)
         word.register_local(server, root)
         dashboards.register_build(server, root)
     return server

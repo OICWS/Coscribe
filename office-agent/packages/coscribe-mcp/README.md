@@ -24,7 +24,9 @@ A range can include up to 1,000 cells. A stored formula result is marked
 `unverified` because the reader does not recalculate the workbook.
 
 Use [DOCX Editing](#docx-editing-plugin) in a checkout build to change a
-specific phrase in a Word paragraph or table cell. The original stays in place.
+specific phrase in a Word paragraph or table cell. Use
+[XLSX Editing](#xlsx-editing-plugin) to update Excel inputs and check derived
+formula results and chart values. Both leave the original in place.
 
 The Coscribe app adds what a standalone tool can't: searching every PDF in a folder, repairing
 those CJK pages when it saves (`EditPdf`), page images, writing and editing PDFs, and a preview
@@ -52,7 +54,7 @@ The server is also listed in the official
 [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=coscribe) as
 `io.github.OICWS/coscribe-mcp`.
 
-For unreleased tools, including DOCX Editing, build the six packages from
+For unreleased tools, including DOCX and XLSX Editing, build the six packages from
 the same checkout. Start in the repository root with an empty `dist` directory.
 Use `--reinstall` to replace older engines that have the same version number.
 Otherwise the adapter can fail to start when it imports a new function.
@@ -133,12 +135,14 @@ guide you want.
 /plugin install pptx-pages@coscribe
 /plugin install pptx-editing@coscribe
 /plugin install docx-editing@coscribe
+/plugin install xlsx-editing@coscribe
 /plugin install dashboard@coscribe
 ```
 
 In Codex, add the [Coscribe marketplace](https://github.com/OICWS/Coscribe/blob/main/.agents/plugins/marketplace.json)
 and select [PPTX Pages](#pptx-pages-plugin), [PPTX Editing](#pptx-editing-plugin),
-[DOCX Editing](#docx-editing-plugin) or [Dashboard](#dashboard-plugin).
+[DOCX Editing](#docx-editing-plugin), [XLSX Editing](#xlsx-editing-plugin)
+or [Dashboard](#dashboard-plugin).
 PDF reading needs only the server.
 
 To test an unreleased guide locally, add the checkout as the marketplace in
@@ -179,6 +183,8 @@ take paths inside the shared folder (decision 0069).
 | `check_edit` (local stdio only) | Compare two XLSX, PPTX, DOCX or PDF files against the declared edit without writing. |
 | `inspect_docx` (local stdio only, checkout) | Read a .docx revision and exact paragraph text with body and table locations. |
 | `edit_docx` (local stdio only, checkout) | Replace inspected text in a new .docx copy and verify the saved paragraphs. |
+| `inspect_xlsx` (local stdio only, checkout) | Read a .xlsx revision and locate typed input values and formats. |
+| `edit_xlsx` (local stdio only, checkout) | Replace existing input values in a new .xlsx copy and verify dependent caches. |
 | `check_deck` | Check an existing .pptx relative to the shared folder without modifying it. |
 | `inspect_deck` (local stdio only) | List a presentation's revision, slide IDs, shape IDs and permitted edits. |
 | `edit_deck` (local stdio only) | Apply inspected edits to a new .pptx copy without replacing any file. |
@@ -188,10 +194,10 @@ take paths inside the shared folder (decision 0069).
 ### Reading edit receipts
 
 Use `check_edit` to compare an original with a copy made by any editor. Use
-`edit_deck` or `edit_docx` to make a new copy from operations you specify.
-All three return a `receipt` over local stdio only.
+`edit_deck`, `edit_docx` or `edit_xlsx` to make a new copy from operations you
+specify. These tools return a `receipt` over local stdio only.
 
-| What to check | `check_edit` (XLSX, PPTX, DOCX, PDF) | `edit_deck`, `edit_docx` |
+| What to check | `check_edit` (XLSX, PPTX, DOCX, PDF) | `edit_deck`, `edit_docx`, `edit_xlsx` |
 | --- | --- | --- |
 | Which files? | The version 1 receipt identifies the inputs by `before_sha256` and `after_sha256`. | The result's `path` and `revision` identify the new copy alongside the receipt. |
 | What changed? | `requested` lists changed targets. `unchanged` lists declared targets that stayed the same. | `requested` lists changes from the supplied operations. The writer checks the saved values against its plan before creating the copy. |
@@ -265,6 +271,32 @@ The paragraph number in `edit_docx` can distinguish two identical texts
 when the location is clear. A changed file needs fresh inspection. A locked
 or unsupported target, an invalid Word body or an existing output stops
 the write. Keep the refusal and the original file intact.
+
+### XLSX Editing plugin
+
+Connect the checkout build over local stdio to a project folder that
+supports hard links. Share only workbooks the host model may read.
+
+For example, inspect `budget.xlsx` with `inspect_xlsx` on the Sales sheet,
+range `A1:C3`. If B2 is the East region's Units input, holds the number 10
+and has no refusal reason, use the inspected revision with `edit_xlsx` and
+the following operation.
+
+```json
+{"sheet": "Sales", "cell": "B2", "old_value": 10, "new_value": 11}
+```
+
+Choose a fresh output such as `budget-east.xlsx`. Inspect that copy and
+match its `revision`, B2 and the other inputs to the request. For a separate
+`check_edit` comparison, use `{"sheet":"Sales","cell":"B2","field":"value"}`
+in `scope`. Compare both SHA-256 digests with `source_revision` and `revision`
+from the edit. A comparison cannot certify saved formula results. Report
+its uncertainties separately from the writer's cache checks.
+
+The [Excel engine](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-xlsx/)
+allows only existing inputs. It refuses an unsupported formula, an ambiguous
+chart cache, protection or any unplanned change. If a workbook changes,
+inspect it again before requesting a new copy.
 
 ### PPTX Pages plugin
 
