@@ -1203,9 +1203,12 @@ arg in place), and **Tool permissions**: its tools in "Read-only tools" and
 counts as write/delete), each set to **Always allow** (runs without asking,
 not even Auto mode's reviewer), **Needs approval** (the default: the
 conversation's mode decides, as for `Write`) or **Blocked** (the
-model never sees it). A group's menu sets all its tools at once. Kept in
-`connector_permissions.json` in the state folder, not in `mcp.json`, and
-applied to open conversations at once.
+model never sees it). Expand a tool to read its full description, exact
+name and registered input schema. Search by name, title or summary.
+A group menu applies to the matching tools in that group and shows how
+many it will change. Permissions are kept in
+`connector_permissions.json` in the state folder. Changes apply to open
+conversations at once.
 
 Tool names are always prefixed with the server name to avoid colliding with
 the built-in file tools. A server that fails to connect at startup (or the

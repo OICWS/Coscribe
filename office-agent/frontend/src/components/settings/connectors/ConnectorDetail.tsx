@@ -6,7 +6,7 @@ import { primaryButtonClass, secondaryButtonClass } from "../SettingRow";
 import { ConnectorMenu } from "./ConnectorMenu";
 import { findPinnedNpmPackage } from "./helpers";
 import { NoticeText } from "./NoticeText";
-import { ToolGroup } from "./ToolPolicies";
+import { ToolPolicies } from "./ToolPolicies";
 import type { ConnectorRow, Notice } from "./types";
 
 /** An added connector: its tools and what each may do, and Disconnect. */
@@ -31,7 +31,7 @@ export function ConnectorDetail({
   onSignIn: () => void;
   onCheckUpdate: (pkg: string) => void;
   onApplyUpdate: (pkg: string, version: string) => void;
-  onPolicies: (policies: Record<string, ConnectorToolPolicy>) => void;
+  onPolicies: (policies: Record<string, ConnectorToolPolicy>) => Promise<void>;
 }) {
   const info = row.serverInfo!;
   const pinned = findPinnedNpmPackage(info.args ?? []);
@@ -42,9 +42,9 @@ export function ConnectorDetail({
       <button type="button" className="flex w-fit items-center gap-2 text-[15px] text-[var(--fg)] hover:opacity-70" onClick={onBack}>
         <ArrowLeftIcon className="h-4 w-4" /> {cx("mine")}
       </button>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-3">
         <ConnectorIcon name={row.name} title={row.title} size="md" />
-        <div className="min-w-0 flex-1 truncate text-lg font-semibold">{row.title}</div>
+        <div className="min-w-24 flex-1 truncate text-lg font-semibold">{row.title}</div>
         <button type="button" className={secondaryButtonClass} onClick={onDisconnect}>
           {cx("disconnect")}
         </button>
@@ -99,16 +99,7 @@ export function ConnectorDetail({
           )}
         </div>
       ) : (
-        <section className="flex flex-col">
-          <h3 className="text-[15px] font-semibold">{cx("permissions")}</h3>
-          <p className="mt-1 text-sm text-[var(--muted)]">
-            {cx("permissionHint")}
-          </p>
-          <div className="mt-3 flex flex-col divide-y divide-[var(--border)]">
-            <ToolGroup title={cx("read")} tools={tools.filter((t) => t.read_only)} onChange={onPolicies} />
-            <ToolGroup title={cx("write")} tools={tools.filter((t) => !t.read_only)} onChange={onPolicies} />
-          </div>
-        </section>
+        <ToolPolicies key={row.name} server={row.name} tools={tools} onChange={onPolicies} />
       )}
     </div>
   );

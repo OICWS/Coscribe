@@ -198,6 +198,7 @@ AUDITED_READ_ONLY_GETS = {
     "/api/mcp/oauth-apps/{group}/export",
     "/api/mcp/oauth/callback",
     "/api/mcp/servers",
+    "/api/mcp/servers/{name}/tool",
     "/api/libreoffice",
     "/api/memory",
     "/api/node-env/packages",
