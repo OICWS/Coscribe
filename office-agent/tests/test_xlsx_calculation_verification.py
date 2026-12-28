@@ -804,6 +804,62 @@ def test_ifs_shape_check_requires_static_rectangles() -> None:
         assert _conditions(book, "Sheet", formula) == formula
 
 
+def test_recalculate_numeric_codes_preserves_date_and_number_filters(tmp_path: Path) -> None:
+    path = tmp_path / "identifiers.xlsx"
+    book = Workbook()
+    sheet = book.active
+    labels = ["2026-001", "001-2026", "2026-123", "2026/001", "123-456-789", "1.2.3.4"]
+    for i, label in enumerate(labels, 1):
+        sheet.append([label, 1, f'=SUMIF(A1:A7,"<>"&A{i},B1:B7)'])
+    sheet.append([1002, 3])
+    sheet["D1"], sheet["D2"] = date(2026, 1, 2), date(2026, 2, 1)
+    sheet["D3"] = "2026-01-02"  # The same spelling outside the compared range is harmless.
+    sheet["E1"] = '=COUNTIF(D1:D2,"<>2026-01-02")'
+    sheet["E2"] = '=COUNTIF(D1:D2,"<>2/1/2026")'
+    sheet["E3"] = '=COUNTIF(B1:B7,"<>1.0")'
+    sheet["E4"] = '=COUNTIF(A1:A6,"<>2026-*")'
+    sheet["E5"] = '=SUMIF(A1:A7,"<>2026-001",B1:B7)*2'
+    book.save(path)
+
+    tools = {t.__name__: t for t in build_spreadsheet_tools(tmp_path)}
+    tools["RecalculateSpreadsheet"](path=path.name)
+    saved = load_workbook(path, data_only=True).active
+    assert [c.value for c in saved["C"][:6]] == [8] * 6
+    assert [c.value for c in saved["E"][:5]] == [1, 1, 1, 4, 16]
+
+
+@pytest.mark.parametrize("label", ["2026-01", "1-2", "2026-01-02", "000123", "2026.001"])
+def test_ambiguous_numeric_label_does_not_overwrite_caches(tmp_path: Path, label: str) -> None:
+    path = tmp_path / "labels.xlsx"
+    book = Workbook()
+    for row in [(label, 1), (1002, 2), ("Keep", 4), (1004, 10)]:
+        book.active.append(row)
+    book.active["C1"] = f'=SUMIF(A1:A4,"<>{label}",B1:B4)'
+    book.active["C2"] = "=IFERROR(C1,0)*2"
+    book.save(path)
+    _seed(path, {"C1": 16, "C2": 32})
+    _write(path, "Sheet", "H3", ["note"])
+    assert load_workbook(path, data_only=True).active["C2"].value == 32
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="unverified.*Sheet!C1"):
+        _write(path, "Sheet", "B2", [3])
+    assert path.read_bytes() == before
+
+
+def test_computed_text_label_in_other_sheet_refuses_recalculation(tmp_path: Path) -> None:
+    path = tmp_path / "computed.xlsx"
+    book = Workbook()
+    book.active.title = "Codes"
+    book.active["A1"], book.active["A2"] = '="2026.001"', 1002
+    book.create_sheet("Report")["B1"] = '=COUNTIF(Codes!A1:A2,"<>2026.001")'
+    book.save(path)
+    before = path.read_bytes()
+    tools = {t.__name__: t for t in build_spreadsheet_tools(tmp_path)}
+    with pytest.raises(ValueError, match="unverified.*Report!B1"):
+        tools["RecalculateSpreadsheet"](path=path.name)
+    assert path.read_bytes() == before
+
+
 def test_recalculate_code_exclusions_and_real_dates(tmp_path: Path) -> None:
     path = tmp_path / "codes.xlsx"
     book = Workbook()
@@ -826,7 +882,10 @@ def test_recalculate_code_exclusions_and_real_dates(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("cached", [True, False])
-@pytest.mark.parametrize(("label", "codes"), [("Skip", (7, 8)), ("INV-2026-001", (1002, 1004))])
+@pytest.mark.parametrize(
+    ("label", "codes"),
+    [("Skip", (7, 8)), ("INV-2026-001", (1002, 1004)), ("2026-001", (1002, 1004))],
+)
 def test_text_exclusion_all_aggregates_save_and_reopen(
     tmp_path: Path, cached: bool, label: str, codes: tuple[int, int]
 ) -> None:
