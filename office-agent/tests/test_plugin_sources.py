@@ -122,7 +122,12 @@ def test_an_answer_not_in_the_api_shape_is_refused_in_plain_words(tmp_path: Path
 )
 @pytest.mark.parametrize(
     ("plugin", "tool"),
-    [("pptx-pages", "deck"), ("dashboard", "dashboard"), ("pptx-editing", "deck")],
+    [
+        ("pptx-pages", "deck"),
+        ("dashboard", "dashboard"),
+        ("pptx-editing", "deck"),
+        ("docx-editing", "docx"),
+    ],
 )
 def test_install_from_repository(
     tmp_path: Path, market: str, manifest: str, plugin: str, tool: str
@@ -147,7 +152,7 @@ def test_install_from_repository(
     target = tmp_path / "skills"
     assert sources.install(target, f"gh:acme:plugins:{plugin}") == [plugin]
     guide = next(target.rglob("SKILL.md")).read_text(encoding="utf-8")
-    if plugin == "pptx-editing":
-        assert "inspect_deck" in guide and "edit_deck" in guide
+    if plugin.endswith("-editing"):
+        assert f"inspect_{tool}" in guide and f"edit_{tool}" in guide
     else:
         assert f"build_{tool}" in guide and f"check_{tool}" in guide
