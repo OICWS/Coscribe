@@ -744,6 +744,8 @@ covers = [
 path = "site/_docs/content/en/help/troubleshooting.md"
 covers = [
   "office-agent/frontend/src/components/DoctorCard.tsx",
+  "office-agent/frontend/src/components/ProblemReportDialog.tsx",
+  "office-agent/src/coscribe/web/problem_report.py",
   "office-agent/src/coscribe/web/routes/settings/doctor.py",
   "office-agent/frontend/src/components/FailedTurnDialog.tsx",
 ]
@@ -752,6 +754,8 @@ covers = [
 path = "site/_docs/content/zh/help/troubleshooting.md"
 covers = [
   "office-agent/frontend/src/components/DoctorCard.tsx",
+  "office-agent/frontend/src/components/ProblemReportDialog.tsx",
+  "office-agent/src/coscribe/web/problem_report.py",
   "office-agent/src/coscribe/web/routes/settings/doctor.py",
   "office-agent/frontend/src/components/FailedTurnDialog.tsx",
 ]

@@ -1,5 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { secondaryButton } from "../lib/formStyles";
 import { copy } from "../lib/onboardingCopy";
+import { ProblemReportDialog } from "./ProblemReportDialog";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -7,6 +9,7 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   error: Error | null;
+  reporting: boolean;
 }
 
 /** Root-level safety net -- without this, an uncaught render error anywhere
@@ -18,9 +21,9 @@ interface ErrorBoundaryState {
  * plus a reload button, so at minimum the failure is diagnosable instead of
  * indistinguishable from "nothing happened". */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { error: null };
+  state: ErrorBoundaryState = { error: null, reporting: false };
 
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+  static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
     return { error };
   }
 
@@ -29,7 +32,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   render() {
-    const { error } = this.state;
+    const { error, reporting } = this.state;
     if (!error) return this.props.children;
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
@@ -42,6 +45,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         >
           {copy("reload")}
         </button>
+        <button type="button" className={secondaryButton} onClick={() => this.setState({ reporting: true })}>
+          {copy("reportOpen")}
+        </button>
+        {reporting && (
+          <ProblemReportDialog
+            check
+            crash={{ name: String(error.name), stack: String(error.stack ?? "") }}
+            onClose={() => this.setState({ reporting: false })}
+          />
+        )}
       </div>
     );
   }

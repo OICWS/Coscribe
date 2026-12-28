@@ -9,10 +9,12 @@ import asyncio
 import logging
 import shutil
 import sys
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal, TypedDict
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from langchain_core.messages import HumanMessage
 
 from ....config import Settings
@@ -28,6 +30,8 @@ from ....tools import (
     venv_python,
 )
 from ...browser_panel import find_browser_executable
+from ...problem_report import error_type, problem_report, window_error
+from ...schemas import ProblemReport
 from ...state import AppState
 
 logger = logging.getLogger(__name__)
@@ -37,6 +41,8 @@ State = Literal["ok", "problem", "off"]
 Page = Literal["providers", "capabilities", "workspace"]
 
 _MODEL_SECONDS = 30.0
+# Where the build puts the window's own scripts.
+_SCRIPTS = Path(__file__).parents[2] / "static"
 
 
 class Check(TypedDict):
@@ -46,12 +52,34 @@ class Check(TypedDict):
     detail: str
     fix: str
     page: Page | None
+    # Which of its findings this is, in a fixed word or an exception's type. Unlike `detail` it goes
+    # into the problem report, so it never holds text from outside this program (decision 0102).
+    reason: str
+    # The HTTP status a provider answered with.
+    status: int | None
 
 
 def _check(
-    id: str, name: str, state: State, detail: str, fix: str = "", page: Page | None = None
+    id: str,
+    name: str,
+    state: State,
+    detail: str,
+    fix: str = "",
+    page: Page | None = None,
+    *,
+    reason: str = "",
+    status: int | None = None,
 ) -> Check:
-    return {"id": id, "name": name, "state": state, "detail": detail, "fix": fix, "page": page}
+    return {
+        "id": id,
+        "name": name,
+        "state": state,
+        "detail": detail,
+        "fix": fix,
+        "page": page,
+        "reason": reason,
+        "status": status,
+    }
 
 
 async def check_model(settings: Settings) -> Check:
@@ -60,7 +88,8 @@ async def check_model(settings: Settings) -> Check:
     model_id = settings.default_model
     if not model_id:
         fix = "Add a provider in Settings > Providers."
-        return _check("model", name, "problem", "No model is set up yet.", fix, "providers")
+        detail = "No model is set up yet."
+        return _check("model", name, "problem", detail, fix, "providers", reason="none")
     path = settings.providers_config_path
     custom = load_custom_providers(path) if path is not None else {}
     try:
@@ -73,11 +102,21 @@ async def check_model(settings: Settings) -> Check:
     except TimeoutError:
         detail = f"{model_id} did not answer within {int(_MODEL_SECONDS)} seconds."
         fix = "Check the network or proxy, or try again later."
-        return _check("model", name, "problem", detail, fix, "providers")
+        return _check("model", name, "problem", detail, fix, "providers", reason="timeout")
     except Exception as exc:  # any provider error is the finding itself
         detail = f"{model_id}: {str(exc)[:300]}"
         fix = "Check the provider's key, address and model name."
-        return _check("model", name, "problem", detail, fix, "providers")
+        status = getattr(exc, "status_code", None)
+        return _check(
+            "model",
+            name,
+            "problem",
+            detail,
+            fix,
+            "providers",
+            reason=error_type(exc),
+            status=status if isinstance(status, int) and 100 <= status < 600 else None,
+        )
     return _check("model", name, "ok", f"{model_id} answered.")
 
 
@@ -121,10 +160,12 @@ def check_office_conversion(settings: Settings) -> Check:
     if status["found"]:
         detail = f"No Microsoft Office; LibreOffice at {status['path']} does not start."
         fix = "Install Microsoft Office, or download coscribe's own LibreOffice."
-        return _check("conversion", name, "problem", detail, fix, "capabilities")
+        return _check(
+            "conversion", name, "problem", detail, fix, "capabilities", reason="does_not_start"
+        )
     detail = "Neither Microsoft Office nor LibreOffice found."
     fix = "Install Microsoft Office, or download LibreOffice."
-    return _check("conversion", name, "problem", detail, fix, "capabilities")
+    return _check("conversion", name, "problem", detail, fix, "capabilities", reason="none")
 
 
 def check_browser(settings: Settings) -> Check:
@@ -139,7 +180,9 @@ def check_browser(settings: Settings) -> Check:
         detail = "Page pictures work; the browser panel finds no Edge or Chrome."
     else:
         detail = "No Edge or Chrome found."
-    return _check("browser", name, "problem", detail, "Install Microsoft Edge or Google Chrome.")
+    fix = "Install Microsoft Edge or Google Chrome."
+    reason = "panel_only" if pictures else "none"
+    return _check("browser", name, "problem", detail, fix, reason=reason)
 
 
 def check_script_isolation(settings: Settings) -> Check:
@@ -150,7 +193,9 @@ def check_script_isolation(settings: Settings) -> Check:
     if state == "passed":
         return _check("isolation", name, "ok", "Scripts run in their container.")
     if state == "unsupported":
-        return _check("isolation", name, "off", "Windows only; scripts run as you.")
+        return _check(
+            "isolation", name, "off", "Windows only; scripts run as you.", reason="unsupported"
+        )
     if state == "untested":
         detail = "Not tested yet; it runs before the first script."
         return _check(
@@ -160,6 +205,7 @@ def check_script_isolation(settings: Settings) -> Check:
             detail,
             "Run the test in the workspace's settings.",
             "workspace",
+            reason="untested",
         )
     detail = status["failed"] or status["detail"] or "The self-test failed."
     fix = "Scripts are off until the test passes; run it again in the workspace's settings."
@@ -174,10 +220,12 @@ def check_command_sandbox(settings: Settings) -> Check:
     if state == "ready":
         return _check("sandbox", name, "ok", "Commands run in the sandbox.")
     if state == "unsupported":
-        return _check("sandbox", name, "off", status["detail"])
+        return _check("sandbox", name, "off", status["detail"], reason="unsupported")
     if state == "off":
         detail = "Not set up; each command runs as you, after you approve it."
-        return _check("sandbox", name, "off", detail, "Set it up.", "capabilities")
+        return _check(
+            "sandbox", name, "off", detail, "Set it up.", "capabilities", reason="not_set_up"
+        )
     detail = status["detail"] or "The setup failed."
     return _check("sandbox", name, "problem", detail, "Set it up again.", "capabilities")
 
@@ -200,21 +248,49 @@ async def _local(check: LocalCheck, settings: Settings) -> Check:
     except Exception as exc:  # one broken check must not hide the others
         logger.exception("doctor check %s failed", check.__name__)
         name = check.__name__.removeprefix("check_").replace("_", " ").capitalize()
-        return _check(check.__name__, name, "problem", f"The check itself failed: {exc}")
+        detail = f"The check itself failed: {exc}"
+        return _check(check.__name__, name, "problem", detail, reason=error_type(exc))
+
+
+async def _local_checks(settings: Settings) -> list[Check]:
+    return list(await asyncio.gather(*(_local(check, settings) for check in LOCAL_CHECKS)))
 
 
 async def run_checks(settings: Settings) -> list[Check]:
-    pending: list[Awaitable[Check]] = [check_model(settings)]
-    pending += [_local(check, settings) for check in LOCAL_CHECKS]
-    return list(await asyncio.gather(*pending))
+    model, local = await asyncio.gather(check_model(settings), _local_checks(settings))
+    return [model, *local]
 
 
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
+    # The last answers, and when: a report repeats them, so making one never asks the model.
+    last: list[Check] = []
+    checked = datetime.now(UTC)
 
     # POST, not GET: it spends a model request.
     @router.post("/api/doctor")
     async def doctor() -> dict[str, Any]:
-        return {"checks": await run_checks(state.settings)}
+        nonlocal last, checked
+        last, checked = await run_checks(state.settings), datetime.now(UTC)
+        return {"checks": last}
+
+    @router.post("/api/problem-report")
+    async def report(body: ProblemReport) -> Response:
+        """The file for the person's own window to show and then save; it goes nowhere else."""
+        nonlocal last, checked
+        if body.check or not last:
+            model = [check for check in last if check["id"] == "model"]
+            last = [*model, *await _local_checks(state.settings)]
+            checked = datetime.now(UTC)
+        crash = window_error(body.crash.name, body.crash.stack, _SCRIPTS) if body.crash else None
+        content = await asyncio.to_thread(
+            problem_report,
+            state_dir=state.settings.state_dir,
+            checked=checked,
+            checks=last,
+            crash=crash,
+            words=body.words,
+        )
+        return Response(content, media_type="application/json; charset=utf-8")
 
     return router

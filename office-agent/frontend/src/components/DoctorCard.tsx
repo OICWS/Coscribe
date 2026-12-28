@@ -2,7 +2,9 @@ import { chat } from "../lib/chatCopy";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { runDoctor } from "../lib/rest";
 import type { DoctorCheck } from "../types/session";
+import { copy } from "../lib/onboardingCopy";
 import { CheckIcon, CloseIcon } from "./icons";
+import { ProblemReportDialog } from "./ProblemReportDialog";
 
 type Report = { status: "running" } | { status: "done"; checks: DoctorCheck[] } | { status: "failed"; message: string };
 
@@ -52,6 +54,7 @@ function DoctorCard({
   // On an empty conversation the box sits mid-window, so the card may only use the room above it.
   const ref = useRef<HTMLElement>(null);
   const [room, setRoom] = useState<number | null>(null);
+  const [reporting, setReporting] = useState(false);
   useEffect(() => {
     const measure = () => {
       const box = ref.current?.parentElement?.getBoundingClientRect();
@@ -113,6 +116,15 @@ function DoctorCard({
           ))}
         </ul>
       )}
+      {report.status !== "running" && (
+        <footer className="border-t border-[var(--border)] px-4 py-2 text-xs">
+          <button type="button" onClick={() => setReporting(true)} className="text-[var(--accent)] hover:underline">
+            {copy("reportOpen")}
+          </button>
+        </footer>
+      )}
+      {/* The card has just looked at this computer, so the report repeats what it shows. */}
+      {reporting && <ProblemReportDialog check={report.status === "failed"} onClose={() => setReporting(false)} />}
     </section>
   );
 }
