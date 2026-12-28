@@ -579,6 +579,35 @@ def test_a_protected_document_takes_only_what_word_allows(
                 _fill(tools, {"place": place, "value": value})
 
 
+@pytest.mark.parametrize("flag", ["true", "on"])
+def test_registered_fill_and_copy_respect_word_protection_flags(tmp_path: Path, flag: str) -> None:
+    from coscribe_docx import EditRefused, FormAnswer, fill_copy, inspect_form_file
+
+    from coscribe.tools.office.docx._fill import Form
+
+    named = _box().replace("<w:sdtPr>", '<w:sdtPr><w:alias w:val="Contact"/>')
+    _form(tmp_path, named)
+    doc = Document(str(tmp_path / "form.docx"))
+    lock = parse_xml(f'<w:documentProtection {_NS} w:edit="readOnly" w:enforcement="{flag}"/>')
+    doc.settings.element.insert(0, lock)
+    with pytest.raises(ValueError, match="protected"):
+        Form(doc).bind({"place": "f1", "value": "checked"}, "Fill")
+
+    # Word's default edit mode is none. Preserve the app's interpretation but
+    # refuse either enforced document on the strict copy path.
+    for mode in ("readOnly", "none"):
+        if mode == "none":
+            del lock.attrib[qn("w:edit")]
+        assert Form(doc).protection == mode
+        path, target = tmp_path / f"{mode}.docx", tmp_path / "answer.docx"
+        doc.save(str(path))
+        original = path.read_bytes()
+        page = inspect_form_file(path)
+        with pytest.raises(EditRefused, match="Contact.*protected"):
+            fill_copy(path, target, page.revision, [FormAnswer("Contact", False, True)])
+        assert not target.exists() and path.read_bytes() == original
+
+
 def test_nothing_else_changes_and_addresses_hold_after_an_insert(tmp_path: Path) -> None:
     tools = _form(tmp_path, _box(), _control("<w:showingPlcHdr/>"), blocks=_TABLE)
     before = [p.text for p in Document(str(tmp_path / "form.docx")).paragraphs]
