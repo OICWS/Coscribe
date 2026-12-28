@@ -11,7 +11,7 @@ description: 选择你的助手，看看如何在本机接入 Coscribe MCP，或
 
 1. 在电脑上安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)，重新打开终端，运行 `uvx --version`。
 2. 新建一个文件夹，例如 `C:/CoscribeDemo`，只放入你想交给助手的文件副本。
-3. 把下面配置里的示例路径换成这个文件夹的实际路径。首次启动时，`uvx` 会联网获取 [Coscribe MCP 0.2.0](https://pypi.org/project/coscribe-mcp/0.2.0/) 及其依赖。
+3. 把下面配置里的示例路径换成这个文件夹的实际路径。首次启动时，`uvx` 会联网获取 [Coscribe MCP 0.2.1](https://pypi.org/project/coscribe-mcp/0.2.1/) 及其依赖。
 
 > [!NOTE]
 > 文件夹限制只适用于 Coscribe MCP 提供的工具。助手本身可能有其他文件权限，也可能把读取的内容发给模型服务商。请先检查助手的权限和隐私设置。
@@ -25,7 +25,7 @@ description: 选择你的助手，看看如何在本机接入 Coscribe MCP，或
   "mcpServers": {
     "coscribe": {
       "command": "uvx",
-      "args": ["coscribe-mcp@0.2.0", "--root", "C:/CoscribeDemo"]
+      "args": ["coscribe-mcp@0.2.1", "--root", "C:/CoscribeDemo"]
     }
   }
 }
@@ -41,7 +41,7 @@ description: 选择你的助手，看看如何在本机接入 Coscribe MCP，或
 
 [准备好共享文件夹](#prepare)后，在 ChatGPT **桌面版**打开 **Settings › MCP servers › Add server**。名称填 `coscribe`，选择 **STDIO**。命令填 `uvx`，按顺序添加三个参数，每项单独填写。
 
-1. `coscribe-mcp@0.2.0`
+1. `coscribe-mcp@0.2.1`
 2. `--root`
 3. `C:/CoscribeDemo`（换成你自己的文件夹）
 
@@ -60,7 +60,7 @@ description: 选择你的助手，看看如何在本机接入 Coscribe MCP，或
   "mcpServers": {
     "coscribe": {
       "command": "uvx",
-      "args": ["coscribe-mcp@0.2.0", "--root", "C:/CoscribeDemo"]
+      "args": ["coscribe-mcp@0.2.1", "--root", "C:/CoscribeDemo"]
     }
   }
 }
