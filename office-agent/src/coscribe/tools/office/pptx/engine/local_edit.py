@@ -24,7 +24,7 @@ from coscribe_pptx.manifest import (
     source_hash,
     write_manifest,
 )
-from coscribe_pptx.section_format import CANVAS, UnsafeRebuild
+from coscribe_pptx.section_format import CANVAS, UnsafeRebuild, local
 from coscribe_pptx.verification import VerificationError
 from lxml import etree
 from pptx import Presentation
@@ -73,12 +73,25 @@ def _inputs(
     manifest: dict[str, Any],
     target: int,
 ) -> dict[str, str] | None:
-    # Re-read only references in the actual SVGs, never paths from the manifest.
+    # Re-read only references in the actual sources, never paths from the manifest.
     pages = []
     recovered, simple = False, True
     for i, path in enumerate(files):
         page = PageReport(path.name)
         pages.append(page)
+        if path.suffix == ".html":
+            # Only an unchanged, picture-free section can sit beside a local
+            # edit. Check nested stacks and inline SVG too. Missing PNGs can
+            # still be recovered only on the original simple all-SVG decks.
+            section = ET.fromstring(path.read_text(encoding="utf-8"))
+            if (
+                local(section) != "section"
+                or manifest["pages"][i].get("picture_inputs")
+                or any(local(node) in {"img", "image"} for node in section.iter())
+            ):
+                return None
+            simple = False
+            continue
         svg = ET.fromstring(path.read_bytes())
         for node in svg.iter():
             if node.tag not in _SELF_CONTAINED:
@@ -116,7 +129,9 @@ def _eligible(page: Path, manifest: dict[str, Any]) -> bool:
 
 def _sources_match(files: list[Path], manifest: dict[str, Any]) -> bool:
     return all(
-        file.suffix == ".svg" and source_hash(file.read_text(encoding="utf-8")) == entry["source"]
+        file.suffix in (".svg", ".html")
+        and file.name == entry["page"]
+        and source_hash(file.read_text(encoding="utf-8")) == entry["source"]
         for file, entry in zip(files, manifest["pages"], strict=True)
     )
 
@@ -419,7 +434,7 @@ def stage(
     root: Path,
 ) -> tuple[BuildReport, Receipt]:
     work = target.parent
-    files = page_files(work, ".svg")
+    files = page_files(work, (".svg", ".html"))
     texts = [(path.name, path.read_text(encoding="utf-8")) for path in files]
     if texts[index] != (target.name, edit.svg):
         raise VerificationError("PowerPoint save refused, unexpected source.")
@@ -492,7 +507,7 @@ def stage(
 def _verify_revision(
     work: Path, candidate: Path, record: dict[str, Any], files: list[Path]
 ) -> None:
-    """Bind the final staging directory to the exact package and authorized SVG sources."""
+    """Bind the final staging directory to the exact package and authorized sources."""
     if (
         read_manifest(work / MANIFEST) != record
         or archive_digest(candidate, record["package"]) != record["archive"]
