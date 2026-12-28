@@ -104,6 +104,28 @@ def _imported_elements(
     return elements
 
 
+def _line_width(
+    rectangles: list[tuple[float, float, float, float]],
+    bounds: tuple[float, float, float, float],
+    count: int,
+) -> float | None:
+    """Fraction of the shape used by its longest rendered line, independent of PDF scale."""
+    left, bottom, right, top = bounds
+    inside = [
+        rect
+        for rect in rectangles
+        if left <= rect[0] < rect[2] <= right and bottom <= rect[1] < rect[3] <= top
+    ]
+    # A PDF can split one line into many font or link rectangles. Only use a
+    # width when each line has exactly one unambiguous row of text.
+    if len(inside) != count or right <= left:
+        return None
+    inside.sort(key=lambda rect: rect[1])
+    if any(a[3] > b[1] for a, b in zip(inside, inside[1:], strict=False)):
+        return None
+    return max(rect[2] - rect[0] for rect in inside) / (right - left)
+
+
 def _preview_lines(pdf: Path, native: dict[str, Any], slides: list[dict[str, Any]]) -> None:
     """Use only visual breaks that reproduce the entire editable run in its own box."""
     import pypdfium2 as pdfium
@@ -125,14 +147,21 @@ def _preview_lines(pdf: Path, native: dict[str, Any], slides: list[dict[str, Any
             width, height = rendered.get_size()
             text = rendered.get_textpage()
             try:
+                rectangles = None
                 for obj in runs:
                     x, y, w, h = boxes[str(obj["id"])]
-                    content = text.get_text_bounded(
-                        x * width, (1 - y - h) * height, (x + w) * width, (1 - y) * height
-                    )
+                    bounds = (x * width, (1 - y - h) * height, (x + w) * width, (1 - y) * height)
+                    content = text.get_text_bounded(*bounds)
                     lines = [line.strip() for line in content.splitlines() if line.strip()]
-                    if len(lines) > 1 and " ".join(lines) == obj["text"]:
+                    if not lines or " ".join(lines) != obj["text"]:
+                        continue
+                    if len(lines) > 1:
                         obj["textStyle"]["previewLines"] = lines
+                    if rectangles is None:
+                        rectangles = [text.get_rect(i) for i in range(text.count_rects())]
+                    used = _line_width(rectangles, bounds, len(lines))
+                    if used is not None:
+                        obj["textStyle"]["previewWidth"] = used
             finally:
                 text.close()
                 rendered.close()
