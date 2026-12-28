@@ -1,0 +1,43 @@
+# Manage installed plugins and connectors together (shipped)
+
+## Shipped
+
+- In Settings, open Plugins. Filter the same list by Connectors or Skills.
+  Find and add more plugins opens the marketplace. The installed preview,
+  search, filters and Add menu use the same module.
+- Inspect the contents and files of a package. A connector declaration leads
+  to its separately configured service or to setup. Adding the package never
+  configures a service, signs in, starts a process or grants access. Packages
+  with only unsupported components cannot be installed.
+- Browser shows its existing tools and links to workspace site permissions.
+  Settings and the desktop panel share the preference for opening links.
+- Keep every same-named skill addressable by its qualified name. File and
+  switch operations check the selected source. Short names work while unique.
+  Preserve existing switch values, including old disabled names.
+- Recognise Agent Plugins 1.1.0 before the legacy root, Claude and Codex
+  manifest rules. Decision 0058 documents the boundary for declarations.
+
+## Verification
+
+- Before the change a second onboarding skill disappeared. Check the chosen
+  copy through discovery, slash commands, invocation, switches, file reads,
+  export and removal. Reject stale source selections. Test a connector-only
+  package and one with no supported content.
+- Run the web app with two local MCP providers and a mixed package. Exercise
+  the connector flow, credentials in a disposable keychain, tool permissions,
+  and preview, install and remove the Legal skills. Delay the package request
+  to check that its row waits for the declarations.
+- [English and Chinese captures](screenshots/2095-c) include both themes and
+  narrow windows. The update notice uses a simulated revision change. The
+  retry view uses an injected HTTP 503. The installed services use test data.
+- Run the desktop browser tests with their Electron doubles.
+
+## Not verified
+
+- Windows desktop with a real user profile.
+- external account sign-in and live vendor tools.
+
+## Follow-ups
+
+- [#2095 D](https://github.com/OICWS/Coscribe/issues/2095#issuecomment-8136549891)
+  covers the portable manifests after #2092.
