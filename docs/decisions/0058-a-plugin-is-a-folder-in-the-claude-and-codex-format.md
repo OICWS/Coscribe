@@ -12,24 +12,34 @@ makes the core itself plugins (npm code in-process, outside its sandbox, by its 
 secure); Claude and Codex keep the host fixed.
 
 ## Decision
-- **A plugin is a folder** in that format: `plugin.json` at `.claude-plugin/`, `.codex-plugin/`
-  or the root (optional), `skills/`, `.mcp.json`, `commands/`. A folder with only a `SKILL.md`
-  is a one-skill plugin, so every existing skill folder is one. Agents, hooks, LSP servers and
-  plugin dependencies are read but not used, and the plugin's page says so.
+- **A plugin is a folder.** Read a root `plugin.json` first. The recognised
+  [Agent Plugins 1.1.0 schema](https://agent-plugins.org/specification) selects its fixed
+  locations, including `skills/<name>/SKILL.md` and `mcp.json`. Other root manifests keep
+  their existing paths. In the absence of a root manifest, try `.claude-plugin/plugin.json`
+  then `.codex-plugin/plugin.json`. A lone `SKILL.md` remains installable.
+- **A plugin skill has a qualified name** such as `legal:onboarding`. The short name works
+  while unambiguous. Settings shows the qualifier on collisions. Both skills remain usable
+  independently. Files, slash commands, switches and removal resolve the same owner.
 - **Three sources of ability**: built-in tools, which only built-in plugins bring; a plugin's own
   scripts, run as any script is (0021, 0022, a missing package through 0057); and connectors.
 - **Built-in plugins are installed by default** (Codex's installation policy, Claude's
   `defaultEnabled`). Coscribe's bundled skills become built-in plugins; a built-in plugin names
   the deferred tools it brings, and switched off, its skills are not offered and its tools are
   neither found nor run. The fixed tool list (0001) keeps its shape.
-- **Connectors are never listed on a plugin.** The model finds and offers one with
-  `find_connector` and `offer_connector` (0046) when a skill needs a service; `load_skill` says
-  so in fixed words. A plugin's `.mcp.json` is a hint the model reads; no server in it is added
-  or started by installing the plugin.
+- **Browser is included** and always available. Its page explains site permissions (0050)
+  and links to Workspaces. The preference for opening links in the built-in browser only
+  controls where links open.
+- **Settings › Plugins lists connectors and skills together.** A folder can declare a
+  connector alone or alongside skills. Its page may show the connector's state and link to
+  the matching configuration. Installing does not add a server, start a service, sign in
+  or grant access. The existing connector login, tool policies and approval flow still apply.
+  The model can still offer a connector during a conversation (0046).
+- **Commands, agents and hooks are informational.** A package with just these components
+  cannot be added. Settings explains that these components are unsupported.
 - **Sources are git repositories with a marketplace.json.** A few curated sources come with
   Coscribe, pinned to a commit and checked by SHA-256 as Discover's catalog is; the person can
   add a source by its address or upload a `.zip`/`.plugin`, which no one has reviewed, and the
-  page says so. Settings › Skills becomes Settings › Plugins: a plugin page, and a page per skill.
+  page says so. The marketplace opens from Settings › Plugins.
 - **The core is not a plugin**: the agent loop, approvals, the sandboxes, secrets and the folder
   rules stay in the code and cannot be replaced by an installed plugin.
 
@@ -37,4 +47,4 @@ secure); Claude and Codex keep the host fixed.
 - Claude and Codex plugins, a company's own repository and GitHub's open ones install as they are.
 - A plugin's instructions and scripts are trusted as the person who installed it trusts them.
 - A plugin's skills may name a script by `${CLAUDE_PLUGIN_ROOT}`; it is replaced by the folder.
-- Discover's bundles with their connector lists go; a plugin can be exported as a `.zip`.
+- A plugin can be exported as a `.zip`. The export carries no connector grants.

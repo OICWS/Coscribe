@@ -54,9 +54,8 @@ from ..tools import (
     ScheduledTriggerStore,
     SubAgentTask,
     WorkspaceScope,
+    all_skills,
     enabled_skill_names,
-    load_builtin_skills,
-    load_skills,
     parse_run_thread_id,
     request_detach,
     stop_commands,
@@ -245,11 +244,9 @@ class ChatSessionLG(PermissionModes):
         self._checkpointer = checkpointer
         self._checkpoint_upkeep = CheckpointUpkeep(self)
         agent = self._build_agent()
-        # An explicit /slug invocation is available even for a disabled listing. The
-        # display name can contain spaces, which the command parser splits on.
-        self.skills_by_slug = {
-            skill.slug: skill for skill in load_builtin_skills() + load_skills(settings.skills_dir)
-        }
+        self.skills_by_slug = all_skills(settings.skills_dir, state_dir=settings.state_dir).lookup(
+            commands=True
+        )
 
         # Model switches rebuild the graph and model-specific tools, reusing base tools.
         self._custom_providers = custom_providers
