@@ -81,7 +81,7 @@ def rules(**kwargs: str) -> set[str]:
 
 def test_correction_keeps_the_umbrella_open(pr: Record) -> None:
     pr["closingIssuesReferences"] = page(task(2, "duet", 1))
-    assert rules() == {"PARENT", "LINK", "EXTRA", "CLAIM"}
+    assert rules() == {"PARENT", "LINK", "EXTRA"}
     pr["closingIssuesReferences"] = page(task(1))
     report = gov.report(REPO, 9)
     assert report["status"] == "observed"
@@ -115,7 +115,7 @@ def test_another_owner_only_needs_registration(
     pr: Record, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pr["labels"] = tags("codex", "duet")
-    assert rules() == {"OWNER", "CLAIM", "KIND", "TOPIC"}
+    assert rules() == {"OWNER", "KIND", "TOPIC"}
     pr.update(labels=tags("third", "bug", "python"), closingIssuesReferences=page(task(1, "third")))
     assert rules() == {"OWNER"}
     before = gov.report(REPO, 9)
