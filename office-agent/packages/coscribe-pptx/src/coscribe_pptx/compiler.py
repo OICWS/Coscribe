@@ -34,6 +34,7 @@ from ._page_scale import scale_charts, scale_drawing
 from .dashes import preset_dashes
 from .icons import expand_icons
 from .lines import native_lines
+from .retired_shapes import RETIRED, retired_ids
 from .template import Example, canvas, layout, open_template, renumber, start_from
 from .theme import apply_cjk_font_fix
 
@@ -278,6 +279,7 @@ def _compile_page(
     defs, _duplicates = utils.project_definition_index(root)
     ctx = ConvertContext(
         defs=defs,
+        reserved_shape_ids=retired_ids(root.get(RETIRED, "")),
         svg_dir=svg_dir,
         resource_root=resource_root,
         inherited_styles=utils._extract_inheritable_styles(root),

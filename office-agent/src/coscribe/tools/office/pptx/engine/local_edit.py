@@ -30,7 +30,7 @@ from lxml import etree
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
-from . import retained_png
+from . import retained_png, svg_delete
 from .history import COMMENTS, HISTORY, read_log, record_state, state_digest
 from .panel_check import PanelCheck, Receipt, dependencies_of, links_of, pictures_of
 from .picture_inputs import check_pictures
@@ -129,11 +129,13 @@ def plan(
     original: str,
     source: str,
     root: Path,
+    *,
+    removed: str | None = None,
 ) -> Edit | None:
     """The edit as a change of this one slide, or None where only a full build can make it."""
     if not _eligible(page, manifest):
         return None
-    edit = _objects(page, index, manifest, check, original, source, root)
+    edit = _objects(page, index, manifest, check, original, source, root, removed)
     if edit is None:
         return None
     files = page_files(page.parent, (".svg", ".html"))
@@ -266,20 +268,38 @@ def _objects(
     original: str,
     source: str,
     root: Path,
+    removed: str | None,
 ) -> Edit | None:
     slide = check.prs.slides[index]
     if any(rel.is_external or rel.reltype not in _NEIGHBOURS for rel in slide.part.rels.values()):
         return None
     width = page_width(page.read_text(encoding="utf-8"))
-    changed = change_objects(
-        page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width
-    )
+    identity = manifest["slide_ids"][page.stem]
+    if removed is not None:
+        changed = svg_delete.project(
+            page, identity, original, source, root, CANVAS[0] / width, removed
+        )
+    else:
+        changed = change_objects(page, identity, original, source, root, CANVAS[0] / width)
     if changed is None:
         return None
 
     ids = _shape_ids(slide, changed, lambda svg: _compile(page, svg, root))
     if ids is None:
         return None
+    if removed is not None:
+        number = ids[removed]
+
+        def delete(saved: Any, built: Any) -> None:
+            shape = _shape(saved, number)
+            if shape.tag != _P + "sp":
+                raise VerificationError("PowerPoint save refused, unexpected object to delete.")
+            shape.getparent().remove(shape)
+
+        def allow_delete() -> None:
+            check.scope.request(index + 1, int(number), "delete")
+
+        return Edit(svg_delete.reserve(changed.svg, number), delete, allow_delete)
     px = check.prs.slide_width / CANVAS[0]
 
     def allow() -> None:

@@ -325,12 +325,21 @@ def _bind_projection(
     candidate: Path,
     picture_edit: DeckEdit | None,
     *,
-    bound_text: bool,
+    removed_ids: list[str] | None,
 ) -> tuple[str | None, local_edit.Edit | None]:
     folder = page.parent
     if page.suffix.lower() == ".svg" and not manifest.get("template") and picture_edit is None:
-        if bound_text and not section.template_binding:
-            local = local_edit.plan(page, index, manifest, check, original, source, resource_root)
+        if removed_ids is not None and len(removed_ids) <= 1 and not section.template_binding:
+            local = local_edit.plan(
+                page,
+                index,
+                manifest,
+                check,
+                original,
+                source,
+                resource_root,
+                removed=removed_ids[0] if removed_ids else None,
+            )
             if local:
                 return local.svg, local
         svg = svg_text.edit_text(page, identity, original, source, resource_root)
@@ -406,7 +415,7 @@ def save_slide(
                 resource_root,
                 candidate,
                 picture_edit,
-                bound_text=removed_ids == [],
+                removed_ids=removed_ids,
             )
             expected = page_size(check.prs, template=bool(manifest.get("template")))
             if section.page_size != TEMPLATE_SIZES.get(expected or ""):
