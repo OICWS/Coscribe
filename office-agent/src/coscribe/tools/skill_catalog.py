@@ -24,7 +24,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ..state_files import read_state, write_state
-from .skills import SOURCE_MARKER, SkillInfo, load_builtin_skills, load_skills
+from .skills import SOURCE_MARKER as SOURCE_MARKER
+from .skills import SkillInfo, load_builtin_skills, load_skills
 
 CATALOG_PATH = Path(__file__).resolve().parent.parent / "skill_catalog.json"
 _STATE_FILE = "skills.json"
