@@ -10,6 +10,8 @@ page to an HTML section for that edit loses the named groups (#2083).
   each character, the measured text frame and the untouched neighbours.
 - Splitting a mixed Chinese and Latin run keeps its proofing language and
   East Asian font. A subsequent selection can split it again.
+- A colour or underline across a uniform font keeps the exact original
+  frame. The emitter measures the whole line before assigning run colours.
 - The tests include two selections, grouped Q3 figures and an unexpected
   compiler change between planning and publication.
 

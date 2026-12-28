@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import re
 from collections.abc import Callable, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -484,7 +485,43 @@ def _share_script(result: ShapeResult, elem: ET.Element, ctx: ConvertContext) ->
         ea = run.find(f"{{{_NS['a']}}}ea")
         if ea is not None:
             ea.set("typeface", fonts["ea"])
+    _uniform_frame(result, tree, elem, ctx)
     result.xml = "".join(etree.tostring(child, encoding="unicode") for child in tree)
+
+
+def _uniform_frame(
+    result: ShapeResult, tree: etree._Element, elem: ET.Element, ctx: ConvertContext
+) -> None:
+    """A new colour or underline must not change the frame. The emitter
+    rounds each run and gives uppercase words extra room, so splitting a
+    line into runs of the same font can otherwise move its edges.
+    """
+    paint = {"font-weight", "font-style", "fill", "text-decoration"}
+    if (
+        len(elem) < 2
+        or elem.text
+        or any(len(span) or span.tail or set(span.attrib) - paint for span in elem)
+    ):
+        return
+    fonts = {(span.get("font-weight"), span.get("font-style")) for span in elem}
+    if len(fonts) != 1:
+        return
+    plain = ET.Element(elem.tag, elem.attrib.copy())
+    plain.text = "".join(elem.itertext())
+    for name in ("font-weight", "font-style"):
+        if value := elem[0].get(name):
+            plain.set(name, value)
+    # Measurement must not use up shape IDs in the drawing.
+    whole = elements.convert_text(plain, deepcopy(ctx))
+    if whole is None:
+        raise ValueError("missing unsplit text")
+    measured = etree.fromstring(f"<p:wrap {NSDECL}>{whole.xml}</p:wrap>")
+    path = "p:sp/p:spPr/a:xfrm"
+    split, single = tree.find(path, _NS), measured.find(path, _NS)
+    if split is None or single is None:
+        raise ValueError("missing text frame")
+    split.getparent().replace(split, single)
+    result.bounds_emu = whole.bounds_emu
 
 
 def _convert_group(elem: ET.Element, ctx: ConvertContext, report: PageReport) -> ShapeResult | None:

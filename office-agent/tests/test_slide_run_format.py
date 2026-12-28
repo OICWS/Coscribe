@@ -130,3 +130,31 @@ def test_a_different_final_build_is_never_published(tmp_path: Path, old: str, ot
         with pytest.raises(UnexpectedChange):
             _save(deck, "Q3 经营", "<b>Q3</b> 经营")
     assert _snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("anchor,x", [("start", 64), ("middle", 640), ("end", 1216)])
+def test_colour_only_keeps_the_exact_unsplit_title_frame(
+    tmp_path: Path, anchor: str, x: int
+) -> None:
+    # The long heading from the model's product page. The two-letter
+    # selection used to add eight EMUs despite the same displayed width.
+    words = "Four products in a narrow band; margin spread is only 2.3 points"
+    page = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"
+      font-family="Arial, Microsoft YaHei">
+      <text id="title" x="{x}" y="128" text-anchor="{anchor}" font-size="36"
+            fill="#1E293B">{words}</text>
+      <text id="footer" x="64" y="624" font-size="20">Quarterly review</text>
+    </svg>"""
+    deck = _deck(tmp_path, ("01.svg", page), ("02.svg", _OTHER))
+    original = deck.read_bytes()
+    title = Presentation(deck).slides[0].shapes.title
+    frame = (title.left, title.top, title.width, title.height)
+    assert _save(deck, "Four", '<span style="color:#1969A9">Fo</span>ur')["name"] == "01.svg"
+    saved = Presentation(deck).slides[0].shapes.title
+    assert (saved.left, saved.top, saved.width, saved.height) == frame
+    assert saved.text == words
+    runs = saved.text_frame.paragraphs[0].runs
+    assert str(runs[0].font.color.rgb) == "1969A9"
+    assert str(runs[1].font.color.rgb) == "1E293B"
+    step_history(deck, -1, resource_root=tmp_path)
+    assert deck.read_bytes() == original
