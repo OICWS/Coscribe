@@ -1,6 +1,6 @@
 """Regression cases for the Excel verifier in #1549 stage 5a."""
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
@@ -681,9 +681,6 @@ def test_text_inequality_preserves_other_predicates(tmp_path: Path) -> None:
         '"<>2.5"',
         '"<>1E3"',
         '"<>2025-02-01"',
-        '"<>2025-02-01T10:00:00Z"',
-        '"<>2/1/2025 10:00 PM"',
-        '"<>2.5%"',
         '"<>1.2E+3"',
         '"<>Q1-20*"',
         '"<>Sk~*"',
@@ -1115,3 +1112,190 @@ def test_boolean_amount_is_checked_after_calculation_on_another_sheet(tmp_path: 
     with pytest.raises(ValueError, match="unverified.*Sheet!D1"):
         recalc(path=path.name)
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("operation", ["write", "recalculate", "candidate"])
+@pytest.mark.parametrize(
+    ("label", "cell_label"),
+    [
+        ("+1-555-1234", "+1-555-1234"),
+        ("(555) 123-4567", "(555) 123-4567"),
+        ("1 555-1234", "1 555-1234"),
+        ("1,000-2,000", "1,000-2,000"),
+        ("50-60%", "50-60%"),
+        ("9:00-17:30", "9:00-17:30"),
+        ("#12-3", "#12-3"),
+        ("(2-4)", "(2-4)"),
+        ("$1.5-2", "$1.5-2"),
+        ("2-3E4", "2-3E4"),
+        ("12-3AM", "12-3AM"),
+        ("2026-001-", "2026-001-"),
+        ("50%", "50%"),
+        ("50%", "unrelated"),
+        ("2.5%", "2.5%"),
+        ("2.5%", "unrelated"),
+        ("2026-12-27T09:00", "2026-12-27T09:00"),
+        ("2026-12-27T09:00", "unrelated"),
+        ("2026-12-27T99:99", "2026-12-27T99:99"),
+        ("1-2-3", "unrelated"),
+        ("99-99-99", " 99-99-99"),
+    ],
+)
+def test_no_silent_wrong_sum_for_numeric_looking_label(
+    tmp_path: Path, operation: str, label: str, cell_label: str
+) -> None:
+    path = tmp_path / "mixed.xlsx"
+    book = Workbook()
+    for row in [(cell_label, 1), (1002, 2 if operation == "write" else 3), ("Keep", 4), (1004, 10)]:
+        book.active.append(row)
+    book.active["C1"] = "<>" + label
+    book.active["E1"] = "=SUMIF(A1:A4,C1,B1:B4)"
+    book.active["F1"] = "=IFERROR(E1,0)*2"
+    book.save(path)
+    expected = sum(
+        v
+        for k, v in zip([cell_label, 1002, "Keep", 1004], [1, 3, 4, 10], strict=True)
+        if k != label
+    )
+    refused, total = _verified_or_untouched(path, operation)
+    assert refused or total == expected
+
+
+@pytest.mark.parametrize("operation", ["write", "recalculate", "candidate"])
+@pytest.mark.parametrize("criterion", ["27/12/2026", "27.12.2026", "27-12-2026"])
+@pytest.mark.parametrize("via_cell", [False, True])
+def test_localized_date_exclusion_never_saves_zero(
+    tmp_path: Path, operation: str, criterion: str, via_cell: bool
+) -> None:
+    path = tmp_path / "days.xlsx"
+    book = Workbook()
+    for day, value in zip(range(27, 31), [1, 2 if operation == "write" else 3, 4, 10], strict=True):
+        book.active.append([date(2026, 12, day), value])
+    book.active["C1"] = criterion
+    arg = '"<>"&C1' if via_cell else f'"<>{criterion}"'
+    book.active["E1"] = f"=SUMIF(A1:A4,{arg},B1:B4)"
+    book.active["F1"] = "=IFERROR(E1,0)*2"
+    book.save(path)
+    # If recognised as Dec 27, exclude one; if treated as text, exclude none.
+    refused, total = _verified_or_untouched(path, operation)
+    assert refused or total in {17, 18}
+
+
+def _verified_or_untouched(path: Path, operation: str) -> tuple[bool, Any]:
+    """Return a verified refusal or the computed total, leaving the expected value to each test."""
+    before = path.read_bytes()
+    if operation == "candidate":
+        from coscribe.tools.office.xlsx.calc import recalculate
+
+        copy = path.with_name("candidate.xlsx")
+        copy.write_bytes(before)
+        report = recalculate(copy, original=path)
+        if missing := report.get("unchecked"):
+            assert {"Sheet!E1", "Sheet!F1"} <= set(missing["cells"])
+            assert path.read_bytes() == before
+            return True, None
+        saved = load_workbook(copy, data_only=True).active
+        assert saved["F1"].value == 2 * saved["E1"].value
+        assert path.read_bytes() == before
+        return False, saved["E1"].value
+    registered = {t.__name__: t for t in build_spreadsheet_tools(path.parent)}
+    registered["ReadSpreadsheet"](path=path.name, sheet="Sheet", cell_range="A1:F4")
+    try:
+        if operation == "write":
+            _write(path, "Sheet", "B2", [3])
+        else:
+            registered["RecalculateSpreadsheet"](path=path.name)
+    except ValueError as exc:
+        assert "unverified" in str(exc) and "Sheet!E1" in str(exc)
+        assert path.read_bytes() == before
+        return True, None
+    saved = load_workbook(path, data_only=True).active
+    assert saved["F1"].value == 2 * saved["E1"].value
+    return False, saved["E1"].value
+
+
+def test_calendar_and_identifier_controls_still_recalculate(tmp_path: Path) -> None:
+    from coscribe.tools.office.xlsx.calc import recalculate
+
+    path = tmp_path / "controls.xlsx"
+    book = Workbook()
+    sheet = book.active
+    for label, numeric, day, amount in zip(
+        ["2026-001", 1002, "Keep", 1004],
+        [1, 2, 3, 4],
+        range(27, 31),
+        [1, 3, 4, 10],
+        strict=True,
+    ):
+        sheet.append([label, numeric, date(2026, 12, day), amount])
+    for col, criterion, column in [
+        ("E", "2026-001", "A"),
+        ("F", "2.0", "B"),
+        ("G", "12/27/2026", "C"),
+        ("H", "2026-12-27", "C"),
+    ]:
+        sheet[f"{col}1"] = f'=SUMIF({column}1:{column}4,"<>{criterion}",D1:D4)'
+    book.save(path)
+    result = recalculate(path)
+    assert not result.get("unchecked")
+    saved = load_workbook(path, data_only=True).active
+    assert [saved[f"{col}1"].value for col in "EFGH"] == [17, 15, 17, 17]
+
+
+@pytest.mark.parametrize("operation", ["write", "recalculate", "candidate"])
+@pytest.mark.parametrize(
+    ("criterion", "value"),
+    [
+        ("50%", 0.5),
+        ("2.5%", 0.025),
+        ("2026-12-27T09:00", datetime(2026, 12, 27, 9)),
+        ("12/27/2026 9:00 AM", datetime(2026, 12, 27, 9)),
+        ("2026-12-27T09:00:00Z", datetime(2026, 12, 27, 9)),
+    ],
+)
+def test_percentage_and_timestamp_criteria_are_not_guessed(
+    tmp_path: Path, operation: str, criterion: str, value: Any
+) -> None:
+    path = tmp_path / "values.xlsx"
+    book = Workbook()
+    for cell, amount in [(value, 1), (1, 2 if operation == "write" else 3), (2, 4), (3, 10)]:
+        book.active.append([cell, amount])
+    book.active["C1"] = criterion
+    book.active["E1"] = '=SUMIF(A1:A4,"<>"&C1,B1:B4)'
+    book.active["F1"] = "=IFERROR(E1,0)*2"
+    book.save(path)
+    refused, total = _verified_or_untouched(path, operation)
+    assert refused or total in ({17, 18} if isinstance(value, datetime) else {17})
+
+
+@pytest.mark.parametrize(
+    "criterion", ["50%", "2.5%", "2026-12-27T09:00", "2026-12-27T99:99", "27/12/2026"]
+)
+def test_uncertain_punctuation_protects_all_conditional_aggregates(
+    tmp_path: Path, criterion: str
+) -> None:
+    path = tmp_path / "totals.xlsx"
+    book = Workbook()
+    for row in [(criterion, 1), (12349, 3), ("OTHER", 4), (526, 10)]:
+        book.active.append(row)
+    c = '"<>' + criterion + '"'
+    formulas = [
+        f"=SUMIF(A1:A4,{c},B1:B4)",
+        f"=SUMIFS(B1:B4,A1:A4,{c})",
+        f"=AVERAGEIF(A1:A4,{c},B1:B4)",
+        f"=AVERAGEIFS(B1:B4,A1:A4,{c})",
+        f"=COUNTIF(A1:A4,{c})",
+        f"=COUNTIFS(A1:A4,{c})",
+        f"=_xlfn.MAXIFS(B1:B4,A1:A4,{c})",
+        f"=_xlfn.MINIFS(B1:B4,A1:A4,{c})",
+        "=IFERROR(SUM(E1:E8),0)",
+    ]
+    for i, formula in enumerate(formulas, 1):
+        book.active[f"E{i}"] = formula
+    book.save(path)
+    before = path.read_bytes()
+    registered = {t.__name__: t for t in build_spreadsheet_tools(path.parent)}
+    with pytest.raises(ValueError, match="unverified") as exc:
+        registered["RecalculateSpreadsheet"](path=path.name)
+    assert all(f"Sheet!E{i}" in str(exc.value) for i in range(1, 10))
+    assert path.read_bytes() == before
