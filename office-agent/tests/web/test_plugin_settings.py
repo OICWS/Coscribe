@@ -154,3 +154,56 @@ def test_settings_commands_and_invocation_agree(
             ).status_code
             >= 400
         )
+
+
+def test_uploaded_copy_cannot_take_over_builtin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.conversation.capability_guard import held_plugin_tools
+    from coscribe.tools import all_skills
+
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+
+        def copies():
+            return {
+                row["origin"]: row
+                for row in client.get("/api/skills").json()
+                if row["plugin"] == "pptx-pages"
+            }
+
+        shipped = copies()["builtin"]
+        url = "/api/skills/pptx-pages"
+        package = client.get(
+            url + "/export", params={"plugin": True, "source_id": shipped["package_id"]}
+        )
+        assert package.is_success
+        assert client.post(
+            "/api/skills/upload", files={"file": ("pages.zip", package.content)}
+        ).is_success
+        rows = copies()
+        builtin, upload = rows["builtin"], rows["custom"]
+        assert builtin["identity"] == shipped["identity"] != upload["identity"]
+        inventory = all_skills(tmp_path / "skills")
+        for row in (builtin, upload):
+            name = row["identity"]
+            skill = inventory.lookup()[name]
+            assert inventory.lookup(commands=True)[skill.command] is skill
+            assert skill.builtin == (row is builtin)
+            assert client.get(
+                f"/api/skills/{name}/files/SKILL.md", params={"source_id": row["source_id"]}
+            ).is_success
+            assert skill.command in {c["name"] for c in client.get("/api/commands").json()}
+        assert shipped["name"] not in inventory.lookup()
+        assert client.post(
+            f"/api/skills/{builtin['identity']}/enabled",
+            params={"source_id": builtin["source_id"]},
+            json={"enabled": False},
+        ).is_success
+        disabled = copies()
+        assert not disabled["builtin"]["enabled"] and disabled["custom"]["enabled"]
+        assert "BuildPresentation" in held_plugin_tools({upload["identity"]})
+        assert client.delete(
+            url, params={"plugin": True, "source_id": upload["package_id"]}
+        ).is_success
+        assert not copies()["builtin"]["enabled"]
+        assert len(copies()) == 1

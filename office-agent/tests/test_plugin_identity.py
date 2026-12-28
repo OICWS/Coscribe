@@ -124,3 +124,19 @@ def test_source_declares_connector_or_unsupported_only(tmp_path: Path) -> None:
     installed = next(p for p in all_skills(root).packages() if p["name"] == "mail")
     assert installed["source_repo"] == "acme/plugins"
     assert installed["components"][0]["name"] == "messages"
+
+
+def test_development_copies_keep_distinct_commands_and_switches(tmp_path: Path) -> None:
+    root = tmp_path / "skills"
+    for folder in ("sample", "dev", "My Copy"):
+        install(root, folder)
+        (root / folder / "plugin.json").write_text('{"name":"sample"}', encoding="utf-8")
+    copies = all_skills(root)
+    for skill in (s for s in copies if s.plugin == "sample"):
+        assert copies.lookup()[skill.identity] is skill
+        assert copies.lookup(commands=True)[skill.command.lower()] is skill
+        assert " " not in skill.command
+    dev = copies.lookup()["local:dev:sample:onboarding"]
+    set_skill_enabled(tmp_path, dev.identity, False)
+    assert dev.identity not in enabled_skill_names(root, tmp_path)
+    assert "sample:onboarding" in enabled_skill_names(root, tmp_path)

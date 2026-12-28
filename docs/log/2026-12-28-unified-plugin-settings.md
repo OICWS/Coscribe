@@ -27,6 +27,10 @@
   the connector flow, credentials in a disposable keychain, tool permissions,
   and preview, install and remove the Legal skills. Delay the package request
   to check that its row waits for the declarations.
+- Upload a second brief in the local fixture. Check both qualified names,
+  remove just the upload and verify the first source is intact. Round-trip
+  a bundled plugin through ZIP export and upload. Each copy keeps its files,
+  command and switch. The local copy cannot enable the built-in tool.
 - [English and Chinese captures](screenshots/2095-c) include both themes and
   narrow windows. The update notice uses a simulated revision change. The
   retry view uses an injected HTTP 503. The installed services use test data.

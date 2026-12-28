@@ -19,7 +19,10 @@ secure); Claude and Codex keep the host fixed.
   then `.codex-plugin/plugin.json`. A lone `SKILL.md` remains installable.
 - **A plugin skill has a qualified name** such as `legal:onboarding`. The short name works
   while unambiguous. Settings shows the qualifier on collisions. Both skills remain usable
-  independently. Files, slash commands, switches and removal resolve the same owner.
+  independently. An imported copy of a bundled plugin has a separate local qualifier,
+  for example `local:pptx-pages:PPTX Pages`. The bundled copy keeps its switch and
+  sole ownership of its tools. A development checkout can also carry a folder qualifier.
+  Files, slash commands, switches and removal resolve the same owner.
 - **Three sources of ability**: built-in tools, which only built-in plugins bring; a plugin's own
   scripts, run as any script is (0021, 0022, a missing package through 0057); and connectors.
 - **Built-in plugins are installed by default** (Codex's installation policy, Claude's

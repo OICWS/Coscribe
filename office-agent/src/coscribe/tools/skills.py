@@ -126,6 +126,7 @@ class SkillInfo:
     # must never silently switch providers when only one remains enabled.
     ambiguous: bool = False
     ambiguous_slug: bool = False
+    qualifier: str = ""
 
     @property
     def builtin(self) -> bool:
@@ -134,7 +135,7 @@ class SkillInfo:
     @property
     def identity(self) -> str:
         if self.plugin:
-            return f"{self.plugin}:{self.name}"
+            return f"{self.qualifier}{self.plugin}:{self.name}"
         origin = "builtin" if self.builtin else "local"
         return f"{origin}:{self.dir.name}"
 
@@ -145,7 +146,7 @@ class SkillInfo:
     @property
     def command(self) -> str:
         if self.plugin:
-            return f"{slugify_skill_name(self.plugin)}:{self.slug}"
+            return f"{self.qualifier}{slugify_skill_name(self.plugin)}:{self.slug}"
         return self.identity.lower()
 
     def reference(self, path: str) -> Path:
@@ -245,9 +246,24 @@ def _scan_skills_dir(root: Path, *, create_if_missing: bool) -> list[SkillInfo]:
 
 
 def identify_skills(skills: list[SkillInfo]) -> list[SkillInfo]:
+    # Reserve the shipped keys even when the built-in copy is off. Reimporting
+    # its ZIP must never take its saved switch or its built-in tool privileges.
+    reserved = {"local", "builtin"} | {
+        slugify_skill_name(s.plugin) for s in skills if s.builtin and s.plugin
+    }
     names = Counter(s.name for s in skills)
     slugs = Counter(s.slug for s in skills)
     for skill in skills:
+        if skill.plugin and skill.plugin_dir and not skill.builtin:
+            slug = slugify_skill_name(skill.plugin)
+            # A second development checkout can declare the same manifest name.
+            # Use its folder when the install slug does not already identify it.
+            if skill.plugin_dir.name != slug:
+                folder = skill.plugin_dir.name
+                tag = folder if folder == slugify_skill_name(folder) else folder.encode().hex()
+                skill.qualifier = f"local:{tag}:"
+            else:
+                skill.qualifier = "local:" if slug in reserved else ""
         skill.ambiguous = names[skill.name] > 1
         skill.ambiguous_slug = slugs[skill.slug] > 1 or skill.ambiguous
     return skills
