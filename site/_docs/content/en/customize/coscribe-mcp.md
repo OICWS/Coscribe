@@ -11,7 +11,7 @@ The desktop apps for [Claude Cowork](#cowork), [ChatGPT Work](#chatgpt-work) and
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), reopen your terminal and run `uvx --version`.
 2. Create a folder such as `C:/CoscribeDemo`. Put copies of only the files you want to share with your agent in it.
-3. Replace the sample path with the full path to your folder. On first use, `uvx` downloads [Coscribe MCP 0.2.0](https://pypi.org/project/coscribe-mcp/0.2.0/) and its dependencies.
+3. Replace the sample path with the full path to your folder. On first use, `uvx` downloads [Coscribe MCP 0.2.1](https://pypi.org/project/coscribe-mcp/0.2.1/) and its dependencies.
 
 > [!NOTE]
 > The folder limit applies only to Coscribe MCP tools. Your agent may have other file permissions and may send content it reads to a model provider. Check its permissions and privacy settings first.
@@ -25,7 +25,7 @@ The desktop apps for [Claude Cowork](#cowork), [ChatGPT Work](#chatgpt-work) and
   "mcpServers": {
     "coscribe": {
       "command": "uvx",
-      "args": ["coscribe-mcp@0.2.0", "--root", "C:/CoscribeDemo"]
+      "args": ["coscribe-mcp@0.2.1", "--root", "C:/CoscribeDemo"]
     }
   }
 }
@@ -41,7 +41,7 @@ Save, fully quit Claude and reopen it. Ask a local Cowork task to list the share
 
 [Prepare your folder](#prepare), then open **Settings › MCP servers › Add server** in the ChatGPT **desktop app**. Name the server `coscribe`, choose **STDIO** and set the command to `uvx`. Add these three arguments in order, one per field.
 
-1. `coscribe-mcp@0.2.0`
+1. `coscribe-mcp@0.2.1`
 2. `--root`
 3. `C:/CoscribeDemo` (replace this with your folder)
 
@@ -60,7 +60,7 @@ Set up the [ChatGPT desktop app](#chatgpt-work) first. Under **Computers** in yo
   "mcpServers": {
     "coscribe": {
       "command": "uvx",
-      "args": ["coscribe-mcp@0.2.0", "--root", "C:/CoscribeDemo"]
+      "args": ["coscribe-mcp@0.2.1", "--root", "C:/CoscribeDemo"]
     }
   }
 }
