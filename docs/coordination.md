@@ -177,8 +177,9 @@ Linux and Windows run once, in the merge candidate (decision 0092).
    merges with green candidate evidence for **both ordered prefixes**, the merger may put the
    second push in its own CI queue. Use the ordinary command above for the first PR. For the
    second, after the existing checks, re-read the actual first merge SHA and tree on current
-   `main`, and match the first tree to its tested prefix. Set only the merge command's
-   `commit_title` to `<title> [ci-pair:<actual first merge SHA>:<tested second tree>] (#N)`
+   `main`, and match the first tree to its tested prefix. Set only the merge command's commit
+   title (the commit_title field in the GitHub API command above) to
+   `<title> [ci-pair:<actual first merge SHA>:<tested second tree>] (#N)`
    (full 40-digit IDs; keep the normal PR title and generated commit body). Watch the two
    actual push runs by their **own SHAs**, even if the second finishes first. Stop on either
    red; do not declare the pair green or advance until both pass and the actual final
