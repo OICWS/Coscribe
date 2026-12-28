@@ -5,8 +5,8 @@ type: Task
 ---
 
 <!-- This body is the task's current truth: edit it when the scope or a decision changes, and put
-it here rather than in a comment. Set the parent (Relationships) and any real "blocked by"; the
-planner adds the owner label and moves it from Backlog to Todo. Rules: docs/workflow.md. -->
+it here rather than in a comment. Set the parent (Relationships) and any real "blocked by". The
+coordinator assigns it as a row of the Plan issue. Rules: docs/workflow.md. -->
 
 **Goal**
 <!-- One or two sentences: the outcome, and why it matters. -->

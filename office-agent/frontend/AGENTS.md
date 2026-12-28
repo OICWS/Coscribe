@@ -130,10 +130,10 @@ keeps uncovered native pages live.
 ## Screenshots
 A PR that changes `src/` (not its tests) shows before and after images under `## Screenshots`, light
 and dark where colours changed, or writes `Screenshots: none (<why>)` for a change with nothing
-visible; `scripts/screenshots.py` fails it otherwise. `Screenshots: dots` asks dots to capture the
+visible; `scripts/screenshots.py` fails it otherwise. `Screenshots: requested` asks the tester to capture the
 final head, and the check stays red until the images are in the description. Collins sees the
 images of the current head before merge; images of an earlier head don't count
-(`docs/workflow.md`, "Review and merge", item 5).
+(`docs/coordination.md`, "Merging").
 
 ## Verify by hand
 The desktop-only paths (native folder picker, browser panel bounds, detached panel windows) in

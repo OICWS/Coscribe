@@ -20,7 +20,7 @@ function clearHighlights() {
 /** Find in the conversation: matches are highlighted in place without
  * touching the chat's own DOM (the CSS Custom Highlight API), and follow
  * the log as a reply streams in. */
-export function FindInPage({ focusKey, onClose }: { focusKey: number; onClose: () => void }) {
+export function FindInPage({ focusKey, onClose, partial }: { partial?: boolean; focusKey: number; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [ranges, setRanges] = useState<Range[]>([]);
   const [index, setIndex] = useState(0);
@@ -40,7 +40,6 @@ export function FindInPage({ focusKey, onClose }: { focusKey: number; onClose: (
     const timer = window.setTimeout(search, 80);
     return () => window.clearTimeout(timer);
   }, [search]);
-
   useEffect(() => {
     const root = chatLog();
     if (!root || !query) return;
@@ -87,6 +86,7 @@ export function FindInPage({ focusKey, onClose }: { focusKey: number; onClose: (
       role="search"
       className="absolute right-4 top-12 z-30 flex h-11 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] pl-3 pr-1.5 shadow-[var(--shadow)]"
     >
+      {partial && <span className="absolute right-0 top-full mt-1 whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] px-3 py-1 text-xs text-[var(--muted)]" role="status">{panelsCopy("findLoaded")}</span>}
       <input
         ref={inputRef}
         aria-label={panelsCopy("find")}

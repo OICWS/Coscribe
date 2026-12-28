@@ -77,6 +77,7 @@
   "browseHint": "Coscribe 可以阅读网页、点击和输入文字。",
   "selected": "已选内容",
   "discard": "放弃",
+  "findLoaded": "仅搜索已加载的消息。向上滚动可加载更多。",
   "find": "在页面中查找",
   "prevMatch": "上一个匹配项",
   "nextMatch": "下一个匹配项",

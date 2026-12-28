@@ -28,7 +28,7 @@ from ..state_files import UnreadableChat
 from .checkpoint_store import WAL_LIMIT, BoundedSqliteSaver
 from .messages import starts_a_turn
 
-__all__ = ["ChatSaver", "MessagePage", "message_pages", "open_chat_store"]
+__all__ = ["ChatSaver", "FullHistoryRequired", "MessagePage", "message_pages", "open_chat_store"]
 
 logger = logging.getLogger(__name__)
 SCHEMA = """
@@ -159,6 +159,39 @@ def _reading_chat() -> Iterator[None]:
         raise UnreadableChat("This chat’s message file is missing.") from exc
     except (OSError, ValueError, TypeError, LookupError, OverflowError) as exc:
         raise UnreadableChat("This chat’s message file is damaged or unreadable.") from exc
+
+
+class FullHistoryRequired(RuntimeError):
+    """Discard this display iterator and use the full graph reader."""
+
+
+class _Head(NamedTuple):
+    checkpoint_id: str
+    kind: str
+    blob: bytes
+    pending: int
+    row_id: int
+    parent: str | None
+    metadata: bytes | None
+
+
+class _Position(NamedTuple):
+    # Private to one iterator. Never a graph config or a caller-supplied offset.
+    checkpoint_id: str
+    stamp: tuple[int, str | None, str, bytes, bytes | None]
+    name: str
+    spans: Ranges
+    total: int
+    updated_at: str | None
+
+
+class _Window(NamedTuple):
+    messages: list[Any]
+    checkpoint_id: str
+    start: int
+    stop: int
+    total: int
+    updated_at: str | None
 
 
 class MessagePage(NamedTuple):
@@ -427,15 +460,40 @@ class ChatSaver(BoundedSqliteSaver):
     def _read_page(self, thread: str, name: str, spans: Ranges, limit: int) -> list[Any]:
         with _reading_chat(), self.reader as db:
             db.execute("BEGIN")
-            row = db.execute("SELECT name,end FROM files WHERE thread=?", (thread,)).fetchone()
-            if not row or row[0] != name:
-                raise ValueError("Missing chat file index")
-            # A buffered header read would also fetch the first messages on every page.
-            with _open(_file(self.log.folder, name), "rb", buffering=0) as stream:
-                header = _header(thread)
-                if stream.read(len(header)) != header:
-                    raise ValueError("Wrong chat file")
-                return _take_page(db, stream, self.serde, thread, row[1], spans, limit)
+            return self._read_turns(thread, name, spans, limit)
+
+    def _read_turns(self, thread: str, name: str, spans: Ranges, limit: int) -> list[Any]:
+        db = self.reader
+        row = db.execute("SELECT name,end FROM files WHERE thread=?", (thread,)).fetchone()
+        if not row or row[0] != name:
+            raise ValueError("Missing chat file index")
+        # A buffered header read would also fetch the first messages on every page.
+        with _open(_file(self.log.folder, name), "rb", buffering=0) as stream:
+            header = _header(thread)
+            if stream.read(len(header)) != header:
+                raise ValueError("Wrong chat file")
+            return _take_page(db, stream, self.serde, thread, row[1], spans, limit)
+
+    def _page_row(self, thread: str, namespace: str, cursor: str | None) -> _Head | None:
+        # Check for pending writes without retrieving their (potentially large) values.
+        query = (
+            "SELECT checkpoint_id,type,checkpoint,EXISTS (SELECT 1 FROM writes w "
+            "WHERE w.thread_id=c.thread_id AND w.checkpoint_ns=c.checkpoint_ns "
+            "AND w.checkpoint_id=c.checkpoint_id),c.rowid,parent_checkpoint_id,"
+            "CAST(metadata AS BLOB) FROM checkpoints c WHERE thread_id=? AND checkpoint_ns=?"
+        )
+        args = [thread, namespace]
+        if cursor is not None:
+            query += " AND checkpoint_id=?"
+            args.append(cursor)
+        row = self.reader.execute(query + " ORDER BY checkpoint_id DESC LIMIT 1", args).fetchone()
+        return _Head(*row) if row else None
+
+    def _unpack(self, row: _Head) -> Any:
+        cp = self.serde.loads_typed((row.kind, row.blob))
+        if cp["id"] != row.checkpoint_id:
+            raise ValueError("Wrong checkpoint")
+        return cp
 
     def _page_checkpoint(self, config: Any) -> tuple[str, str, bool, str, Ranges] | None:
         c = config.get("configurable") if isinstance(config, dict) else None
@@ -446,30 +504,71 @@ class ChatSaver(BoundedSqliteSaver):
         cursor = c.get("checkpoint_id")
         if "checkpoint_id" in c and (not isinstance(cursor, str) or not cursor):
             raise ValueError("Invalid checkpoint id")
-        # One snapshot. The graph owns pending results, which can themselves be large.
-        query = (
-            "SELECT checkpoint_id,type,checkpoint,EXISTS (SELECT 1 FROM writes w "
-            "WHERE w.thread_id=c.thread_id AND w.checkpoint_ns=c.checkpoint_ns "
-            "AND w.checkpoint_id=c.checkpoint_id) "
-            "FROM checkpoints c WHERE thread_id=? AND checkpoint_ns=?"
-        )
         thread = c["thread_id"]
-        args = [thread, c.get("checkpoint_ns", "")]
-        if cursor is not None:
-            query += " AND checkpoint_id=?"
-            args.append(cursor)
-        row = self.reader.execute(query + " ORDER BY checkpoint_id DESC LIMIT 1", args).fetchone()
+        row = self._page_row(thread, c.get("checkpoint_ns", ""), cursor)
         if row is None:
             if cursor is not None:
                 raise ValueError("Unknown checkpoint id")
             return None
-        checkpoint_id, kind, blob, pending = row
         with _reading_chat():
-            cp = self.serde.loads_typed((kind, blob))
-            if cp["id"] != checkpoint_id:
-                raise ValueError("Wrong checkpoint")
-            name, spans = _page_index(cp)
-        return thread, checkpoint_id, bool(pending), name, spans
+            name, spans = _page_index(self._unpack(row))
+        return thread, row.checkpoint_id, bool(row.pending), name, spans
+
+    def _current_turns(
+        self, thread: str, limit: int, position: _Position | None
+    ) -> tuple[_Position, list[Any]]:
+        # Unlike a pinned archive, a display continuation must still describe the
+        # latest root checkpoint. Read its identity and line positions in one snapshot.
+        with _reading_chat(), self.reader as db:
+            db.execute("BEGIN")
+            row = self._page_row(thread, "", None)
+            if row is None or row.pending:
+                raise FullHistoryRequired
+            # INSERT OR REPLACE can reuse a checkpoint id. The packed checkpoint
+            # binds the log generation and the ordered ranges, including replacements.
+            stamp = (
+                row.row_id,
+                row.parent,
+                row.kind,
+                hashlib.sha256(row.blob).digest(),
+                hashlib.sha256(row.metadata).digest() if row.metadata is not None else None,
+            )
+            if position is None:
+                cp = self._unpack(row)
+                if "message_ranges" not in cp and "message_file" not in cp:
+                    raise FullHistoryRequired
+                name, spans = _page_index(cp)
+                total = sum(b - a for a, b in spans)
+                position = _Position(row.checkpoint_id, stamp, name, spans, total, cp.get("ts"))
+            elif position.checkpoint_id != row.checkpoint_id or position.stamp != stamp:
+                raise FullHistoryRequired
+            messages = (
+                self._read_turns(thread, position.name, position.spans, limit)
+                if position.spans
+                else []
+            )
+            return position, messages
+
+    async def current_pages(self, thread: str, limit: int) -> AsyncIterator[_Window]:
+        """Read the current epoch for display. This says nothing about orphan recovery."""
+        if not isinstance(thread, str) or not thread or type(limit) is not int or limit <= 0:
+            raise ValueError("Expected a thread and a positive message limit")
+        loop = asyncio.get_running_loop()
+        position = None
+        stop = None
+        while True:
+            position, messages = await loop.run_in_executor(
+                self.reads, self._current_turns, thread, limit, position
+            )
+            if stop is None:
+                stop = position.total
+            start = stop - len(messages)
+            yield _Window(
+                messages, position.checkpoint_id, start, stop, position.total, position.updated_at
+            )
+            if not position.spans:
+                return
+            stop = start
 
     async def aget_tuple(self, config: Any) -> Any:
         row = await super().aget_tuple(config)

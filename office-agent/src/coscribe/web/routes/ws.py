@@ -194,7 +194,7 @@ def router(state: AppState) -> APIRouter:
         try:
             await _prepare_workspace(session)
             await session.send_state(websocket, with_turn=True)
-            await history.send_history(websocket)
+            await history.send_history(websocket, paged=websocket.query_params.get("pages") == "1")
             # A pending approval from before a restart or dropped connection
             # doesn't wait for a new user_message to surface -- redeliver it
             # now. Backgrounded (not awaited) for the same reason
@@ -240,7 +240,7 @@ def router(state: AppState) -> APIRouter:
                     # user_message -- same reasoning as switch_model above:
                     # this never blocks on a human, so there's nothing to
                     # keep this loop free to service concurrently.
-                    await history.load_older_messages(websocket)
+                    await history.load_older_messages(websocket, data.get("page_cursor"))
         except WebSocketDisconnect:
             # A turn still blocked on an approval for *this* connection at
             # the moment it drops would otherwise dangle forever: nothing

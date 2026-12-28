@@ -71,6 +71,7 @@ class Limits:
     totals: bool
     unsure: set[Cell] = field(default_factory=set)
     amounts: dict[Cell, list[_AmountCheck]] = field(default_factory=dict)
+    labels: dict[Cell, list[tuple[str, str]]] = field(default_factory=dict)
 
     @cached_property
     def book(self) -> Any:
@@ -132,7 +133,10 @@ class Limits:
                 continue
             try:
                 checks: list[_AmountCheck] = []
-                changed = _conditions(self.book, cell[0], text, checks)
+                labels: list[tuple[str, str]] = []
+                changed = _conditions(self.book, cell[0], text, checks, labels)
+                if labels:
+                    self.labels[cell] = labels
                 if checks:
                     self.amounts[cell] = checks
                 if changed != text:
@@ -197,6 +201,36 @@ class Limits:
         cell = self.book[where[0]]._cells.get(where[1:])
         return _shown_exactly(value, cell.number_format if cell else "General")
 
+    def _check_labels(self, value_at: Callable[[Cell], Any]) -> None:
+        """A stored text identifier can spell a number or date exactly.
+        The calculator can include it even though the criterion excludes it.
+        Inspect actual values, including formula results, once per sheet
+        without expanding whole columns or reading unrelated sheets."""
+        from .helpers import split_sheet_ref
+
+        wanted: dict[str, dict[str, Reached]] = {}
+        ranges = []
+        for cell, labels in self.labels.items():
+            for ref, label in labels:
+                name, address = split_sheet_ref(ref, cell[0])
+                if area := _area(address):
+                    key = name.casefold()
+                    found = wanted.setdefault(key, {}).setdefault(label, Reached(()))
+                    ranges.append((cell, key, found, area))
+        for sheet in self.book.worksheets:
+            key = sheet.title.casefold()
+            if not (targets := wanted.get(key)):
+                continue
+            for (row, column), source in sheet._cells.items():
+                value = source.value
+                if source.data_type == "f":
+                    value = value_at((sheet.title, row, column))
+                if isinstance(value, str) and value in targets:
+                    targets[value].add((key, row, column))
+        for cell, name, found, area in ranges:
+            if found.touch(name, area):
+                self.unsure.add(cell)
+
     def settle(self, value_at: Callable[[Cell], Any]) -> set[Cell]:
         """The formulas whose computed result may not be Excel's."""
         changed: set[Cell] = set()
@@ -214,6 +248,8 @@ class Limits:
         for cell, checks in self.amounts.items():
             if any(check.uncertain(self.book, cell[0], value_at) for check in checks):
                 self.unsure.add(cell)
+        if self.labels:
+            self._check_labels(value_at)
         if self.as_displayed:
             self._find_rounded(value_at, changed)
         if not self.unsure and not changed:
@@ -284,12 +320,29 @@ def _text_comparison(criterion: str | None) -> bool:
     if not criterion or not criterion.startswith("<>"):
         return False
     value = criterion[2:]
+    operand = value.strip()
+    if re.fullmatch(r"[0-9]+(?:[./-][0-9]+)+", operand) and not _NUMBER.fullmatch(operand):
+        # Only the year can occupy more than two digits in a calendar
+        # date. Codes with two long fields cannot be month/day/year in
+        # any order. Keep the original spelling, including leading zeros.
+        fields = re.split(r"[./-]", operand)
+        if len(fields) > 3 or sum(len(part) > 2 for part in fields) > 1:
+            return True
+        if len(fields) == 2:
+            raise Unsupported("a partial date or a numeric label")
+    # A date-like fragment inside a product code is still text. Keep the
+    # calculator's predicate for numeric punctuation, exponents and clocks
+    # only when the whole operand fits, including an ISO time or AM/PM.
+    if re.search(r"[0-9][./-][0-9]", value) and re.fullmatch(
+        r"[\d\W]+(?:E[+-]?\d+%?|T\d\d?:\d\d[\d:.,+-]*Z?|[AP]M)?", operand, re.I
+    ):
+        return False
     # Numbers, dates, booleans, Excel errors, wildcards and bare <> have
     # separate predicates. Only ordinary literal text needs an equality test.
     return bool(
         value
         and not _NUMBER.fullmatch(value)
-        and not re.search(r"[*?~]|^[#]|[0-9][./-][0-9]", value)
+        and not re.search(r"[*?~]|^[#]", value)
         and value.casefold() not in ("true", "false")
     )
 
@@ -438,7 +491,12 @@ class _AmountCheck:
 
 
 def _conditional(
-    book: Any, sheet: str, name: str, args: list[list[Any]], checks: list[_AmountCheck]
+    book: Any,
+    sheet: str,
+    name: str,
+    args: list[list[Any]],
+    checks: list[_AmountCheck],
+    labels: list[tuple[str, str]],
 ) -> str | None:
     name = name.removeprefix("_XLFN.")
     if name in ("SUMIF", "AVERAGEIF"):
@@ -469,6 +527,15 @@ def _conditional(
         for part, value in zip(args[1::2], criteria, strict=True)
     ):
         raise Unsupported("a calculated text exclusion")
+    for part, criterion in zip(ranges, criteria, strict=True):
+        if (
+            criterion
+            and re.fullmatch(r"<>(?:0[0-9]+|[0-9]+(?:[./-][0-9]+)+)", criterion)
+            and not _text_comparison(criterion)
+            and len(part) == 1
+            and part[0].subtype == "RANGE"
+        ):
+            labels.append((part[0].value, criterion[2:]))
     if not any(map(_text_comparison, criteria)):
         return None
     if any(len(a) != 1 or a[0].subtype != "RANGE" for a in operands):
@@ -547,7 +614,13 @@ def _arguments(tokens: list[Any], start: int) -> tuple[list[list[Any]], int]:
     raise Unsupported("an incomplete conditional formula")
 
 
-def _conditions(book: Any, sheet: str, text: str, checks: list[_AmountCheck] | None = None) -> str:
+def _conditions(
+    book: Any,
+    sheet: str,
+    text: str,
+    checks: list[_AmountCheck] | None = None,
+    labels: list[tuple[str, str]] | None = None,
+) -> str:
     from openpyxl.formula import Tokenizer
     from openpyxl.formula.tokenizer import TokenizerError
 
@@ -557,6 +630,8 @@ def _conditions(book: Any, sheet: str, text: str, checks: list[_AmountCheck] | N
         raise Unsupported("an unreadable conditional formula") from exc
     if checks is None:
         checks = []
+    if labels is None:
+        labels = []
     pieces = []
     previous = 0
     for i, t in enumerate(tokens):
@@ -568,7 +643,7 @@ def _conditions(book: Any, sheet: str, text: str, checks: list[_AmountCheck] | N
         ):
             continue
         args, end = _arguments(tokens, i)
-        changed = _conditional(book, sheet, t.value[:-1].upper(), args, checks)
+        changed = _conditional(book, sheet, t.value[:-1].upper(), args, checks, labels)
         if changed:
             pieces.append("".join(t.value for t in tokens[previous:i]))
             pieces.append(changed)

@@ -80,7 +80,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0068](0068-word-inserts-its-own-gallery-designs.md) | Word inserts its own gallery designs when it is installed (proposed; adds to 0012) |
 | [0069](0069-office-engines-are-packages-the-app-and-plugins-share.md) | Office engines are packages the app and its plugins share; MCP is an adapter (proposed; adds to 0058) |
 | [0070](0070-the-planner-merges-accepted-backend-pull-requests.md) | The planner merges accepted backend pull requests; the maintainer merges frontend ones (accepted; narrows 0006; changed by 0071; frontend merges changed by 0078; who merges changed by 0089) |
-| [0071](0071-github-is-the-shared-memory-between-sessions.md) | GitHub is the shared memory between sessions: issue fields, not comments or chats (proposed) |
+| [0071](0071-github-is-the-shared-memory-between-sessions.md) | GitHub is the shared memory between sessions: issue fields, not comments or chats (proposed; claiming changed by 0101) |
 | [0072](0072-native-presentation-edits.md) | An imported presentation keeps its native slide parts (proposed) |
 | [0073](0073-auto-mode-asks-the-person-before-it-takes-away-their-file.md) | Auto mode asks the person before it takes away their file, and no tool removes an Office lock file (proposed; narrows 0065) |
 | [0074](0074-recovering-an-approved-pdf-insertion.md) | Recover a single approved PDF insertion on retry (proposed, narrows 0035) |
@@ -95,7 +95,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0084](0084-verified-office-edits.md) | Verify changes to existing Office files before publication (accepted; Excel, Word, PowerPoint, PDF and scoped scripts) |
 | [0085](0085-the-merger-turns-on-auto-merge-after-reading-the-diff.md) | The merger turns on auto-merge after reading the diff (accepted; changes 0006, 0007, 0078; when E2E runs changed by 0092) |
 | [0086](0086-app-language.md) | The UI is offered in English and Simplified Chinese (accepted) |
-| [0089](0089-one-agent-merges-and-any-agent-can-hold.md) | One agent merges, and any agent can hold a pull request (accepted; changes who merges in 0070, 0078, 0080 and 0081) |
+| [0089](0089-one-agent-merges-and-any-agent-can-hold.md) | One agent merges, and any agent can hold a pull request (accepted; changes who merges in 0070, 0078, 0080 and 0081; who the merger is changed by 0101) |
 | [0090](0090-an-unmodelled-change-is-never-clean.md) | A change the comparison does not model is never clean (accepted; extends 0084) |
 | [0091](0091-plain-cell-values-are-patched-into-the-workbook.md) | Plain cell values are patched into the workbook (accepted for this kind of edit; narrows 0011, builds on 0090; extended by 0094) |
 | [0092](0092-full-checks-once-before-the-merge.md) | The full checks run once, before the merge, and CI limits what agents start (accepted; changes 0085) |
@@ -106,3 +106,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0098](0098-charts-and-settings-are-written-into-the-workbooks-own-parts.md) | Charts and settings are written into the workbook's own parts (accepted; extends 0091, 0094 and 0097) |
 | [0099](0099-workspace-memory.md) | Keep project references separate from permissions (proposed, extends 0044) |
 | [0100](0100-standing-issues-and-what-the-maintainer-decides.md) | A few standing issues, and agents decide technical questions (accepted; builds on 0071) |
+| [0101](0101-rules-name-roles-and-a-coordinator-assigns-tasks.md) | Rules name roles, and a coordinator assigns every task by ID (accepted; changes 0071 and 0089, builds on 0100) |

@@ -66,10 +66,10 @@ yourself, see [`office-agent-desktop/`](office-agent-desktop/).
 ## Use Coscribe from another agent
 
 The standalone server is released separately from the Windows beta. With [uv](https://docs.astral.sh/uv/),
-install [Coscribe MCP 0.2.0 from PyPI](https://pypi.org/project/coscribe-mcp/0.2.0/):
+install [Coscribe MCP 0.2.1 from PyPI](https://pypi.org/project/coscribe-mcp/0.2.1/):
 
 ```bash
-uv tool install coscribe-mcp==0.2.0
+uv tool install coscribe-mcp==0.2.1
 ```
 
 See the [client setup guide](office-agent/packages/coscribe-mcp/README.md#install-the-server)
