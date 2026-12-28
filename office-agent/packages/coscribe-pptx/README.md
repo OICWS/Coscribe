@@ -11,7 +11,9 @@ coscribe-pptx check out.pptx
 Name one slide per file. The builder sorts by number in the file name, so
 `2.svg` precedes `10.html`. Keep linked pictures under the pages folder.
 The builder writes `build.json` in the pages folder with the relative deck path, source and
-slide hashes, package digest and picture fingerprints. It refuses to overwrite a
+slide hashes, package digest and picture fingerprints. It also records the
+pictures, charts and embedded chart data used by each slide in an `assets`
+digest. Matching these dependencies alone never allows a write. It refuses to overwrite a
 deck changed since the last build. Use a new output name to keep those changes.
 
 Both commands print JSON. Exit 0 means the checks passed, 1 means the report
