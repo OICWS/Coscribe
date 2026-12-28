@@ -10,7 +10,7 @@ import { siblingOf, type Drop } from "../../lib/slideStacks";
 import type { SavedSlide, SlidePart, SlideParts } from "../../lib/slideEditing";
 import { useEditedSlide, type Groups } from "./useEditedSlide";
 import type { CommentStart } from "./SlideComments";
-import { STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, nameNewObjects, newElement, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
+import { STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, nameNewObjects, newElement, setBox, type Insert, sourceColours, styleOf, writeSection, type Box } from "../../lib/slideSource";
 import { lineBetween, type Point } from "../../lib/slideLine";
 import { textNode, writeTextBack, drawSection, isLine, placeNode } from "./sectionDom";
 import { SlideFormatBar } from "./SlideFormatBar";
@@ -23,7 +23,7 @@ import { useStackDrop } from "./useStackDrop";
 import { useHeldKeys } from "./useHeldKeys";
 import { writeCells, useTableEditing } from "./useTableEditing";
 import { useTextEditing } from "./useTextEditing";
-import { useTextFrame, type TextFrame } from "./useTextFrame";
+import { textBarBox, useTextFrame, type TextFrame } from "./useTextFrame";
 import { useObjectRemoval } from "./useObjectRemoval";
 import { useSaves, useTypingWindow } from "./useTypingWindow";
 
@@ -478,7 +478,8 @@ function EditorBar({
   const { format, actions } = useFormatting(slide.doc, at, text.typing === at, text.stop, slide.change);
   const canvas = slideCanvas(slide.doc?.documentElement.getAttribute("data-page-size"));
   const colours = slide.doc ? sourceColours(writeSection(slide.doc)) : [];
-  const [x, y, , h] = frame?.box ?? box;
+  const selected = slide.doc && elementsOf(slide.doc)[at];
+  const [x, y, , h] = textBarBox(box, frame?.box, !!selected && styleOf(selected, "white-space") === "nowrap");
   return (
     <>
       <SlideFormatBar
