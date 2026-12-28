@@ -17,7 +17,8 @@ again on `main` before the merge. Every agent posts as one GitHub account.
   becomes required. A new push has no such status, so GitHub refuses the merge until it runs again.
 - An agent has at most 5 open PRs, counted by owner label (8 for Codex and
   Planner since 2026-12-24, for dots since 2026-12-25, maintainer;
-  16 for dots from 2026-12-26 while it coordinates several threads, temporary, maintainer). One more fails `test` at once.
+  dots temporarily had 16 during Batch 48). From Batch 49 (2026-12-28, maintainer), Codex has 16,
+  dots returns to 8 and Planner stays at 8. One more fails `test` at once.
 - While more than 100 runs wait, a push fails `test` at once instead of testing. Nobody pushes
   then. The merge candidate and a second attempt of `test` still run, so merging goes on.
 
