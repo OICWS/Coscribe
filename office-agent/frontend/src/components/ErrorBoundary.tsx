@@ -1,7 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { secondaryButton } from "../lib/formStyles";
 import { copy } from "../lib/onboardingCopy";
-import { ProblemReportDialog } from "./problemReport";
+import { ProblemReportButton } from "./problemReport";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -9,21 +8,14 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   error: Error | null;
-  reporting: boolean;
 }
 
-/** Root-level safety net -- without this, an uncaught render error anywhere
- * in the tree (a malformed history entry from an old thread, an unexpected
- * field shape from a REST response, ...) unmounts the whole app and leaves
- * a blank white page with nothing but a console.error the average user
- * never opens (see the session-switching bug report: "一切换其他session看
- * 不到" / "settings里所有设置消失"). This turns that into a visible message
- * plus a reload button, so at minimum the failure is diagnosable instead of
- * indistinguishable from "nothing happened". */
+/** Root-level safety net: without it an uncaught render error anywhere in the tree unmounts the whole
+ * app and leaves a blank page, with nothing but a console line to say why. */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { error: null, reporting: false };
+  state: ErrorBoundaryState = { error: null };
 
-  static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return { error };
   }
 
@@ -32,7 +24,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   render() {
-    const { error, reporting } = this.state;
+    const { error } = this.state;
     if (!error) return this.props.children;
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
@@ -45,16 +37,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         >
           {copy("reload")}
         </button>
-        <button type="button" className={secondaryButton} onClick={() => this.setState({ reporting: true })}>
-          {copy("reportOpen")}
-        </button>
-        {reporting && (
-          <ProblemReportDialog
-            check
-            crash={{ name: String(error.name), stack: String(error.stack ?? "") }}
-            onClose={() => this.setState({ reporting: false })}
-          />
-        )}
+        <ProblemReportButton check crash={{ name: String(error.name), stack: String(error.stack ?? "") }} />
       </div>
     );
   }

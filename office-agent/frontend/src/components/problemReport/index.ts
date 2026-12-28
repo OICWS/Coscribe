@@ -1,1 +1,1 @@
-export { ProblemReportDialog } from "./ProblemReportDialog";
+export { ProblemReportButton } from "./ProblemReportButton";
