@@ -20,16 +20,18 @@ SKILL.md themselves. `coordinator.py` combines both.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
 
 from ..runtime import tool_metadata
+from ..state_files import read_state
 
 logger = logging.getLogger(__name__)
 
@@ -228,13 +230,12 @@ _UNUSED_PARTS = (
     ("apps", (".app.json",)),
     ("LSP servers", (".lsp.json",)),
 )
+SOURCE_MARKER = ".coscribe-source.json"
 _MANIFEST_PATHS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "plugin.json")
 
 
 def plugin_manifest(plugin_dir: Path) -> dict[str, Any] | None:
     """The plugin's manifest, or None when it has none or it isn't a JSON object."""
-    import json
-
     for relative in _MANIFEST_PATHS:
         path = plugin_dir / relative
         if path.is_file():
@@ -247,59 +248,103 @@ def plugin_manifest(plugin_dir: Path) -> dict[str, Any] | None:
     return None
 
 
+def _marketplace_paths(folder: Path) -> list[str] | None:
+    marker = folder / SOURCE_MARKER
+    if marker.is_file():
+        paths = read_state(marker, dict).get("skill_paths")
+        if isinstance(paths, list):
+            return paths
+    return None
+
+
 def is_plugin_dir(path: Path) -> bool:
     # A folder with its own SKILL.md and nothing else is a one-skill plugin, read as a skill.
-    return any((path / relative).is_file() for relative in _MANIFEST_PATHS) or (
-        (path / "skills").is_dir() and not (path / "SKILL.md").is_file()
+    return (
+        any((path / relative).is_file() for relative in _MANIFEST_PATHS)
+        or ((path / "skills").is_dir() and not (path / "SKILL.md").is_file())
+        or _marketplace_paths(path) is not None
     )
 
 
-def _plugin_skill_roots(plugin_dir: Path, manifest: dict[str, Any] | None) -> list[Path]:
-    declared = (manifest or {}).get("skills")
-    if isinstance(declared, str):
-        declared = [declared]
-    if not isinstance(declared, list) or not declared:
-        declared = ["skills"]
-    roots = []
-    resolved_plugin = plugin_dir.resolve()
-    for relative in declared:
-        if not isinstance(relative, str):
+def _skill_candidates(declared: object, tree: Path | set[PurePosixPath]) -> list[PurePosixPath]:
+    """A declared root is itself one skill or holds skills one level down. A checkout
+    and a Git tree (the folders with a SKILL.md) must give the same candidates."""
+    roots = declared if isinstance(declared, list) else [declared]
+    candidates: list[PurePosixPath] = []
+    for value in roots:
+        if not isinstance(value, str) or not value or "\\" in value or ":" in value:
             continue
-        candidate = (plugin_dir / relative).resolve()
-        # A manifest is someone else's file: a path out of the plugin is not followed.
-        if candidate.is_relative_to(resolved_plugin) and candidate.is_dir():
-            roots.append(candidate)
-    return roots
+        root = PurePosixPath(value)
+        if root.is_absolute() or ".." in root.parts:
+            continue
+        if isinstance(tree, Path):
+            folder = tree / root
+            boundary = tree.resolve()
+            if not folder.resolve().is_relative_to(boundary) or not folder.is_dir():
+                continue
+            paths = [folder] if (folder / "SKILL.md").is_file() else sorted(folder.iterdir())
+            matches = [
+                PurePosixPath(p.relative_to(tree))
+                for p in paths
+                if (p / "SKILL.md").resolve().is_relative_to(boundary)
+                and (p / "SKILL.md").is_file()
+            ]
+        else:
+            matches = (
+                [root]
+                if root in tree
+                else sorted(p for p in tree if p != root and p.parent == root)
+            )
+        candidates.extend(p for p in matches if not p.name.startswith("."))
+    return list(dict.fromkeys(candidates))
+
+
+def _default_skill_root(tree: Path | set[PurePosixPath], has_manifest: bool) -> str:
+    has_root = (tree / "SKILL.md").is_file() if isinstance(tree, Path) else PurePosixPath() in tree
+    if not has_root or (has_manifest and _skill_candidates("skills", tree)):
+        return "skills"
+    return "."
+
+
+def _skill_paths(
+    tree: Path | set[PurePosixPath],
+    manifest: dict[str, Any],
+    manifest_path: str | None,
+    selection: object = None,
+) -> list[PurePosixPath]:
+    """A repository-root marketplace selection is exclusive. A Claude manifest
+    extends skills/ instead, while legacy and Codex declarations specify the roots."""
+    if selection is not None:
+        return _skill_candidates(selection, tree)
+    declared = manifest.get("skills")
+    if not declared:
+        return _skill_candidates(_default_skill_root(tree, manifest_path is not None), tree)
+    if manifest_path == ".claude-plugin/plugin.json":
+        extra = declared if isinstance(declared, list) else [declared]
+        declared = ["skills", *extra]
+    return _skill_candidates(declared, tree)
 
 
 def _plugin_skills(plugin_dir: Path, taken: set[str]) -> list[SkillInfo]:
-    manifest = plugin_manifest(plugin_dir)
-    plugin_name = str((manifest or {}).get("name") or plugin_dir.name)
+    manifest = plugin_manifest(plugin_dir) or {}
+    plugin_name = str(manifest.get("name") or plugin_dir.name)
+    manifest_path = next((p for p in _MANIFEST_PATHS if (plugin_dir / p).is_file()), None)
     skills: list[SkillInfo] = []
-    for skills_root in _plugin_skill_roots(plugin_dir, manifest):
-        # A root that is itself one skill (`"skills": "./my-skill"`) counts as that skill.
-        candidates = (
-            [skills_root]
-            if (skills_root / "SKILL.md").is_file()
-            else sorted(p for p in skills_root.iterdir() if p.is_dir())
-        )
-        for skill_dir in candidates:
-            skill_md = skill_dir / "SKILL.md"
-            if skill_dir.name.startswith(".") or not skill_md.is_file():
-                continue
-            try:
-                skill = _parse_skill(skill_dir, skill_md)
-            except Exception:
-                logger.warning("Skipping skill in %r: failed to parse SKILL.md", skill_dir)
-                continue
-            if skill.name in taken:
-                logger.warning(
-                    "Skipping %r in plugin %r: a skill has that name", skill.name, plugin_name
-                )
-                continue
-            skill.plugin, skill.plugin_dir = plugin_name, plugin_dir
-            taken.add(skill.name)
-            skills.append(skill)
+    for path in _skill_paths(plugin_dir, manifest, manifest_path, _marketplace_paths(plugin_dir)):
+        skill_dir = plugin_dir / path
+        try:
+            skill = _parse_skill(skill_dir, skill_dir / "SKILL.md")
+        except Exception:
+            logger.warning("Skipping skill in %r: failed to parse SKILL.md", skill_dir)
+            continue
+        if skill.name in taken:
+            logger.warning(
+                "Skipping %r in plugin %r: a skill has that name", skill.name, plugin_name
+            )
+            continue
+        skill.plugin, skill.plugin_dir = plugin_name, plugin_dir
+        taken.add(skill.name)
+        skills.append(skill)
     return skills
 
 
@@ -368,7 +413,6 @@ def save_uploaded_skill(skills_dir: str | Path, filename: str, content: bytes) -
 
 def _save_uploaded_skill_archive(root: Path, content: bytes) -> SkillInfo:
     import io
-    import json
     import zipfile
 
     try:
@@ -472,7 +516,6 @@ def _plugin_services(plugin_dir: Path) -> list[str]:
     """The services a plugin's MCP servers reach, by name and host, read from its `.mcp.json`
     or its manifest's `mcpServers`. A hint only: no server in it is added or started (decision
     0058)."""
-    import json
     from urllib.parse import urlparse
 
     servers: Any = (plugin_manifest(plugin_dir) or {}).get("mcpServers")

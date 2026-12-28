@@ -661,3 +661,26 @@ def test_plugin_file_and_install_feedback(tmp_path: Path, monkeypatch: pytest.Mo
     assert install.json() == {
         "error": "Could not add the plugin. Check its source and installed skills."
     }
+
+
+def test_github_added_count_tracks_the_selected_paths_not_frontmatter_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools import plugin_sources
+
+    from ..test_plugin_resolution import _skill, _urls
+
+    repo = {
+        ".claude-plugin/marketplace.json": (
+            b'{"plugins":[{"name":"kit","source":"./","skills":["./skills/path"]}]}'
+        ),
+        "skills/path/SKILL.md": _skill("registered-name"),
+        "skills/elsewhere/SKILL.md": _skill("excluded"),
+    }
+    monkeypatch.setattr(plugin_sources, "_download", _urls(repo).__getitem__)
+    url = "/api/skills/plugins/gh:acme:plugins:kit"
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        client.post("/api/skills/sources", json={"address": "acme/plugins"})
+        assert client.get(url).json()["files"] == ["skills/path/SKILL.md"]
+        assert client.post(url).json() == {"added": ["registered-name"]}
+        assert client.get(url).json()["added"] == 1

@@ -20,7 +20,7 @@ import shutil
 import tempfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
 
@@ -28,13 +28,12 @@ import httpx
 
 from ..state_files import read_state, write_state
 from .skill_catalog import SOURCE_MARKER, SkillCatalogError, _download
-from .skills import load_skills
+from .skills import _MANIFEST_PATHS, _skill_paths, load_skills
 
 _STATE_FILE = "plugin_sources.json"
 _API = "https://api.github.com/repos/{repo}"
 _RAW = "https://raw.githubusercontent.com/{repo}/{commit}/{path}"
 _MARKETPLACES = (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json")
-_MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "plugin.json")
 _ADDRESS = re.compile(
     r"^(?:(?:https?://)?(?:www\.)?github\.com/)?([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?"
     r"(?:/tree/([^?#]+))?/?$"
@@ -80,13 +79,18 @@ def _author(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _skill_names(files: list[dict[str, Any]], plugin_name: str) -> list[str]:
-    names = []
-    for file in files:
-        parts = file["path"].split("/")
-        if parts[-1] == "SKILL.md":
-            names.append(parts[-2] if len(parts) > 1 else plugin_name)
-    return sorted(set(names))
+def _include(path: str, selected: set[PurePosixPath], excluded: set[PurePosixPath]) -> bool:
+    # A sibling skill's scripts and assets belong to that skill. Shared scripts, licenses
+    # and notices outside skill directories still belong to the selected plugin.
+    relative = PurePosixPath(path)
+    if path in _MARKETPLACES or path.casefold() == SOURCE_MARKER.casefold():
+        return False
+    for parent in relative.parents:
+        if parent in selected:
+            return True
+        if parent in excluded and (parent.parts or relative.name == "SKILL.md"):
+            return False
+    return True
 
 
 class PluginSources:
@@ -136,7 +140,7 @@ class PluginSources:
             raise SkillCatalogError(
                 f"{repo} has no marketplace.json ({' or '.join(_MARKETPLACES)})"
             )
-        marketplace = json.loads(self._raw(repo, commit, found))
+        marketplace = json.loads(self._verified(repo, commit, found, blobs[found]["sha"]))
         metadata = marketplace.get("metadata") or {}
         plugin_root = str(metadata.get("pluginRoot") or "").removeprefix("./").strip("/")
         owner = _author(marketplace.get("owner"))
@@ -148,11 +152,11 @@ class PluginSources:
                 elsewhere += 1
                 continue
             prefix = f"{path}/" if path else ""
-            files = [
-                {"path": p[len(prefix) :], "sha": b["sha"], "size": b.get("size", 0)}
+            files = {
+                p[len(prefix) :]: b
                 for p, b in blobs.items()
                 if p.startswith(prefix) and not p.startswith(".git/")
-            ]
+            }
             plugins.append(
                 {
                     "name": entry["name"],
@@ -161,13 +165,14 @@ class PluginSources:
                     "version": entry.get("version") or "",
                     "author": _author(entry.get("author")) or owner,
                     "path": path,
-                    "skills": _skill_names(files, entry["name"]),
+                    "selection": entry.get("skills") if not path else None,
                     "files": files,
                 }
             )
-        self._describe(repo, commit, [p for p in plugins if not p["description"]])
+        self._describe(repo, commit, plugins)
         source = {
             "repo": repo,
+            "resolved": True,
             "ref": ref,
             "commit": commit,
             "updated": (commit_info.get("commit") or {}).get("committer", {}).get("date", ""),
@@ -177,29 +182,47 @@ class PluginSources:
         }
         return source
 
-    def _raw(self, repo: str, commit: str, path: str) -> bytes:
-        return self._get(_RAW.format(repo=repo, commit=commit, path=quote(path)))
+    def _verified(self, repo: str, commit: str, path: str, sha: str) -> bytes:
+        data = self._get(_RAW.format(repo=repo, commit=commit, path=quote(path)))
+        if _git_blob_sha(data) != sha:
+            raise SkillCatalogError(f"{path} didn't match what the source listed")
+        return data
 
     def _describe(self, repo: str, commit: str, plugins: list[dict[str, Any]]) -> None:
-        """Codex's marketplace names a plugin without describing it; its manifest does."""
-
         def read(plugin: dict[str, Any]) -> None:
-            listed = {f["path"] for f in plugin["files"]}
-            manifest_path = next((m for m in _MANIFESTS if m in listed), None)
-            if manifest_path is None:
-                return
-            prefix = f"{plugin['path']}/" if plugin["path"] else ""
-            try:
-                manifest = json.loads(self._raw(repo, commit, prefix + manifest_path))
-            except (SkillCatalogError, ValueError):
-                return
+            files = plugin["files"]
+            manifest_path = next((m for m in _MANIFEST_PATHS if m in files), None)
+            manifest: dict[str, Any] = {}
+            if manifest_path:
+                prefix = f"{plugin['path']}/" if plugin["path"] else ""
+                data = self._verified(
+                    repo, commit, prefix + manifest_path, files[manifest_path]["sha"]
+                )
+                manifest = json.loads(data)
+            available = {
+                PurePosixPath(p).parent for p in files if PurePosixPath(p).name == "SKILL.md"
+            }
+            plugin["subset"] = plugin["selection"] is not None
+            selected = _skill_paths(available, manifest, manifest_path, plugin.pop("selection"))
+            chosen = set(selected)
+            excluded = available - chosen
+            plugin["skill_paths"] = [str(p) for p in selected]
+            plugin["skills"] = sorted(p.name or plugin["name"] for p in selected)
+            plugin["files"] = [
+                {"path": p, "sha": b["sha"], "size": b.get("size", 0)}
+                for p, b in files.items()
+                if _include(p, chosen, excluded)
+            ]
             interface = manifest.get("interface") or {}
             plugin["description"] = (
-                manifest.get("description") or interface.get("shortDescription") or ""
+                plugin["description"]
+                or manifest.get("description")
+                or interface.get("shortDescription")
+                or ""
             )
             plugin["title"] = interface.get("displayName") or plugin["title"]
             plugin["version"] = plugin["version"] or manifest.get("version") or ""
-            plugin["author"] = _author(manifest.get("author")) or plugin["author"]
+            plugin["author"] = plugin["author"] or _author(manifest.get("author"))
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(read, plugins))
@@ -211,6 +234,28 @@ class PluginSources:
             raise SkillCatalogError(f"{repo!r} isn't a source")
         self._save(kept)
 
+    def _pinned(self, source: dict[str, Any]) -> dict[str, Any]:
+        if source.get("resolved"):
+            return source
+        # An old index counted recursive files. Rebuild at its original revision only.
+        try:
+            refreshed = self._read(source["repo"], source["commit"])
+            if refreshed["commit"] == source["commit"]:
+                return {**refreshed, "ref": source.get("ref")}
+        except (ValueError, LookupError, TypeError, AttributeError) as exc:
+            raise SkillCatalogError("Unable to read the pinned index") from exc
+        raise SkillCatalogError("The source no longer matches the pinned commit")
+
+    def discover(self) -> list[dict[str, Any]]:
+        result = []
+        for source in self.sources():
+            try:
+                result.append(self._pinned(source))
+            except SkillCatalogError:
+                # Leave the user's pin intact for retry without advertising a stale count.
+                continue
+        return result
+
     def plugin(self, plugin_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
         """A source's plugin by its id, `gh:<owner>:<repo>:<name>`."""
         parts = plugin_id.split(":", 3)
@@ -218,6 +263,7 @@ class PluginSources:
             repo = f"{parts[1]}/{parts[2]}"
             for source in self.sources():
                 if source["repo"] == repo:
+                    source = self._pinned(source)
                     found = next((p for p in source["plugins"] if p["name"] == parts[3]), None)
                     if found is not None:
                         return source, found
@@ -234,13 +280,12 @@ class PluginSources:
         self, source: dict[str, Any], plugin: dict[str, Any], entry: dict[str, Any]
     ) -> bytes:
         prefix = f"{plugin['path']}/" if plugin["path"] else ""
-        data = self._raw(source["repo"], source["commit"], prefix + entry["path"])
-        if _git_blob_sha(data) != entry["sha"]:
-            raise SkillCatalogError(f"{entry['path']} didn't match what the source listed")
-        return data
+        return self._verified(
+            source["repo"], source["commit"], prefix + entry["path"], entry["sha"]
+        )
 
     def install(self, skills_dir: Path, plugin_id: str) -> list[str]:
-        """Downloads the plugin whole into `<skills_dir>/<name>`; returns its skills' names."""
+        """Downloads the resolved package into `<skills_dir>/<name>`; returns its skills' names."""
         source, plugin = self.plugin(plugin_id)
         root = Path(skills_dir)
         root.mkdir(parents=True, exist_ok=True)
@@ -257,10 +302,13 @@ class PluginSources:
                     raise SkillCatalogError(f"Unsafe path in the source: {entry['path']}")
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(self._checked(source, plugin, entry))
+            # Preserve the checked manifest verbatim. The marketplace selection lives
+            # outside it and cannot be recovered from a nonstandard directory name.
+            marker = {"repo": source["repo"], "commit": source["commit"], "plugin": plugin["name"]}
+            if plugin.get("subset"):
+                marker["skill_paths"] = plugin["skill_paths"]
             (staging / SOURCE_MARKER).write_text(
-                json.dumps(
-                    {"repo": source["repo"], "commit": source["commit"], "plugin": plugin["name"]}
-                ),
+                json.dumps(marker),
                 encoding="utf-8",
             )
             staging.rename(target)
