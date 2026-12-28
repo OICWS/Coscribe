@@ -34,6 +34,7 @@ Click the gear at the top right to open **Settings**. In the desktop app, you ca
 | **Draw attention when Coscribe needs you** | Flashes the taskbar button when a reply finishes or Coscribe waits for you, and the window isn't in front. |
 | **Keep computer awake while Coscribe works** | Stops the PC from sleeping during a reply, so long tasks can finish. The display can still turn off, and closing the lid still sleeps it. **Keep awake on battery power** does the same on battery. |
 | **Proxy** | Choose **System** or **No proxy**, or use **Manual** to enter the address, hosts to reach directly, username and password. |
+| **Problem report** | Saves a file for whoever helps you, after you read it. See [Report a problem](../help/troubleshooting.md#report-a-problem). |
 
 ## Workspaces · Folders and access {#workspaces}
 

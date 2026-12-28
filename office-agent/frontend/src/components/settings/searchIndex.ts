@@ -49,6 +49,7 @@ const SETTING_ENTRIES: SettingEntry[] = [
   { category: "general", label: "attention", keywords: "attentionKeywords" },
   { category: "general", label: "awake", keywords: "awakeKeywords" },
   { category: "general", label: "battery" },
+  { category: "general", label: "problemReport", keywords: "problemReportKeywords" },
 ];
 
 /** Where `query` first occurs in `text`, ignoring case; null when it doesn't. */

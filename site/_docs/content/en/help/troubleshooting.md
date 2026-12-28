@@ -49,7 +49,7 @@ Type `/doctor` in a conversation. The results card lists problems first and link
 
 On [GitHub](https://github.com/OICWS/coscribe/issues/new), describe what you wanted, what happened and what `/doctor` showed. Leave out API keys and private files.
 
-To include a problem report, type `/doctor` and select **Save a problem report…** on the results card. If Coscribe shows “Something went wrong”, select it there. The report holds your Coscribe and Windows versions, the check results and where Coscribe failed. It leaves out keys, passwords, conversations, file names and the wording of errors. You see the whole file before you save it, and you can add what happened in your own words. Coscribe doesn’t send it.
+To include a problem report, type `/doctor` and select **Save a problem report…** on the results card. It is also under **Settings › General**, and on the screen that says “Something went wrong”. The report holds your Coscribe and Windows versions, the check results and where Coscribe failed. It leaves out keys, passwords, conversations, file names and the wording of errors. You see the whole file before you save it, and you can add what happened in your own words. Coscribe doesn’t send it.
 
 To include a failure record, right-click the conversation in the sidebar and select **Export a failed turn…**. The file includes the model, tool calls and failures, usage, elapsed time and the start of each tool error. Coscribe omits conversation text. Check the error excerpts and any notes you entered before sharing. You save the file and decide who receives it.
 
