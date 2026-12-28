@@ -103,6 +103,7 @@ def test_model_info_reads_the_catalog_and_the_overrides(catalog: Path) -> None:
         1048576,
     )
     assert info.source == "catalog" and info.outputs == ("text",)
+    assert info.zero_temperature is None
     voice = model_info("deepseek-voice", provider="ds", base_url="https://api.deepseek.com")
     assert voice is not None and voice.outputs == ("text", "audio")
     assert model_info("unknown", provider="ds", base_url="https://api.deepseek.com") is None
@@ -113,6 +114,7 @@ def test_model_info_reads_the_catalog_and_the_overrides(catalog: Path) -> None:
                 "models": {
                     "deepseek/deepseek-flash": {
                         "effort": ["low", "medium"],
+                        "zero_temperature": False,
                         "source": "https://example.test",
                         "checked": "2026-11-21",
                     }
@@ -125,6 +127,7 @@ def test_model_info_reads_the_catalog_and_the_overrides(catalog: Path) -> None:
     info = model_info("deepseek-flash", provider="ds", base_url="https://api.deepseek.com")
     assert info is not None and info.effort_levels == ("low", "medium")
     assert info.source == "override"
+    assert info.zero_temperature is False
 
 
 def test_the_bundled_catalog_and_overrides_load() -> None:

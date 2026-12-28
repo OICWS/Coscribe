@@ -1,4 +1,85 @@
 {
   "about": "Corrections to catalog.json, keyed provider/model as there; each row names the fields it replaces, a source and the date it was checked.",
-  "models": {}
+  "models": {
+    "openai/gpt-5.5": {
+      "zero_temperature": false,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-5.6-luna": {
+      "zero_temperature": false,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-5.6-sol": {
+      "zero_temperature": false,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-5.6-terra": {
+      "zero_temperature": false,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-6-luna": {
+      "zero_temperature": false,
+      "source": "Maintainer native OpenAI real-key result in #2065 (Bug 406), previous #2067 fix",
+      "checked": "2026-12-27"
+    },
+    "openai/gpt-6-sol": {
+      "zero_temperature": false,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-6-astra": {
+      "zero_temperature": false,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-6.1-sol": {
+      "zero_temperature": false,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-6.1-terra": {
+      "zero_temperature": false,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-6.2-sol": {
+      "zero_temperature": false,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-6.2-astra": {
+      "zero_temperature": false,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-6.3-astra": {
+      "zero_temperature": false,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-5.1": {
+      "zero_temperature": true,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-5.2": {
+      "zero_temperature": true,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-5.4": {
+      "zero_temperature": true,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    },
+    "openai/gpt-5.4-mini": {
+      "zero_temperature": true,
+      "source": "Maintainer native OpenAI real-key result on e6a699f8, Bug 406 in #2065",
+      "checked": "2026-12-28"
+    }
+  }
 }

@@ -51,6 +51,28 @@ def _answer(body: dict[str, Any], text: str) -> http.Response:
     )
 
 
+def _responses_answer(body: dict[str, Any], text: str) -> http.Response:
+    return http.Response(
+        200,
+        json={
+            "id": "resp-test",
+            "object": "response",
+            "created_at": 0,
+            "model": body["model"],
+            "status": "completed",
+            "output": [
+                {
+                    "id": "msg-test",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": text, "annotations": []}],
+                }
+            ],
+        },
+    )
+
+
 def _chat_stream(body: dict[str, Any]) -> http.Response:
     # The same gateway accepts a tool round trip without effort and rejects it with effort.
     if "reasoning_effort" in body:
@@ -208,27 +230,65 @@ async def test_doctor_sends_the_configured_effort_on_its_one_plain_request(
     assert seen == [("/v1/chat/completions", "xhigh")]
 
 
+# The maintainer's real-key matrix (#2065 Bug 406 follow-up on e6a699f8),
+# plus the original Luna case and the retained older-model behaviour.
+_NO_ZERO = (
+    "gpt-5.5",
+    "gpt-5.6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6-astra",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6.2-sol",
+    "gpt-6.2-astra",
+    "gpt-6.3-astra",
+)
+_ZERO = ("gpt-4o", "gpt-5.1", "gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "unknown-model")
+
+
 @pytest.mark.parametrize("job", ["review", "draft", "revise"])
-@pytest.mark.parametrize("name,temperature", [("gpt-6-luna", None), ("gpt-4o", 0)])
+@pytest.mark.parametrize(
+    "name,temperature,force_chat",
+    [
+        *((name, None, False) for name in _NO_ZERO),
+        *((name, 0, False) for name in _ZERO),
+        ("gpt-6-luna-legacy", None, False),
+        # The SDK's default profile for this model selects Responses and already
+        # omits zero there; the Chat Completions path must respect the same policy.
+        ("gpt-5.6-sol", None, True),
+    ],
+)
 async def test_fixed_temperature_jobs_respect_the_native_model(
-    monkeypatch: pytest.MonkeyPatch, name: str, temperature: int | None, job: str
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    temperature: int | None,
+    job: str,
+    force_chat: bool,
 ) -> None:
     seen = []
 
     def respond(request: http.Request) -> http.Response:
         body = json.loads(request.content)
         seen.append(body.get("temperature", "absent"))
-        if name == "gpt-6-luna" and "temperature" in body:
+        if force_chat:
+            assert request.url.path == "/v1/chat/completions"
+        if temperature is None and "temperature" in body:
             return _refused()
         reply = {
             "review": "<block>no</block>",
             "draft": json.dumps({"name": "Audit", "workflow": SAVED, "notes": []}),
             "revise": json.dumps({"workflow": SAVED, "changes": ["Updated search"]}),
         }[job]
-        return _answer(body, reply)
+        # The SDK selects Responses itself for some native model profiles.
+        return (_responses_answer if request.url.path == "/v1/responses" else _answer)(body, reply)
 
     _intercept(monkeypatch, respond)
     model = resolve_chat_model(f"openai:{name}")
+    if force_chat:
+        model = model.model_copy(update={"use_responses_api": False})
     if job == "review":
         verdict = await review_action(
             model,
@@ -293,3 +353,91 @@ async def test_unaffected_tool_calls_keep_chat_completions(
         model, _, _ = for_conversation(model, "thread", effort, model_id)
     await model.bind_tools([_TOOL]).ainvoke("Check")
     assert seen == [("/v1/chat/completions", effort)]
+
+
+@pytest.mark.parametrize("gateway", ["OPENAI_API_BASE", "OPENAI_BASE_URL", "custom"])
+async def test_fixed_temperature_gateway_keeps_its_own_behavior(
+    monkeypatch: pytest.MonkeyPatch, gateway: str
+) -> None:
+    seen = []
+
+    def respond(request: http.Request) -> http.Response:
+        body = json.loads(request.content)
+        seen.append((request.url.host, body.get("temperature", "absent")))
+        return _answer(body, "<block>no</block>")
+
+    _intercept(monkeypatch, respond)
+    url = "https://gateway.example.test/v1"
+    if gateway == "custom":
+        model = resolve_chat_model(
+            "gateway:gpt-6.2-sol",
+            {"gateway": {"base_url": url, "api_key": "fixture", "api_format": "chat_completions"}},
+        )
+    else:
+        monkeypatch.setenv(gateway, url)
+        model = resolve_chat_model("openai:gpt-6.2-sol")
+    verdict = await review_action(
+        model,
+        tool_name="Write",
+        arguments={},
+        risk="WRITE_LOCAL",
+        folders=[],
+        user_requests="Write a report",
+    )
+    assert verdict is not None and verdict.allow
+    assert seen == [("gateway.example.test", 0)]
+
+
+async def test_native_review_second_stage_still_blocks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = []
+
+    def respond(request: http.Request) -> http.Response:
+        body = json.loads(request.content)
+        seen.append(body.get("temperature", "absent"))
+        if "temperature" in body:
+            return _refused()
+        return _answer(
+            body,
+            "<block>yes</block>"
+            if len(seen) == 1
+            else '{"decision":"block","reason":"Not authorized"}',
+        )
+
+    _intercept(monkeypatch, respond)
+    verdict = await review_action(
+        resolve_chat_model("openai:gpt-6.2-sol"),
+        tool_name="Write",
+        arguments={},
+        risk="WRITE_LOCAL",
+        folders=[],
+        user_requests="Do not write",
+    )
+    assert verdict is not None and not verdict.allow and not verdict.ask
+    assert seen == ["absent", "absent"]
+
+
+async def test_native_zero_temperature_reasoning_tools_keep_responses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from coscribe.web.routes.settings.provider_checks import _TOOL
+
+    seen = []
+
+    def respond(request: http.Request) -> http.Response:
+        body = json.loads(request.content)
+        seen.append(request.url.path)
+        assert request.url.path == "/v1/responses"
+        assert body["reasoning"]["effort"] == "xhigh" and body["store"] is False
+        if "temperature" in body:
+            return _refused()
+        return _responses_stream(body)
+
+    _intercept(monkeypatch, respond)
+    model_id = "openai:gpt-5.5"
+    model, _, _ = for_conversation(resolve_chat_model(model_id), "thread", "extra", model_id)
+    model = model.model_copy(update={"temperature": 0})
+    chunks = [chunk async for chunk in model.bind_tools([_TOOL]).astream("Check")]
+    assert seen == ["/v1/responses"]
+    assert any(call["name"] == "connection_check" for chunk in chunks for call in chunk.tool_calls)
