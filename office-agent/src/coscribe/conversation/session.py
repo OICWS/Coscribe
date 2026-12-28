@@ -1102,7 +1102,9 @@ class ChatSessionLG(PermissionModes):
             return None
 
         if stripped_lower in ("/plan", "/accept-edits", "/auto", "/bypass"):
+            previous = self.permission_mode
             self._toggle_mode(stripped_lower[1:])
+            self.send_receipts.record_handled(websocket, consumed=self.permission_mode != previous)
             await self.send_state(websocket)
             return None
 

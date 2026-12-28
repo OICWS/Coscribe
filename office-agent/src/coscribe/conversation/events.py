@@ -148,9 +148,9 @@ class SendReceipts:
         if cut is None and request_id and request_id in self._pending and visible:
             self._saved[request_id] = message_id
 
-    def record_handled(self, websocket: EventSink) -> None:
-        """The dialogue consumed this input without adding a history row."""
-        if isinstance(websocket, TurnSocket):
+    def record_handled(self, websocket: EventSink, *, consumed: bool = True) -> None:
+        """Record an actually consumed input without inventing a saved history row."""
+        if consumed and isinstance(websocket, TurnSocket):
             key = websocket.request_id
             if key is not None and key in self._pending:
                 self._handled.add(key)

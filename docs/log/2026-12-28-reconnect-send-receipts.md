@@ -39,7 +39,9 @@ could run the same turn twice.
   their own session-local handled acknowledgement. It neither invents a saved
   chat row nor treats validation failure as success. Rejoin receives this
   metadata only with the existing authorized history status; the skill's
-  instructions, confirmation and write rules are unchanged.
+  instructions, confirmation and write rules are unchanged. Explicit mode
+  inputs also acknowledge an actual state change, not a refused change; their
+  existing authorization and mode behavior are unchanged.
 - A lost preview-selection send retains the text of that selection alongside
   the draft's attachments. The composer reconstructs generated file notes
   from its attachments on an explicit resend instead of duplicating the notes.

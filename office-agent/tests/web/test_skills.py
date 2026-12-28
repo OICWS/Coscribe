@@ -757,6 +757,9 @@ def test_consumed_skill_receipts_are_withheld_with_history_scope() -> None:
     socket = TurnSocket(None, None)
     socket.request_id = "request"
     receipts.record_handled(socket)
+    assert receipts.accept("unconsumed")
+    socket.request_id = "unconsumed"
+    receipts.record_handled(socket, consumed=False)
     snapshot = receipts.snapshot()
     hidden = receipts.history_status(snapshot, "view", [], False)
     assert "handled_requests" not in hidden
@@ -764,5 +767,5 @@ def test_consumed_skill_receipts_are_withheld_with_history_scope() -> None:
     assert "pending_requests" not in hidden
     visible = receipts.history_status(snapshot, "view", [], True)
     assert visible["handled_requests"] == ["request"]
-    assert visible["pending_requests"] == []
+    assert visible["pending_requests"] == ["unconsumed"]
     assert visible["saved_requests"] == []
