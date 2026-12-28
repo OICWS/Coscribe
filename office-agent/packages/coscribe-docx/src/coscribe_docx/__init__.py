@@ -7,6 +7,7 @@ from .file_edit import edit_copy, inspect_file
 from .inspection import (
     MAX_DOCX_BYTES,
     MAX_PARAGRAPHS,
+    MAX_TEXT,
     DocumentSnapshot,
     ParagraphLocation,
     inspect_document,
@@ -34,6 +35,7 @@ __all__ = [
     "LIST_MARKERS",
     "MAX_DOCX_BYTES",
     "MAX_PARAGRAPHS",
+    "MAX_TEXT",
     "open_document",
     "texts",
     "SYMBOLS",
