@@ -21,15 +21,16 @@ omitted empty paragraph properties in table cells.
 The build manifest records a drawing digest alongside the existing slide,
 source, archive and package hashes. The panel read reports whether the
 drawing and its source still match their record. The digest includes the
-native slide ID, part name, drawing XML, link types and destinations. It
-allows only the measured rewrites on a copy. It does not certify linked
-bytes such as workbooks, notes or pictures.
+canvas dimensions, native slide ID, part name, drawing XML, link types and
+destinations. It allows only the measured rewrites on a copy. The bytes
+behind links to workbooks, notes or pictures need a separate check.
 
 Replaying the 24 captured slide and relationship pairs against the original
 package found no changed drawings on the forced save and only slide 2 on
 each intentional edit. The original hashes still detect all three saves.
-Regression tests also change a chart reference, cell, group, transform and
-extension. A full rebuild still refuses to overwrite the changed file.
+Regression tests also change a chart reference, cell, group, transform,
+extension and either canvas dimension by one EMU. A full rebuild still refuses
+to overwrite the changed file.
 
 ## Follow-ups
 

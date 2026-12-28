@@ -99,7 +99,17 @@ def drawing_digest(slide: Any) -> str:
     for table in tree.iter(_A + "tbl"):
         _table_ids(table)
     links = _relationships(tree, slide)
-    key = ["drawing-v1", slide.slide_id, str(slide.part.partname), links]
+    # PowerPoint can change the canvas without touching any slide part.
+    # Keep the exact EMU dimensions used by the page save check.
+    deck = slide.part.package.presentation_part.presentation
+    key = [
+        "drawing-v1",
+        deck.slide_width,
+        deck.slide_height,
+        slide.slide_id,
+        str(slide.part.partname),
+        links,
+    ]
     digest = hashlib.sha256(json.dumps(key, separators=(",", ":")).encode())
     try:
         digest.update(etree.tostring(tree, method="c14n"))

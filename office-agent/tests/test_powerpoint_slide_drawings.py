@@ -159,3 +159,23 @@ def test_relative_property_namespace_on_an_office_extension_remains_readable(
             z.writestr(name, value)
     opened = read_deck(deck)
     assert opened["changed"] and not opened["slides"][0]["drawingMatchesPage"]
+
+
+@pytest.mark.parametrize("axis", ["cx", "cy"])
+def test_changing_only_the_canvas_changes_every_drawing(tmp_path: Path, axis: str) -> None:
+    """An unchanged drawing on a different canvas is not a safe page preview."""
+    deck = _deck(tmp_path, ("01.svg", _CHART), ("02.svg", CARDS), ("03.svg", _TABLE))
+    with ZipFile(deck) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    root = ET.fromstring(parts["ppt/presentation.xml"])
+    size = root.find(_P + "sldSz")
+    size.set(axis, str(int(size.get(axis)) + 1))
+    parts["ppt/presentation.xml"] = ET.tostring(root)
+    with ZipFile(deck, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+    original = _snapshot(tmp_path)
+    view = read_deck(deck)
+    assert view["changed"]
+    assert not any(s["drawingMatchesPage"] for s in view["slides"])
+    assert _snapshot(tmp_path) == original
