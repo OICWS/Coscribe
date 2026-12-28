@@ -23,7 +23,7 @@ from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.opc.package import Part
 from pptx.util import Emu
 
-from . import native, presets
+from . import native, presets, svg_box
 from ._native_svg import pptx_effects
 from ._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
 from ._native_svg.svg_to_pptx.drawingml import elements, paths, text_properties, utils
@@ -449,6 +449,12 @@ def convert_element(
             return None
     if tag == "g":
         return _convert_group(elem, ctx, report)
+    if tag == "text" and svg_box.EXTENT in elem.attrib:
+        try:
+            return svg_box.convert(elem, ctx.next_id(), report)
+        except (KeyError, ValueError) as exc:
+            report.errors.append(f"{label}: {exc}")
+            return None
     converter = _CONVERTERS.get(tag)
     if converter is None:
         report.errors.append(f"{label} is not supported")

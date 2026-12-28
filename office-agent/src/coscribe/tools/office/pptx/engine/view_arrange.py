@@ -19,9 +19,10 @@ from pptx import Presentation
 
 from ...._file_locks import file_lock
 from .build import build_deck, page_files
-from .history import arrange_ids, record_state
+from .history import arrange_ids, record_state, remember_archive
 from .panel_check import PanelCheck, Receipt
 from .panel_revision import revision
+from .svg_layout import inserted_page
 from .view import NotBuiltFromPages, page_size, pages_folder
 from .view_comments import move_comments
 
@@ -186,6 +187,14 @@ def _arrange(
             check = PanelCheck(deck, retained, [describe(index)])
             if inserted is not None:
                 check.bind_section(None, inserted, 0, resource_root, folder)
+                if any(p.suffix == ".svg" for p in before):
+                    svg = inserted_page(
+                        inserted, check.prs, check.projection, resource_root, folder
+                    )
+                    if svg is not None:
+                        if all(p.suffix == ".svg" for p in before):
+                            remember_archive(work, deck)
+                        pages[index] = ("slide", ".svg", svg)
             renamed = _write(work, pages, before)
             arrange_ids(work, renamed)
             move_comments(candidate, renamed)

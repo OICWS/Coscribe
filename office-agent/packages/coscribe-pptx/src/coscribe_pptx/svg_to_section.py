@@ -21,7 +21,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from lxml import etree
 
-from coscribe_pptx import native
+from coscribe_pptx import native, svg_box
 from coscribe_pptx._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
 from coscribe_pptx._native_svg.svg_to_pptx.drawingml import utils
 from coscribe_pptx._native_svg.svg_to_pptx.drawingml.context import ConvertContext
@@ -223,6 +223,8 @@ class _Writer:
 
     def _editable(self, elem: ET.Element, tag: str, ctx: ConvertContext) -> str:
         if tag == "text":
+            if svg_box.EXTENT in elem.attrib:
+                return svg_box.paragraph(elem, self.scale)
             return _text(elem, ctx, self.scale)
         if tag == "image":
             return _image(elem, self.scale)

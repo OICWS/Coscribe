@@ -231,7 +231,7 @@ def _presentation_settings(
     return etree.tostring(root, method="c14n"), sorted(links)
 
 
-def _same_slide(old: bytes, new: bytes, scale: float) -> bool:
+def same_slide(old: bytes, new: bytes, scale: float) -> bool:
     if old == new and scale == 1:
         return True
     parser = etree.XMLParser(resolve_entities=False, remove_blank_text=True)
@@ -366,7 +366,7 @@ class PanelCheck:
         # formatting, table cells and timing. Relationship payloads are checked
         # separately. Native IDs are local to the submitted drawing order.
         assert self.projection is not None
-        if _same_slide(self.projection.part.blob, slide.part.blob, 1):
+        if same_slide(self.projection.part.blob, slide.part.blob, 1):
             return
         planned = list(self.projection.shapes)[self.template_shapes :]
         objects = shapes[self.template_shapes :]
@@ -452,7 +452,7 @@ class PanelCheck:
                 continue
             old = original.part
             drawing = self.svg_slide if prior is None else old.blob
-            if drawing is None or not _same_slide(drawing, slide.part.blob, scale):
+            if drawing is None or not same_slide(drawing, slide.part.blob, scale):
                 self.collateral.append(f"slide {number}")
             self._check_retained_pictures(old, slide.part, number)
 

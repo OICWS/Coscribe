@@ -276,7 +276,7 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     const names = await slideNames();
     expect(sources(name)).toEqual(names);
     expect(names.every((n, i) => n.startsWith(`${String(i + 1).padStart(2, "0")}-`))).toBe(true);
-    expect(names.filter((n) => n.endsWith(".html"))).toHaveLength(2);
+    expect(names).toEqual(["01-cover.html", "02-slide.svg", "03-cards.svg"]);
   });
 
   await test.step("a slide is duplicated, moved and deleted from the thumbnails", async () => {
