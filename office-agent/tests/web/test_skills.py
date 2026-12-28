@@ -684,3 +684,88 @@ def test_github_added_count_tracks_the_selected_paths_not_frontmatter_names(
         assert client.get(url).json()["files"] == ["skills/path/SKILL.md"]
         assert client.post(url).json() == {"added": ["registered-name"]}
         assert client.get(url).json()["added"] == 1
+
+
+def test_consumed_skill_dialogue_requests_stay_acknowledged_after_rejoin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    from coscribe.conversation.session import ChatSessionLG
+
+    clarify = json.dumps({"decision": "clarify", "question": "Which report?"})
+    propose = json.dumps({"decision": "propose", "description": "Report.", "body": "Summarize it."})
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage("report ready"), AIMessage(clarify), AIMessage(propose)]
+    )
+    settled = threading.Event()
+    finish = ChatSessionLG.finish_send_request
+
+    async def finishing(self, request_id, origin, *, completed):
+        await finish(self, request_id, origin, completed=completed)
+        settled.set()
+
+    monkeypatch.setattr(ChatSessionLG, "finish_send_request", finishing)
+    path = "/ws/skill-rejoin?identity=1"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect(path) as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "report", "request_id": "seed"})
+            _receive_until(ws, "tasks_changed")
+            assert settled.wait(10)
+        results = []
+        for request_id, text, outcome in [
+            ("invalid", "/create-skill", "error"),
+            ("proposal", "/create-skill Rejoin Report", "agent_message"),
+            ("answer", "Weekly report", "agent_message"),
+            ("confirmation", "yes", "skill_saved"),
+        ]:
+            settled.clear()
+            with client.websocket_connect(path) as ws:
+                _receive_until(ws, "history")
+                ws.send_json({"type": "user_message", "text": text, "request_id": request_id})
+                _receive_until(ws, outcome)
+                assert settled.wait(10)
+                if request_id != "invalid":
+                    receipt = _receive_until(ws, "tasks_changed")[-1]
+                    assert receipt["handled_request_id"] == request_id
+            with client.websocket_connect(path) as ws:
+                history = _receive_until(ws, "history")[-1]
+                results.append(history.get("handled_requests", []))
+                assert request_id not in history["pending_requests"]
+                assert request_id not in history["saved_requests"]
+        assert results == [
+            [],
+            ["proposal"],
+            ["answer", "proposal"],
+            ["answer", "confirmation", "proposal"],
+        ]
+        with client.websocket_connect(path) as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "yes", "request_id": "confirmation"})
+            replay = _receive_until(ws, "history")[-1]
+            assert "confirmation" in replay["handled_requests"]
+        assert len(model.received) == 3
+    assert (tmp_path / "skills" / "rejoin-report" / "SKILL.md").is_file()
+
+
+def test_consumed_skill_receipts_are_withheld_with_history_scope() -> None:
+    from coscribe.conversation.events import SendReceipts, TurnSocket
+
+    receipts = SendReceipts()
+    assert receipts.accept("request")
+    socket = TurnSocket(None, None)
+    socket.request_id = "request"
+    receipts.record_handled(socket)
+    assert receipts.accept("unconsumed")
+    socket.request_id = "unconsumed"
+    receipts.record_handled(socket, consumed=False)
+    snapshot = receipts.snapshot()
+    hidden = receipts.history_status(snapshot, "view", [], False)
+    assert "handled_requests" not in hidden
+    assert "saved_requests" not in hidden
+    assert "pending_requests" not in hidden
+    visible = receipts.history_status(snapshot, "view", [], True)
+    assert visible["handled_requests"] == ["request"]
+    assert visible["pending_requests"] == ["unconsumed"]
+    assert visible["saved_requests"] == []

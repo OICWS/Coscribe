@@ -1,4 +1,6 @@
 {
+  "sendUnconfirmed": "无法确认发送结果。文字和附件已放回输入框；请先检查会话再重新发送。",
+  "replyInterruptedOffline": "断线期间回复失败。你可以在此会话中重试。",
   "vision": "识别图片",
   "audio": "音频",
   "video": "视频",
