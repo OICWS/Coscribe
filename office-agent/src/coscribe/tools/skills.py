@@ -230,7 +230,7 @@ _UNUSED_PARTS = (
     ("apps", (".app.json",)),
     ("LSP servers", (".lsp.json",)),
 )
-SOURCE_MARKER = ".coscribe-source.json"
+_SKILL_SELECTION = ".coscribe-skills.json"
 _MANIFEST_PATHS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "plugin.json")
 
 
@@ -249,7 +249,7 @@ def plugin_manifest(plugin_dir: Path) -> dict[str, Any] | None:
 
 
 def _marketplace_paths(folder: Path) -> list[str] | None:
-    marker = folder / SOURCE_MARKER
+    marker = folder / _SKILL_SELECTION
     if marker.is_file():
         paths = read_state(marker, dict).get("skill_paths")
         if isinstance(paths, list):
@@ -478,7 +478,7 @@ def _plugin_prefix(names: list[str]) -> str | None:
     """The folder of an archive that holds a plugin (a manifest, or a `skills/` folder without
     its own SKILL.md), at the top level or one folder down; None when it holds a lone skill."""
     for prefix in sorted({""} | {n.split("/", 1)[0] + "/" for n in names if "/" in n}, key=len):
-        if any(prefix + m in names for m in _MANIFEST_PATHS):
+        if any(prefix + m in names for m in (*_MANIFEST_PATHS, _SKILL_SELECTION)):
             return prefix
         if prefix + "SKILL.md" not in names and any(
             n.startswith(prefix + "skills/") and n.endswith("/SKILL.md") for n in names

@@ -24,10 +24,12 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ..state_files import read_state, write_state
-from .skills import SOURCE_MARKER as SOURCE_MARKER
 from .skills import SkillInfo, load_builtin_skills, load_skills
 
 CATALOG_PATH = Path(__file__).resolve().parent.parent / "skill_catalog.json"
+# Written into a Discover skill's folder on install, so the folder is known
+# to have come from the catalog (it can be removed and added back).
+SOURCE_MARKER = ".coscribe-source.json"
 _STATE_FILE = "skills.json"
 # Built-in skills that stay off until the user switches them on in Settings.
 DEFAULT_OFF_SKILLS = frozenset({"markdown"})

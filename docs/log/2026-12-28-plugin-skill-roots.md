@@ -7,10 +7,11 @@ Discover also counted examples nested inside skills that the loader never regist
 - Discover and the folder loader resolve the same skill paths. A root marketplace
   selection limits the package. Claude manifest paths extend the default folder.
 - Check the marketplace and manifest against the pinned tree. Keep root selections
-  in the existing source marker so custom directories survive a restart without
-  editing the downloaded manifest. Old indexes resolve at their original commit.
+  in a separate paths file so custom directories survive an export without
+  exporting provenance or editing the downloaded manifest. Old indexes resolve at their original commit.
 - Count installed source skills by their path and provider even when their display
   name differs. Leave existing files and switches in place.
+- Copy both marketplace indexes and the plugin fixtures to the mutation test checkout.
 
 ## Not verified
 - Windows desktop with a live marketplace. Regression cases use offline Git tree fixtures.

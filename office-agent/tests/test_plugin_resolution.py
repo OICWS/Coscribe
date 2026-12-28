@@ -186,8 +186,10 @@ def test_existing_install_and_switch_survive_an_add(tmp_path: Path) -> None:
     assert disabled_skill_names(tmp_path) == disabled_before
 
 
+@pytest.mark.parametrize("with_manifest", [False, True])
 def test_marketplace_root_overrides_claude_manifest_and_resolves_custom_paths(
     tmp_path: Path,
+    with_manifest: bool,
 ) -> None:
     repo = {
         ".claude-plugin/marketplace.json": (
@@ -198,13 +200,24 @@ def test_marketplace_root_overrides_claude_manifest_and_resolves_custom_paths(
         "library/tidy/SKILL.md": _skill("daily"),
         "other/SKILL.md": _skill("other"),
     }
+    manifest = ".claude-plugin/plugin.json"
+    if not with_manifest:
+        del repo[manifest]
     source = PluginSources(tmp_path, fetch=_urls(repo).__getitem__)
     [plugin] = source.add("acme/plugins")["plugins"]
     assert plugin["skills"] == ["tidy"]
     assert source.install(tmp_path / "skills", "gh:acme:plugins:notes") == ["daily"]
     assert [s.name for s in load_skills(tmp_path / "skills")] == ["daily"]
-    manifest = ".claude-plugin/plugin.json"
-    assert (tmp_path / "skills/notes" / manifest).read_bytes() == repo[manifest]
+    from coscribe.tools import save_uploaded_skill
+    from coscribe.web.routes.skills import _archive
+
+    exported = _archive(tmp_path / "skills/notes")
+    restored = tmp_path / "restored"
+    assert save_uploaded_skill(restored, "notes.zip", exported).name == "daily"
+    assert [s.name for s in load_skills(restored)] == ["daily"]
+    assert not (restored / "notes/.coscribe-source.json").exists()
+    if with_manifest:
+        assert (restored / "notes" / manifest).read_bytes() == repo[manifest]
 
 
 def test_old_recursive_index_is_resolved_at_original_commit(tmp_path: Path) -> None:

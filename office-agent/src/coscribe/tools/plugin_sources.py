@@ -28,7 +28,7 @@ import httpx
 
 from ..state_files import read_state, write_state
 from .skill_catalog import SOURCE_MARKER, SkillCatalogError, _download
-from .skills import _MANIFEST_PATHS, _skill_paths, load_skills
+from .skills import _MANIFEST_PATHS, _SKILL_SELECTION, _skill_paths, load_skills
 
 _STATE_FILE = "plugin_sources.json"
 _API = "https://api.github.com/repos/{repo}"
@@ -83,7 +83,7 @@ def _include(path: str, selected: set[PurePosixPath], excluded: set[PurePosixPat
     # A sibling skill's scripts and assets belong to that skill. Shared scripts, licenses
     # and notices outside skill directories still belong to the selected plugin.
     relative = PurePosixPath(path)
-    if path in _MARKETPLACES or path.casefold() == SOURCE_MARKER.casefold():
+    if path in _MARKETPLACES or path.casefold() in (SOURCE_MARKER, _SKILL_SELECTION):
         return False
     for parent in relative.parents:
         if parent in selected:
@@ -302,11 +302,13 @@ class PluginSources:
                     raise SkillCatalogError(f"Unsafe path in the source: {entry['path']}")
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(self._checked(source, plugin, entry))
-            # Preserve the checked manifest verbatim. The marketplace selection lives
-            # outside it and cannot be recovered from a nonstandard directory name.
+            # Export keeps the selected paths but omits private source provenance.
+            # Never edit the downloaded manifest to record the marketplace override.
             marker = {"repo": source["repo"], "commit": source["commit"], "plugin": plugin["name"]}
             if plugin.get("subset"):
-                marker["skill_paths"] = plugin["skill_paths"]
+                (staging / _SKILL_SELECTION).write_text(
+                    json.dumps({"skill_paths": plugin["skill_paths"]}), encoding="utf-8"
+                )
             (staging / SOURCE_MARKER).write_text(
                 json.dumps(marker),
                 encoding="utf-8",
