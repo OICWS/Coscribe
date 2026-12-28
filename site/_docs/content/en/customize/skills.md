@@ -9,7 +9,7 @@ Suppose your weekly report starts with order totals, lists exceptions and ends w
 
 In the conversation where you finished the report, type `/create-skill weekly-report`. Choose your own name in place of `weekly-report`. If you see **Save this job?** after a multi-step task, you can also choose **Save as skill**.
 
-To describe the steps from scratch, choose **Settings › Skills › Add › Create with Coscribe** and explain the method in the conversation that opens.
+To describe the steps from scratch, choose **Settings › Plugins › Add › Create with Coscribe** and explain the method in the conversation that opens.
 
 ## Use the skill next time {#use-a-skill}
 
@@ -17,10 +17,10 @@ Type <kbd>/</kbd> in the message box, choose the skill and add your request, suc
 
 ## Add a skill from someone else {#add-skills-others-made}
 
-Open **Settings › Skills** and choose how to add it.
+Open **Settings › Plugins** and choose how to add it.
 
 - **Browse the list.** Open **Discover** for open-source skills from [github.com/anthropics/skills](https://github.com/anthropics/skills) and [github.com/anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins). A plugin can bundle several skills. Review the skills, connectors and license before choosing **Add** to download the whole set.
-- **Use a file.** Choose **Add › Upload a skill** and select a `SKILL.md`, `.zip`, `.skill` or `.plugin` file.
+- **Use a file.** Choose **Add › Upload a plugin or skill** and select a `SKILL.md`, `.zip`, `.skill` or `.plugin` file.
 
 > [!WARNING]
 > Coscribe follows the instructions in a skill. Only add skills you trust and read the files under **Yours** before using them.

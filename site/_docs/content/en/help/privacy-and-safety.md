@@ -12,9 +12,11 @@ Before you summarize a spreadsheet with customer names, check which model the co
 | When you ask Coscribe to… | Who receives what |
 |---|---|
 | Analyze a file with a hosted model | The model provider receives messages, relevant file contents and tool results. |
-| Search the web | The search engine receives your search terms. Coscribe can use free engines such as DuckDuckGo without an API key. |
+| Search the web | Only the search terms go to the search service. Paid search is on by default for direct connections to DeepSeek (US$0.75 per 1,000 successful searches) and Z.AI international (US$0.01 per search). See [how to turn it off](../get-started/providers.md#paid-search). Free engines can still receive the terms. |
 | Visit a site in the [built-in browser](../use/browser.md) | The site receives page requests and any files you ask Coscribe to upload. |
 | Add an event through a [connector](../customize/connectors.md) | The calendar service receives the event details. What other connectors send depends on the action. |
+
+Turning off paid search in **Settings › Providers › Web search** affects `WebSearch` only. To read a page, `WebFetch` may still use a [separately billed DeepSeek fallback](https://api-docs.deepseek.com/guides/fetch/).
 
 ## What can change your files? {#what-keeps-actions-in-check}
 

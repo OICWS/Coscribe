@@ -13,6 +13,12 @@ If every report needs to be in English, set a global instruction. If only the sa
 
 Only you can change global instructions. Coscribe cannot edit them itself.
 
+## Keep notes for a workspace {#workspace-memory}
+
+Open **Memory** in the conversation toolbar. If it isn’t pinned there, look under **More**. Use **Initial goal** for the purpose of this workspace. Turn on **Auto memory** if you want Coscribe to remember preferences you explicitly share here. Use **Create MEMORY.md** for notes to read in every conversation, or **Add file** for a topic.
+
+These workspace notes are separate from the folder’s `.coscribe/memory.md` below.
+
 ## Apply an instruction to one project {#for-one-folder}
 
 Write the project’s purpose, terms and conventions in `.coscribe/memory.md` inside its folder. Once you accept [the folder’s settings](../workspaces/folder-settings.md), Coscribe reads these notes at the start of each conversation there.
