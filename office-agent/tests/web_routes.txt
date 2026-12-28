@@ -51,6 +51,7 @@ GET /api/mcp/oauth-apps
 GET /api/mcp/oauth-apps/{group}/export
 GET /api/mcp/oauth/callback
 GET /api/mcp/servers
+GET /api/mcp/servers/{name}/tool
 GET /api/memory
 GET /api/node-env/packages
 GET /api/pptx-shapes

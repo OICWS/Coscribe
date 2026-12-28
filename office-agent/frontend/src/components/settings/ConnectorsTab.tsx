@@ -163,6 +163,7 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
     });
 
   const setPolicies = async (name: string, policies: Record<string, ConnectorToolPolicy>) => {
+    await setConnectorToolPolicies(name, policies);
     setLiveServers((current) => {
       const base = current ?? servers;
       const info = base[name];
@@ -170,11 +171,6 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
       const tools = info.tools.map((t) => (t.name in policies ? { ...t, policy: policies[t.name] } : t));
       return { ...base, [name]: { ...info, tools } };
     });
-    try {
-      await setConnectorToolPolicies(name, policies);
-    } catch {
-      setNotice({ text: cx("permissionFailed"), error: true });
-    }
     pollLiveServers();
   };
 
@@ -222,7 +218,7 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
         onSignIn={() => void signIn(opened.name)}
         onCheckUpdate={(pkg) => void checkUpdate(pkg, pinned?.version)}
         onApplyUpdate={(pkg, version) => void applyUpdate(opened.name, pkg, version)}
-        onPolicies={(policies) => void setPolicies(opened.name, policies)}
+        onPolicies={(policies) => setPolicies(opened.name, policies)}
       />
     );
   }

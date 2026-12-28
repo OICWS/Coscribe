@@ -349,6 +349,10 @@ export async function importMcpOAuthApps(text: string): Promise<{ imported: stri
   return res.json() as Promise<{ imported: string[] } | { error: string }>;
 }
 export const removeMcpServer = (name: string) => del<Record<string, never>>(`/api/mcp/servers/${encodeURIComponent(name)}`);
+export const getConnectorToolDetail = (name: string, tool: string) =>
+  getJson<{ name: string; description: string; input_schema: Record<string, unknown> | null }>(
+    `/api/mcp/servers/${encodeURIComponent(name)}/tool?tool=${encodeURIComponent(tool)}`,
+  );
 export const setConnectorToolPolicies = (name: string, tools: Record<string, ConnectorToolPolicy>) =>
   putJson<{ tools: Record<string, ConnectorToolPolicy> }>(`/api/mcp/servers/${encodeURIComponent(name)}/permissions`, {
     tools,
