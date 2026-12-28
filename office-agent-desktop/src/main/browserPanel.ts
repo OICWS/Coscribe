@@ -660,6 +660,12 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
   });
   ipcMain.handle(BROWSER_PANEL_CLOSE_TAB_CHANNEL, (_event, id: number) => closeTab(Number(id)));
   ipcMain.handle(BROWSER_PANEL_OPEN_EXTERNAL_CHANNEL, () => openActiveExternally());
+  // Same preference as the panel menu. Site grants never cross this channel.
+  ipcMain.handle("browser-panel:open-links", async (_event, enabled: unknown) => {
+    if (enabled === undefined) return browserSettings().openLinksInBuiltIn;
+    if (typeof enabled !== "boolean") throw new TypeError("Expected a boolean");
+    return (await updateBrowserSettings({ openLinksInBuiltIn: enabled })).openLinksInBuiltIn;
+  });
   ipcMain.handle("browser-panel:clear-data", (event) => clearBrowsingData(BrowserWindow.fromWebContents(event.sender) ?? window));
   ipcMain.handle(BROWSER_PANEL_CAPTURE_CHANNEL, async () => {
     const tab = activeTab();

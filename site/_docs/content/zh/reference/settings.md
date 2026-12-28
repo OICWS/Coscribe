@@ -66,6 +66,8 @@ description: 按你想做的事，找到默认模型、文件夹权限、通知�
 
 ## 浏览器 · 登录信息和浏览数据 {#browser}
 
+桌面版可以用 **在内置浏览器中打开链接** 选择打开链接的位置。要管理允许访问的网站，请打开 **工作区**。
+
 在 **登录信息** 中管理保存的网站账号。桌面版的 **清除浏览数据** 会删除 Coscribe 浏览器中的 Cookie 和网站数据，退出所有已登录的网站。已保存的登录信息和你自己的浏览器不受影响。
 
 ## 活动 · 审批和设置变更 {#activity}
@@ -85,6 +87,6 @@ description: 按你想做的事，找到默认模型、文件夹权限、通知�
 
 Coscribe 正在处理任务或等你答复时，不会清理。清理后无法恢复，移到回收站的文件除外。
 
-## 技能、插件、品牌样式 {#skills-connectors-design-systems}
+## 插件和设计系统 {#skills-connectors-design-systems}
 
 见[技能和插件](../customize/skills.md)、[连接器](../customize/connectors.md)和[设计系统](../customize/design-systems.md)。

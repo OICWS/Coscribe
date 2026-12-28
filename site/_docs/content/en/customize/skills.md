@@ -9,7 +9,7 @@ Suppose your weekly report starts with order totals, lists exceptions and ends w
 
 In the conversation where you finished the report, type `/create-skill weekly-report`. Choose your own name in place of `weekly-report`. If you see **Save this job?** after a multi-step task, you can also choose **Save as skill**.
 
-To describe the steps from scratch, choose **Settings › Plugins › Add › Create with Coscribe** and explain the method in the conversation that opens.
+To describe the steps from scratch, open **Settings › Plugins › Find and add more plugins**. Choose **Add › Create with Coscribe** and explain the method in the conversation that opens.
 
 ## Use the skill next time {#use-a-skill}
 
@@ -17,17 +17,19 @@ Type <kbd>/</kbd> in the message box, choose the skill and add your request, suc
 
 ## Add a skill from someone else {#add-skills-others-made}
 
-Open **Settings › Plugins** and choose how to add it.
+Open **Settings › Plugins › Find and add more plugins**.
 
-- **Browse the list.** Open **Discover** for open-source skills from [github.com/anthropics/skills](https://github.com/anthropics/skills) and [github.com/anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins). A plugin can bundle several skills. Review the skills, connectors and license before choosing **Add** to download the whole set.
+- **Browse the list.** Choose **Skills** to show plugins that include skills. The marketplace includes skills from [anthropics/skills](https://github.com/anthropics/skills) and [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins). Review the skills, connectors and license before choosing **Add**. Each connector still needs a separate connection.
 - **Use a file.** Choose **Add › Upload a plugin or skill** and select a `SKILL.md`, `.zip`, `.skill` or `.plugin` file.
 
 > [!WARNING]
-> Coscribe follows the instructions in a skill. Only add skills you trust and read the files under **Yours** before using them.
+> Coscribe follows the instructions in a skill. Only add skills you trust. Open a plugin’s **Files** tab to read its instructions.
 
 ## Turn off or remove a skill {#turn-skills-on-or-off}
 
-In **Yours**, use the switch next to a skill to turn it off. You can turn it back on later. To remove a skill, use the menu next to it. **Removing one skill from a plugin removes all the skills in that plugin.**
+In **Settings › Plugins**, choose **Skills** and open a skill to switch it off. Its command disappears from the slash menu and stops working until you turn it back on. If two plugins have the same command, type the first few letters after `/` and choose the one with the right plugin name.
+
+To remove an installed plugin, use its menu. **Removing a plugin removes all its skills.**
 
 ## Skills for one folder
 

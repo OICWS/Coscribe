@@ -33,12 +33,12 @@ None re-exported: `__all__` is empty. Entry points: `create_app_lg` and `main` i
   file: look at the open pull requests before editing it.
 - A new WebSocket event is added to `conversation/wire.py` first; the tests check every payload
   against it. A route's request and response shapes are pinned by `tests/test_openapi_snapshot.py`.
-- Every request and WebSocket passes `LocalOnlyGuard` (`local_guard.py`): `Host` and a browser `Origin` must be
-  loopback or in `COSCRIBE_ALLOWED_HOSTS`. A new app adds it; tests get `testserver` from
-  `tests/conftest.py`. The real app also passes a launch token: a WebSocket and every request that
-  is not a read must carry it, so a new GET route must change nothing
-  (`tests/web/test_launch_token.py` lists the audited ones); tests use `TokenClient` from
-  `tests/web/helpers.py`.
+- Every app uses `LocalOnlyGuard` (`local_guard.py`). Host and browser Origin must be loopback
+  or in `COSCRIBE_ALLOWED_HOSTS`. Tests allow `testserver` in `tests/conftest.py` and use
+  `TokenClient` from `tests/web/helpers.py`. WebSockets and writes require a launch token.
+  GET routes must change nothing. List them in `tests/web/test_launch_token.py`.
+- `GET /api/skills/connector-setup` selects one declaration by source, path, kind and name.
+  Omit credentials, environment and headers. Keep arguments and URLs out of the package list.
 - Hosted connectors sign in once in the user's own browser; the catalog lists no shared client
   secret (`docs/decisions/0004-connectors-sign-in-once-in-the-browser.md`).
 - A new route test goes into the file of its domain under `tests/web/`, shared fakes into

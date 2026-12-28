@@ -4,10 +4,9 @@ import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState }
 import { createPortal } from "react-dom";
 import { getConfig, updateConfig } from "../../lib/rest";
 import type { ConfigResponse } from "../../types/settings";
-import { ArchiveIcon, BookOpenIcon, ClockIcon, CloseIcon, BriefcaseIcon, FolderIcon, GlobeIcon, KeyIcon, LockIcon, LinkIcon, SettingsIcon, SparkIcon } from "../icons";
+import { ArchiveIcon, ClockIcon, CloseIcon, BriefcaseIcon, FolderIcon, GlobeIcon, KeyIcon, LockIcon, LinkIcon, SettingsIcon, SparkIcon } from "../icons";
 import { ActivityTab } from "./ActivityTab";
 import { BrowserTab } from "./BrowserTab";
-import { ConnectorsTab } from "./ConnectorsTab";
 import { CapabilitiesTab } from "./CapabilitiesTab";
 import {
   BACKGROUND_ON_CLOSE_KEY,
@@ -37,10 +36,10 @@ import { SecretsTab } from "./SecretsTab";
 import { SettingsSearch } from "./SettingsSearch";
 import { StorageTab } from "./storage/StorageTab";
 import { useSettingTarget } from "./useSettingTarget";
-import { SkillsTab } from "./SkillsTab";
+import { PluginsTab } from "./PluginsTab";
 import { WorkspaceTab } from "./WorkspaceTab";
 
-export type SettingsCategory = "general" | "workspace" | "providers" | "skills" | "connectors" | "secrets" | "browser" | "design-systems" | "capabilities" | "activity" | "storage";
+export type SettingsCategory = "general" | "workspace" | "providers" | "plugins" | "skills" | "connectors" | "secrets" | "browser" | "design-systems" | "capabilities" | "activity" | "storage";
 
 interface CategoryDef {
   id: SettingsCategory;
@@ -66,8 +65,7 @@ const GROUPS: { label: MessageKey; categories: CategoryDef[] }[] = [
   {
     label: "customize",
     categories: [
-      { id: "skills", label: "skillsTab", keywords: "skillsTabKeywords", icon: BookOpenIcon },
-      { id: "connectors", label: "pluginsTab", keywords: "pluginsTabKeywords", icon: LinkIcon },
+      { id: "plugins", label: "pluginsTab", keywords: "pluginsTabKeywords", icon: LinkIcon },
       { id: "design-systems", label: "designSystems", keywords: "designKeywords", icon: SparkIcon },
     ],
   },
@@ -91,6 +89,39 @@ function CategoryButton({ cat, selected, onPick }: {
       <cat.icon className="h-[18px] w-[18px] shrink-0" />
       <span className="min-w-0 max-sm:sr-only">{t(cat.label)}</span>
     </button>
+  );
+}
+
+function SettingsNavigation({ category, setCategory, openSetting }: {
+  category: SettingsCategory;
+  setCategory: (category: SettingsCategory) => void;
+  openSetting: (id: SettingsCategory, label?: string) => void;
+}) {
+  return (
+    <nav className="flex w-[76px] sm:w-[164px] md:w-[240px] shrink-0 flex-col border-r border-[var(--border)]">
+      <div className="p-4 pb-3 max-sm:focus-within:relative max-sm:focus-within:z-20 max-sm:focus-within:w-[min(260px,80vw)]">
+        <SettingsSearch
+          categories={GROUPS.flatMap((g) => g.categories)}
+          onPickCategory={setCategory}
+          onPickSetting={openSetting}
+        />
+      </div>
+      {/* Scrolls on its own, below the search box, so its scrollbar
+       * never runs up beside it. */}
+      <div className="mb-3 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-2 pt-2">
+        {GROUPS.map((group) => (
+          <div key={group.label} className="flex flex-col gap-0.5">
+            {group.label !== "settings" && <div className="mb-1 px-3 text-[13px] text-[var(--muted)] max-sm:sr-only">{t(group.label)}</div>}
+            {group.categories.map((cat) => (
+              <CategoryButton
+                key={cat.id} cat={cat} selected={category === cat.id || (cat.id === "plugins" && (category === "skills" || category === "connectors"))}
+                onPick={setCategory}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
+    </nav>
   );
 }
 
@@ -242,7 +273,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
   return createPortal(
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/60 ${DIALOG_INSET_CLASS}`} onClick={(e) => e.target === e.currentTarget && close()}>
       <div
-        className="relative flex h-[min(840px,100%)] w-[min(1100px,100%)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] shadow-[var(--shadow)]"
+        className="relative flex h-[min(840px,100%)] w-[min(1100px,100%)] has-[[data-plugin-market]]:w-[min(1280px,100%)] has-[[data-plugin-market]]:[&>nav]:hidden overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] shadow-[var(--shadow)]"
       >
         <button
           type="button"
@@ -252,40 +283,25 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
         >
           <CloseIcon className="h-[18px] w-[18px]" />
         </button>
-        <nav className="flex w-[76px] shrink-0 sm:w-[164px] md:w-[240px] flex-col border-r border-[var(--border)]">
-          <div className="p-4 pb-3 max-sm:focus-within:relative max-sm:focus-within:z-20 max-sm:focus-within:w-[min(260px,80vw)]">
-            <SettingsSearch
-              categories={GROUPS.flatMap((g) => g.categories)}
-              onPickCategory={setCategory}
-              onPickSetting={openSetting}
-            />
-          </div>
-          {/* Scrolls on its own, below the search box, so its scrollbar
-           * never runs up beside it. */}
-          <div className="mb-3 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-2 pt-2">
-            {GROUPS.map((group) => (
-              <div key={group.label} className="flex flex-col gap-0.5">
-                {group.label !== "settings" && <div className="mb-1 px-3 text-[13px] text-[var(--muted)] max-sm:sr-only">{t(group.label)}</div>}
-                {group.categories.map((cat) => (
-                  <CategoryButton
-                    key={cat.id} cat={cat} selected={category === cat.id}
-                    onPick={setCategory}
-                  />
-                ))}
-              </div>
-            ))}
-          </div>
-        </nav>
+        <SettingsNavigation category={category} setCategory={setCategory} openSetting={openSetting} />
         <div className="flex min-w-0 flex-1 flex-col">
           {/* The first heading sits level with the search box (both centred 34px down); the
            * right padding keeps rows clear of the close button as they scroll past it. */}
-          <div ref={content} className="mb-3 mr-1.5 mt-3 min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] pl-3 pr-3 pt-12 md:pl-10 md:pr-16 md:pt-[9px]">
+          <div ref={content} className="mb-3 mr-1.5 mt-3 min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] pl-3 pr-3 pt-12 md:pl-10 md:pr-16 md:pt-[9px] has-[[data-plugin-market]]:md:px-16 has-[[data-plugin-market]]:md:pt-7">
             <div className="pb-8">
               {category === "general" && <GeneralTab values={values} onChange={(k, v) => setValues({ ...values, [k]: v })} onStatus={setStatus} />}
               {category === "workspace" && <WorkspaceTab dirEntries={dirEntries} onDirEntriesChange={setDirEntries} />}
               {category === "providers" && <ProvidersTab active={category === "providers"} />}
-              {category === "skills" && <SkillsTab active={category === "skills"} onCreateSkill={onCreateSkill} />}
-              {category === "connectors" && <ConnectorsTab active={category === "connectors"} start={initialCategory === "connectors" ? start : null} />}
+              {(category === "plugins" || category === "skills" || category === "connectors") && (
+                <PluginsTab
+                  key={category}
+                  initialFilter={category === "plugins" ? "all" : category}
+                  start={initialCategory === "connectors" && category === "connectors" ? start ?? null : null}
+                  onCreateSkill={onCreateSkill}
+                  onOpenBrowser={() => setCategory("browser")}
+                  onOpenWorkspaces={() => setCategory("workspace")}
+                />
+              )}
               {category === "design-systems" && (
                 <DesignSystemsTab
                   active={category === "design-systems"}

@@ -214,6 +214,9 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
   },
 
   /** Clears the built-in browser's cookies and site data after the person confirms; true once done. */
+  openLinksInBuiltIn(enabled?: boolean): Promise<boolean> {
+    return ipcRenderer.invoke("browser-panel:open-links", enabled);
+  },
   clearBrowsingData(): Promise<boolean> {
     return ipcRenderer.invoke("browser-panel:clear-data");
   },

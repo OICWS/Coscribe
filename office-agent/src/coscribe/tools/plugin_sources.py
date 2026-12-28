@@ -27,8 +27,9 @@ from urllib.parse import quote
 import httpx
 
 from ..state_files import read_state, write_state
+from ._plugin_components import component_rows, manifest_at, portable, usable
 from .skill_catalog import SOURCE_MARKER, SkillCatalogError, _download
-from .skills import _MANIFEST_PATHS, _SKILL_SELECTION, _skill_paths, load_skills
+from .skills import _SKILL_SELECTION, _skill_paths, load_skills
 
 _STATE_FILE = "plugin_sources.json"
 _API = "https://api.github.com/repos/{repo}"
@@ -172,12 +173,12 @@ class PluginSources:
         self._describe(repo, commit, plugins)
         source = {
             "repo": repo,
-            "resolved": True,
+            "resolved": 2,
             "ref": ref,
             "commit": commit,
             "updated": (commit_info.get("commit") or {}).get("committer", {}).get("date", ""),
             "name": marketplace.get("name") or repo,
-            "plugins": [p for p in plugins if p["skills"]],
+            "plugins": [p for p in plugins if p["skills"] or p["components"]],
             "elsewhere": elsewhere,
         }
         return source
@@ -191,14 +192,12 @@ class PluginSources:
     def _describe(self, repo: str, commit: str, plugins: list[dict[str, Any]]) -> None:
         def read(plugin: dict[str, Any]) -> None:
             files = plugin["files"]
-            manifest_path = next((m for m in _MANIFEST_PATHS if m in files), None)
-            manifest: dict[str, Any] = {}
-            if manifest_path:
-                prefix = f"{plugin['path']}/" if plugin["path"] else ""
-                data = self._verified(
-                    repo, commit, prefix + manifest_path, files[manifest_path]["sha"]
-                )
-                manifest = json.loads(data)
+            prefix = f"{plugin['path']}/" if plugin["path"] else ""
+
+            def data(path: str) -> bytes:
+                return self._verified(repo, commit, prefix + path, files[path]["sha"])
+
+            manifest_path, manifest = manifest_at(files.__contains__, data)
             available = {
                 PurePosixPath(p).parent for p in files if PurePosixPath(p).name == "SKILL.md"
             }
@@ -213,6 +212,14 @@ class PluginSources:
                 for p, b in files.items()
                 if _include(p, chosen, excluded)
             ]
+            plugin["components"] = component_rows(
+                (f["path"] for f in plugin["files"]),
+                manifest,
+                data,
+                fixed=portable(manifest_path, manifest),
+                preview=True,
+            )
+            plugin["license"] = str(manifest.get("license") or "")
             interface = manifest.get("interface") or {}
             plugin["description"] = (
                 plugin["description"]
@@ -235,7 +242,7 @@ class PluginSources:
         self._save(kept)
 
     def _pinned(self, source: dict[str, Any]) -> dict[str, Any]:
-        if source.get("resolved"):
+        if source.get("resolved") == 2:
             return source
         # An old index counted recursive files. Rebuild at its original revision only.
         try:
@@ -269,8 +276,10 @@ class PluginSources:
                         return source, found
         raise SkillCatalogError(f"{plugin_id!r} isn't in Discover")
 
-    def file(self, plugin_id: str, path: str) -> bytes:
+    def file(self, plugin_id: str, path: str, *, commit: str | None = None) -> bytes:
         source, plugin = self.plugin(plugin_id)
+        if commit is not None and source["commit"] != commit:
+            raise SkillCatalogError("The source has changed. Refresh the plugin.")
         entry = next((f for f in plugin["files"] if f["path"] == path), None)
         if entry is None:
             raise SkillCatalogError(f"No such file: {path!r}")
@@ -284,9 +293,13 @@ class PluginSources:
             source["repo"], source["commit"], prefix + entry["path"], entry["sha"]
         )
 
-    def install(self, skills_dir: Path, plugin_id: str) -> list[str]:
+    def install(self, skills_dir: Path, plugin_id: str, *, commit: str | None = None) -> list[str]:
         """Downloads the resolved package into `<skills_dir>/<name>`; returns its skills' names."""
         source, plugin = self.plugin(plugin_id)
+        if commit is not None and source["commit"] != commit:
+            raise SkillCatalogError("The source has changed. Refresh the plugin.")
+        if not plugin["skills"] and not usable(plugin.get("components", [])):
+            raise SkillCatalogError("Plugin components not supported yet")
         root = Path(skills_dir)
         root.mkdir(parents=True, exist_ok=True)
         target = root / plugin["name"]

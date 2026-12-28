@@ -7,9 +7,9 @@ To find a free slot tomorrow, connect your calendar. You can let Coscribe check 
 
 ## Connect a service {#add-a-connector}
 
-1. Open **Settings › Connectors › Discover**, choose your service and select **Connect**.
+1. Open **Settings › Plugins › Find and add more plugins**. Select **Connectors**, choose the service and select **Connect**.
 2. If your browser opens a sign-in page, sign in on the service’s own site. Coscribe never sees your password.
-3. Back in **Settings › Connectors**, open the service under **Yours** to check the connection. Select **Retry** if it failed or **Sign in** if your sign-in expired.
+3. Back in **Settings › Plugins**, choose **Connectors** and open the service to check its status. Select **Retry** if it failed or **Sign in** if your sign-in expired.
 
 If Coscribe offers a connection in a conversation, select **Connect** on the card. Coscribe continues your task once connected. Choose **Not now** to set it up later in Settings.
 
@@ -17,7 +17,7 @@ If you see **Needs setup**, follow the prompts to register an app with the servi
 
 ## Choose which actions need approval {#choose-what-it-may-do}
 
-Under **Yours**, open the connector. **Read-only tools** lists actions that look up information. **Write/delete tools** lists actions that make changes. Choose a permission for each action.
+Open the connector in **Settings › Plugins** and select **Tool permissions**. Expand a tool to inspect its inputs. Search to narrow the list. A group change affects only the matches, and the menu shows how many tools will change.
 
 | Choice | What happens |
 |---|---|
@@ -33,7 +33,7 @@ A connector's tools can be steps of a [workflow](../workflows/workflows.md), and
 
 ## If your service is missing from the list {#add-a-custom-connector}
 
-Coscribe uses the Model Context Protocol (MCP) to connect to services. If the service gives you an MCP server address or a command to start it, open **Settings › Connectors**. Choose **Add › Add custom connector** and give it a name.
+Coscribe uses the Model Context Protocol (MCP) to connect to services. Open **Settings › Plugins › Find and add more plugins**, then choose **Add › Add custom connector**. If you open a service declared by an installed plugin, Coscribe can fill in the name and address or local command for you. Check the details before continuing.
 
 - **For a web address**, enter the **MCP server URL** and any required headers. Choose **Insert a secret** to put a key in a header. The header shows `{{secret:NAME}}` and gets the value from [Secrets](../reference/settings.md#secrets).
 - **For a command**, select **Run a local command instead**. Enter the command, such as `npx`, its arguments and any environment variables.

@@ -363,11 +363,13 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
 - **Skills**: `SKILL.md` folders loaded on demand. The built-in ones (Slides, PPTX Pages,
   PowerPoint editing, Excel, Word, Docs, Design, Dashboard, markdown, Skill Creator) live in
   `src/coscribe/builtin_skills/`; users add their own in `skills_dir`. A folder there may also be
-  a plugin in the Claude and Codex format (`plugin.json`, `skills/`), whose skills load as any
-  other ([decision 0058](docs/decisions/0058-a-plugin-is-a-folder-in-the-claude-and-codex-format.md)).
+  a plugin with a Claude, Codex or root manifest. A recognised Agent Plugins schema uses
+  its fixed locations. Settings, tools and slash commands share a qualified lookup
+  (`plugin:skill`). An unambiguous short name still works ([decision 0058](docs/decisions/0058-a-plugin-is-a-folder-in-the-claude-and-codex-format.md)).
   A plugin also comes whole from a GitHub repository's `marketplace.json` added as a source
-  (`tools/plugin_sources.py`), and goes out as a `.zip`. Its MCP servers are never started:
-  loading its skill names them and points the model to Coscribe's own connectors.
+  (`tools/plugin_sources.py`), and goes out as a `.zip`. Settings → Plugins can show a
+  declaration and link to a matching connector. Installation never starts that service
+  or grants access. Browser stays available and uses workspace site grants.
   Only a built-in plugin can bring a tool of the app (PPTX Pages brings its build tool); switched
   off, that tool is left out of what the model can search for, or refuses where every tool is
   bound, so the tool list keeps its shape (`conversation/capability_guard.py`).

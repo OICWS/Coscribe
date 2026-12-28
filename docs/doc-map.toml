@@ -627,7 +627,7 @@ covers = [
 [[doc]]
 path = "site/_docs/content/en/customize/skills.md"
 covers = [
-  "office-agent/frontend/src/components/settings/SkillsTab.tsx",
+  "office-agent/frontend/src/components/settings/PluginsTab.tsx",
   "office-agent/frontend/src/components/settings/skills/",
   "office-agent/frontend/src/locales/en/skills.json",
 ]
@@ -635,7 +635,7 @@ covers = [
 [[doc]]
 path = "site/_docs/content/zh/customize/skills.md"
 covers = [
-  "office-agent/frontend/src/components/settings/SkillsTab.tsx",
+  "office-agent/frontend/src/components/settings/PluginsTab.tsx",
   "office-agent/frontend/src/components/settings/skills/",
   "office-agent/frontend/src/locales/zh-CN/skills.json",
 ]
@@ -643,7 +643,8 @@ covers = [
 [[doc]]
 path = "site/_docs/content/en/customize/connectors.md"
 covers = [
-  "office-agent/frontend/src/components/settings/ConnectorsTab.tsx",
+  "office-agent/frontend/src/components/settings/PluginsTab.tsx",
+  "office-agent/frontend/src/components/settings/useConnectors.tsx",
   "office-agent/frontend/src/components/settings/ConnectorSetup.tsx",
   "office-agent/frontend/src/components/settings/connectors/",
   "office-agent/frontend/src/locales/en/connections.json",
@@ -652,7 +653,8 @@ covers = [
 [[doc]]
 path = "site/_docs/content/zh/customize/connectors.md"
 covers = [
-  "office-agent/frontend/src/components/settings/ConnectorsTab.tsx",
+  "office-agent/frontend/src/components/settings/PluginsTab.tsx",
+  "office-agent/frontend/src/components/settings/useConnectors.tsx",
   "office-agent/frontend/src/components/settings/ConnectorSetup.tsx",
   "office-agent/frontend/src/components/settings/connectors/",
   "office-agent/frontend/src/locales/zh-CN/connections.json",

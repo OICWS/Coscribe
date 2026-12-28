@@ -64,6 +64,7 @@
   "localHint": "It runs as a program on this computer, with your permissions.",
   "envHint": "Environment variables, one per line: KEY=value",
   "env": "Environment variables",
+  "argsJson": "Enter a JSON array of strings, one per argument.",
   "argsHint": "Arguments, separated by spaces",
   "args": "Arguments",
   "commandExample": "Command, e.g. npx",

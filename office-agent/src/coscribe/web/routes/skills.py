@@ -25,17 +25,19 @@ from ...tools import (
     SkillUploadError,
     WorkspaceScope,
     all_skills,
-    disabled_skill_names,
+    build_browser_tools,
+    enabled_skill_names,
     get_plugin,
     install_plugin,
-    load_builtin_skills,
     load_catalog,
+    load_mcp_server_configs,
     plugin_file,
     remove_skill,
     save_uploaded_skill,
     set_skill_enabled,
     skill_source,
 )
+from ..connector_catalog import MCP_CATALOG
 from ..schemas import (
     PluginSourceAdd,
     SkillEnabledUpdate,
@@ -48,6 +50,8 @@ def _skill_row(skill: SkillInfo, source: str, enabled: bool) -> dict[str, Any]:
     updated = datetime.fromtimestamp((skill.dir / "SKILL.md").stat().st_mtime, UTC)
     return {
         "name": skill.name,
+        "identity": skill.identity,
+        "conflict": skill.ambiguous,
         "description": skill.description,
         "source": source,
         "enabled": enabled,
@@ -64,7 +68,9 @@ def _source_plugin(source: dict[str, Any], plugin: dict[str, Any]) -> dict[str, 
         **{key: plugin[key] for key in ("title", "author", "version", "description", "skills")},
         "id": f"gh:{owner}:{name}:{plugin['name']}",
         "repo": source["repo"],
-        "license": "",
+        "license": plugin.get("license", ""),
+        "components": plugin.get("components", []),
+        "commit": source["commit"],
         "updated": source["updated"][:10],
         "files": plugin["files"],
         "skill_paths": plugin["skill_paths"],
@@ -72,9 +78,14 @@ def _source_plugin(source: dict[str, Any], plugin: dict[str, Any]) -> dict[str, 
     }
 
 
+def _official_install(root: Path, name: str) -> bool:
+    marker = read_state(root / name / SKILL_SOURCE_MARKER, dict)
+    return marker.get("name") == name and bool(marker.get("repo"))
+
+
 def _added_count(plugin: dict[str, Any], installed: dict[str, SkillInfo], root: Path) -> int:
     if not plugin.get("source"):
-        return sum(1 for name in plugin["skills"] if name in installed)
+        return sum(1 for name in plugin["skills"] if _official_install(root, name))
     # Folder names survive a change to the name declared in front matter.
     name = plugin["id"].split(":", 3)[3]
     folder = root / name
@@ -97,13 +108,15 @@ def _find_plugin(state_dir: Path, plugin_id: str) -> dict[str, Any]:
 
 def _plugin_file(state_dir: Path, plugin: dict[str, Any], path: str) -> bytes:
     if plugin.get("source"):
-        return PluginSources(state_dir).file(plugin["id"], path)
+        return PluginSources(state_dir).file(plugin["id"], path, commit=plugin["commit"])
     return plugin_file(plugin["id"], path)
 
 
-def _install_plugin(state_dir: Path, skills_dir: Path, plugin_id: str) -> list[str]:
+def _install_plugin(
+    state_dir: Path, skills_dir: Path, plugin_id: str, commit: str | None = None
+) -> list[str]:
     if plugin_id.startswith("gh:"):
-        return PluginSources(state_dir).install(skills_dir, plugin_id)
+        return PluginSources(state_dir).install(skills_dir, plugin_id, commit=commit)
     return install_plugin(skills_dir, plugin_id)
 
 
@@ -156,10 +169,10 @@ def _archive(folder: Path) -> bytes:
 def _export_routes(router: APIRouter, state: AppState) -> None:
     """A skill, or with `plugin` the plugin of that name, as a .zip to keep or share."""
 
-    async def export_skill(name: str, plugin: bool = False) -> Response:
-        skills = all_skills(state.settings.skills_dir)
-        match = next((s for s in skills if (s.plugin if plugin else s.name) == name), None)
-        folder = None if match is None else (match.plugin_dir if plugin else match.dir)
+    async def export_skill(
+        name: str, plugin: bool = False, source_id: str | None = None
+    ) -> Response:
+        folder = all_skills(state.settings.skills_dir).folder(name, plugin, source_id)
         if folder is None:
             message = "Plugin not found." if plugin else "Skill not found."
             return JSONResponse({"error": message}, status_code=404)
@@ -185,35 +198,125 @@ def _source_row(source: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _connector_draft(
+    parts: list[dict[str, Any]], path: str, kind: str, name: str
+) -> dict[str, Any] | None:
+    if kind not in ("connector", "mcp"):
+        return None
+    for part in parts:
+        if (part["path"], part["kind"], part["name"]) != (path, kind, name):
+            continue
+        if url := part.get("endpoint"):
+            return {"server_url": url}
+        args = part.get("args", [])
+        if (
+            part.get("command")
+            and isinstance(args, list)
+            and all(isinstance(arg, str) for arg in args)
+        ):
+            return {"command": part["command"], "args": args}
+    return None
+
+
+def _package_routes(router: APIRouter, state: AppState) -> None:
+    def builtin_plugins() -> list[dict[str, Any]]:
+        tools = [tool.__name__ for tool in build_browser_tools("__settings__")]
+        return [{"id": "browser", "tools": tools}]
+
+    def packages() -> list[dict[str, Any]]:
+        settings = state.settings
+        items = all_skills(settings.skills_dir).packages()
+        path = settings.mcp_config_path
+        configured = (
+            load_mcp_server_configs(path, settings.state_dir, fill_secrets=False)
+            if path and path.is_file()
+            else {}
+        )
+        catalog = {
+            entry["server_url"]: entry["name"] for entry in MCP_CATALOG if entry.get("server_url")
+        }
+        for package in items:
+            for part in package["components"]:
+                if part["kind"] not in ("mcp", "connector"):
+                    continue
+                name = part["name"]
+                config = configured.get(name, {})
+                url = part.pop("endpoint", None)
+                command = part.pop("command", None)
+                args = part.pop("args", [])
+                service = catalog.get(url)
+                if (url and url == config.get("server_url")) or (
+                    command and command == config.get("command") and args == config.get("args", [])
+                ):
+                    part["server"] = name
+                elif service and service not in configured:
+                    part["catalog"] = service
+                elif service and configured[service].get("server_url") == url:
+                    part["server"] = service
+                elif url or command:
+                    part["setup"] = True
+        return items
+
+    def connector_setup(source_id: str, path: str, kind: str, name: str) -> JSONResponse:
+        """Read one declaration for confirmation. Never copy headers, env or saved credentials."""
+        inventory = all_skills(state.settings.skills_dir)
+        for package in inventory.packages():
+            if package["source_id"] == source_id:
+                draft = _connector_draft(package["components"], path, kind, name)
+                if draft:
+                    return JSONResponse(draft)
+        return JSONResponse({"error": "Connector declaration unavailable."}, status_code=404)
+
+    router.add_api_route("/api/skills/connector-setup", connector_setup, methods=["GET"])
+    router.add_api_route("/api/skills/builtins", builtin_plugins, methods=["GET"])
+    router.add_api_route("/api/skills/packages", packages, methods=["GET"])
+
+
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
     settings = state.settings
     _source_routes(router, state)
-    _skills_by_name = state.skills_by_name
+    _package_routes(router, state)
 
     @router.get("/api/skills")
     async def get_skills() -> list[dict[str, Any]]:
-        builtin_names = {skill.name for skill in load_builtin_skills()}
-        disabled = disabled_skill_names(settings.state_dir)
+        inventory = all_skills(settings.skills_dir)
+        enabled = enabled_skill_names(settings.skills_dir, settings.state_dir)
         return [
-            _skill_row(skill, skill_source(skill, builtin_names), skill.name not in disabled)
-            for skill in all_skills(settings.skills_dir)
+            {
+                **_skill_row(skill, skill_source(skill, set()), skill.call_name in enabled),
+                **inventory.provenance(skill.plugin_dir or skill.dir),
+                "source_id": inventory.key(skill.dir),
+                "package_id": inventory.key(skill.plugin_dir) if skill.plugin_dir else None,
+            }
+            for skill in inventory
         ]
 
     @router.post("/api/skills/{name}/enabled")
-    async def update_skill_enabled(name: str, payload: SkillEnabledUpdate) -> JSONResponse:
-        if name not in _skills_by_name():
+    async def update_skill_enabled(
+        name: str, payload: SkillEnabledUpdate, source_id: str | None = None
+    ) -> JSONResponse:
+        inventory = all_skills(settings.skills_dir)
+        skill = inventory.lookup().get(name)
+        if skill is None or (source_id is not None and inventory.key(skill.dir) != source_id):
             return JSONResponse(
                 {"error": "Skill not found. Refresh your installed skills."}, status_code=404
             )
-        set_skill_enabled(settings.state_dir, name, payload.enabled)
+        set_skill_enabled(settings.state_dir, skill.identity, payload.enabled, legacy=skill.name)
         return JSONResponse({"name": name, "enabled": payload.enabled})
 
     @router.delete("/api/skills/{name}")
-    async def delete_skill(name: str, plugin: bool = False) -> JSONResponse:
+    async def delete_skill(
+        name: str, plugin: bool = False, source_id: str | None = None
+    ) -> JSONResponse:
         try:
             removed = await asyncio.to_thread(
-                remove_skill, settings.skills_dir, settings.state_dir, name, plugin=plugin
+                remove_skill,
+                settings.skills_dir,
+                settings.state_dir,
+                name,
+                plugin=plugin,
+                source_id=source_id,
             )
         except SkillCatalogError:
             return JSONResponse(
@@ -222,29 +325,61 @@ def router(state: AppState) -> APIRouter:
             )
         return JSONResponse({"removed": name, "skills": removed})
 
-    _SKILL_FILE_PREVIEW_MAX_BYTES = 500_000
+    _catalog_routes(router, state)
+    _file_routes(router, state)
+    _export_routes(router, state)
+    return router
 
-    def _plugin_summary(plugin: dict[str, Any], installed: dict[str, SkillInfo]) -> dict[str, Any]:
-        return {
-            "id": plugin["id"],
-            "title": plugin["title"],
-            "author": plugin["author"],
-            "repo": plugin["repo"],
-            "version": plugin["version"],
-            "description": plugin["description"],
-            "license": plugin["license"],
-            "updated": plugin["updated"],
-            "skills": plugin["skills"],
-            "added": _added_count(plugin, installed, settings.skills_dir),
-            "source": plugin.get("source"),
-        }
+
+_SKILL_FILE_PREVIEW_MAX_BYTES = 500_000
+
+
+def _plugin_summary(
+    root: Path, plugin: dict[str, Any], installed: dict[str, SkillInfo]
+) -> dict[str, Any]:
+    marker = {}
+    if plugin.get("source"):
+        folder = root / plugin["id"].split(":", 3)[3]
+        marker = read_state(folder / SKILL_SOURCE_MARKER, dict)
+    added = _added_count(plugin, installed, root)
+    same = (
+        marker.get("repo") == plugin.get("source")
+        and marker.get("plugin") == plugin["id"].split(":", 3)[3]
+        if plugin.get("source")
+        else bool(added) and added == len(plugin["skills"])
+    )
+    return {
+        "id": plugin["id"],
+        "components": plugin.get("components", []),
+        "commit": plugin.get("commit"),
+        "installed": same,
+        "update_available": bool(marker) and same and marker.get("commit") != plugin.get("commit"),
+        "title": plugin["title"],
+        "author": plugin["author"],
+        "repo": plugin["repo"],
+        "version": plugin["version"],
+        "description": plugin["description"],
+        "license": plugin["license"],
+        "updated": plugin["updated"],
+        "skills": plugin["skills"],
+        "added": added,
+        "source": plugin.get("source"),
+    }
+
+
+def _catalog_routes(router: APIRouter, state: AppState) -> None:
+    settings = state.settings
+    _skills_by_name = state.skills_by_name
 
     @router.get("/api/skills/plugins")
     async def get_skill_plugins() -> list[dict[str, Any]]:
         sources = await asyncio.to_thread(PluginSources(settings.state_dir).discover)
         added = [_source_plugin(s, p) for s in sources for p in s["plugins"]]
         installed = _skills_by_name()
-        return [_plugin_summary(p, installed) for p in [*load_catalog()["plugins"], *added]]
+        return [
+            _plugin_summary(settings.skills_dir, p, installed)
+            for p in [*load_catalog()["plugins"], *added]
+        ]
 
     @router.get("/api/skills/plugins/{plugin_id}")
     async def get_skill_plugin(plugin_id: str) -> JSONResponse:
@@ -255,23 +390,38 @@ def router(state: AppState) -> APIRouter:
                 {"error": "Plugin not found. Refresh Discover and try again."}, status_code=404
             )
         descriptions = {s["name"]: s["description"] for s in load_catalog()["skills"]}
+        paths = {
+            Path(p).name or plugin["id"].split(":")[-1]: (Path(p) / "SKILL.md").as_posix()
+            for p in plugin.get("skill_paths", [])
+        }
         return JSONResponse(
             {
-                **_plugin_summary(plugin, _skills_by_name()),
+                **_plugin_summary(settings.skills_dir, plugin, _skills_by_name()),
                 "files": [f["path"] for f in plugin["files"]],
                 "skill_details": [
-                    {"name": n, "description": descriptions.get(n, "")} for n in plugin["skills"]
+                    {
+                        "name": n,
+                        "description": "" if plugin.get("source") else descriptions.get(n, ""),
+                        "path": paths.get(n, f"skills/{n}/SKILL.md"),
+                    }
+                    for n in plugin["skills"]
                 ],
             }
         )
 
     @router.get("/api/skills/plugins/{plugin_id}/files/{path:path}")
-    async def get_skill_plugin_file(plugin_id: str, path: str) -> JSONResponse:
+    async def get_skill_plugin_file(
+        plugin_id: str, path: str, commit: str | None = None
+    ) -> JSONResponse:
         try:
             plugin = await asyncio.to_thread(_find_plugin, settings.state_dir, plugin_id)
         except SkillCatalogError:
             return JSONResponse(
                 {"error": "Plugin not found. Refresh Discover and try again."}, status_code=404
+            )
+        if commit and commit != plugin.get("commit"):
+            return JSONResponse(
+                {"error": "The source changed. Refresh the plugin."}, status_code=409
             )
         entry = next((f for f in plugin["files"] if f["path"] == path), None)
         if entry is None:
@@ -297,22 +447,26 @@ def router(state: AppState) -> APIRouter:
             )
 
     @router.post("/api/skills/plugins/{plugin_id}")
-    async def add_skill_plugin(plugin_id: str) -> JSONResponse:
+    async def add_skill_plugin(plugin_id: str, commit: str | None = None) -> JSONResponse:
         try:
             added = await asyncio.to_thread(
-                _install_plugin, settings.state_dir, settings.skills_dir, plugin_id
+                _install_plugin, settings.state_dir, settings.skills_dir, plugin_id, commit
             )
         except SkillCatalogError:
             return JSONResponse(
                 {"error": "Could not add the plugin. Check its source and installed skills."},
                 status_code=400,
             )
-        for name in added:
-            set_skill_enabled(settings.state_dir, name, True)
         return JSONResponse({"added": added})
 
+
+def _file_routes(router: APIRouter, state: AppState) -> None:
+    settings = state.settings
+
     @router.get("/api/skills/{name}/files")
-    async def get_skill_files(name: str) -> JSONResponse:
+    async def get_skill_files(
+        name: str, source_id: str | None = None, plugin: bool = False
+    ) -> JSONResponse:
         # Backs the Skills settings tab's own file-tree browser (a skill
         # is a real directory -- SKILL.md plus whatever reference docs/
         # scripts it needs -- so "click a skill to see its folder" is a
@@ -320,15 +474,15 @@ def router(state: AppState) -> APIRouter:
         # relative posix paths, same shape files.py's own Glob tool
         # already returns -- the frontend folds path segments into a tree
         # client-side rather than this endpoint building nested JSON.
-        skill = _skills_by_name().get(name)
-        if skill is None:
+        folder = all_skills(settings.skills_dir).folder(name, plugin, source_id)
+        if folder is None:
             return JSONResponse(
                 {"error": "Skill not found. Refresh your installed skills."}, status_code=404
             )
         files = sorted(
-            path.relative_to(skill.dir).as_posix()
-            for path in skill.dir.rglob("*")
-            if path.is_file() and path.name != SKILL_SOURCE_MARKER
+            path.relative_to(folder).as_posix()
+            for path in folder.rglob("*")
+            if path.is_file() and not path.is_symlink() and path.name != SKILL_SOURCE_MARKER
         )
         return JSONResponse({"files": files})
 
@@ -339,20 +493,22 @@ def router(state: AppState) -> APIRouter:
     # unlimited" caps elsewhere in this codebase.
 
     @router.get("/api/skills/{name}/files/{path:path}")
-    async def get_skill_file_content(name: str, path: str) -> JSONResponse:
-        skill = _skills_by_name().get(name)
-        if skill is None:
+    async def get_skill_file_content(
+        name: str, path: str, source_id: str | None = None, plugin: bool = False
+    ) -> JSONResponse:
+        folder = all_skills(settings.skills_dir).folder(name, plugin, source_id)
+        if folder is None:
             return JSONResponse(
                 {"error": "Skill not found. Refresh your installed skills."}, status_code=404
             )
-        scope = WorkspaceScope(skill.dir)
+        scope = WorkspaceScope(folder)
         try:
             file_path = scope.resolve(path)
         except PermissionError:
             return JSONResponse(
                 {"error": "Path is outside this skill's own directory."}, status_code=400
             )
-        if not file_path.is_file():
+        if file_path.name == SKILL_SOURCE_MARKER or not file_path.is_file():
             return JSONResponse(
                 {"error": "File not found. Refresh the file list."}, status_code=404
             )
@@ -369,6 +525,12 @@ def router(state: AppState) -> APIRouter:
             )
         return JSONResponse({"path": path, "content": content})
 
+    _upload_route(router, state)
+
+
+def _upload_route(router: APIRouter, state: AppState) -> None:
+    settings = state.settings
+
     @router.post("/api/skills/upload")
     async def upload_skill(file: UploadFile) -> JSONResponse:
         # The real half of Settings > Skills > Add > Upload skill (see
@@ -380,18 +542,21 @@ def router(state: AppState) -> APIRouter:
         if len(content) > MAX_UPLOAD_BYTES:
             return JSONResponse({"error": "file too large (max 25MB)"}, status_code=413)
         try:
-            skill = save_uploaded_skill(settings.skills_dir, file.filename or "", content)
+            skill = save_uploaded_skill(
+                settings.skills_dir, file.filename or "", content, plugin=True
+            )
         except SkillUploadError as exc:
             if str(exc).startswith("Unsupported file type"):
                 message = "Unsupported file type. Use .md, .zip, .skill or .plugin."
             elif "already exists" in str(exc):
                 message = "A skill or plugin with that name is already installed."
+            elif "has no skill" in str(exc):
+                message = "Not supported yet. This plugin has no usable skills or connectors."
             elif (file.filename or "").lower().endswith(".md"):
                 message = "Check the SKILL.md frontmatter and upload a valid skill."
             else:
                 message = "Upload a valid skill archive with a SKILL.md file."
             return JSONResponse({"error": message}, status_code=400)
+        if isinstance(skill, Path):
+            return JSONResponse({"name": skill.name, "description": "", "source": "custom"})
         return JSONResponse(_skill_row(skill, "custom", True))
-
-    _export_routes(router, state)
-    return router

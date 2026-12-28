@@ -13,9 +13,8 @@ from ....coordinator import build_coordinator_agent
 from ....runtime import get_tool_metadata
 from ....tool_titles import tool_title
 from ....tools import (
+    all_skills,
     is_read_only,
-    load_builtin_skills,
-    load_skills,
 )
 from ....workflows import describe_params, tool_description
 from ...state import AppState
@@ -51,14 +50,9 @@ def router(state: AppState) -> APIRouter:
         # Marked, so that the page says what they do in its own language; a skill's text is its
         # author's.
         commands = [{**command, "source": "app"} for command in FIXED_COMMANDS]
-        for skill in load_builtin_skills() + load_skills(settings.skills_dir):
-            # skill.slug, not skill.name -- "name" here means "the literal
-            # token typed after /", same as every FIXED_COMMANDS entry
-            # above (e.g. "accept-edits", not a display label); a skill's
-            # own display name can contain spaces ("Skill Creator") and
-            # was never usable as that token to begin with -- see
-            # conversation/session.py's skills_by_slug for the matching half.
-            commands.append({"name": skill.slug, "description": skill.description})
+        for skill in all_skills(settings.skills_dir, state_dir=settings.state_dir):
+            name = skill.command if skill.ambiguous_slug else skill.slug
+            commands.append({"name": name, "description": skill.description})
         return commands
 
     @router.get("/api/tools")

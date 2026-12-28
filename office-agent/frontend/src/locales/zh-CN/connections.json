@@ -64,6 +64,7 @@
   "localHint": "此程序在你的电脑上运行，与你拥有相同的权限。",
   "envHint": "每行填写一个环境变量，格式为 KEY=value",
   "env": "环境变量",
+  "argsJson": "请填写 JSON 字符串数组，每个元素表示一个参数。",
   "argsHint": "多个参数用空格隔开",
   "args": "参数",
   "commandExample": "命令，例如 npx",
