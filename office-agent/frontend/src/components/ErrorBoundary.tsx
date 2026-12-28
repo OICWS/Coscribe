@@ -1,7 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { secondaryButton } from "../lib/formStyles";
 import { copy } from "../lib/onboardingCopy";
-import { ProblemReportDialog } from "./ProblemReportDialog";
+import { ProblemReportDialog } from "./problemReport";
 
 interface ErrorBoundaryProps {
   children: ReactNode;

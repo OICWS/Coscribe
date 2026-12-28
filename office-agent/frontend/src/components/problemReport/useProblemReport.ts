@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { checkOk } from "./rest";
+import { checkOk } from "../../lib/rest";
 
 /** What the crash screen caught. The server keeps only its type and places in Coscribe's own code. */
 export interface WindowCrash {

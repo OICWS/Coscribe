@@ -1,11 +1,11 @@
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
-import { inputClass, primaryButton, secondaryButton } from "../lib/formStyles";
-import { copy } from "../lib/onboardingCopy";
-import { type WindowCrash, useProblemReport } from "../lib/problemReport";
-import { saveBlob } from "../lib/slides";
-import { DIALOG_BACKDROP_CLASS } from "../lib/titleBar";
-import { ModalDialog } from "./ModalDialog";
+import { inputClass, primaryButton, secondaryButton } from "../../lib/formStyles";
+import { copy } from "../../lib/onboardingCopy";
+import { type WindowCrash, useProblemReport } from "./useProblemReport";
+import { saveBlob } from "../../lib/slides";
+import { DIALOG_BACKDROP_CLASS } from "../../lib/titleBar";
+import { ModalDialog } from "../ModalDialog";
 
 function Preview({ text, failed, onRetry }: { text?: string; failed: boolean; onRetry: () => void }) {
   return (

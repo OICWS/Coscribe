@@ -4,7 +4,7 @@ import { runDoctor } from "../lib/rest";
 import type { DoctorCheck } from "../types/session";
 import { copy } from "../lib/onboardingCopy";
 import { CheckIcon, CloseIcon } from "./icons";
-import { ProblemReportDialog } from "./ProblemReportDialog";
+import { ProblemReportDialog } from "./problemReport";
 
 type Report = { status: "running" } | { status: "done"; checks: DoctorCheck[] } | { status: "failed"; message: string };
 

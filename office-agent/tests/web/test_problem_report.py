@@ -21,19 +21,20 @@ from coscribe.web import app as web_app
 from coscribe.web import problem_report
 from coscribe.web.routes.settings import doctor
 
-from .helpers import FakeToolCallingChatModel, _client_lg, _receive_until
+from .helpers import FakeToolCallingChatModel, _client_lg, _receive_until, _settings
 
 KEY = "sk-proj-Zq81mXw0PlantedKey4471"
-PASSWORD = "correct-horse-battery-8812"
+# A made-up password that no pattern recognizes.
+PHRASE = "correct-horse-battery-8812"
 CHAT = "the merger with Halvorsen closes on Friday"
 FILE = "Salaries 2026 Halvorsen.xlsx"
-PLANTED = (KEY, PASSWORD, CHAT, FILE, "Halvorsen", "8812", "4471")
+PLANTED = (KEY, PHRASE, CHAT, FILE, "Halvorsen", "8812", "4471")
 # One text that holds all of it, over several lines as real messages are, one of which pretends to
 # be part of the log.
 QUOTED = (
-    f"cannot open C:\\Users\\Ann\\{FILE}: key={KEY} password={PASSWORD}\n"
-    f"ERROR:{PASSWORD}:{CHAT}\nTraceback (most recent call last):\n"
-    f'  File "C:\\coscribe\\{PASSWORD}.py", line 4, in {KEY}\n{PASSWORD.replace("-", "_")}: {CHAT}'
+    f"cannot open C:\\Users\\Ann\\{FILE}: key={KEY} pass={PHRASE}\n"
+    f"ERROR:{PHRASE}:{CHAT}\nTraceback (most recent call last):\n"
+    f'  File "C:\\coscribe\\{PHRASE}.py", line 4, in {KEY}\n{PHRASE.replace("-", "_")}: {CHAT}'
 )
 
 
@@ -48,7 +49,7 @@ def _fail_with(text: str) -> None:
             raise ExceptionGroup(text, [httpx.ConnectError(text), OSError(text)]) from exc
     except ExceptionGroup:
         log.exception("saving %s failed", text)
-    logging.getLogger(f"plugin.{PASSWORD}").error("stopped: %s", text)
+    logging.getLogger(f"plugin.{PHRASE}").error("stopped: %s", text)
 
 
 @pytest.fixture
@@ -93,7 +94,7 @@ def test_a_report_holds_nothing_planted_in_settings_logs_chats_or_errors(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OPENAI_API_KEY", KEY)
-    (tmp_path / ".env").write_text(f"OPENAI_API_KEY={KEY}\nHTTPS_PROXY=http://u:{PASSWORD}@p\n")
+    (tmp_path / ".env").write_text(f"OPENAI_API_KEY={KEY}\nHTTPS_PROXY=http://u:{PHRASE}@p\n")
     (tmp_path / "workspace").mkdir()
     (tmp_path / "workspace" / FILE).write_text(CHAT, encoding="utf-8")
     log_file.with_name("coscribe-server.log.old").write_text(
@@ -103,11 +104,11 @@ def test_a_report_holds_nothing_planted_in_settings_logs_chats_or_errors(
     monkeypatch.setattr(doctor, "LOCAL_CHECKS", (*doctor.LOCAL_CHECKS, _check_broken))
     model = FakeToolCallingChatModel(responses=[AIMessage(content=f"Noted: {QUOTED}")])
     crash = {
-        "name": PASSWORD,
-        "stack": f"{PASSWORD}: {QUOTED}\n    at {CHAT} (http://127.0.0.1:1/static/"
-        f"app.js:40:1234)\n    at x (http://127.0.0.1:1/files/{PASSWORD}.js:1:2)",
+        "name": PHRASE,
+        "stack": f"{PHRASE}: {QUOTED}\n    at {CHAT} (http://127.0.0.1:1/static/"
+        f"app.js:40:1234)\n    at x (http://127.0.0.1:1/files/{PHRASE}.js:1:2)",
     }
-    with _client_lg(tmp_path, monkeypatch, model, default_model=f"{PASSWORD}:m") as client:
+    with _client_lg(tmp_path, monkeypatch, model, default_model=f"{PHRASE}:m") as client:
         with client.websocket_connect("/ws/planted") as ws:
             ws.send_json({"type": "user_message", "text": QUOTED})
             _receive_until(ws, "agent_message")
@@ -271,6 +272,20 @@ def test_a_windows_traceback_names_our_modules_and_known_errors() -> None:
             "times": 1,
         }
     ]
+
+
+@pytest.mark.parametrize("state", ["failed", "setup_failed"])
+def test_a_failed_check_keeps_what_the_test_said_out_of_its_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    said = {"state": state, "failed": "", "detail": QUOTED}
+    monkeypatch.setattr(doctor, "isolation_status", lambda state_dir: said)
+    monkeypatch.setattr(doctor, "sandbox_status", lambda state_dir: said)
+    settings = _settings(tmp_path)
+    for check in (doctor.check_script_isolation, doctor.check_command_sandbox):
+        found = check(settings)
+        assert (found["state"], found["detail"], found["reason"]) == ("problem", QUOTED, "")
+        assert found["fix"] and found["page"]
 
 
 @pytest.mark.parametrize(

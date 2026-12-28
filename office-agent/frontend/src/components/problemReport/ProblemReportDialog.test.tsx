@@ -2,11 +2,11 @@
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import "../lib/modalDialog.test.setup";
+import "../../lib/modalDialog.test.setup";
 
 window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
-const { useDoctor } = await import("./DoctorCard");
-const { ErrorBoundary } = await import("./ErrorBoundary");
+const { useDoctor } = await import("../DoctorCard");
+const { ErrorBoundary } = await import("../ErrorBoundary");
 const { ProblemReportDialog } = await import("./ProblemReportDialog");
 
 interface Asked {
