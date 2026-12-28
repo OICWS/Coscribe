@@ -1299,3 +1299,77 @@ def test_uncertain_punctuation_protects_all_conditional_aggregates(
         registered["RecalculateSpreadsheet"](path=path.name)
     assert all(f"Sheet!E{i}" in str(exc.value) for i in range(1, 10))
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("operation", ["write", "recalculate", "candidate"])
+@pytest.mark.parametrize(
+    ("value", "operand"),
+    [
+        (2.5, " 2.5"),
+        (2.5, "2.5 "),
+        (2.5, " 2.5 "),
+        (2, " 2"),
+        (2, "2 "),
+        (-2.5, " -2.5"),
+        (2.5, " 2.5E0"),
+        (2.5, "\t2.5"),
+    ],
+)
+def test_padded_numeric_exclusions_never_publish_wrong_totals(
+    tmp_path: Path, operation: str, value: float, operand: str
+) -> None:
+    path = tmp_path / "numbers.xlsx"
+    book = Workbook()
+    for row in [(value, 1), (1, 2 if operation == "write" else 3), (4, 4), (5, 10)]:
+        book.active.append(row)
+    book.active["C1"] = operand
+    book.active["E1"] = '=SUMIF(A1:A4,"<>"&C1,B1:B4)'
+    book.active["F1"] = "=IFERROR(E1,0)*2"
+    book.save(path)
+    refused, total = _verified_or_untouched(path, operation)
+    assert refused or total == 17
+
+
+@pytest.mark.parametrize(
+    ("value", "operand"),
+    [(2.5, "2.5"), (2, "2"), (-2.5, "-2.5"), (2.5, "2.5E0"), (" other ", " other ")],
+)
+def test_unpadded_numeric_and_padded_text_exclusions_still_compute(
+    tmp_path: Path, value: Any, operand: str
+) -> None:
+    from coscribe.tools.office.xlsx.calc import recalculate
+
+    path = tmp_path / "controls.xlsx"
+    book = Workbook()
+    for row in [(value, 1), (1, 3), (4, 4), (5, 10)]:
+        book.active.append(row)
+    book.active["C1"] = operand
+    book.active["E1"] = '=SUMIF(A1:A4,"<>"&C1,B1:B4)'
+    book.active["F1"] = '=AVERAGEIF(A1:A4,"<>"&C1,B1:B4)'
+    book.active["G1"] = '=COUNTIF(A1:A4,"<>"&C1)'
+    book.save(path)
+    result = recalculate(path)
+    assert not result.get("unchecked")
+    saved = load_workbook(path, data_only=True).active
+    assert saved["E1"].value == 17
+    assert saved["F1"].value == pytest.approx(17 / 3)
+    assert saved["G1"].value == 3
+
+
+@pytest.mark.parametrize("operation", ["write", "recalculate", "candidate"])
+@pytest.mark.parametrize("operand", [" 2.5", "2.5 "])
+def test_padded_numeric_label_and_matching_number_are_ambiguous(
+    tmp_path: Path, operation: str, operand: str
+) -> None:
+    path = tmp_path / "mixed.xlsx"
+    book = Workbook()
+    for row in [(operand, 1), (2.5, 2 if operation == "write" else 3), (4, 4), (5, 10)]:
+        book.active.append(row)
+    book.active["C1"] = operand
+    book.active["E1"] = '=SUMIF(A1:A4,"<>"&C1,B1:B4)'
+    book.active["F1"] = "=IFERROR(E1,0)*2"
+    book.save(path)
+    # Text-only exclusion yields 17; LibreOffice excludes both matching
+    # values and yields 14. Do not guess the user's numeric interpretation.
+    refused, _ = _verified_or_untouched(path, operation)
+    assert refused

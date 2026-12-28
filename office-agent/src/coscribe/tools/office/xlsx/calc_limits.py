@@ -322,6 +322,11 @@ def _text_comparison(criterion: str | None) -> bool:
         return False
     value = criterion[2:]
     operand = value.strip()
+    if value != operand and _NUMBER.fullmatch(operand):
+        # The native predicate treats the padded number differently from
+        # the bare number, while text equality includes matching numeric
+        # cells. Do not publish either guess as a verified result.
+        raise Unsupported("a number or a text label with surrounding whitespace")
     if operand.endswith("%") and _NUMBER.fullmatch(operand[:-1]):
         # A percent spelling may denote either a text code or a numeric
         # fractional value. The engine's native predicate skips numbers;

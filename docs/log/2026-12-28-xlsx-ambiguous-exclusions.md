@@ -32,3 +32,17 @@ Not verified: Windows, desktop Excel or other Excel locales. The local Linux
 sandbox blocks the abstract socket used for final publication, so positive
 controls were checked on real calculation copies; CI must cover successful
 publication as usual. No file-lock setting or check was changed.
+
+## Codex review: numbers with surrounding whitespace
+
+The initial PR candidate misclassified a padded decimal criterion such as
+`<> 2.5` as literal text. An ordinary 2.5 row was therefore included: sum
+18, count 4, rather than 17 and 3. Delegating the original padded comparison
+to the calculator instead gave sum 0 and count 0. LibreOffice confirmed 17
+for leading, trailing and surrounding whitespace, signed and scientific
+forms; on mixed numeric and padded-text values it excluded both (sum 14).
+Until the numeric interpretation is verified, a padded numeric exclusion
+is named as unverified and publication is refused. Plain numeric and
+ordinary padded-text comparisons remain unchanged. Ten new candidate
+regressions fail on the exact review head and pass after the fix; registered
+write and recalculation refusals preserve the original bytes.
