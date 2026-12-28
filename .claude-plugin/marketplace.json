@@ -4,6 +4,7 @@
   "plugins": [
     {"name": "pptx-pages", "source": "./plugins/pptx-pages"},
     {"name": "dashboard", "source": "./plugins/dashboard"},
-    {"name": "pptx-editing", "source": "./plugins/pptx-editing"}
+    {"name": "pptx-editing", "source": "./plugins/pptx-editing"},
+    {"name": "docx-editing", "source": "./plugins/docx-editing"}
   ]
 }

@@ -135,13 +135,15 @@ async def test_pptx_binds_original_shape_fields(shared: Path) -> None:
         )
 
 
-def _document(path: Path, text: str, *, even_headers: str | None = None) -> None:
+def _document(
+    path: Path, text: str, *, even_headers: str | None = None, properties: str = ""
+) -> None:
     rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
     types = "application/vnd.openxmlformats-officedocument.wordprocessingml"
     package_rels = "http://schemas.openxmlformats.org/package/2006/relationships"
     parts = {"document.xml": "document.main"}
-    body = f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"
+    body = f"<w:p>{properties}<w:r><w:t>{text}</w:t></w:r></w:p>"
     with ZipFile(path, "w") as package:
         if even_headers is not None:
             parts.update({"options.xml": "settings", "odd.xml": "header", "even.xml": "header"})
@@ -205,6 +207,132 @@ async def test_docx_anchor_and_empty_scope(shared: Path) -> None:
         for key in ("before", "after"):
             args = {"before": before.name, "after": after.name, "scope": [], key: "../outside.docx"}
             assert (await session.call_tool("check_edit", args)).isError
+
+
+async def test_word_copy_matches_the_engine_and_exposes_a_changed_neighbor(shared: Path) -> None:
+    source = shared / "before.docx"
+    output = shared / "reports" / "after.docx"
+    output.parent.mkdir()
+    _document(source, "Draft", even_headers="")
+    original = source.read_bytes()
+    revision = sha256(original).hexdigest()
+    op = coscribe_docx.ParagraphReplacement(1, "Draft", "Final & 已核对")
+    expected = coscribe_docx.edit_document(original, revision, [op])
+    async with _session(shared) as session:
+        page = await session.call_tool("inspect_docx", {"path": source.name, "limit": 1})
+        assert not page.isError and page.structuredContent, page
+        info = page.structuredContent
+        assert info["next_offset"] == 1 and info["revision"] == revision
+        [paragraph] = info["paragraphs"]
+        assert paragraph == asdict(coscribe_docx.inspect_file(source).paragraphs[0])
+        args = {
+            "path": source.name,
+            "output": "reports/after.docx",
+            "revision": info["revision"],
+            "operations": [asdict(op)],
+        }
+        edited = await session.call_tool("edit_docx", args)
+        assert not edited.isError and edited.structuredContent == {
+            "ok": True,
+            "path": "reports/after.docx",
+            "source_revision": revision,
+            "revision": expected.revision,
+            "changed_members": list(expected.changed_members),
+            "receipt": expected.receipt,
+        }
+        assert output.read_bytes() == expected.data
+        assert (await session.call_tool("edit_docx", args)).isError
+        assert output.read_bytes() == expected.data
+        # A correct edit receipt cannot certify another version of the copy.
+        tampered = shared / "tampered.docx"
+        with ZipFile(output) as before, ZipFile(tampered, "w") as after:
+            for name in before.namelist():
+                after.writestr(name, before.read(name).replace(b">Second<", b">Wrong<"))
+        compared = await session.call_tool(
+            "check_edit",
+            {
+                "before": source.name,
+                "after": tampered.name,
+                "scope": [{"anchor": "Draft", "field": "text"}],
+            },
+        )
+        assert not compared.isError and compared.structuredContent
+        receipt = compared.structuredContent["receipt"]
+        assert receipt["after_sha256"] != expected.revision
+        assert receipt["requested"] == ["paragraph 1 text"]
+        assert receipt["collateral"] == ["paragraph 2"]
+    assert source.read_bytes() == original
+
+
+async def test_word_copy_refuses_invalid_targets_or_paths_before_publication(shared: Path) -> None:
+    source = shared / "before.docx"
+    _document(source, "Draft")
+    original = source.read_bytes()
+    (shared.parent / source.name).write_bytes(original)
+    op = {"paragraph": 1, "old_text": "Draft", "new_text": "Final"}
+    args = {
+        "path": source.name,
+        "output": "after.docx",
+        "revision": sha256(original).hexdigest(),
+        "operations": [op],
+    }
+    async with _session(shared) as session:
+        for arguments in (
+            {"path": "../before.docx"},
+            {"path": source.name, "limit": 101},
+            {"path": source.name, "offset": -1},
+        ):
+            assert (await session.call_tool("inspect_docx", arguments)).isError
+        for invalid in (
+            {"path": "../before.docx"},
+            {"output": "../after.docx"},
+            {"output": str(shared / "after.docx")},
+            {"output": "after.docm"},
+            {"output": source.name},
+            {"operations": []},
+            {"operations": [op] * 101},
+            {"operations": [dict(op, paragraph=True)]},
+            {"operations": [dict(op, paragraph=0)]},
+            {"operations": [dict(op, name="other")]},
+            {"operations": [dict(op, new_text="x" * 32_001)]},
+        ):
+            denied = await session.call_tool("edit_docx", {**args, **invalid})
+            assert denied.isError, denied
+        for batch, reason in (
+            ([op, op], "Duplicate target"),
+            ([op, dict(op, paragraph=2)], "Missing or hidden"),
+            ([dict(op, old_text="wrong")], "Original text does not match"),
+        ):
+            result = await session.call_tool("edit_docx", {**args, "operations": batch})
+            assert result.isError and reason in str(result.content), result
+        assert source.read_bytes() == original
+        _document(source, "Draft", even_headers='<w:documentProtection w:enforcement="1"/>')
+        protected = source.read_bytes()
+        stale = await session.call_tool("edit_docx", args)
+        assert stale.isError and "changed" in str(stale.content)
+        args["revision"] = sha256(protected).hexdigest()
+        refused = await session.call_tool("edit_docx", args)
+        assert refused.isError and "protected" in str(refused.content)
+        assert source.read_bytes() == protected
+        border = '<w:top w:val="single" w:sz="4" w:color="FF000000"/>'
+        _document(source, "Draft", properties=f"<w:pPr><w:pBdr>{border}</w:pBdr></w:pPr>")
+        faulty = source.read_bytes()
+        args["revision"] = sha256(faulty).hexdigest()
+        bad_source = await session.call_tool("edit_docx", args)
+        assert bad_source.isError and "original Word file" in str(bad_source.content)
+        assert "1 format error" in str(bad_source.content)
+        assert "FF000000" not in str(bad_source.content)
+        assert source.read_bytes() == faulty
+        _document(source, "private text</w:noSuchTag>")
+        invalid_data = source.read_bytes()
+        args["revision"] = sha256(invalid_data).hexdigest()
+        for name, request in (("inspect_docx", {"path": source.name}), ("edit_docx", args)):
+            response = await session.call_tool(name, request)
+            assert response.isError and "private text" not in str(response.content)
+        assert source.read_bytes() == invalid_data
+    assert list(shared.iterdir()) == [source]
+    assert not (shared.parent / "after.docx").exists()
+    assert (shared.parent / source.name).read_bytes() == original
 
 
 async def test_xlsx_local_rate_shadows_workbook_name(shared: Path) -> None:
