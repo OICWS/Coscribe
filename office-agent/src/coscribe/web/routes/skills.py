@@ -16,6 +16,7 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse, Response
 
+from ...state_files import read_state
 from ...tools import (
     SKILL_SOURCE_MARKER,
     PluginSources,
@@ -66,8 +67,26 @@ def _source_plugin(source: dict[str, Any], plugin: dict[str, Any]) -> dict[str, 
         "license": "",
         "updated": source["updated"][:10],
         "files": plugin["files"],
+        "skill_paths": plugin["skill_paths"],
         "source": source["repo"],
     }
+
+
+def _added_count(plugin: dict[str, Any], installed: dict[str, SkillInfo], root: Path) -> int:
+    if not plugin.get("source"):
+        return sum(1 for name in plugin["skills"] if name in installed)
+    # Folder names survive a change to the name declared in front matter.
+    name = plugin["id"].split(":", 3)[3]
+    folder = root / name
+    marker = read_state(folder / SKILL_SOURCE_MARKER, dict)
+    if marker.get("repo") != plugin["source"] or marker.get("plugin") != name:
+        return 0
+    paths = {
+        s.dir.relative_to(folder).as_posix()
+        for s in installed.values()
+        if s.dir == folder or s.plugin_dir == folder
+    }
+    return len(paths.intersection(plugin["skill_paths"]))
 
 
 def _find_plugin(state_dir: Path, plugin_id: str) -> dict[str, Any]:
@@ -205,8 +224,7 @@ def router(state: AppState) -> APIRouter:
 
     _SKILL_FILE_PREVIEW_MAX_BYTES = 500_000
 
-    def _plugin_summary(plugin: dict[str, Any]) -> dict[str, Any]:
-        installed = set(_skills_by_name())
+    def _plugin_summary(plugin: dict[str, Any], installed: dict[str, SkillInfo]) -> dict[str, Any]:
         return {
             "id": plugin["id"],
             "title": plugin["title"],
@@ -217,20 +235,21 @@ def router(state: AppState) -> APIRouter:
             "license": plugin["license"],
             "updated": plugin["updated"],
             "skills": plugin["skills"],
-            "added": sum(1 for n in plugin["skills"] if n in installed),
+            "added": _added_count(plugin, installed, settings.skills_dir),
             "source": plugin.get("source"),
         }
 
     @router.get("/api/skills/plugins")
     async def get_skill_plugins() -> list[dict[str, Any]]:
-        sources = PluginSources(settings.state_dir).sources()
+        sources = await asyncio.to_thread(PluginSources(settings.state_dir).discover)
         added = [_source_plugin(s, p) for s in sources for p in s["plugins"]]
-        return [_plugin_summary(p) for p in [*load_catalog()["plugins"], *added]]
+        installed = _skills_by_name()
+        return [_plugin_summary(p, installed) for p in [*load_catalog()["plugins"], *added]]
 
     @router.get("/api/skills/plugins/{plugin_id}")
     async def get_skill_plugin(plugin_id: str) -> JSONResponse:
         try:
-            plugin = _find_plugin(settings.state_dir, plugin_id)
+            plugin = await asyncio.to_thread(_find_plugin, settings.state_dir, plugin_id)
         except SkillCatalogError:
             return JSONResponse(
                 {"error": "Plugin not found. Refresh Discover and try again."}, status_code=404
@@ -238,7 +257,7 @@ def router(state: AppState) -> APIRouter:
         descriptions = {s["name"]: s["description"] for s in load_catalog()["skills"]}
         return JSONResponse(
             {
-                **_plugin_summary(plugin),
+                **_plugin_summary(plugin, _skills_by_name()),
                 "files": [f["path"] for f in plugin["files"]],
                 "skill_details": [
                     {"name": n, "description": descriptions.get(n, "")} for n in plugin["skills"]
@@ -249,7 +268,7 @@ def router(state: AppState) -> APIRouter:
     @router.get("/api/skills/plugins/{plugin_id}/files/{path:path}")
     async def get_skill_plugin_file(plugin_id: str, path: str) -> JSONResponse:
         try:
-            plugin = _find_plugin(settings.state_dir, plugin_id)
+            plugin = await asyncio.to_thread(_find_plugin, settings.state_dir, plugin_id)
         except SkillCatalogError:
             return JSONResponse(
                 {"error": "Plugin not found. Refresh Discover and try again."}, status_code=404
