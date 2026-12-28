@@ -173,6 +173,27 @@ Linux and Windows run once, in the merge candidate (decision 0092).
       E2E paths (`scripts/merge_candidate.py`) gets no auto-merge. Merge it directly only after
       its merge candidate and all required checks pass on the current head. Then watch
       `main`'s next run. If it is red, rule "main is red" in `office-agent/CLAUDE.md` applies.
+   **Overlap the two actual push checks of a verified pair.** For exactly two direct squash
+   merges with green candidate evidence for **both ordered prefixes**, the merger may put the
+   second push in its own CI queue. Use the ordinary command above for the first PR. For the
+   second, after the existing checks, re-read the actual first merge SHA and tree on current
+   `main`, and match the first tree to its tested prefix. Set only the merge command's
+   `commit_title` to `<title> [ci-pair:<actual first merge SHA>:<tested second tree>] (#N)`
+   (full 40-digit IDs; keep the normal PR title and generated commit body). Watch the two
+   actual push runs by their **own SHAs**, even if the second finishes first. Stop on either
+   red; do not declare the pair green or advance until both pass and the actual final
+   tree matches the candidate. Read both with
+   `python office-agent/scripts/pair_push_status.py` from the current trusted checkout
+   before releasing another group, including after a merger restart. It reads current
+   `main`, recovers both SHAs from the marker and actual single parent, checks the committed
+   tree and both exact push runs, then re-reads the ref. Exit 0 = both attempt-1 runs green;
+   3 = no marker, apply the existing ordinary main gate; 2 = waiting; any other exit = stop.
+   Always bind release to the checked SHA using the existing base comparison; this is not
+   an atomic lock on GitHub. Missing, conflicting, malformed or retried evidence never releases
+   a marked pair automatically; resolve it through the ordinary authorized failure process.
+   For auto-merges, other group sizes, or absent/changed evidence use ordinary scheduling;
+   a mismatch still stops the merge under the rules above. Never put this hint in a PR body.
+   It changes queue placement only, not the checks, their results, or permission to merge.
    If an item fails, the authorized reviewer leaves one comment on the PR naming the failed
    check and the needed fix. The executor corrects it.
 3. **Leftovers** go in the PR's "Follow-ups" and in `docs/plan.md`, or in a new issue ("Issues" above). Closing an issue as done says in one line where it shipped and where any
