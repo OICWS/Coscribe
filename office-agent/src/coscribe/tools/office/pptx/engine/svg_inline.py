@@ -5,28 +5,21 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 
-from coscribe_pptx import convert_page
+from coscribe_pptx import convert_page, svg_runs
 from coscribe_pptx.section_format import Section, read_style, text_element
+from coscribe_pptx.svg_runs import Ink
 from coscribe_pptx.text_layout import Run
 from coscribe_pptx.verification import VerificationError
 from lxml import etree
 
 from .object_ids import bind_ids
 from .svg_objects import Change, Changed, _box, _style
-from .svg_text import SVG, canonical, find_owners, parse
+from .svg_text import canonical, find_owners, parse
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
-_PAINT = {"fill", "font-weight", "font-style", "text-decoration"}
-
-
-class Ink(NamedTuple):
-    bold: bool
-    italic: bool
-    underline: bool
-    colour: str
 
 
 @dataclass(frozen=True)
@@ -41,14 +34,6 @@ def _runs(node: etree._Element) -> list[Run]:
     section = Section(None, "", "000000")
     text = text_element(node, read_style(node, "text"), section)
     return text.paragraphs[0].runs if len(text.paragraphs) == 1 else []
-
-
-def _letters(runs: list[Run]) -> tuple[tuple[str, Ink], ...]:
-    result: list[tuple[str, Ink]] = []
-    for run in runs:
-        ink = Ink(run.font.bold, run.font.italic, run.underline, run.colour)
-        result.extend((c, ink) for c in run.text.replace("\u00a0", " "))
-    return tuple(result)
 
 
 def _plain(runs: list[Run]) -> list[tuple[str, str, float, float]]:
@@ -84,43 +69,14 @@ def _selection(
         if attributes != old.attrib:
             return None
     saved, wanted = _runs(old), _runs(new)
-    if not wanted or _plain(saved) != _plain(wanted) or _letters(saved) == _letters(wanted):
+    if (
+        not wanted
+        or _plain(saved) != _plain(wanted)
+        or svg_runs.letters(saved) == svg_runs.letters(wanted)
+    ):
         return None
     after.replace(new, deepcopy(old))
     return (old, wanted) if canonical(after) == canonical(before) else None
-
-
-def _write(leaf: etree._Element, runs: list[Run]) -> bool:
-    # Do not flatten positioned lines, named spans, script-specific fonts or
-    # a decoration the selection cannot represent.
-    if leaf.tag != SVG + "text" or "line-through" in leaf.get("text-decoration", ""):
-        return False
-    for child in leaf:
-        if (
-            child.tag != SVG + "tspan"
-            or len(child)
-            or set(child.attrib) - _PAINT
-            or "line-through" in child.get("text-decoration", "")
-        ):
-            return False
-    original = "".join(leaf.itertext())
-    if not original or original.replace("\u00a0", " ") != "".join(c for c, _ in _letters(runs)):
-        return False
-    if not len(leaf):
-        leaf.set("data-shared-script", "1")
-    leaf.text = None
-    for child in list(leaf):
-        leaf.remove(child)
-    offset = 0
-    for run in runs:
-        span = etree.SubElement(leaf, SVG + "tspan")
-        span.set("font-weight", "bold" if run.font.bold else "normal")
-        span.set("font-style", "italic" if run.font.italic else "normal")
-        span.set("text-decoration", "underline" if run.underline else "none")
-        span.set("fill", "#" + run.colour)
-        span.text = original[offset : offset + len(run.text)]
-        offset += len(run.text)
-    return True
 
 
 def _measure(old: etree._Element, made: etree._Element, runs: list[Run]) -> Change | None:
@@ -136,7 +92,11 @@ def _measure(old: etree._Element, made: etree._Element, runs: list[Run]) -> Chan
         style.pop(prop, None)
         projected.pop(prop, None)
     actual = _runs(made)
-    if style != projected or _plain(runs) != _plain(actual) or _letters(runs) != _letters(actual):
+    if (
+        style != projected
+        or _plain(runs) != _plain(actual)
+        or svg_runs.letters(runs) != svg_runs.letters(actual)
+    ):
         return None
     anchor = {"right": 1.0, "center": 0.5}.get(style.get("text-align", ""), 0.0)
     left = before[0] + (before[2] - after[2]) * anchor
@@ -168,7 +128,7 @@ def project(
             return None
         leaf.set("id", key)
     labelled = etree.tostring(svg, encoding="unicode")
-    if not _write(leaf, runs):
+    if not svg_runs.write(leaf, runs):
         return None
     updated = etree.tostring(svg, encoding="unicode")
     try:
@@ -184,7 +144,7 @@ def project(
     actual[index] = deepcopy(old)
     if change is None or canonical(actual) != canonical(before):
         return None
-    return Selection(Changed(updated, labelled, (change,), scale), _letters(runs))
+    return Selection(Changed(updated, labelled, (change,), scale), svg_runs.letters(runs))
 
 
 def _native(body: Any) -> tuple[list[tuple[str, bytes]], list[tuple[str, Ink]]]:
@@ -192,7 +152,13 @@ def _native(body: Any) -> tuple[list[tuple[str, bytes]], list[tuple[str, Ink]]]:
     each character and the XML left behind, including paragraph settings."""
     fixed: list[tuple[str, bytes]] = []
     letters: list[tuple[str, Ink]] = []
+    previous = None
     for node in list(body.iterfind(f"{_A}p/{_A}r")):
+        paragraph = node.getparent()
+        if previous is not None and previous is not paragraph:
+            fixed.append(("\n", b""))
+            letters.append(svg_runs.BREAK)
+        previous = paragraph
         text, look = node.find(_A + "t"), node.find(_A + "rPr")
         if text is None or not text.text or look is None:
             raise VerificationError("PowerPoint save refused, missing run.")
