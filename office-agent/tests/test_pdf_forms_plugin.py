@@ -228,6 +228,25 @@ def test_shared_checkbox_can_be_checked_and_cleared_from_either_page(tmp_path: P
             assert ImageChops.difference(_render(src, i), _render(dst, i)).getbbox()
 
 
+def test_radio_options_keep_the_page_where_they_appear(tmp_path: Path) -> None:
+    source, output = tmp_path / "radio.pdf", tmp_path / "selected.pdf"
+    pdf = Canvas(str(source), pagesize=(300, 200))
+    for value in ("North", "West"):
+        pdf.acroForm.radio(name="where", value=value, selected=value == "North", x=45, y=100)
+        pdf.showPage()
+    pdf.save()
+    fields = _extract(source)
+    assert [(f["page"], f["radio_options"][0]["value"]) for f in fields] == [
+        (1, "/North"),
+        (2, "/West"),
+    ]
+    result = _fill(source, output, [{**fields[1], "value": "/West"}])
+    assert result.returncode == 0, result.stdout + result.stderr
+    saved = PdfReader(output)
+    assert saved.get_fields()["where"]["/V"] == "/West"
+    assert [p["/Annots"][0].get_object()["/AS"] for p in saved.pages] == ["/Off", "/West"]
+
+
 def test_no_success_for_empty_or_conflicting_repeated_field_values(tmp_path: Path) -> None:
     source, output = tmp_path / "two.pdf", tmp_path / "filled.pdf"
     _repeated_form(source)

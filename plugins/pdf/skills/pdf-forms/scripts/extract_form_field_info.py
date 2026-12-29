@@ -66,7 +66,7 @@ def get_field_info(reader: PdfReader):
         field_info_by_id[field_id] = make_field_dict(field, field_id)
 
 
-    radio_fields_by_id = {}
+    radio_fields_by_page = {}
     fields_with_location = []
 
     for page_index, page in enumerate(reader.pages):
@@ -97,14 +97,15 @@ def get_field_info(reader: PdfReader):
                             "unchecked_value": "/Off",
                         })
                         continue
-                    if field_id not in radio_fields_by_id:
-                        radio_fields_by_id[field_id] = {
+                    group = (field_id, page_index)
+                    if group not in radio_fields_by_page:
+                        radio_fields_by_page[group] = {
                             "field_id": field_id,
                             "type": "radio_group",
                             "page": page_index + 1,
                             "radio_options": [],
                         }
-                    radio_fields_by_id[field_id]["radio_options"].append({
+                    radio_fields_by_page[group]["radio_options"].append({
                         "value": on_values[0],
                         "rect": rect,
                     })
@@ -120,7 +121,7 @@ def get_field_info(reader: PdfReader):
         adjusted_position = [-rect[1], rect[0]]
         return [f.get("page"), adjusted_position]
     
-    sorted_fields = fields_with_location + list(radio_fields_by_id.values())
+    sorted_fields = fields_with_location + list(radio_fields_by_page.values())
     for info in sorted_fields:
         flags = fields[info["field_id"]].get_inherited("/Ff", 0)
         if flags & FieldDictionaryAttributes.FfBits.ReadOnly:
