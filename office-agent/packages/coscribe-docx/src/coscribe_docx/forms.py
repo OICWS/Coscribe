@@ -150,7 +150,12 @@ def _control(sdt: Any, *, exact: bool = False) -> Field | None:
         return None
     name = _value(properties, "alias") or _value(properties, "tag")
     prompt = is_on(kinds.get("showingPlcHdr"))
-    text = result_text(content.iter()) if exact else _shown(content)
+    # w:tab is a character in a run, but a layout setting in paragraph properties.
+    text = (
+        result_text(child for run in content.iter(W + "r") for child in run)
+        if exact
+        else _shown(content)
+    )
     if name.startswith("goog_rdk") and not (prompt and text.strip()):
         # Google Docs wraps plain words in a control when it saves a Word file.
         return None

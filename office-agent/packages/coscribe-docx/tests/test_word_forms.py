@@ -315,6 +315,20 @@ def test_original_values_are_exact_even_for_a_checkbox_or_prompt(tmp_path: Path)
     assert source.read_bytes() == updated and not (tmp_path / "refused.docx").exists()
 
 
+def test_a_paragraph_tab_stop_is_not_a_tab_in_the_answer() -> None:
+    tabs = '<w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>'
+    control = _control("Applicant", value="Lee</w:t><w:tab/><w:t>A")
+    block = control.replace("<w:sdtContent>", f"<w:sdtContent><w:p>{tabs}").replace(
+        "</w:sdtContent>", "</w:p></w:sdtContent>"
+    )
+    data = _word(_p("Before") + block + _p("After"))
+    assert inspect_form(data).fields[0].value == "Lee\tA"
+    result = _fill(data, FormAnswer("Applicant", "Lee\tA", "Ada\tB"))
+    assert inspect_form(result).fields[0].value == "Ada\tB"
+    stop = Package(result).document.find(f".//{W}tabs/{W}tab")
+    assert stop is not None and stop.get(W + "pos") == "720"
+
+
 def test_form_reads_and_batches_are_bounded() -> None:
     data = _word("".join(f"<w:p>{_control(str(i))}</w:p>" for i in range(101)))
     page = inspect_form(data)
