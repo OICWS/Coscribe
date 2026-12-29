@@ -173,7 +173,9 @@ def _services(
                 continue
             try:
                 data = json.loads(read(path))
-            except (OSError, ValueError):
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                # An optional declaration can be malformed. A failed download
+                # or blob check must still invalidate the entire preview.
                 continue
             if isinstance(data, dict):
                 entries(key, data.get(key, {} if fixed else data), path)

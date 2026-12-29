@@ -64,14 +64,17 @@ def _skill_row(skill: SkillInfo, source: str, enabled: bool) -> dict[str, Any]:
 def _source_plugin(source: dict[str, Any], plugin: dict[str, Any]) -> dict[str, Any]:
     """A plugin of a source the person added, shaped as Discover's catalog shapes its own."""
     owner, name = source["repo"].split("/", 1)
+    remote = "repo" in plugin
     return {
         **{key: plugin[key] for key in ("title", "author", "version", "description", "skills")},
+        **{key: plugin[key] for key in ("revision", "status", "license_file") if plugin.get(key)},
+        **({"source_path": plugin.get("path", "")} if remote else {}),
         "id": f"gh:{owner}:{name}:{plugin['name']}",
-        "repo": source["repo"],
+        "repo": plugin.get("repo", source["repo"]),
         "license": plugin.get("license", ""),
         "components": plugin.get("components", []),
-        "commit": source["commit"],
-        "updated": source["updated"][:10],
+        "commit": plugin.get("commit") if remote else source["commit"],
+        "updated": "" if remote else source["updated"][:10],
         "files": plugin["files"],
         "skill_paths": plugin["skill_paths"],
         "source": source["repo"],
@@ -83,15 +86,17 @@ def _official_install(root: Path, name: str) -> bool:
     return marker.get("name") == name and bool(marker.get("repo"))
 
 
-def _added_count(plugin: dict[str, Any], installed: dict[str, SkillInfo], root: Path) -> int:
-    if not plugin.get("source"):
-        return sum(1 for name in plugin["skills"] if _official_install(root, name))
+def _matches_source(plugin: dict[str, Any], marker: dict[str, Any]) -> bool:
+    return (
+        marker.get("marketplace", marker.get("repo")) == plugin["source"]
+        and marker.get("repo") == plugin["repo"]
+        and marker.get("path") == plugin.get("source_path")
+        and marker.get("plugin") == plugin["id"].split(":", 3)[3]
+    )
+
+
+def _added_count(plugin: dict[str, Any], installed: dict[str, SkillInfo], folder: Path) -> int:
     # Folder names survive a change to the name declared in front matter.
-    name = plugin["id"].split(":", 3)[3]
-    folder = root / name
-    marker = read_state(folder / SKILL_SOURCE_MARKER, dict)
-    if marker.get("repo") != plugin["source"] or marker.get("plugin") != name:
-        return 0
     paths = {
         s.dir.relative_to(folder).as_posix()
         for s in installed.values()
@@ -108,7 +113,9 @@ def _find_plugin(state_dir: Path, plugin_id: str) -> dict[str, Any]:
 
 def _plugin_file(state_dir: Path, plugin: dict[str, Any], path: str) -> bytes:
     if plugin.get("source"):
-        return PluginSources(state_dir).file(plugin["id"], path, commit=plugin["commit"])
+        return PluginSources(state_dir).file(
+            plugin["id"], path, commit=plugin.get("revision", plugin["commit"])
+        )
     return plugin_file(plugin["id"], path)
 
 
@@ -145,6 +152,18 @@ def _source_routes(router: APIRouter, state: AppState) -> None:
             return JSONResponse({"error": "Source not found. Refresh Discover."}, status_code=404)
         return JSONResponse({"removed": repo})
 
+    async def resolve_skill_plugin(plugin_id: str) -> JSONResponse:
+        try:
+            source, plugin = await asyncio.to_thread(sources().resolve, plugin_id)
+        except SkillCatalogError:
+            return JSONResponse(
+                {"error": "The source changed. Refresh the plugin."}, status_code=409
+            )
+        return _plugin_detail(state, _source_plugin(source, plugin))
+
+    router.add_api_route(
+        "/api/skills/plugins/{plugin_id}/resolve", resolve_skill_plugin, methods=["POST"]
+    )
     router.add_api_route("/api/skills/sources", list_sources, methods=["GET"])
     router.add_api_route("/api/skills/sources", add_source, methods=["POST"])
     router.add_api_route("/api/skills/sources/{repo:path}", remove_source, methods=["DELETE"])
@@ -337,23 +356,27 @@ _SKILL_FILE_PREVIEW_MAX_BYTES = 500_000
 def _plugin_summary(
     root: Path, plugin: dict[str, Any], installed: dict[str, SkillInfo]
 ) -> dict[str, Any]:
-    marker = {}
+    update = False
     if plugin.get("source"):
         folder = root / plugin["id"].split(":", 3)[3]
         marker = read_state(folder / SKILL_SOURCE_MARKER, dict)
-    added = _added_count(plugin, installed, root)
-    same = (
-        marker.get("repo") == plugin.get("source")
-        and marker.get("plugin") == plugin["id"].split(":", 3)[3]
-        if plugin.get("source")
-        else bool(added) and added == len(plugin["skills"])
-    )
+        same = _matches_source(plugin, marker)
+        added = _added_count(plugin, installed, folder) if same else 0
+        update = same and not plugin.get("status") and marker.get("commit") != plugin["commit"]
+    else:
+        added = sum(1 for name in plugin["skills"] if _official_install(root, name))
+        same = bool(added) and added == len(plugin["skills"])
     return {
         "id": plugin["id"],
+        **{
+            k: plugin[k]
+            for k in ("status", "revision", "source_path", "license_file")
+            if k in plugin
+        },
         "components": plugin.get("components", []),
         "commit": plugin.get("commit"),
         "installed": same,
-        "update_available": bool(marker) and same and marker.get("commit") != plugin.get("commit"),
+        "update_available": update,
         "title": plugin["title"],
         "author": plugin["author"],
         "repo": plugin["repo"],
@@ -365,6 +388,28 @@ def _plugin_summary(
         "added": added,
         "source": plugin.get("source"),
     }
+
+
+def _plugin_detail(state: AppState, plugin: dict[str, Any]) -> JSONResponse:
+    descriptions = {s["name"]: s["description"] for s in load_catalog()["skills"]}
+    paths = {
+        Path(p).name or plugin["id"].split(":")[-1]: (Path(p) / "SKILL.md").as_posix()
+        for p in plugin.get("skill_paths", [])
+    }
+    return JSONResponse(
+        {
+            **_plugin_summary(state.settings.skills_dir, plugin, state.skills_by_name()),
+            "files": [f["path"] for f in plugin["files"]],
+            "skill_details": [
+                {
+                    "name": n,
+                    "description": "" if plugin.get("source") else descriptions.get(n, ""),
+                    "path": paths.get(n, f"skills/{n}/SKILL.md"),
+                }
+                for n in plugin["skills"]
+            ],
+        }
+    )
 
 
 def _catalog_routes(router: APIRouter, state: AppState) -> None:
@@ -389,25 +434,7 @@ def _catalog_routes(router: APIRouter, state: AppState) -> None:
             return JSONResponse(
                 {"error": "Plugin not found. Refresh Discover and try again."}, status_code=404
             )
-        descriptions = {s["name"]: s["description"] for s in load_catalog()["skills"]}
-        paths = {
-            Path(p).name or plugin["id"].split(":")[-1]: (Path(p) / "SKILL.md").as_posix()
-            for p in plugin.get("skill_paths", [])
-        }
-        return JSONResponse(
-            {
-                **_plugin_summary(settings.skills_dir, plugin, _skills_by_name()),
-                "files": [f["path"] for f in plugin["files"]],
-                "skill_details": [
-                    {
-                        "name": n,
-                        "description": "" if plugin.get("source") else descriptions.get(n, ""),
-                        "path": paths.get(n, f"skills/{n}/SKILL.md"),
-                    }
-                    for n in plugin["skills"]
-                ],
-            }
-        )
+        return _plugin_detail(state, plugin)
 
     @router.get("/api/skills/plugins/{plugin_id}/files/{path:path}")
     async def get_skill_plugin_file(
@@ -419,7 +446,9 @@ def _catalog_routes(router: APIRouter, state: AppState) -> None:
             return JSONResponse(
                 {"error": "Plugin not found. Refresh Discover and try again."}, status_code=404
             )
-        if commit and commit != plugin.get("commit"):
+        if (commit or plugin.get("revision")) and commit != plugin.get(
+            "revision", plugin.get("commit")
+        ):
             return JSONResponse(
                 {"error": "The source changed. Refresh the plugin."}, status_code=409
             )
