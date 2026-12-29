@@ -48,7 +48,7 @@ def _extract(source: Path) -> list[dict]:
 
 def _fill(source: Path, output: Path, values: list[dict]) -> subprocess.CompletedProcess[str]:
     data = source.parent / "values.json"
-    data.write_text(json.dumps(values), encoding="utf-8")
+    data.write_text(json.dumps(values, ensure_ascii=False), encoding="utf-8")
     return _run("fill_fillable_fields.py", source, data, output)
 
 
@@ -88,7 +88,10 @@ def _annotate(
     }
     data = source.parent / "annotations.json"
     data.write_text(
-        json.dumps({"pages": [{"page_number": page_number, **page}], "form_fields": [field]}),
+        json.dumps(
+            {"pages": [{"page_number": page_number, **page}], "form_fields": [field]},
+            ensure_ascii=False,
+        ),
         encoding="utf-8",
     )
     return _run("fill_pdf_form_with_annotations.py", source, data, output)
@@ -200,3 +203,44 @@ def test_no_success_for_empty_or_conflicting_repeated_field_values(tmp_path: Pat
     conflict = _fill(source, output, [first, {**first, "page": 2, "value": "Lake"}])
     assert conflict.returncode != 0 and not output.exists()
     assert "conflict" in (conflict.stdout + conflict.stderr).lower()
+
+
+def _write_answer(
+    source: Path, output: Path, annotate: bool, value: str = "García"
+) -> subprocess.CompletedProcess[str]:
+    if annotate:
+        return _annotate(source, output, value)
+    return _fill(source, output, [{"field_id": "name", "page": 1, "value": value}])
+
+
+@pytest.mark.parametrize("annotate", [False, True])
+def test_refuse_unrenderable_text_instead_of_saving_question_marks(
+    tmp_path: Path, annotate: bool
+) -> None:
+    source, output = tmp_path / "source.pdf", tmp_path / "filled.pdf"
+    if annotate:
+        pdf = PdfWriter()
+        pdf.add_blank_page(width=300, height=200)
+        pdf.write(source)
+    else:
+        _text_form(source)
+    original = source.read_bytes()
+    result = _write_answer(source, output, annotate, "李小明")
+    assert result.returncode != 0 and not output.exists()
+    assert "font" in result.stderr.lower() and "appearance" in result.stderr.lower()
+    assert "Traceback" not in result.stderr and source.read_bytes() == original
+
+    result = _write_answer(source, output, annotate, "García")
+    assert result.returncode == 0, result.stdout + result.stderr
+    widget = PdfReader(output).pages[0]["/Annots"][0].get_object()
+    assert widget["/Contents" if annotate else "/V"] == "García"
+    assert b"?" not in widget["/AP"]["/N"].get_data()
+
+
+def test_numeric_form_answer_still_renders(tmp_path: Path) -> None:
+    source, output = tmp_path / "amount.pdf", tmp_path / "filled.pdf"
+    _text_form(source)
+    result = _fill(source, output, [{"field_id": "name", "page": 1, "value": 42}])
+    assert result.returncode == 0, result.stdout + result.stderr
+    saved = PdfReader(output).pages[0]["/Annots"][0].get_object()
+    assert saved["/V"] == "42" and b"42" in saved["/AP"]["/N"].get_data()

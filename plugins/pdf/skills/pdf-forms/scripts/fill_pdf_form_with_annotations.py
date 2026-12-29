@@ -1,5 +1,6 @@
 # Modified by Coscribe from anthropics/skills@719bc4d7 (Apache-2.0).
 # PDFium needs a saved normal appearance to display a FreeText annotation.
+# Unsupported text must not be saved as question marks.
 
 import json
 import sys
@@ -10,6 +11,8 @@ from pypdf.generic import DictionaryObject, NameObject, RectangleObject
 from pypdf.generic._appearance_stream import BaseStreamConfig, TextStreamAppearance
 from pypdf.generic._color import Color
 from pypdf.generic._font import Font
+
+from form_checks import check_text_appearance
 
 
 
@@ -39,7 +42,7 @@ def transform_from_pdf_coords(bbox, pdf_height):
 
 def fill_pdf_form(input_pdf_path, fields_json_path, output_pdf_path):
     
-    with open(fields_json_path, "r") as f:
+    with open(fields_json_path, encoding="utf-8") as f:
         fields_data = json.load(f)
     
     reader = PdfReader(input_pdf_path)
@@ -79,6 +82,7 @@ def fill_pdf_form(input_pdf_path, fields_json_path, output_pdf_path):
         text = entry_text["text"]
         if not text:
             continue
+        check_text_appearance(text, f"the entry on page {page_num}")
         
         font_name = entry_text.get("font", "Arial")
         font_size = str(entry_text.get("font_size", 14)) + "pt"

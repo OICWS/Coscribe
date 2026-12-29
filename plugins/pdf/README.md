@@ -26,6 +26,10 @@ codex plugin add pdf@coscribe
 Ask the client to fill a form, give the answers and name a fresh output file.
 Check the result before sharing it.
 
+The scripts stop before writing answers outside the Windows-1252 (WinAnsi)
+character set, including Chinese. They cannot embed the additional glyphs
+needed for a reliable appearance in another viewer.
+
 ## Source
 
 The form scripts and guide come from [Anthropic's PDF skill](https://github.com/anthropics/skills/tree/719bc4d770751e89b8937629f83a2f87bcdef070/skills/pdf)

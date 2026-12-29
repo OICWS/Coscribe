@@ -1,5 +1,6 @@
 # Modified by Coscribe from anthropics/skills@719bc4d7 (Apache-2.0).
 # A field shares its value across pages but each widget needs its own appearance.
+# Unsupported text must not be saved as question marks.
 
 import json
 import sys
@@ -7,12 +8,13 @@ import sys
 from pypdf import PdfReader, PdfWriter
 
 from extract_form_field_info import get_field_info
+from form_checks import check_text_appearance
 
 
 
 
 def fill_pdf_fields(input_pdf_path: str, fields_json_path: str, output_pdf_path: str):
-    with open(fields_json_path) as f:
+    with open(fields_json_path, encoding="utf-8") as f:
         fields = json.load(f)
     reader = PdfReader(input_pdf_path)
 
@@ -27,6 +29,8 @@ def fill_pdf_fields(input_pdf_path: str, fields_json_path: str, output_pdf_path:
             has_error = True
             print(f"ERROR: No field `{field_id}` on page {field['page']}")
         elif "value" in field:
+            if existing_field["type"] in ("text", "choice"):
+                check_text_appearance(field["value"], f"field `{field_id}`")
             if field_id in values and values[field_id] != field["value"]:
                 sys.exit(f"ERROR: Conflicting values for shared field `{field_id}`")
             err = validation_error_for_field_value(existing_field, field["value"])
