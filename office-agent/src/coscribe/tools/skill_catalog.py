@@ -20,11 +20,22 @@ import json
 import shutil
 import tempfile
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
 from ..state_files import read_state, write_state
-from .skills import SkillInfo, load_builtin_skills, load_skills
+from ._plugin_components import components
+from .skills import (
+    _BUILTIN_SKILLS_DIR,
+    SkillInfo,
+    identify_skills,
+    is_plugin_dir,
+    load_builtin_skills,
+    load_skills,
+    plugin_manifest,
+    skill_lookup,
+)
 
 CATALOG_PATH = Path(__file__).resolve().parent.parent / "skill_catalog.json"
 # Written into a Discover skill's folder on install, so the folder is known
@@ -48,18 +59,133 @@ def load_catalog() -> dict[str, Any]:
     return catalog
 
 
-def skill_source(skill: SkillInfo, builtin_names: set[str]) -> SkillSource:
-    if skill.name in builtin_names:
-        return "builtin"
+def _marker(folder: Path) -> dict[str, Any]:
     try:
-        marker = json.loads(
-            ((skill.plugin_dir or skill.dir) / SOURCE_MARKER).read_text(encoding="utf-8")
-        )
+        data = json.loads((folder / SOURCE_MARKER).read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def skill_source(skill: SkillInfo, builtin_names: set[str]) -> SkillSource:
+    # The old name set is only a fallback for callers without a real folder.
+    if skill.builtin or (not skill.dir.exists() and skill.name in builtin_names):
+        return "builtin"
+    marker = _marker(skill.plugin_dir or skill.dir)
+    if not marker.get("repo"):
         return "custom"
-    # A plugin added from a source the person added carries the plugin's name; Discover's
-    # own catalog marks each skill.
-    return "github" if isinstance(marker, dict) and "plugin" in marker else "anthropic"
+    return "github" if "plugin" in marker else "anthropic"
+
+
+class SkillInventory(list[SkillInfo]):
+    """Read-only Settings view of the existing loader, including packages with no skills."""
+
+    def __init__(self, root: Path, *, create: bool = True, state_dir: Path | None = None) -> None:
+        self.root = root
+        local = load_skills(root, create_if_missing=create)
+        skills = identify_skills(load_builtin_skills() + local)
+        if state_dir is not None:
+            state = _read_state(state_dir)
+            skills = [s for s in skills if _enabled(s, state)]
+        super().__init__(skills)
+
+    def lookup(self, *, commands: bool = False) -> dict[str, SkillInfo]:
+        return skill_lookup(self, commands=commands)
+
+    def key(self, folder: Path) -> str:
+        if folder.is_relative_to(_BUILTIN_SKILLS_DIR):
+            return "builtin/" + folder.relative_to(_BUILTIN_SKILLS_DIR).as_posix()
+        package = self.root / folder.relative_to(self.root).parts[0]
+        marker = _marker(package)
+        return "/".join(
+            (
+                "user",
+                str(marker.get("repo") or ""),
+                str(marker.get("commit") or ""),
+                folder.relative_to(self.root).as_posix(),
+            )
+        )
+
+    def folders(self) -> list[Path]:
+        return [
+            f
+            for root in (_BUILTIN_SKILLS_DIR, self.root)
+            for f in sorted(root.iterdir())
+            if not f.name.startswith(".") and f.is_dir() and not f.is_symlink() and is_plugin_dir(f)
+        ]
+
+    def folder(self, name: str, plugin: bool, source_id: str | None) -> Path | None:
+        if plugin:
+            matches = [
+                f
+                for f in self.folders()
+                if (plugin_manifest(f) or {}).get("name", f.name) == name
+                and (source_id is None or self.key(f) == source_id)
+            ]
+            return matches[0] if len(matches) == 1 else None
+        skill = self.lookup().get(name)
+        if skill and (source_id is None or self.key(skill.dir) == source_id):
+            return skill.dir
+        return None
+
+    def provenance(self, folder: Path) -> dict[str, Any]:
+        if folder.is_relative_to(_BUILTIN_SKILLS_DIR):
+            return {"origin": "builtin", "source": "builtin"}
+        marker = _marker(folder)
+        repo = marker.get("repo")
+        if isinstance(repo, str) and marker.get("plugin"):
+            return {
+                "origin": "custom",
+                "source": "github",
+                "source_repo": repo,
+                "commit": marker.get("commit"),
+            }
+        if repo and marker.get("name") == folder.name:
+            return {
+                "origin": "official",
+                "source": "anthropic",
+                "source_repo": repo,
+                "commit": marker.get("commit"),
+            }
+        return {"origin": "custom" if marker.get("upload") else "local", "source": "custom"}
+
+    def packages(self) -> list[dict[str, Any]]:
+        result = []
+        for folder in self.folders():
+            manifest = plugin_manifest(folder) or {}
+            skills = [s for s in self if s.plugin_dir == folder]
+            parts = components(folder, manifest)
+            parts.extend(
+                {
+                    "kind": "skill",
+                    "name": s.name,
+                    "description": s.description,
+                    "path": (s.dir / "SKILL.md").relative_to(folder).as_posix(),
+                }
+                for s in skills
+            )
+            if not parts:
+                continue
+            author = manifest.get("author")
+            result.append(
+                {
+                    "name": str(manifest.get("name") or folder.name),
+                    "description": str(manifest.get("description") or ""),
+                    "version": str(manifest.get("version") or ""),
+                    "author": str(
+                        (author.get("name") if isinstance(author, dict) else author) or ""
+                    ),
+                    "license": str(manifest.get("license") or ""),
+                    "tools": [],
+                    "unused": [],
+                    **((skills[0].plugin_info() or {}) if skills else {}),
+                    "source_id": self.key(folder),
+                    "components": parts,
+                    "updated": datetime.fromtimestamp(folder.stat().st_mtime, UTC).isoformat(),
+                    **self.provenance(folder),
+                }
+            )
+        return result
 
 
 def _read_state(state_dir: Path, *, changing: bool = False) -> dict[str, set[str]]:
@@ -72,62 +198,78 @@ def disabled_skill_names(state_dir: Path) -> set[str]:
     return state["disabled"] | (DEFAULT_OFF_SKILLS - state["enabled"])
 
 
-def set_skill_enabled(state_dir: Path, name: str, enabled: bool) -> None:
+def set_skill_enabled(
+    state_dir: Path, name: str, enabled: bool, *, legacy: str | None = None
+) -> None:
     state = _read_state(state_dir, changing=True)
     state["disabled"].discard(name)
     state["enabled"].discard(name)
     if name in DEFAULT_OFF_SKILLS:
         if enabled:
             state["enabled"].add(name)
+    elif (
+        enabled
+        and ":" in name
+        and (
+            (legacy or name.partition(":")[2]) in state["disabled"] or legacy in DEFAULT_OFF_SKILLS
+        )
+    ):
+        state["enabled"].add(name)
     elif not enabled:
         state["disabled"].add(name)
     saved = {key: sorted(names) for key, names in state.items() if names}
     write_state(state_dir / _STATE_FILE, saved, indent=1)
 
 
-def all_skills(skills_dir: Path) -> list[SkillInfo]:
-    """Built-in skills first; a user skill with a built-in's name is ignored,
-    the same precedence the coordinator applies."""
-    builtin = load_builtin_skills()
-    names = {skill.name for skill in builtin}
-    return builtin + [skill for skill in load_skills(skills_dir) if skill.name not in names]
+def _enabled(skill: SkillInfo, state: dict[str, set[str]]) -> bool:
+    if skill.identity in state["disabled"]:
+        return False
+    if skill.identity in state["enabled"]:
+        return True
+    if skill.name in state["disabled"]:
+        return False
+    return not (skill.builtin and skill.name in DEFAULT_OFF_SKILLS - state["enabled"])
+
+
+def all_skills(
+    skills_dir: Path, *, create: bool = True, state_dir: Path | None = None
+) -> SkillInventory:
+    """Return the same list as before. Pass state_dir to apply the user's switches."""
+    return SkillInventory(skills_dir, create=create, state_dir=state_dir)
 
 
 def enabled_skill_names(skills_dir: Path, state_dir: Path) -> set[str]:
-    disabled = disabled_skill_names(state_dir)
-    return {skill.name for skill in all_skills(skills_dir) if skill.name not in disabled}
+    return {s.call_name for s in all_skills(skills_dir, state_dir=state_dir)}
 
 
 def remove_skill(
-    skills_dir: Path, state_dir: Path, name: str, *, plugin: bool = False
+    skills_dir: Path,
+    state_dir: Path,
+    name: str,
+    *,
+    plugin: bool = False,
+    source_id: str | None = None,
 ) -> list[str]:
     """Deletes a user or Discover skill's folder, or with `plugin` the folder of the plugin
     called `name` with all its skills; returns the names of the skills removed. Built-in skills
     can only be switched off."""
-    if plugin:
-        skills = [s for s in load_skills(skills_dir) if s.plugin == name]
-        if not skills:
-            raise SkillCatalogError(f"No plugin named {name!r}")
-        folder = skills[0].plugin_dir or skills[0].dir
-    else:
-        if name in {skill.name for skill in load_builtin_skills()}:
-            raise SkillCatalogError(f"{name!r} is built into Coscribe -- switch it off instead")
-        skill = next((s for s in load_skills(skills_dir) if s.name == name), None)
-        if skill is None:
-            raise SkillCatalogError(f"No skill named {name!r}")
-        if skill.plugin_dir is not None:
-            # One skill of a plugin is not taken out of it; the plugin goes whole or the skill
-            # is switched off.
-            raise SkillCatalogError(
-                f"{name!r} is part of the plugin {skill.plugin!r} -- remove the plugin or "
-                f"switch the skill off"
-            )
-        skills, folder = [skill], skill.dir
+    inventory = SkillInventory(skills_dir)
+    folder = inventory.folder(name, plugin, source_id)
+    if folder is None:
+        raise SkillCatalogError(f"No such skill or plugin: {name!r}")
+    if folder.is_relative_to(_BUILTIN_SKILLS_DIR):
+        raise SkillCatalogError(f"{name!r} is built into Coscribe -- switch it off instead")
+    skills = [s for s in inventory if (s.plugin_dir if plugin else s.dir) == folder]
+    if not plugin and skills[0].plugin_dir is not None:
+        raise SkillCatalogError(f"{name!r} is part of the plugin {skills[0].plugin!r}")
     if not folder.resolve().is_relative_to(Path(skills_dir).resolve()):
         raise SkillCatalogError(f"{name!r} is outside the skills directory")
+    state = _read_state(state_dir, changing=True)
     shutil.rmtree(folder)
-    for skill in skills:
-        set_skill_enabled(state_dir, skill.name, True)
+    for names in state.values():
+        names.difference_update(s.identity for s in skills)
+        names.difference_update(s.name for s in skills if not s.ambiguous)
+    write_state(state_dir / _STATE_FILE, {k: sorted(v) for k, v in state.items() if v}, indent=1)
     return [skill.name for skill in skills]
 
 
@@ -152,7 +294,7 @@ def install_catalog_skill(
     root = Path(skills_dir)
     root.mkdir(parents=True, exist_ok=True)
     target = root / name
-    if target.exists() or any(s.name == name for s in all_skills(root)):
+    if target.exists() or any(s.name == name and not s.plugin for s in all_skills(root)):
         raise SkillCatalogError(f"A skill named {name!r} is already added")
 
     # Downloaded into a sibling temp folder and moved into place whole, so a

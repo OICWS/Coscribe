@@ -18,7 +18,7 @@ from typing import Any
 
 from .affected import Cell, Reached, Unsupported
 from .affected import address as _address
-from .calc_limits import Array, Limits
+from .calc_limits import Array, Limits, unverified_array_aggregate
 from .parts import NAMESPACE as _NAMESPACE
 from .parts import located_cells, sheet_parts
 from .precedents import Fields, Precedents
@@ -99,6 +99,7 @@ def _formula_cells(
     names = {(n.get("name") or "").lower() for n in workbook.iter(f"{_NAMESPACE}definedName")}
     found: dict[str, list[tuple[int, int, str, str]]] = {}
     arrays: dict[Cell, Array] = {}
+    uncertain_array_totals: set[Cell] = set()
     for sheet, part in sheet_parts(entries).items():
         if part not in entries:
             continue
@@ -108,10 +109,15 @@ def _formula_cells(
                 address = cell.get("r", "")
                 row, col = _split(address)
                 found.setdefault(sheet, []).append((row, col, address, formula.text or ""))
-                if formula.get("t") == "array" and ":" in formula.get("ref", ""):
-                    left, top, right, bottom = range_boundaries(formula.get("ref"))
-                    area = (int(left or 0), int(top or 0), int(right or 0), int(bottom or 0))
-                    arrays[sheet, row, col] = Array(area, cell.get("cm") is not None)
+                if formula.get("t") == "array":
+                    # Single-result array formulas (ref="E1") still perform
+                    # array calculations even though they have no spill area.
+                    if unverified_array_aggregate(formula.text or ""):
+                        uncertain_array_totals.add((sheet, row, col))
+                    if ":" in formula.get("ref", ""):
+                        left, top, right, bottom = range_boundaries(formula.get("ref"))
+                        area = (int(left or 0), int(top or 0), int(right or 0), int(bottom or 0))
+                        arrays[sheet, row, col] = Array(area, cell.get("cm") is not None)
     props = workbook.find(f"{_NAMESPACE}workbookPr")
     rules = workbook.find(f"{_NAMESPACE}calcPr")
     limits = Limits(
@@ -122,6 +128,7 @@ def _formula_cells(
         # function too.
         any(b"SUBTOTAL" in data.upper() for data in entries.values())
         and any(_HIDDEN_ROW.search(data) for data in entries.values()),
+        unsure=uncertain_array_totals,
     )
     return found, names, props is not None and props.get("date1904") in ("1", "true"), limits
 

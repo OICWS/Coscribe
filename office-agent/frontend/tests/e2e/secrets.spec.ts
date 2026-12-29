@@ -94,7 +94,9 @@ test("a secret is picked into a connector's header and checked against its host"
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("listitem").filter({ hasText: name })).toBeVisible();
 
+    await page.getByRole("button", { name: "Plugins", exact: true }).click();
     await page.getByText("Connectors", { exact: true }).first().click();
+    await page.getByRole("button", { name: "Find and add more plugins" }).click();
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByRole("menuitem", { name: "Add custom connector" }).click();
     const dialog = page.getByRole("dialog", { name: "Add custom connector" });

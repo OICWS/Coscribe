@@ -1,3 +1,4 @@
+import { readStored, writeStored } from "../../lib/storage";
 import { copy, type CopyKey } from "../../lib/onboardingCopy";
 import { formatNumber, t } from "../../lib/i18n";
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
@@ -55,7 +56,7 @@ const STOPS: Stop[] = [
     body: "workspaceHint",
   },
   {
-    target: "settings-connectors",
+    target: "settings-plugins",
     settings: "connectors",
     title: "plugins",
     body: "pluginsHint",
@@ -80,19 +81,11 @@ export function startTour(): void {
 }
 
 function readDone(): boolean {
-  try {
-    return localStorage.getItem(DONE_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readStored(DONE_KEY) === "1";
 }
 
 function markDone(): void {
-  try {
-    localStorage.setItem(DONE_KEY, "1");
-  } catch {
-    // Private mode: it shows again on the next start.
-  }
+  writeStored(DONE_KEY, "1");
 }
 
 function targetRect(target: string | undefined): DOMRect | null {

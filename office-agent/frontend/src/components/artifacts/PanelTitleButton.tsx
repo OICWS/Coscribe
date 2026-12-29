@@ -1,7 +1,8 @@
+import type { ReactNode } from "react";
 import { ChevronDownIcon } from "../icons";
 
 /** The file's name in a panel's header; it opens the menu of what can be done to the file. */
-export function PanelTitleButton({ title, path, onMenu }: { title: string; path: string; onMenu: (anchor: DOMRect) => void }) {
+export function PanelTitleButton({ title, path, icon, onMenu }: { title: string; icon?: ReactNode; path: string; onMenu: (anchor: DOMRect) => void }) {
   return (
     <button
       type="button"
@@ -11,6 +12,7 @@ export function PanelTitleButton({ title, path, onMenu }: { title: string; path:
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => onMenu(e.currentTarget.getBoundingClientRect())}
     >
+      {icon}
       <span className="truncate">{title}</span>
       <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
     </button>

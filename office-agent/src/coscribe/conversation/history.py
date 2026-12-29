@@ -7,9 +7,6 @@ of the checkpoint; the session keeps the agent, the turn lock and the turn itsel
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import hashlib
-import json
 import logging
 import time
 import uuid
@@ -29,8 +26,9 @@ from ..runtime_lg import render_transcript_lg as _render_transcript_lg
 from ..thread_paths import thread_file
 from ..tools import SCHEDULED_THREAD_PREFIX, TaskToolkit, WorkspaceScope
 from .activity import FORKED_ACTIVITY
-from .events import EventSink
+from .events import EventSink, Saved, SendReceipts, deliver_saved_receipt
 from .export_text import conversation_markdown
+from .history_identity import HistoryView, fingerprint
 from .preview_cleanup import copies
 from .side_chat import answer_side_question
 from .turn_lock import TurnLock
@@ -54,10 +52,6 @@ def _is_compaction_summary(message: Any) -> bool:
 
 close_orphaned_tool_calls = chat_turn.close_orphaned_tool_calls
 logger = logging.getLogger(__name__)
-
-
-class Saved(Protocol):
-    async def __call__(self, message_id: str | None, *, failed: bool = False) -> None: ...
 
 
 class CheckpointUpkeep:
@@ -147,6 +141,7 @@ class HistoryHost(Protocol):
     def workspace_scope(self) -> WorkspaceScope: ...
 
     _live_websocket: Any
+    send_receipts: SendReceipts
 
     def via(self, websocket: EventSink) -> EventSink: ...
 
@@ -181,30 +176,8 @@ class _Epoch(NamedTuple):
     known: set[str]
 
 
-def _fingerprint(entry: dict[str, Any]) -> bytes:
-    return hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).digest()
-
-
-class _View(NamedTuple):
-    checkpoint: str | None
-    ids: tuple[str, ...]
-    users: tuple[str | None, ...]
-    content: tuple[bytes, ...]
-
-    @classmethod
-    def capture(cls, page: chat_turn.HistoryPage, entries: list[dict[str, Any]]) -> _View:
-        # Withheld placeholders occupy a position but must never confer an identity.
-        users = [e for e in entries if e["kind"] == "user"]
-        return cls(
-            (page.cursor or {}).get("configurable", {}).get("checkpoint_id"),
-            tuple(m.id for m in page.transcript.messages),
-            tuple(e.get("message_id") for e in users),
-            tuple(_fingerprint(user) for user in users),
-        )
-
-
 class _Target(NamedTuple):
-    view: _View
+    view: HistoryView
     key: str
     ordinal: int
 
@@ -215,11 +188,11 @@ _PAGE_SIZE = 40
 class _Display:
     """One socket's active epoch. Keep proof of the authorized replay, never its text."""
 
-    def __init__(self, host: HistoryHost, view: _View, entries: list[dict[str, Any]]) -> None:
+    def __init__(self, host: HistoryHost, view: HistoryView, entries: list[dict[str, Any]]) -> None:
         self.view = view
         self.next_cursor = ""
         self.hidden = set(view.users)
-        self.remaining = [_fingerprint(e) for e in entries]
+        self.remaining = [fingerprint(e) for e in entries]
         source = CheckpointConversations(host.checkpointer, lambda _: host.history_scope())
         self.pages = source.stored_pages(host.thread_id, limit=_PAGE_SIZE)
 
@@ -238,7 +211,7 @@ class _Display:
                     raise CheckpointConversations.FullHistoryRequired
                 entry["message_id"] = message.id
                 self.hidden.remove(message.id)
-        if self.remaining[-len(entries) :] != [_fingerprint(e) for e in entries]:
+        if self.remaining[-len(entries) :] != [fingerprint(e) for e in entries]:
             raise CheckpointConversations.FullHistoryRequired
         del self.remaining[-len(entries) :]
         if bool(self.remaining) != page.has_more or bool(self.hidden) != page.has_more:
@@ -250,14 +223,16 @@ class _Display:
 class ConversationHistory:
     def __init__(self, host: HistoryHost) -> None:
         self._host = host
+        self._receipts = getattr(host, "send_receipts", None) or SendReceipts()
         # Pagination cursor for load_older_messages, seeded on its first call (see
         # its docstring for why not at construction).
         self._history_boundary_config: dict[str, Any] | None = None
         self._history_known_message_ids: set[str] | None = None
-        self._view: _View | None = None
+        self._view: HistoryView | None = None
         self._view_id: str | None = None
         self._requests: set[str] = set()
         self._display: _Display | None = None
+        self._replay_lock = asyncio.Lock()
 
     def use_message_ids(self, enable: bool) -> None:
         self._view_id = uuid.uuid4().hex if enable else None
@@ -265,7 +240,9 @@ class ConversationHistory:
     def title_path(self) -> Path:
         return thread_file(self._host.settings.state_dir, self._host.thread_id, ".title")
 
-    async def _first_page(self, replay: dict[str, Any], view: _View, messages: list[Any]) -> None:
+    async def _first_page(
+        self, replay: dict[str, Any], view: HistoryView, messages: list[Any]
+    ) -> None:
         # A plan, tool result, attachment or compacted epoch can supply controls
         # elsewhere in the tab. Keep its existing complete replay.
         entries = replay["entries"]
@@ -298,8 +275,14 @@ class ConversationHistory:
             replay.update(entries=latest, has_older=True, page_cursor=display.next_cursor)
 
     async def send_history(self, websocket: EventSink, *, paged: bool = False) -> None:
+        """Serialize overlapping snapshots for a single connection."""
+        async with self._replay_lock:
+            await self._send_history(websocket, paged=paged)
+
+    async def _send_history(self, websocket: EventSink, *, paged: bool = False) -> None:
         """Keep the full graph proof for identity and approvals even on a paged connection."""
         self._display = None
+        snapshot = self._receipts.snapshot()
         page = await chat_turn.history_page(self._host.lg_agent, self._host.config)
         raw = page.transcript
         scope = self._host.history_scope()
@@ -327,10 +310,13 @@ class ConversationHistory:
             e["kind"] == "user" and e["text"] == prompt for e in entries
         ):
             entries.append({"kind": "user", "text": prompt})
-        replay: dict[str, Any] = {"type": "history", "entries": entries, "has_older": has_older}
+        replay: dict[str, Any] = {"entries": entries, "has_older": has_older}
         if self._view_id is not None:
-            self._view_id = replay["view_id"] = uuid.uuid4().hex
-            self._view = _View.capture(page, entries)
+            self._view_id = uuid.uuid4().hex
+            self._view = HistoryView.capture(page, entries)
+        replay.update(
+            self._receipts.history_status(snapshot, self._view_id, messages, show_pending)
+        )
         if older_entries is not None:
             replay["older_entries"] = older_entries
         elif (
@@ -346,7 +332,7 @@ class ConversationHistory:
                 await self._first_page(replay, self._view, raw.messages)
             except CheckpointConversations.FullHistoryRequired:
                 # The head or grants may have changed during the asynchronous read.
-                await self.send_history(websocket)
+                await self._send_history(websocket)
                 return
         await websocket.send_json(replay)
         # The replay replaces what the tab shows; a turn still waiting on a
@@ -615,16 +601,17 @@ class ConversationHistory:
 
         async def acknowledge(message_id: str | None, *, failed: bool) -> None:
             page = await chat_turn.committed_history(self._host.checkpointer, self._host.config)
-            if not page or not message_id or view_id != self._view_id:
+            if not page or not message_id:
                 return
             current = self._capture(page)
-            before = self._view
-            if not current.checkpoint or (before and message_id in before.ids):
+            self._receipts.record_saved(
+                request_id, message_id, cut=cut, visible=message_id in current.users
+            )
+            if view_id != self._view_id:
                 return
-            # Compare the authorized prefix too. A concurrent append or auto-compaction
-            # can change what is on screen even when the new input is unambiguous.
-            expected = before.content[:cut] if before else ()
-            matches = current.users[-1:] == (message_id,) and current.content[:-1] == expected
+            matches = current.matches_saved(self._view, message_id, cut)
+            if matches is None:
+                return
             if matches and failed and page.paused and not self._host._approvals.open_prompts:
                 # A failed model task leaves pending writes too. The turn still holds the
                 # lock. Reconnect's repair skips interrupts and creates a new checkpoint,
@@ -633,25 +620,16 @@ class ConversationHistory:
                     return await acknowledge(message_id, failed=False)
             if matches:
                 self._view = current
-            if not request_id:
-                return
-            with contextlib.suppress(Exception):  # The originating tab may have closed.
-                if message_id in current.users:
-                    await websocket.send_json(
-                        {
-                            "type": "message_saved",
-                            "request_id": request_id,
-                            "view_id": view_id,
-                            "message_id": message_id,
-                        }
-                    )
-                # Streaming follows the newest watcher. Finish a displaced sender's
-                # optimistic turn with its own grant-filtered replay.
-                displaced = websocket is not self._host._live_websocket
-                if not matches or displaced:
-                    await self.send_history(websocket)
-                if displaced:
-                    await websocket.send_json({"type": "tasks_changed"})
+            await deliver_saved_receipt(
+                websocket,
+                request_id,
+                view_id,
+                message_id,
+                visible=message_id in current.users,
+                matches=matches,
+                displaced=lambda: websocket is not self._host._live_websocket,
+                replay=self.send_history,
+            )
 
         async def saved(message_id: str | None, *, failed: bool = False) -> None:
             try:
@@ -661,11 +639,11 @@ class ConversationHistory:
 
         return saved
 
-    def _capture(self, page: chat_turn.HistoryPage) -> _View:
+    def _capture(self, page: chat_turn.HistoryPage) -> HistoryView:
         raw = page.transcript
         view = raw.visible(self._host.history_scope())
         entries = serialize_history_for_ws_lg(view.messages, active=raw.messages)
-        return _View.capture(page, entries)
+        return HistoryView.capture(page, entries)
 
     def target(self, frame: dict[str, Any]) -> _Target | None:
         """Freeze what this socket saw before a turn or connector wait can change it."""

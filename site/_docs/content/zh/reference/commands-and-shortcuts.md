@@ -11,7 +11,7 @@ description: 查找换行、复制对话、停止回答和切换工作区的快�
 
 | 我想做什么 | 输入 |
 |---|---|
-| 总结前面的对话，为后续消息腾出空间。见[对话长度](../use/models.md#watch-the-context)。 | `/compact` |
+| 请求总结前面的对话，为后续消息腾出空间。见[对话长度](../use/models.md#watch-the-context)。 | `/compact` |
 | 归档这个对话，在同一个工作区开一个新对话。 | `/clear` |
 | 把对话复制成一个新对话并打开。见[复制一个对话](../use/conversations.md#copy-a-conversation)。 | `/fork [名字]` |
 | 浏览工作区，在根目录写入或更新 `OVERVIEW.md`。 | `/init` |
@@ -23,9 +23,9 @@ description: 查找换行、复制对话、停止回答和切换工作区的快�
 
 | 我想做什么 | 输入 |
 |---|---|
-| 打开 **Plan** 模式。已经打开时回到 **Manual**。 | `/plan` |
-| 打开 **Accept Edits** 模式，或回到 **Manual**。 | `/accept-edits` |
-| 打开 **Auto** 模式，或回到 **Manual**。 | `/auto` |
+| 打开 **先出方案** 模式。已经打开时回到 **每次询问**。 | `/plan` |
+| 打开 **自动接受编辑** 模式，或回到 **每次询问**。 | `/accept-edits` |
+| 打开 **帮我判断** 模式，或回到 **每次询问**。 | `/auto` |
 | 停下正在进行的回答。 | `/stop` |
 | 根据对话起草一个工作流。见[工作流](../workflows/workflows.md)。 | `/saveworkflow [名字]` |
 
@@ -62,6 +62,6 @@ description: 查找换行、复制对话、停止回答和切换工作区的快�
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> | 选择工作区。 |
 | <kbd>Ctrl</kbd> + <kbd>,</kbd> | 打开设置。 |
 | <kbd>Ctrl</kbd> + <kbd>W</kbd> | 离开这个对话，开一个新对话。 |
-| <kbd>Ctrl</kbd> + <kbd>F</kbd> | 在页面中查找。<kbd>F3</kbd> 和 <kbd>Shift</kbd> + <kbd>F3</kbd> 跳到下一个和上一个结果。 |
+| <kbd>Ctrl</kbd> + <kbd>F</kbd> | 在页面中查找。对话只加载了一部分时，仅搜索已加载的消息。向上滚动可加载更多。<kbd>F3</kbd> 和 <kbd>Shift</kbd> + <kbd>F3</kbd> 跳到下一个和上一个结果。 |
 | <kbd>Alt</kbd> + <kbd>←</kbd> / <kbd>Alt</kbd> + <kbd>→</kbd> | 回到上一页，或再前进。 |
 | <kbd>Ctrl</kbd> + <kbd>/</kbd> | 显示快捷键列表。 |

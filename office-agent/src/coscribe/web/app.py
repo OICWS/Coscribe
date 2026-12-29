@@ -96,9 +96,8 @@ from ..thread_paths import InvalidThreadId, validate_thread_id
 from ..tools import (
     SCHEDULED_THREAD_PREFIX,
     SkillInfo,
+    all_skills,
     enabled_skill_names,
-    load_builtin_skills,
-    load_skills,
     sweep_folder_grants,
 )
 from .background_events import BackgroundEventBus, agent_notifier
@@ -504,7 +503,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
 
     def _skills_by_name() -> dict[str, SkillInfo]:
         # An uploaded skill must be available to both the listing and the next session.
-        return {s.name: s for s in load_builtin_skills() + load_skills(settings.skills_dir)}
+        return all_skills(settings.skills_dir).lookup()
 
     # The initial scan creates the skills directory before /api/browse-dirs can list it.
     _skills_by_name()

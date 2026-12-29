@@ -15,7 +15,10 @@ and `desktop.ts` the bridge to the Electron shell, `dockLayout.ts` and friends t
 None: no package exports. The contract is the wire. `src/types/wire.gen.ts` is generated from
 `conversation/wire.py` by `python scripts/gen_wire_ts.py` (never edit it); `wire.ts` re-exports it
 as `WsServerEvent` and `WsClientMessage`. `types/session.ts`, `settings.ts`, `workflow.ts`,
-`activity.ts` and `proxy.ts` are hand-written REST shapes pinned only by the e2e specs, so change them with the route.
+`plugins.ts`, `activity.ts` and `proxy.ts` are hand-written REST shapes pinned only by the e2e specs, so change them with the route.
+
+`lib/pluginRest.ts` holds the Plugins calls. Keep the short display name separate from
+the qualified skill identity and the source used by file, switch and removal requests.
 
 ## Depends on
 No Python package. It talks to `web/` over `/api/*` and `/ws/{thread_id}` (the Vite dev server

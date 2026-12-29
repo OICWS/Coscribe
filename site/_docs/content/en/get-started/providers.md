@@ -27,6 +27,12 @@ You’re ready to [start your first conversation](first-conversation.md).
 
 The model processes requests on your PC. Searches, browser actions, connectors and scripts with internet access can still [send data to other services](../help/privacy-and-safety.md#what-leaves-your-computer).
 
+## Check web search charges {#paid-search}
+
+With a direct DeepSeek or Z.AI (international) connection, searches use the account for the current chat model by default. [DeepSeek](https://api-docs.deepseek.com/guides/search.md) charges US$0.75 per 1,000 successful searches. Empty results and failures are free. [Z.AI](https://docs.z.ai/guides/overview/pricing.md) charges US$0.01 per search.
+
+To opt out, go to **Settings › Providers › Web search** and turn off **Use paid search from my chat model provider**. Coscribe uses free engines when paid search is off, unavailable or returns no results. This controls `WebSearch` only. [Reading a page can still cost money](../help/privacy-and-safety.md#what-leaves-your-computer).
+
 ## Switch models {#switch-models}
 
 Click the model name below the message box to change it for this conversation. To choose the model for new conversations, open **Settings › General › Default model**.

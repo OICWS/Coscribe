@@ -140,7 +140,8 @@ Every decision goes to an audit log, and Hooks (`PreToolUse`,
 interrupt events) let a user add their own checks. How each turn went (its model
 calls, tokens and failed tools, never its words) is kept in a file on the machine
 (decision 0045); one failed turn leaves it only as a file the person saves from the
-conversation's menu (decision 0052).
+conversation's menu (decision 0052), and a problem with the app itself only as a report
+they read and save, which copies no text from a log or an error (decision 0102).
 
 Scripts (`RunPython`, `RunNode`, background scripts and
 commands) are approved like any other action, and on Windows they also run in
@@ -365,11 +366,13 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
 - **Skills**: `SKILL.md` folders loaded on demand. The built-in ones (Slides, PPTX Pages,
   PowerPoint editing, Excel, Word, Docs, Design, Dashboard, markdown, Skill Creator) live in
   `src/coscribe/builtin_skills/`; users add their own in `skills_dir`. A folder there may also be
-  a plugin in the Claude and Codex format (`plugin.json`, `skills/`), whose skills load as any
-  other ([decision 0058](docs/decisions/0058-a-plugin-is-a-folder-in-the-claude-and-codex-format.md)).
+  a plugin with a Claude, Codex or root manifest. A recognised Agent Plugins schema uses
+  its fixed locations. Settings, tools and slash commands share a qualified lookup
+  (`plugin:skill`). An unambiguous short name still works ([decision 0058](docs/decisions/0058-a-plugin-is-a-folder-in-the-claude-and-codex-format.md)).
   A plugin also comes whole from a GitHub repository's `marketplace.json` added as a source
-  (`tools/plugin_sources.py`), and goes out as a `.zip`. Its MCP servers are never started:
-  loading its skill names them and points the model to Coscribe's own connectors.
+  (`tools/plugin_sources.py`), and goes out as a `.zip`. Settings → Plugins can show a
+  declaration and link to a matching connector. Installation never starts that service
+  or grants access. Browser stays available and uses workspace site grants.
   Only a built-in plugin can bring a tool of the app (PPTX Pages brings its build tool); switched
   off, that tool is left out of what the model can search for, or refuses where every tool is
   bound, so the tool list keeps its shape (`conversation/capability_guard.py`).

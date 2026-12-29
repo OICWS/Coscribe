@@ -103,6 +103,7 @@ def test_model_info_reads_the_catalog_and_the_overrides(catalog: Path) -> None:
         1048576,
     )
     assert info.source == "catalog" and info.outputs == ("text",)
+    assert info.zero_temperature is None
     voice = model_info("deepseek-voice", provider="ds", base_url="https://api.deepseek.com")
     assert voice is not None and voice.outputs == ("text", "audio")
     assert model_info("unknown", provider="ds", base_url="https://api.deepseek.com") is None
@@ -113,6 +114,7 @@ def test_model_info_reads_the_catalog_and_the_overrides(catalog: Path) -> None:
                 "models": {
                     "deepseek/deepseek-flash": {
                         "effort": ["low", "medium"],
+                        "zero_temperature": False,
                         "source": "https://example.test",
                         "checked": "2026-11-21",
                     }
@@ -125,6 +127,7 @@ def test_model_info_reads_the_catalog_and_the_overrides(catalog: Path) -> None:
     info = model_info("deepseek-flash", provider="ds", base_url="https://api.deepseek.com")
     assert info is not None and info.effort_levels == ("low", "medium")
     assert info.source == "override"
+    assert info.zero_temperature is False
 
 
 def test_the_bundled_catalog_and_overrides_load() -> None:
@@ -134,6 +137,26 @@ def test_the_bundled_catalog_and_overrides_load() -> None:
     assert data["source"] == model_catalog.SOURCE_URL and len(data["models"]) > 1000
     for key in json.loads(model_catalog.OVERRIDES_PATH.read_text(encoding="utf-8"))["models"]:
         assert key in data["models"], f"override for a model the catalog lacks: {key}"
+
+
+def test_native_openai_alias_is_selectable_and_has_sol_capability() -> None:
+    from coscribe.web.provider_catalog import BUILTIN_PROVIDERS, builtin_models, model_row
+
+    provider = next(p for p in BUILTIN_PROVIDERS if p["key"] == "openai")
+    models, default = builtin_models(
+        provider,
+        {
+            "COSCRIBE_OPENAI_MODELS": "gpt-5.6",
+            "COSCRIBE_OPENAI_DEFAULT_MODEL": "gpt-5.6",
+        },
+    )
+    assert models == ["gpt-5.6"] and default == "gpt-5.6"
+    row = model_row(default, "openai")
+    assert row["known"] and row["id"] == "gpt-5.6"
+    alias = model_info(default, provider="openai")
+    sol = model_info("gpt-5.6-sol", provider="openai")
+    assert alias is not None and sol is not None
+    assert alias.zero_temperature is sol.zero_temperature is False
 
 
 def test_the_web_search_rows_name_catalog_providers_and_their_source() -> None:

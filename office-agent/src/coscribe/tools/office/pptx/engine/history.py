@@ -105,9 +105,18 @@ def record_state(folder: Path, pages: list[Path], by: str) -> None:
         if page.is_file():
             shutil.copy2(page, target / page.name)
     states.append({"dir": str(number), "by": by, "digest": digest, **inputs})
-    for dropped in [s for s in log["states"] if s not in states] + states[:-_KEEP]:
-        shutil.rmtree(root / dropped["dir"], ignore_errors=True)
+    # A long run of panel edits must not evict the build they started from.
+    # A new branch also ends any pending redo of that run.
+    if len(states) > 1:
+        states[-2].pop("redo_through", None)
+    last_build = next((s for s in reversed(states) if s.get("by") == "coscribe"), None)
     states = states[-_KEEP:]
+    if last_build and last_build not in states:
+        states[0] = last_build
+    kept = {s["dir"] for s in states}
+    for dropped in log["states"]:
+        if dropped["dir"] not in kept:
+            shutil.rmtree(root / dropped["dir"], ignore_errors=True)
     _write_log(folder, {**log, "states": states, "at": len(states) - 1})
 
 
@@ -263,8 +272,16 @@ def restore_archive(folder: Path, candidate: Path, state: dict[str, Any]) -> Non
     write_manifest(folder, manifest)
 
 
-def set_position(folder: Path, at: int) -> None:
-    _write_log(folder, {**read_log(folder, changing=True), "at": at})
+def set_position(folder: Path, at: int, *, discard: bool = False) -> None:
+    log = read_log(folder, changing=True)
+    states = log["states"]
+    previous = states[log["at"]]
+    previous.pop("redo_through", None)
+    if discard:
+        # Remember the actual stopping point even if an earlier undo left later
+        # edits in the log. State metadata is covered by the deck version.
+        states[at]["redo_through"] = previous["dir"]
+    _write_log(folder, {**log, "at": at})
 
 
 def mark_told(folder: Path, state: str) -> None:

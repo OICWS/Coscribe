@@ -207,6 +207,11 @@ def _prepare_module(work: Path, module: str, pytest_args: list[str]) -> None:
     if tag.is_file():
         (work / tag.parent.name).mkdir(parents=True, exist_ok=True)
         shutil.copy(tag, work / tag.parent.name / tag.name)
+    # test_install_from_repository reads the two marketplace indexes and the
+    # plugin folders one level above the mutated checkout.
+    for relative in ("plugins", ".agents/plugins", ".claude-plugin"):
+        if (ROOT.parent / relative).is_dir():
+            shutil.copytree(ROOT.parent / relative, work / relative)
     # Some tests read the frontend's sources (a connector's icon, a slide's script).
     if (ROOT / "frontend" / "src").is_dir():
         shutil.copytree(ROOT / "frontend" / "src", work / "frontend" / "src")

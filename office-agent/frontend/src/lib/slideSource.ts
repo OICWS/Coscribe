@@ -1,3 +1,4 @@
+import { defaultInk } from "./slideLayouts";
 import { slideCanvas } from "./slides";
 /** A slide section's source (decision 0015) as the editor changes it: parsed as XML, changed in
  * place, written back whole. The server checks every save, so these only keep the source in the
@@ -261,6 +262,28 @@ function freeSpot(doc: Document, [x, y, w, h]: Box): Box {
   return [x, y, w, h];
 }
 
+/** Only the new text box needs a starting point. Try the middle first,
+ * then a few nearby spots without covering another object. On a full
+ * slide keep the usual insertion and let the person drag the box. */
+function textSpot(doc: Document, centre: Box, width: number, height: number): Box {
+  const [x, y, w, h] = centre;
+  const taken = Array.from(doc.documentElement.children)
+    .filter((el) => el.localName !== "aside").map(boxOf).filter((b) => b !== null);
+  const steps = [0, 1, -1, 2, -2, 3, -3];
+  for (const row of steps) {
+    const top = Math.round(y + row * height / 8);
+    if (top < 0 || top + h > height) continue;
+    for (const column of steps) {
+      const left = Math.round(x + column * width / 8);
+      if (left < 0 || left + w > width) continue;
+      if (taken.every(([a, b, c, d]) => left >= a + c || top >= b + d || left + w <= a || top + h <= b)) {
+        return [left, top, w, h];
+      }
+    }
+  }
+  return freeSpot(doc, centre);
+}
+
 /** The section element an insert adds, centred on the slide in `colour` where it has one. */
 export function newElement(doc: Document, insert: Insert, colour: string): Element {
   let [w, h] = SIZES[insert.kind];
@@ -270,10 +293,23 @@ export function newElement(doc: Document, insert: Insert, colour: string): Eleme
   }
   if (insert.kind === "shape" && insert.shape === "line") h = 1;
   const { width, height } = slideCanvas(doc.documentElement.getAttribute("data-page-size"));
-  const box = freeSpot(doc, [Math.round((width - w) / 2), Math.round((height - h) / 2), w, h]);
+  const centre: Box = [Math.round((width - w) / 2), Math.round((height - h) / 2), w, h];
+  const box = insert.kind === "text" ? textSpot(doc, centre, width, height) : freeSpot(doc, centre);
   const style = withBox(new Map(), box);
   const el = doc.createElement({ text: "p", table: "table", shape: "x-shape", picture: "img", container: STACK }[insert.kind]);
-  if (insert.kind === "text") el.textContent = "Text";
+  if (insert.kind === "text") {
+    el.textContent = "Text";
+    // An SVG cover can declare a dark background without a default text colour.
+    // Keep inheritance unless the new text would be hard to read.
+    const page = doc.documentElement;
+    const background = styleOf(page, "background");
+    const preferred = styleOf(page, "color") ?? "#000000";
+    const solid = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+    if (background && solid.test(background) && solid.test(preferred)) {
+      const ink = defaultInk(background, preferred);
+      if (ink !== preferred) style.set("color", ink);
+    }
+  }
   if (insert.kind === "table") {
     style.set("font-size", "28px");
     style.set("border-color", "#CBD2DC");
