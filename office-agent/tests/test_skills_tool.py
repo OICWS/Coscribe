@@ -139,12 +139,7 @@ def test_format_skill_listing(tmp_path: Path) -> None:
     assert "- demo: A demo skill for testing." in listing
 
 
-def test_load_builtin_skills_finds_the_four_shipped_skills() -> None:
-    # Real content shipped with the package (src/coscribe/builtin_skills/),
-    # distinct from load_skills' user-local, gitignored directory -- this
-    # is the only test that touches the real bundled files rather than a
-    # tmp_path fixture, since load_builtin_skills has no dir parameter to
-    # redirect.
+def test_load_builtin_skills_finds_the_shipped_skills() -> None:
     skills = load_builtin_skills()
 
     names = {s.name for s in skills}
@@ -159,6 +154,7 @@ def test_load_builtin_skills_finds_the_four_shipped_skills() -> None:
         "Skill Creator",
         "Design",
         "markdown",
+        "pdf-forms",
     }
     for skill in skills:
         assert skill.description

@@ -41,7 +41,11 @@ function usePlugins(initialFilter: PluginFilter, start: string | null) {
   const [tab, setTab] = useState<Tab>(start ? "discover" : "yours");
   const [sorted, setSorted] = useState(false);
   const [search, setSearch] = useState("");
-  const connections = useConnectors(start, tab, setTab, search, packages.retry);
+  const entries = listEntries(skills, packages.data);
+  const installed = view.kind === "installed"
+    ? entries.find((e): e is PluginEntry => e.kind === "plugin" && entryKey(e) === view.key)
+    : undefined;
+  const connections = useConnectors(start, tab, setTab, search, packages.retry, installed?.info.name);
   const refresh = () => { retry(); packages.retry(); };
   const [actionError, setActionError] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<SkillInfo | PluginEntry | null>(null);
@@ -80,17 +84,16 @@ function usePlugins(initialFilter: PluginFilter, start: string | null) {
 
   const back = () => { setView({ kind: "list" }); setActionError(null); };
   const alert = actionError && <p role="alert" className="mb-3 text-sm text-[var(--danger)]">{actionError}</p>;
-  const entries = listEntries(skills, packages.data);
   return {
     skills, status, error, retry, packages, builtins, filter, setFilter, view, setView, tab, setTab, search, setSearch, sorted, setSorted,
-    connections, refresh, setActionError, setRemoveTarget, toggle, removeDialog, back, alert, entries,
+    connections, refresh, setActionError, setRemoveTarget, toggle, removeDialog, back, alert, entries, installed,
   };
 }
 
 export function PluginsTab({ initialFilter, start, onCreateSkill, onOpenBrowser, onOpenWorkspaces }: PluginsTabProps) {
   const plugins = usePlugins(initialFilter, start);
   const { skills, builtins, setFilter, view, setView, setTab, setSearch, connections, refresh,
-    setActionError, setRemoveTarget, toggle, removeDialog, back, alert, entries } = plugins;
+    setActionError, setRemoveTarget, toggle, removeDialog, back, alert, entries, installed } = plugins;
   if (connections.detail) return connections.detail;
   if (view.kind === "source") return (
     <div className="flex flex-col gap-4">
@@ -117,8 +120,7 @@ export function PluginsTab({ initialFilter, start, onCreateSkill, onOpenBrowser,
       onOpenBrowser={onOpenBrowser} onOpenWorkspaces={onOpenWorkspaces} />;
   }
 
-  const installed = view.kind === "installed" ? entries.find((e) => e.kind === "plugin" && entryKey(e) === view.key) : null;
-  if (installed?.kind === "plugin") {
+  if (installed) {
     return (
       <>
         {alert}

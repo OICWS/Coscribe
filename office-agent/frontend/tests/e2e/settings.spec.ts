@@ -148,6 +148,11 @@ test("Plugins tab: a skill switched off from its menu shows Off, and back on", a
   const row = page.getByRole("button", { name: "Open Word Documents" });
   const options = page.getByRole("button", { name: "Options for Word Documents", exact: true });
   await options.click();
+  await page.getByRole("menuitem", { name: "Turn off" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(options).toBeFocused();
+  await expect(options).toHaveAttribute("aria-expanded", "false");
+  await options.click();
   await page.getByRole("menuitem", { name: "Turn off" }).click();
   await expect(row.getByText("Off", { exact: true })).toBeVisible();
   // Built-in skills can only be switched off, never removed.

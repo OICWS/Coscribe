@@ -23,6 +23,7 @@ from coscribe.runtime_lg.messages import (
     last_conversation_context,
     strip_mode_note,
 )
+from coscribe.tools import set_skill_enabled
 
 from .wire_check import check_event
 
@@ -129,6 +130,22 @@ async def test_the_system_prompt_is_identical_across_conversations_with_other_fo
     assert first_system == second_system
     assert str(tmp_path / "reports") not in str(first_system)
     assert "metric units" not in str(first_system)
+
+
+async def test_switching_off_pdf_forms_removes_only_its_line_from_the_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = _RecordingModel(responses=[AIMessage(content="ok"), AIMessage(content="ok")])
+    session = _session(tmp_path, monkeypatch, model, "forms", tmp_path / "reports")
+    await session.handle_user_message("first", _Socket())
+    set_skill_enabled(session.settings.state_dir, "pdf:pdf-forms", False)
+    await session.handle_user_message("second", _Socket())
+
+    enabled, disabled = (str(call[0].content) for call in model.received)
+    line = "- pdf-forms: Fill in PDF forms.\n"
+    assert enabled.count(line) == 1
+    assert "- pdf: " not in enabled
+    assert disabled == enabled.replace(line, "")
 
 
 async def test_the_context_is_sent_once_and_again_when_it_changes(

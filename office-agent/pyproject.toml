@@ -223,6 +223,17 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.ruff.lint.per-file-ignores]
 # Descriptions and addresses read better on one line each.
 "src/coscribe/web/connector_catalog.py" = ["E501"]
+# Both PDF plugins must match. Recheck these exceptions on each upstream update
+# (anthropics/skills@719bc4d7) and delete any that no longer apply.
+"src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/check_bounding_boxes.py" = ["E501", "I001"]
+"src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/check_fillable_fields.py" = ["E501", "I001"]
+"src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/convert_pdf_to_images.py" = ["I001"]
+"src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/create_validation_image.py" = ["E501", "I001"]
+# Both JSON writers escape non-ASCII text. The structure report has a literal "Found:" heading.
+"src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/extract_form_field_info.py" = ["E501", "I001", "PLW1514"]
+"src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/extract_form_structure.py" = ["F541", "I001", "PLW1514"]
+"src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/fill_fillable_fields.py" = ["E501", "I001"]
+"src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/fill_pdf_form_with_annotations.py" = ["I001"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -232,6 +243,14 @@ exclude = [
     "packages/coscribe-pptx/src/coscribe_pptx/_native_formula",
     "src/coscribe/tools/_native_docx_tracks",
     "packages/coscribe-pptx/src/coscribe_pptx/_native_svg",
+    # Only the upstream commands that fail strict typing, reviewed with the Ruff list above.
+    '^src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/check_bounding_boxes\.py$',
+    '^src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/convert_pdf_to_images\.py$',
+    '^src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/create_validation_image\.py$',
+    '^src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/extract_form_field_info\.py$',
+    '^src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/extract_form_structure\.py$',
+    '^src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/fill_fillable_fields\.py$',
+    '^src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/fill_pdf_form_with_annotations\.py$',
 ]
 
 [[tool.mypy.overrides]]

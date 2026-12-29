@@ -1,8 +1,10 @@
-"""Exercise the standalone form scripts through the commands in FORMS.md."""
+"""Exercise the shared PDF forms plugin through the commands in FORMS.md."""
 
 import json
+import runpy
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -21,13 +23,60 @@ from pypdf.generic import (
 )
 from reportlab.pdfgen.canvas import Canvas
 
-from coscribe.tools import load_skills
+from coscribe.tools import (
+    all_skills,
+    build_skill_tools,
+    enabled_skill_names,
+    load_builtin_skills,
+    load_skills,
+    set_skill_enabled,
+)
 
-SKILL = Path(__file__).resolve().parents[2] / "plugins/pdf/skills/pdf-forms"
+PLUGIN = Path(__file__).resolve().parents[2] / "plugins/pdf"
+SKILL = PLUGIN / "skills/pdf-forms"
+
+
+def test_builtin_pdf_plugin_matches_the_whole_standalone_folder() -> None:
+    (skill,) = [s for s in load_builtin_skills() if s.plugin == "pdf"]
+    assert skill.builtin and skill.name == "pdf-forms" and not skill.builtin_tools()
+    builtin = skill.plugin_dir
+    assert builtin is not None and builtin.resolve() != PLUGIN.resolve()
+
+    def files(root: Path) -> dict[Path, bytes]:
+        return {
+            path.relative_to(root): path.read_bytes()
+            for path in root.rglob("*")
+            if path.is_file() and "__pycache__" not in path.parts
+        }
+
+    assert files(builtin) == files(PLUGIN)
+
+
+def test_builtin_forms_and_optional_pdf_have_separate_names_and_switches(tmp_path: Path) -> None:
+    root = tmp_path / "skills"
+    original = root / "pdf"
+    original.mkdir(parents=True)
+    (original / "SKILL.md").write_text(
+        "---\nname: pdf\ndescription: PDF work\n---\nOriginal PDF skill.", encoding="utf-8"
+    )
+
+    skills = all_skills(root, state_dir=tmp_path)
+    commands = skills.lookup(commands=True)
+    assert commands["pdf"].dir == original
+    assert commands["pdf-forms"].identity == "pdf:pdf-forms"
+    load, read = build_skill_tools(skills)
+    assert "Original PDF skill." in load("pdf")
+    assert load("pdf-forms") == load("pdf:pdf-forms")
+    assert read("pdf-forms", "FORMS.md") == (SKILL / "FORMS.md").read_text(encoding="utf-8")
+
+    for off, on in (("pdf", "pdf-forms"), ("pdf-forms", "pdf")):
+        set_skill_enabled(tmp_path, commands[off].identity, False)
+        assert enabled_skill_names(root, tmp_path) & {"pdf", "pdf-forms"} == {on}
+        set_skill_enabled(tmp_path, commands[off].identity, True)
 
 
 def test_both_marketplaces_offer_the_single_pdf_forms_skill() -> None:
-    repo = SKILL.parents[3]
+    repo = PLUGIN.parents[1]
     for path in (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"):
         market = json.loads((repo / path).read_text(encoding="utf-8"))
         (plugin,) = [p for p in market["plugins"] if p["name"] == "pdf"]
@@ -83,6 +132,61 @@ def test_choice_keeps_whole_strings_and_distinct_export_values(
     saved = PdfReader(output)
     assert saved.get_fields()["city"]["/V"] == "X"
     assert b"(X) Tj" in saved.pages[0]["/Annots"][0].get_object()["/AP"]["/N"].get_data()
+
+
+@pytest.mark.parametrize("script", ["check_bounding_boxes.py", "create_validation_image.py"])
+def test_validation_reads_utf8_labels_on_a_legacy_windows_code_page(
+    script: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    field = {
+        "page_number": 1,
+        "description": "姓名",
+        "label_bounding_box": [1, 1, 20, 20],
+        "entry_bounding_box": [25, 1, 80, 20],
+    }
+    fields = tmp_path / "fields.json"
+    fields.write_text(json.dumps({"form_fields": [field]}, ensure_ascii=False), encoding="utf-8")
+    page, output = tmp_path / "page.png", tmp_path / "boxes.png"
+    Image.new("RGB", (90, 30), "white").save(page)
+    args = [fields] if script == "check_bounding_boxes.py" else [1, fields, page, output]
+    monkeypatch.setattr(sys, "argv", [script, *map(str, args)])
+    # Reproduce the Windows default for this script alone, including on Linux CI.
+    runpy.run_path(
+        str(SKILL / "scripts" / script),
+        run_name="__main__",
+        init_globals={"open": partial(open, encoding="cp1252")},
+    )
+    if script == "check_bounding_boxes.py":
+        assert "SUCCESS" in capsys.readouterr().out
+    else:
+        with Image.open(output) as image:
+            assert image.getpixel((1, 1)) == (0, 0, 255)
+            assert image.getpixel((25, 1)) == (255, 0, 0)
+
+
+def test_extracted_json_preserves_non_ascii_names_even_on_an_ascii_locale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pdf = tmp_path / "form.pdf"
+    canvas = Canvas(str(pdf))
+    canvas.drawString(20, 180, "Café")
+    canvas.acroForm.textfield(name="Café", x=40, y=25, width=150, height=20)
+    canvas.showPage()
+    canvas.save()
+
+    for name in ("field_info", "structure"):
+        script = SKILL / "scripts" / f"extract_form_{name}.py"
+        output = tmp_path / f"{name}.json"
+        monkeypatch.setattr(sys, "argv", [str(script), str(pdf), str(output)])
+        runpy.run_path(
+            str(script), run_name="__main__", init_globals={"open": partial(open, encoding="ascii")}
+        )
+        data = json.loads(output.read_text(encoding="utf-8"))
+        if name == "field_info":
+            assert data[0]["field_id"] == "Café"
+        else:
+            assert data["labels"][0]["text"] == "Café"
+            assert "Found:\n  - 1 pages\n  - 1 text labels" in capsys.readouterr().out
 
 
 def _annotate(

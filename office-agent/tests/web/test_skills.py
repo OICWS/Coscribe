@@ -89,6 +89,7 @@ def test_get_skills_lists_the_builtin_skills(
         "Skill Creator",
         "Design",
         "markdown",
+        "pdf-forms",
     }
 
 
@@ -314,6 +315,7 @@ def test_new_thread_defaults_to_the_builtin_skills_enabled(
         "PPTX Slides",
         "Skill Creator",
         "Word Documents",
+        "pdf-forms",
     ]
 
 
