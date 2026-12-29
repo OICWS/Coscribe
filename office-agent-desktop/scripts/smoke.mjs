@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
+import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -190,6 +191,11 @@ try {
 
   let first, second;
   if (process.platform === "win32") {
+    await step("choose list layout for artifacts", async () => {
+      await window.goto(origin + "/?view=artifacts");
+      await window.getByRole("button", { name: "List view", exact: true }).click();
+      await window.getByRole("button", { name: "Grid view", exact: true }).waitFor();
+    });
     await step("resize and maximize the main window before quitting", async () => {
       const host = await app.browserWindow(window);
       first = await resize(host, 0.75);
@@ -202,13 +208,25 @@ try {
 
   if (process.platform === "win32") {
     await step("reopen maximized, restore and choose a different normal size", async () => {
-      await launch();
+      // Reserve the old port so this genuinely exercises a different origin.
+      const previous = origin;
+      const occupied = createServer();
+      await new Promise((resolve, reject) => {
+        occupied.once("error", reject);
+        occupied.listen(Number(new URL(previous).port), "127.0.0.1", resolve);
+      });
+      try { await launch(); } finally { occupied.close(); }
+      assert.notEqual(origin, previous);
       const host = await app.browserWindow(window);
       await checkPlacement(host, first, true);
       await host.evaluate(win => win.unmaximize());
       await checkPlacement(host, first, false);
       second = await resize(host, 0.92);
       assert.notDeepEqual(second, first);
+    });
+    await step("artifact layout survived the changed port", async () => {
+      await window.goto(origin + "/?view=artifacts");
+      await window.getByRole("button", { name: "Grid view", exact: true }).waitFor({ timeout: 5000 });
     });
     await step("closing the restored window quits the app and the sidecar", () => quit(true));
     await step("the next launch remembers the new normal bounds without maximizing", async () => {
@@ -227,6 +245,6 @@ try {
 }
 
 const failed = steps.filter(([, error]) => error).length;
-const expectedSteps = process.platform === "win32" ? 12 : 6;
+const expectedSteps = process.platform === "win32" ? 14 : 6;
 if (steps.length !== expectedSteps && !failed) console.log("FAIL  the run ended before every step");
 process.exit(failed || steps.length !== expectedSteps ? 1 : 0);

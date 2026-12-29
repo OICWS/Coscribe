@@ -3,8 +3,12 @@ import { expect, test } from "@playwright/test";
 test("a connector that needs its own app walks through setup, saves the credentials, then offers Connect", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
   await page.getByText("Connectors", { exact: true }).first().click();
-  await page.getByRole("button", { name: "Discover", exact: true }).first().click();
+  await page.getByRole("button", { name: "Find and add more plugins" }).click();
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  const market = page.locator("section").filter({ has: page.getByRole("heading", { name: "Popular plugins" }) });
+  await market.getByRole("button", { name: "Show all" }).click();
 
   const card = page.getByRole("button", { name: "Open HubSpot" });
   await expect(card.getByText("Needs setup")).toBeVisible();

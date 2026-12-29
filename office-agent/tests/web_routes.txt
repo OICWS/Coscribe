@@ -51,6 +51,7 @@ GET /api/mcp/oauth-apps
 GET /api/mcp/oauth-apps/{group}/export
 GET /api/mcp/oauth/callback
 GET /api/mcp/servers
+GET /api/mcp/servers/{name}/tool
 GET /api/memory
 GET /api/node-env/packages
 GET /api/pptx-shapes
@@ -73,6 +74,9 @@ GET /api/settings/activity
 GET /api/settings/activity/file
 GET /api/settings/proxy
 GET /api/skills
+GET /api/skills/builtins
+GET /api/skills/connector-setup
+GET /api/skills/packages
 GET /api/skills/plugins
 GET /api/skills/plugins/{plugin_id}
 GET /api/skills/plugins/{plugin_id}/files/{path:path}
@@ -157,6 +161,7 @@ POST /api/mcp/servers/{name}/reconnect
 POST /api/mcp/servers/{name}/signin
 POST /api/memory
 POST /api/node-env/packages
+POST /api/problem-report
 POST /api/providers
 POST /api/providers/models
 POST /api/providers/test

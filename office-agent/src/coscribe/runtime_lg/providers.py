@@ -11,6 +11,7 @@ from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from pydantic import SecretStr
 
 from ..runtime import request_headers
+from ..runtime.models import model_info
 
 # langchain-openai (1.2+) ends a stream after 120 s without a parsed chunk,
 # and SSE keep-alives don't count. DeepSeek queues a request at peak load by
@@ -123,8 +124,15 @@ def _openai_chat_model(model_name: str) -> Any:
                 kwargs.setdefault("store", False)
             payload = super()._get_request_payload(input_, **kwargs)
             # A model_copy for review or workflow drafting bypasses constructor validation.
-            if self.model_name.startswith("gpt-6-luna") and payload.get("temperature") == 0:
-                del payload["temperature"]
+            # Only apply a native-provider capability here; a compatible gateway may differ.
+            if payload.get("temperature") == 0:
+                info = model_info(self.model_name, provider="openai")
+                supports = info.zero_temperature if info is not None else None
+                if supports is False or (
+                    supports is None and self.model_name.startswith("gpt-6-luna")
+                ):
+                    # Preserve the previously supported Luna aliases absent from the catalog.
+                    del payload["temperature"]
             return payload
 
     # An environment override can point even the built-in provider at a compatible gateway.
@@ -216,6 +224,7 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
             base_url=config["base_url"],
             api_key=SecretStr(config["api_key"]),
             use_responses_api=True,
+            require_finish_signal=True,
             store=False,
             default_headers=headers,
             stream_chunk_timeout=NO_CHUNK_TIMEOUT,

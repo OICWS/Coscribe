@@ -310,13 +310,13 @@ def test_a_manifest_can_name_its_skill_folders_but_not_one_outside_it(tmp_path: 
     assert names == {"inner"}
 
 
-def test_a_plugin_skill_with_a_taken_name_is_skipped(tmp_path: Path) -> None:
+def test_a_plugin_skill_with_a_taken_name_is_qualified(tmp_path: Path) -> None:
     _write_skill(tmp_path, "a-first", _skill_md("same"))
     _write_skill(tmp_path / "b-plugin" / "skills", "same", _skill_md("same"))
 
     skills = load_skills(tmp_path)
 
-    assert [(s.name, s.plugin) for s in skills] == [("same", None)]
+    assert [s.call_name for s in skills] == ["local:a-first", "b-plugin:same"]
 
 
 def test_load_skill_fills_in_the_plugin_root_and_read_skill_file_reaches_it(

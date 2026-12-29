@@ -41,7 +41,8 @@ class ModelInfo:
     """One model as the catalog describes it; `inputs` and `outputs` are its native
     modalities ("text", "image", "pdf", "audio", "video"): "image" in `inputs` is vision. The
     catalog also keeps a thinking toggle and a deprecated mark, read straight from it until a
-    caller needs them here. `source` is "catalog" or "override": an override replaced a field."""
+    caller needs them here. `zero_temperature` records verified support for fixed zero only;
+    None means unknown. `source` is "catalog" or "override": an override replaced a field."""
 
     provider: str
     model: str
@@ -55,6 +56,7 @@ class ModelInfo:
     output: int | None
     kind: str
     source: str
+    zero_temperature: bool | None = None
 
 
 def trim(api: dict[str, Any]) -> dict[str, Any]:
@@ -187,4 +189,5 @@ def model_info(model: str, *, provider: str = "", base_url: str = "") -> ModelIn
         output=merged.get("output"),
         kind=merged.get("kind", "chat"),
         source="override" if override else "catalog",
+        zero_temperature=merged.get("zero_temperature"),
     )

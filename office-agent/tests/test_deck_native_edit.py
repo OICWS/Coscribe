@@ -291,8 +291,8 @@ def test_imported_card_and_standalone_inspection_agree(tmp_path: Path, wide: boo
     assert "textStyle" not in multi and "textStyle" not in table
     assert "textRefusal" not in table
     assert "textRefusal" not in card["slides"][1]["objects"][0]
-    assert not snapshot.slides[0].objects[1].actions
-    assert snapshot.slides[1].objects[0].actions == ("text", "fill", "delete")
+    assert snapshot.slides[0].objects[1].actions == ("move",)
+    assert snapshot.slides[1].objects[0].actions == ("text", "fill", "delete", "move", "resize")
     assert deck.read_bytes() == original and deck.stat().st_mtime_ns == modified
 
 

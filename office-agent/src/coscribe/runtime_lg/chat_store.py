@@ -386,6 +386,12 @@ def cleanup(db: sqlite3.Connection, folder: Path) -> None:
             db.execute("DELETE FROM garbage WHERE name=?", (name,))
 
 
+class _BusyBeforeWrite(NamedTuple):
+    # Once BEGIN succeeds, a retry could repeat an append or a committed write.
+    error: sqlite3.OperationalError
+    waited: float
+
+
 class ChatSaver(BoundedSqliteSaver):
     database: Path
     log: MessageLog
@@ -423,7 +429,13 @@ class ChatSaver(BoundedSqliteSaver):
         c = config["configurable"]
         thread, ns = str(c["thread_id"]), c["checkpoint_ns"]
         with closing(sqlite3.connect(self.database)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+            started = time.monotonic()
+            try:
+                db.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError as exc:
+                if getattr(exc, "sqlite_errorcode", 0) & 0xFF != sqlite3.SQLITE_BUSY:
+                    raise
+                return _BusyBeforeWrite(exc, time.monotonic() - started)
             packed = self.log.store(db, thread, cp)
             meta = json.dumps(get_checkpoint_metadata(config, metadata)).encode()
             db.execute(
@@ -437,18 +449,33 @@ class ChatSaver(BoundedSqliteSaver):
         return {"configurable": dict(thread_id=thread, checkpoint_ns=ns, checkpoint_id=cp["id"])}
 
     async def _save(self, config: Any, checkpoint: Any, metadata: Any, drop: str | None) -> Any:
-        task = asyncio.create_task(
-            asyncio.to_thread(self._write, config, checkpoint, metadata, drop)
-        )
-        try:
-            return await asyncio.shield(task)
-        except BaseException:
-            # Cancellation must not let a second writer use an uncommitted index.
+        retried = False
+        while True:
+            task = asyncio.create_task(
+                asyncio.to_thread(self._write, config, checkpoint, metadata, drop)
+            )
             try:
-                await task
-            finally:
-                self.log.cache.clear()
-            raise
+                saved = await asyncio.shield(task)
+            except BaseException:
+                # Cancellation must not let a second writer use an uncommitted index.
+                try:
+                    await task
+                finally:
+                    self.log.cache.clear()
+                raise
+            if not isinstance(saved, _BusyBeforeWrite):
+                return saved
+            self.log.cache.clear()
+            if retried:
+                raise saved.error
+            retried = True
+            logger.warning(
+                "Chat checkpoint write lock busy after %.2fs; retrying once", saved.waited
+            )
+            # A separate process may hold the write lock during a slow file sync.
+            # Only acquisition failed, so there is no side effect to replay.
+            await asyncio.sleep(0.05)
+            self._check_space(str(config["configurable"]["thread_id"]))
 
     def _load(self, result: Any) -> Any:
         if result:

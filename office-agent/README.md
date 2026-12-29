@@ -194,11 +194,13 @@ task's run follows the task's own approval setting instead.
   similar in this chat" button is the narrower choice: it lets the same
   tool, or a command line with the same program, run without asking for the
   rest of the conversation.
-- `/compact` -- summarize the current thread's message history down to a
-  single note, freeing up context for the rest of a long-running session.
-  Does nothing if there's not much yet to compact. This also happens
-  automatically once a turn's usage crosses `COSCRIBE_AUTO_COMPACT_THRESHOLD`
-  of the model's context window (default 0.8); from half that size, older
+- `/compact` -- request a summary of the current thread in a single note.
+  A short thread or pending approval prevents compaction. If the history
+  exceeds the model's context window or the summary is empty, the previous
+  history stays in place. For overflow, try a model with a larger window.
+  Coscribe also tries to summarize automatically when a turn's usage
+  crosses `COSCRIBE_AUTO_COMPACT_THRESHOLD` of the model's context window
+  (default 0.8). From half that size, older
   tool results (not the plan, skills or answers) are left out of what the
   model is sent, and the model calls the tool again if it needs one -- see
   [Scheduled / unattended runs](#scheduled--unattended-runs) below for why.
@@ -230,7 +232,8 @@ task's run follows the task's own approval setting instead.
   Edge or Chrome, the script
   container's last self-test and the command sandbox. Web UI only; the results show as a card above the message box, problems first, each
   with its next step and, where the fix is in Settings, a link there. Nothing
-  goes to the conversation.
+  goes to the conversation. The card can also save a problem report: a file with versions, these
+  results and where the code failed, which you read first (decision 0102).
 - `/fork [name]` -- copy this conversation into a new one and open it; the original stays as
   it is. The copy keeps the task list, the environment (so the same folders) and the sidebar
   group, and is called "<title> (fork)" without a name. Both conversations work on the same files. Not during a reply or while an
@@ -911,8 +914,9 @@ any words you wrote on it.
 Every skill is a folder with a `SKILL.md` (YAML frontmatter
 `name`+`description`, then markdown instructions), optionally with
 reference files and scripts beside it -- the same format [Claude Code's
-Skills](https://code.claude.com/docs/en/skills) use. A plugin is a folder of
-skills (decision 0058). Settings → Plugins lists them in three groups:
+Skills](https://code.claude.com/docs/en/skills) use. A plugin can contain skills, connectors or both (decision 0058). **Settings → Plugins**
+lists installed plugins and includes filters for **All**, **Connectors** and **Skills**.
+**Find and add more plugins** opens the marketplace. Skills can come from these sources.
 
 - **Built into Coscribe**: *PPTX Pages*, *PPTX Slides*, *PPTX Editing*, *Excel
   Spreadsheets*, *Word Documents*, *Docs*, *Design*, *Dashboard*, *markdown* and *Skill
@@ -921,7 +925,7 @@ skills (decision 0058). Settings → Plugins lists them in three groups:
   Coscribe can bring a tool. Switched off, its skill is not offered and its tool is neither
   found by the model nor run: the model is told the plugin is off and does the work another
   way. The tools bound to the model keep their shape (decision 0001).
-- **From Anthropic** (the **Discover** tab): skills from
+- **From Anthropic** (in the marketplace): skills from
   [anthropics/skills](https://github.com/anthropics/skills) that work with
   Coscribe's own tools (algorithmic-art, brand-guidelines, canvas-design and more) and from
   [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins)
@@ -931,8 +935,8 @@ skills (decision 0058). Settings → Plugins lists them in three groups:
   catalog with `scripts/build_skill_catalog.py <clone>`). Anthropic's
   docx/pdf/pptx/xlsx skills aren't offered: their license forbids
   redistribution, and Coscribe's built-in skills cover those formats.
-  A removed skill shows up in Discover again.
-- **From your sources**: Discover's **Add a source** takes a GitHub repository with a
+  A removed skill can be installed again in the marketplace.
+- **From your sources**: The marketplace's **Add a source** takes a GitHub repository with a
   `marketplace.json` in the Claude form (in `.claude-plugin/`) or the Codex form (in
   `.agents/plugins/`), such as a company's own or `openai/plugins`. Coscribe
   reads it through GitHub's API at its branch's current commit and lists the plugins inside
@@ -944,17 +948,17 @@ skills (decision 0058). Settings → Plugins lists them in three groups:
   `./skills`), whether dropped in by hand, uploaded (Add → Upload a plugin or skill,
   `.zip`/`.skill`/`.plugin`/`.md`) or written with Add → Create with Coscribe. A folder there may also be a whole Claude or Codex plugin (a
   `plugin.json` in `.claude-plugin/`, `.codex-plugin/` or its root, and a
-  `skills/` folder): it is one row with its skill count.
+  `skills/` folder): it has one row with its component types.
 
-Clicking a plugin opens its page: its author, version and description, its
-skills as chips, and the parts Coscribe reads but does not use (commands,
-agents, hooks, MCP servers, apps, LSP servers). No connector is listed on a
-plugin: when a skill needs an outside service, the model offers one of
-Coscribe's own connectors in the conversation. A plugin's MCP servers are never added or
-started; loading one of its skills tells the model their names and hosts and points it to
-`FindConnector` and `OfferConnector`. On/off, Remove and Export act on
-the whole plugin. Clicking a skill opens it: **Overview** (description, the
-Coscribe tools it mentions) and **Contents** (its file tree; Markdown
+Open a plugin to see its source, version, license when declared, skills and connectors.
+A configured connector opens its existing page when its name and endpoint or local
+command and arguments match. Installing starts no services, adds no connectors and
+grants no permissions. A package containing only commands, agents or hooks cannot be added.
+
+When two skills share a name, invoke them separately with commands such as
+`/sales:onboarding` and `/support:onboarding`. A unique skill still accepts its short
+command. Switches and files belong to the selected skill. **Overview** shows its
+description and the tools it mentions. **Files** shows its file tree (Markdown
 renders with a preview/source toggle, other text files show with line
 numbers); a plugin's skill goes back to its plugin and is removed only with
 it. The ⋮ menu turns a skill off, exports it or removes it. **Export as .zip** gives the
@@ -1067,13 +1071,14 @@ The Coordinator can hand a self-contained task to a sub-agent
   (`Read`, `Grep`, `Glob` and `FileInfo`, plus every tool with
   `category="documents"` and no approval requirement), so passing
   `file_path` lets it independently read the actual file rather than just
-  trusting the Coordinator's own summary. Passing `preview_name` (a write
-  tool's own `preview_path`, when it returned one) goes further: the
-  Reviewer is shown the actual rendered image, not a description of it --
-  real vision, not just text. This is genuinely useful, not just plumbing:
-  live-tested against a real full-bleed background-image slide, it
-  independently named the exact legibility problem, suggested the right
-  fix (a semi-transparent overlay), and separately caught a stray bullet
+  trusting the Coordinator's own summary. Pass a write tool's `preview_path`
+  as `preview_name` to request a layout check. The Reviewer sees the
+  rendered image only if its model supports vision and the preview is
+  available. Otherwise the image is omitted and the result says
+  "Layout not checked." Treat the layout as unverified even if the text
+  review passes. In a live test on a slide with a full-bleed background,
+  the Reviewer independently identified the legibility problem, suggested
+  the right fix (a semi-transparent overlay), and caught a stray bullet
   point and an alignment inconsistency nobody had pointed out to it.
   **Cross-provider verification** (a follow-up pass to the initial
   Gemini-only test above): `ReviewWork`'s image content block is the
@@ -1186,9 +1191,8 @@ offering that connector again in the conversation. A connector still connecting 
 conversation starts can be waited for with `WaitForMcpServers`; its tools come in the next turn,
 since a turn's tool list is fixed.
 
-**Settings → Connectors** lists the catalog and your own connectors
-(Type Local or Web, "Custom" for ones you added; Status a check when
-connected, Connect for a catalog one not added yet). **Add → Add custom
+**Settings → Plugins → Connectors** filters your installed plugins.
+**Find and add more plugins** opens the marketplace. **Add → Add custom
 connector** takes a name and an MCP server URL, or -- "Run a local command
 instead" -- a command, arguments and environment variables (one
 `KEY=value` per line). `env` and header values are never echoed back to
@@ -1203,9 +1207,12 @@ arg in place), and **Tool permissions**: its tools in "Read-only tools" and
 counts as write/delete), each set to **Always allow** (runs without asking,
 not even Auto mode's reviewer), **Needs approval** (the default: the
 conversation's mode decides, as for `Write`) or **Blocked** (the
-model never sees it). A group's menu sets all its tools at once. Kept in
-`connector_permissions.json` in the state folder, not in `mcp.json`, and
-applied to open conversations at once.
+model never sees it). Expand a tool to read its full description, exact
+name and registered input schema. Search by name, title or summary.
+A group menu applies to the matching tools in that group and shows how
+many it will change. Permissions are kept in
+`connector_permissions.json` in the state folder. Changes apply to open
+conversations at once.
 
 Tool names are always prefixed with the server name to avoid colliding with
 the built-in file tools. A server that fails to connect at startup (or the

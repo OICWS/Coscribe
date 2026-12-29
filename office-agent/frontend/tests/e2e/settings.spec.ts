@@ -144,6 +144,7 @@ test("Plugins tab: a skill switched off from its menu shows Off, and back on", a
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
 
+  await page.getByRole("button", { name: "Skills", exact: true }).click();
   const row = page.getByRole("button", { name: "Open Word Documents" });
   const options = page.getByRole("button", { name: "Options for Word Documents", exact: true });
   await options.click();
@@ -327,10 +328,10 @@ test.describe("App language", () => {
     await page.getByRole("option", { name: /应用语言/ }).click();
     await expect(page.locator('[data-setting-label="应用语言"]')).toHaveClass(/setting-flash/);
     const nav = page.locator("nav");
-    await expect(nav.getByRole("button", { name: "技能", exact: true })).toHaveText("技能");
+    await expect(nav.getByRole("button", { name: "技能", exact: true })).toHaveCount(0);
     await expect(nav.getByRole("button", { name: "插件", exact: true })).toHaveText("插件");
     await expect(nav.getByRole("button", { name: "品牌样式" })).toBeVisible();
-    for (const term of ["插件", "Plugins", "Connectors", "Integrations", "MCP"]) {
+    for (const term of ["插件", "Plugins", "Skills", "Connectors", "Integrations", "MCP"]) {
       await search.fill(term);
       await expect(page.getByRole("option", { name: "插件", exact: true })).toBeVisible();
     }

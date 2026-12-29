@@ -6,13 +6,19 @@ import re
 from pathlib import Path
 from typing import Any
 
-from dotenv import set_key
 from fastapi import (
     APIRouter,
     Request,
 )
 
-from ....runtime import SecretError, delete_secret, placeholders_in, store_secret
+from ....runtime import (
+    EnvSaveError,
+    SecretError,
+    delete_secret,
+    edit_env,
+    placeholders_in,
+    store_secret,
+)
 from ....state_files import write_state
 from ....tools import (
     ConnectorPermissions,
@@ -38,6 +44,13 @@ def _mask_value(value: str) -> str:
     return "".join(
         part if placeholders_in(part) or len(part) <= 7 else "*" * len(part) for part in parts
     )
+
+
+def _save_config_path(state: AppState, path: Path) -> None:
+    if state.settings.mcp_config_path is None:
+        with edit_env() as update:
+            update.changes["COSCRIBE_MCP_CONFIG_PATH"] = str(path)
+        state.settings.mcp_config_path = path
 
 
 def router(state: AppState) -> APIRouter:
@@ -148,9 +161,10 @@ def router(state: AppState) -> APIRouter:
             raw["mcpServers"][payload.name] = stored_entry
             path.parent.mkdir(parents=True, exist_ok=True)
             write_state(path, raw, indent=2, private=True)
-            if settings.mcp_config_path is None:
-                settings.mcp_config_path = path
-                set_key(".env", "COSCRIBE_MCP_CONFIG_PATH", str(path))
+            try:
+                _save_config_path(state, path)
+            except EnvSaveError as exc:
+                return {"rejected": {payload.name: str(exc)}, "connected": False}
 
             if config.get("auth") != "oauth":
                 connected, error = await manager.replace_locked(payload.name, config)
