@@ -13,6 +13,83 @@ const toolItem = (id: string, toolName: string, rest: Partial<Of<"tool">> = {}):
 });
 
 describe("model invocation retry", () => {
+  it("removes the first partial reply even if a local steering note is now the last item", () => {
+    const q = user("u", "q", 0);
+    const partial = run(stateWith({ items: [q], turnInFlight: true }),
+      { type: "agent_delta", text: "failed first fragment", attempt_id: "failed" },
+      { type: "local_steer", id: "note", text: "please continue", files: ["synthetic.txt"] });
+    const note = partial.items[2];
+    const reset = { type: "agent_delta", text: "", attempt_id: "failed", reset: true } as const;
+    const restored = run(partial, reset, reset);
+    expect(restored.items).toEqual([q, note]);
+    expect(restored.items[1]).toBe(note);
+    expect(restored.turnInFlight).toBe(true);
+    const final = run(restored,
+      { type: "agent_delta", text: "replacement", attempt_id: "new" },
+      reset, { type: "agent_message", text: "replacement" });
+    expect(final.items).toHaveLength(3);
+    expect(final.items[2]).toMatchObject({ kind: "agent", text: "replacement", streaming: false });
+    expect(final.turnInFlight).toBe(false);
+  });
+  it("removes every failed fragment around steering notes but keeps earlier narration and a durable result", () => {
+    const q = user("u", "q", 0);
+    const tool = toolItem("t", "Read", { result: "exactly one result", isError: false });
+    const prefix = "已完成 🧪";
+    const partial = run(stateWith({ items: [q, tool], turnInFlight: true }),
+      { type: "agent_delta", text: prefix, attempt_id: "complete" },
+      { type: "agent_delta", text: "\n\nfailed one", attempt_id: "failed" },
+      { type: "local_steer", id: "s1", text: "first note" },
+      { type: "agent_delta", text: "failed two", attempt_id: "failed" },
+      { type: "local_steer", id: "s2", text: "second note" },
+      { type: "agent_delta", text: "failed three", attempt_id: "failed" });
+    const reset = { type: "agent_delta", text: "", attempt_id: "failed", reset: true } as const;
+    const restored = run(partial, reset, reset);
+    expect(restored.items.map(row => row.kind)).toEqual(["user", "tool", "agent", "steer", "steer"]);
+    expect(restored.items[1]).toBe(tool);
+    expect(restored.items[2]).toMatchObject({ text: prefix, streaming: false });
+    expect(restored.items[3]).toBe(partial.items[3]);
+    expect(restored.items[4]).toBe(partial.items[5]);
+    const final = run(restored,
+      { type: "agent_delta", text: "\n\nnew", attempt_id: "retry" },
+      reset,
+      { type: "agent_message", text: prefix + "\n\nnew" });
+    expect(final.items.filter((row): row is Of<"agent"> => row.kind === "agent").map(row => [row.text, row.streaming]))
+      .toEqual([[prefix, false], ["\n\nnew", false]]);
+    expect(final.items.filter(row => row.kind === "tool")).toEqual([tool]);
+    const mismatch = run(restored,
+      { type: "agent_delta", text: "different", attempt_id: "retry" },
+      { type: "agent_message", text: "different canonical" });
+    expect(mismatch.items[2]).toMatchObject({ text: prefix, streaming: false });
+    expect(mismatch.items.at(-1)).toMatchObject({ text: "different canonical", streaming: false });
+
+    const rejoined = run(final, { type: "local_connection_reset" },
+      { type: "history", has_older: false, entries: [
+        { kind: "user", text: "q" },
+        { kind: "tool", tool_name: "Read", arguments: {}, result: "exactly one result", is_error: false },
+        { kind: "agent", text: prefix },
+        { kind: "steer", text: "first note" }, { kind: "steer", text: "second note" },
+        { kind: "agent", text: "\n\nnew" },
+      ] }, reset);
+    expect(rejoined.items.filter(row => row.kind === "tool")).toHaveLength(1);
+    expect(rejoined.items.filter((row): row is Of<"agent"> => row.kind === "agent").map(row => [row.text, row.streaming]))
+      .toEqual([[prefix, false], ["\n\nnew", false]]);
+  });
+  it("keeps a closed tool-delimited bubble and uncorrelated legacy text even with an old reset", () => {
+    const prior = { ...agentItem("old", "old narrative", false), attempt: { id: "failed", prefix: 0 } };
+    const tool = toolItem("t", "Read", { result: "done", isError: false });
+    const legacy = agentItem("legacy", "older server stream", true);
+    const partial = run(stateWith({ items: [prior, tool, legacy], turnInFlight: true }),
+      { type: "local_steer", id: "note", text: "continue" });
+    const reset = { type: "agent_delta", text: "", attempt_id: "failed", reset: true } as const;
+    expect(run(partial, reset)).toBe(partial);
+    const earlierStreaming = stateWith({ ...partial, items: [{ ...prior, streaming: true }, ...partial.items.slice(1)] });
+    expect(run(earlierStreaming, reset)).toBe(earlierStreaming); // A tool boundary is authoritative even if the old UI cursor was stale.
+    expect(run(partial, { type: "agent_delta", text: "", reset: true })).toBe(partial);
+    const final = run(partial, { type: "agent_delta", text: "new", attempt_id: "retry" },
+      { type: "agent_message", text: "new" });
+    expect(final.items.slice(0, 3)).toEqual([prior, tool, legacy]);
+    expect(final.items.at(-1)).toMatchObject({ text: "new", streaming: false });
+  });
   it("discards only the failed suffix of two narrations in one bubble", () => {
     const prefix = "已完成 🧪";
     const q = user("u", "q", 0);

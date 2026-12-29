@@ -11,7 +11,7 @@ import { pendingSteer, requeuedNotes, type NewSteer, type SteerItem } from "./st
 import type { HistoryEntry, OpenFile, QuestionSpec, StateEvent, TaskDraft, WsServerEvent } from "../types/wire";
 import type { ProgressItem } from "../lib/workflowProgress";
 import { planTasksField } from "../lib/planTasksResult";
-import { closeStreamingBubble } from "./streamingBubble";
+import { closeStreamingBubble, resetModelAttempt, reconcileSteeredFinal } from "./streamingBubble";
 import { replayWithLiveRows, withoutSavedCopy } from "./liveRows";
 import { isFolderAccessEvent, reduceFolderAccess, type FolderAccessAction, type FolderAccessItem } from "./folderAccess";
 import { isPackageInstallEvent, reducePackageInstall, type PackageInstallAction, type PackageInstallItem } from "./packageInstall";
@@ -27,7 +27,7 @@ export type LogItem =
   /** A note added while a reply was being worked on (steerItems.ts). */
   | SteerItem
   // doneAt: reply completion time, absent on older history.
-  | { id: string; kind: "agent"; text: string; streaming: boolean; attempt?: { id: string; prefix: number }; doneAt?: string }
+  | { id: string; kind: "agent"; text: string; streaming: boolean; attempt?: { id: string; prefix: number; retained?: true }; doneAt?: string }
   | {
       id: string;
       kind: "tool";
@@ -534,17 +534,17 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case "agent_delta":
     case "agent_message": {
       const streaming = action.type === "agent_delta";
-      const items = streaming ? state.items : failedTurn(state.items, action.unrecorded);
-      const tail = items[items.length - 1], last = tail?.kind === "agent" && tail.streaming ? tail : undefined;
       if (streaming && action.reset) {
-        if (!last?.attempt || last.attempt.id !== action.attempt_id) return state;
-        const text = last.text.slice(0, last.attempt.prefix);
-        return { ...state, items: text ? [...items.slice(0, -1), { ...last, text, attempt: undefined }] : items.slice(0, -1) };
+        const items = resetModelAttempt(state.items, action.attempt_id);
+        return items === state.items ? state : { ...state, items };
       }
+      const { items, text } = streaming ? { items: state.items, text: action.text }
+        : reconcileSteeredFinal(failedTurn(state.items, action.unrecorded), action.text);
+      const tail = items[items.length - 1], last = tail?.kind === "agent" && tail.streaming ? tail : undefined;
       const { attempt: prior, ...base } = last ?? { id: genId(), kind: "agent" as const, text: "", attempt: undefined };
       const attempt = streaming && action.attempt_id
         ? (prior?.id === action.attempt_id ? prior : { id: action.attempt_id, prefix: base.text.length }) : undefined;
-      const row = { ...base, text: streaming ? base.text + action.text : action.text, streaming,
+      const row = { ...base, text: streaming ? base.text + text : text, streaming,
         ...(attempt ? { attempt } : {}), ...(streaming ? {} : { doneAt: new Date().toISOString() }) };
       return { ...state, items: [...(last ? items.slice(0, -1) : items), row], ...(streaming ? {} : { turnInFlight: false, workflowTest: null }) };
     }
