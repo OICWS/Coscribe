@@ -7740,6 +7740,43 @@
         "summary": "Get Skill Plugin File"
       }
     },
+    "/api/skills/plugins/{plugin_id}/resolve": {
+      "post": {
+        "operationId": "resolve_skill_plugin_api_skills_plugins__plugin_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plugin_id",
+            "required": true,
+            "schema": {
+              "title": "Plugin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Skill Plugin"
+      }
+    },
     "/api/skills/sources": {
       "get": {
         "operationId": "list_sources_api_skills_sources_get",

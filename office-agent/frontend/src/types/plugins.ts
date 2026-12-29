@@ -58,6 +58,11 @@ export interface InstalledPluginInfo {
 }
 
 export interface SkillPlugin {
+  status?: "pending" | "invalid_pin" | "pin_failed" | "host" | "missing_folder" | "unreadable" | "unverified" | "invalid" | "command" | "no_skills";
+  source_path?: string;
+  license_file?: string;
+  /** Opaque pin for the marketplace selection and the package commit. */
+  revision?: string;
   installed?: boolean;
   update_available?: boolean;
   components?: PluginComponent[];
