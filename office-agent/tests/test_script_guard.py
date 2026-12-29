@@ -204,6 +204,45 @@ def test_guard_warnings_are_dropped_from_node_stderr() -> None:
     assert without_guard_warnings(stderr) == "real error\n"
 
 
+@pytest.mark.parametrize("exe", ["node", "node.EXE", "node.exe", "node.ExE"])
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_guard_warning_trace_hint_matches_executable_basename(exe: str, newline: str) -> None:
+    stderr = (
+        "(node:2695) [PERM0001] SecurityWarning: The flag --allow-addons"
+        " must be used with extreme caution.\n"
+        f"(Use `{exe} --trace-warnings ...` to show where the warning was created)\n"
+        "(node:2695) [PERM0002] SecurityWarning: The flag --allow-child-process"
+        " must be used with extreme caution.\n"
+    )
+    assert without_guard_warnings(stderr.replace("\n", newline)) == ""
+
+
+@pytest.mark.parametrize("exe", ["node", "node.EXE"])
+def test_unrelated_warning_and_its_trace_hint_are_preserved(exe: str) -> None:
+    guard = (
+        "(node:2695) [PERM0001] SecurityWarning: The flag --allow-addons"
+        " must be used with extreme caution.\n"
+    )
+    hint = f"(Use `{exe} --trace-warnings ...` to show where the warning was created)\n"
+    stderr = "(node:2695) ExperimentalWarning: unrelated feature\n" + hint + "real error\n"
+    assert without_guard_warnings(guard + stderr) == stderr
+    assert without_guard_warnings(hint) == hint
+
+
+def test_guard_warning_filter_preserves_node_permission_denial() -> None:
+    guard = (
+        "(node:2695) [PERM0001] SecurityWarning: The flag --allow-addons"
+        " must be used with extreme caution.\n"
+        "(Use `node.EXE --trace-warnings ...` to show where the warning was created)\n"
+    )
+    denial = (
+        "Error: Access to this API has been restricted.\n"
+        "{\n  code: 'ERR_ACCESS_DENIED',\n  permission: 'FileSystemWrite',\n"
+        "  resource: '/outside/out.txt'\n}\n"
+    )
+    assert blocked_write(without_guard_warnings(guard + denial)) == ("/outside/out.txt", denial)
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_node_guard_limits_writes_when_this_node_has_a_permission_model(tmp_path: Path) -> None:
     node = shutil.which("node") or "node"
