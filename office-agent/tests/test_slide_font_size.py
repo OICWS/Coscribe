@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from coscribe_pptx.verification import VerificationError
 from lxml import etree
 from pptx import Presentation
 
@@ -90,7 +91,7 @@ def test_font_size_preserves_the_anchor_the_file_and_the_neighbour(
     assert _parts(deck) == after
 
 
-@pytest.mark.parametrize("wrong", ["size", "width", "other"])
+@pytest.mark.parametrize("wrong", ["size", "width", "drift", "other"])
 def test_a_different_final_font_or_frame_is_refused(tmp_path: Path, wrong: str) -> None:
     deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
     before = _snapshot(tmp_path)
@@ -106,6 +107,8 @@ def test_a_different_final_font_or_frame_is_refused(tmp_path: Path, wrong: str) 
                     shape.text_frame.paragraphs[0].runs[0].font.size = 300000
                 elif wrong == "width":
                     shape.width += 28000
+                elif wrong == "drift":
+                    shape.width += 1588  # A quarter of a pixel on this canvas.
                 else:
                     shape.text_frame.paragraphs[0].runs[0].font.italic = True
                 capture(prs)
@@ -117,3 +120,75 @@ def test_a_different_final_font_or_frame_is_refused(tmp_path: Path, wrong: str) 
         with pytest.raises(UnexpectedChange):
             _resize(deck, "Q3 经营分析", 80)
     assert _snapshot(tmp_path) == before
+
+
+def test_size_only_accepts_one_plain_label_and_a_positive_pixel_size() -> None:
+    from coscribe.tools.office.pptx.engine import svg_size
+
+    def pair(size: str, *, extra: str = "", name: str = "p", text: str = "Q3 销售额"):
+        base = "left:64px;top:118px;width:680px;height:71px"
+        element = f'<{name} style="{base};font-size:{size}{extra}">{text}</{name}>'
+        return etree.fromstring(f"<section>{element}</section>".encode())
+
+    small = svg_size._requested(pair("40px"), pair("1px"))
+    assert small and small[-1] == 1
+    for other in (
+        pair("0px"),
+        pair("9" * 400 + "px"),
+        pair("45pt"),
+        pair("44px", extra=";color:#A73B21"),
+        pair("44px", name="x-shape"),
+        pair("44px", text="Q4 销售额"),
+    ):
+        assert svg_size._requested(pair("40px"), other) is None
+
+
+@pytest.mark.parametrize("field", ["left", "top", "font-family"])
+def test_a_size_change_must_reproduce_both_coordinates_and_the_typeface(
+    tmp_path: Path, field: str
+) -> None:
+    from coscribe.tools.office.pptx.engine import object_ids, svg_size
+
+    page = tmp_path / "01.svg"
+    page.write_text(_PAGE, encoding="utf-8")
+    convert = svg_size.convert_page
+    original, _ = convert(_PAGE, svg_dir=tmp_path, resource_root=tmp_path)
+    source, _ = object_ids.identify(original, "page-1")
+    resized = source.replace("font-size:108px", "font-size:103px")
+    request = (page, "page-1", source, resized, tmp_path, 1.5)
+    result = svg_size.project(*request)
+    assert result is not None and result.scale == 1.5
+    assert result.changes[0].is_text
+
+    samples = 0
+
+    def displaced(*args, **kwargs):
+        nonlocal samples
+        rendered, notes = convert(*args, **kwargs)
+        root = etree.fromstring(rendered.encode())
+        title = root.find('p[@id="title"]')
+        css = dict(item.split(":", 1) for item in title.get("style").split(";"))
+        # Only change the second, final measurement, after baseline compensation.
+        if samples:
+            css[field] = "Arial" if field == "font-family" else f"{float(css[field][:-2]) + 0.25}px"
+        samples += 1
+        title.set("style", ";".join(f"{key}:{value}" for key, value in css.items()))
+        return etree.tostring(root, encoding="unicode"), notes
+
+    with patch.object(svg_size, "convert_page", displaced):
+        assert svg_size.project(*request) is None
+    assert samples == 2
+
+
+def test_never_round_a_size_the_file_cannot_hold(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx.engine import svg_size
+
+    slide = Presentation(_deck(tmp_path, ("01.svg", _PAGE))).slides[0]
+    title = slide.shapes.title._element
+    frame = (64.0, 96.0, 320.0, 100.0)
+    change = svg_size.Sized("title", frame, frame, is_text=True, size=80.01)
+    before = etree.tostring(title)
+    # 80.01 panel pixels here is 40.005 pt. A run stores hundredths of a point.
+    with pytest.raises(VerificationError, match="imprecise text size"):
+        svg_size.apply(title, change, 6350)
+    assert etree.tostring(title) == before
