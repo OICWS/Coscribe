@@ -201,8 +201,10 @@ def test_an_excel_input_copy_preserves_worksheet_and_chart_schema(tmp_path: Path
     excel.sales_book(source)
     original = source.read_bytes()
     copy = excel.input_copy(source)
+    local = asyncio.run(excel.local_input_copy(source))
     assert source.read_bytes() == original != copy.read_bytes()
-    assert not any(validate([source, copy]))
+    assert copy.read_bytes() == local.read_bytes()
+    assert not any(validate([source, copy, local]))
 
 
 def test_a_word_copy_preserves_the_schema_of_the_body_and_table(tmp_path: Path) -> None:

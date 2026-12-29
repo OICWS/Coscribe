@@ -29,3 +29,29 @@ def test_portable_plugin_matches_client_manifests(folder: Path) -> None:
         existing = json.loads(vendor.read_text(encoding="utf-8"))
         assert manifest["name"] == existing["name"], vendor
         assert manifest["version"] == existing["version"], vendor
+
+
+def test_excel_marketplaces_install_the_same_guide() -> None:
+    root = PLUGINS.parent
+    name = "xlsx-editing"
+
+    def entry(path: str) -> dict:
+        catalog = json.loads((root / path).read_text(encoding="utf-8"))
+        (plugin,) = [item for item in catalog["plugins"] if item["name"] == name]
+        return plugin
+
+    claude = root / entry(".claude-plugin/marketplace.json")["source"]
+    codex = root / entry(".agents/plugins/marketplace.json")["source"]["path"]
+    assert claude == PLUGINS / name
+    # Codex rejects a 1.1.0 root manifest before it can read the vendor manifest.
+    # A default skill search from this alternate root would miss the guide.
+    assert codex == claude / "skills"
+    assert not (codex / "plugin.json").exists()
+    vendor = Path(".codex-plugin/plugin.json")
+    descriptor = json.loads((codex / vendor).read_text(encoding="utf-8"))
+    assert descriptor == {
+        **json.loads((claude / vendor).read_text(encoding="utf-8")),
+        "skills": f"./{name}",
+    }
+    guide = claude / "skills" / name / "SKILL.md"
+    assert (codex / descriptor["skills"] / "SKILL.md").samefile(guide)
