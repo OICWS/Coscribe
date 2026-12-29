@@ -270,14 +270,18 @@ function textSpot(doc: Document, centre: Box, width: number, height: number): Bo
   const taken = Array.from(doc.documentElement.children)
     .filter((el) => el.localName !== "aside").map(boxOf).filter((b) => b !== null);
   const steps = [0, 1, -1, 2, -2, 3, -3];
-  for (const row of steps) {
-    const top = Math.round(y + row * height / 8);
-    if (top < 0 || top + h > height) continue;
-    for (const column of steps) {
-      const left = Math.round(x + column * width / 8);
-      if (left < 0 || left + w > width) continue;
-      if (taken.every(([a, b, c, d]) => left >= a + c || top >= b + d || left + w <= a || top + h <= b)) {
-        return [left, top, w, h];
+  const columns = steps.map(step => Math.round(x + step * width / 8));
+  // A column near either edge can fit the whole box even when the grid misses it.
+  const inset = Math.round(width / 20);
+  for (const xs of [columns, [inset, width - inset - w]]) {
+    for (const row of steps) {
+      const top = Math.round(y + row * height / 8);
+      if (top < 0 || top + h > height) continue;
+      for (const left of xs) {
+        if (left < 0 || left + w > width) continue;
+        if (taken.every(([a, b, c, d]) => left >= a + c || top >= b + d || left + w <= a || top + h <= b)) {
+          return [left, top, w, h];
+        }
       }
     }
   }
