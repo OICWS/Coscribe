@@ -1,6 +1,8 @@
-"""Undo and redo in the Slides panel (design §9): the deck's pages put back as an earlier or later
-build left them (`history`), and the deck built from them, under the deck's lock and refused
-when the .pptx was changed outside coscribe, as every other change from the panel is."""
+"""Undo or redo a Slides edit under the deck lock (design §9).
+
+Restore a generated revision from its pages. For an externally saved deck, restore
+the verified package with its pages and stop at the latest PowerPoint save.
+"""
 
 from __future__ import annotations
 
@@ -88,8 +90,8 @@ def step_history(
     version: str | None = None,
 ) -> dict[str, Any]:
     """Undo (`direction` -1) or redo (+1) one change, or with `discard` take back every change
-    the user made since coscribe's last (a redo brings them back). Raises ValueError when there
-    is none."""
+    the user made since the last generation or PowerPoint save. Redo brings those edits back.
+    Raises ValueError when there is no such change."""
     folder = _folder(deck)
     with file_lock(deck):
         if read_manifest(folder / MANIFEST).get("file"):

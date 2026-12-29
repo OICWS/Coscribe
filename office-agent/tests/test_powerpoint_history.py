@@ -185,3 +185,25 @@ def test_tampering_with_a_saved_comment_stops_an_undo(tmp_path: Path) -> None:
     with pytest.raises(SectionError):
         step_history(deck, -1, resource_root=tmp_path)
     assert _snapshot(tmp_path) == before
+
+
+def test_new_powerpoint_save_supersedes_the_old_redo_branch(tmp_path: Path) -> None:
+    deck = _file(tmp_path)
+    _store(deck, _next_file(deck, "Panel A"), _version(deck))
+    _store(deck, _next_file(deck, "Abandoned panel edit"), _version(deck))
+    step_history(deck, -1, resource_root=tmp_path)
+    stale = _version(deck)
+    second = _next_file(deck, "PowerPoint B")
+    deck.write_bytes(second)
+    before = _snapshot(tmp_path)
+    with pytest.raises(DeckChangedError):
+        step_history(deck, 1, resource_root=tmp_path, version=stale)
+    assert _snapshot(tmp_path) == before
+    latest = _next_file(deck, "Panel B")
+    _store(deck, latest, _version(deck))
+    step_history(deck, -1, discard=True, resource_root=tmp_path)
+    assert deck.read_bytes() == second
+    assert read_deck(deck)["history"] == {"undo": None, "redo": "you"}
+    step_history(deck, 1, resource_root=tmp_path)
+    assert deck.read_bytes() == latest
+    assert read_deck(deck)["history"]["redo"] is None
