@@ -153,7 +153,7 @@ export function SelectionTools({ actions, object }: { actions?: Pick<FormatActio
 export function FormatBarFrame({ x, y, bottom, width, wrap, anchor, object, children }: {
   x: number; y: number; bottom: number; width: number; wrap?: boolean; children: ReactNode;
   object?: boolean;
-  anchor?: { frame: TextFrame; zoom: number; setCompact: (compact: boolean) => void } | null;
+  anchor?: { frame: TextFrame; zoom: number; setCompact?: (compact: boolean) => void } | null;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const [barWidth, setBarWidth] = useState(0);
@@ -167,7 +167,10 @@ export function FormatBarFrame({ x, y, bottom, width, wrap, anchor, object, chil
       const { frame, zoom, setCompact } = anchor;
       const position = () => {
         const visible = visibleSlide(stage, slide);
-        setCompact(visible[2] < 460);
+        setCompact?.(visible[2] < 460);
+        // At high zoom only part of the slide fits. Measure the wrapped
+        // PowerPoint controls inside that part before placing the bar.
+        if (wrap) element.style.maxWidth = Math.max(0, visible[2] - 8) + "px";
         const extra = object ? cornerSpread(bottom - y) : 0;
         const pos = textBarPosition([x, y - extra, frame.box[2] * zoom, bottom - y + 2 * extra], frame.neighbours,
           visible, element.offsetWidth, element.offsetHeight, frame.typing ? side.current : undefined);

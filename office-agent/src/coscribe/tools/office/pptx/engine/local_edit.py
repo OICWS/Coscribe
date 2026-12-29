@@ -547,6 +547,14 @@ def stage(
     if report.changed != [target.name]:
         raise VerificationError("PowerPoint save refused, unexpected source change.")
     for old, new in zip(manifest["pages"], record["pages"], strict=True):
+        # A local change must never re-certify a conflicting chart or
+        # picture on a page the user did not edit.
+        if (
+            old["source"] == new["source"]
+            and "assets" in old
+            and new.get("assets") != old["assets"]
+        ):
+            raise VerificationError("PowerPoint save refused, inconsistent slide assets.")
         if (
             old.get("picture_inputs")
             and new["source"] == old["source"]
