@@ -71,24 +71,32 @@ function step(event: KeyboardEvent, menu: HTMLElement) {
   buttons.at(next % buttons.length)?.focus();
 }
 
-function useDismiss(close: () => void, root: React.RefObject<HTMLDivElement | null>) {
+function useDismiss(close: () => void, root: React.RefObject<HTMLDivElement | null>, anchor: HTMLElement) {
   useEffect(() => {
     const outside = (event: Event) => {
       if (!root.current?.contains(event.target as Node)) close();
     };
+    // Revealing a clipped tab can queue a scroll event that arrives after
+    // contextmenu. Dismiss only when the tab has actually moved since opening.
+    const initial = anchor.getBoundingClientRect();
+    const onScroll = (event: Event) => {
+      if (!(event.target instanceof Node) || !event.target.contains(anchor)) return;
+      const rect = anchor.getBoundingClientRect();
+      if (rect.left !== initial.left || rect.bottom !== initial.bottom) close();
+    };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("focusin", outside, true);
-    document.addEventListener("scroll", outside, true);
+    document.addEventListener("scroll", onScroll, true);
     window.addEventListener("blur", close);
     window.addEventListener("resize", close);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("focusin", outside, true);
-      document.removeEventListener("scroll", outside, true);
+      document.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);
     };
-  }, [close, root]);
+  }, [close, root, anchor]);
 }
 
 function TabMenu<T extends TabId>({ target, count, index, browserName, act, close }: {
@@ -107,7 +115,7 @@ function TabMenu<T extends TabId>({ target, count, index, browserName, act, clos
   const [name, setName] = useState("");
   const others = count > 1;
   const right = index < count - 1;
-  useDismiss(close, root);
+  useDismiss(close, root, target.node);
   useEffect(() => {
     if (browserName) void browserName(target.id).then(setName).catch(() => setName(""));
   }, [browserName, target.id]);

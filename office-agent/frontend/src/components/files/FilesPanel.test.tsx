@@ -81,6 +81,17 @@ it("targets an inactive file without selecting it and closes to the right in the
   expect(host.querySelector('[aria-label="Filter files"]')).not.toBeNull();
 });
 
+it("ignores delayed scroll events from revealing a file tab, then dismisses if the tab moves", () => {
+  const anchor = tab("a.png");
+  const row = anchor.parentElement!;
+  rightClick("a.png");
+  act(() => { row.dispatchEvent(new Event("scroll")); });
+  expect(anchor.dataset.menuOpen).toBe("true");
+  vi.spyOn(anchor, "getBoundingClientRect").mockReturnValue(new DOMRect(-40, 0, 0, 0));
+  act(() => { row.dispatchEvent(new Event("scroll")); });
+  expect(anchor.dataset.menuOpen).toBeUndefined();
+});
+
 it("keeps the targeted pinned file when closing other previews", () => {
   rightClick("b.png");
   action("Close other tabs");
