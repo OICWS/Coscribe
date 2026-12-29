@@ -35,7 +35,7 @@ _PAGE = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
 </metadata></g><desc id="notes">Q3 review</desc></svg>"""
 
 
-def _call(deck: Path, name: str = "fade") -> object:
+def _call(deck: Path, name: str = "fade") -> dict:
     tool = _tools_by_name(deck.parent)["SetTransition"]
     return tool(path=deck.name, slide=1, transition=name, duration=0.8)
 
@@ -94,6 +94,29 @@ def test_a_transition_cannot_absorb_a_replaced_picture(tmp_path: Path) -> None:
     assert _snapshot(tmp_path) == before
 
 
+def test_page_write_permission_must_still_hold_at_publication(tmp_path: Path) -> None:
+    from coscribe.tools._workspace import WorkspaceScope
+    from coscribe.tools.office.pptx.engine.build import DeckChangedError
+
+    deck = _deck(tmp_path, ("01.svg", _PAGE))
+    before = _snapshot(tmp_path)
+    resolve = WorkspaceScope.resolve
+    writes = 0
+
+    def check(scope, path, **kwargs):
+        nonlocal writes
+        target = resolve(scope, path, **kwargs)
+        if target == tmp_path / "pages/01.svg" and kwargs.get("write"):
+            writes += 1
+            if writes == 2:
+                return tmp_path / "different.svg"
+        return target
+
+    with patch.object(WorkspaceScope, "resolve", check), pytest.raises(DeckChangedError):
+        _call(deck)
+    assert writes == 2 and _snapshot(tmp_path) == before
+
+
 def test_unexpected_transition_bytes_leave_all_files_alone(tmp_path: Path) -> None:
     deck = _deck(tmp_path, ("01.svg", _PAGE))
     original = _snapshot(tmp_path)
@@ -112,10 +135,12 @@ def test_unexpected_transition_bytes_leave_all_files_alone(tmp_path: Path) -> No
 
 
 def test_repeating_an_effect_does_not_repack_or_add_history(tmp_path: Path) -> None:
-    deck = _deck(tmp_path, ("01.svg", _PAGE))
-    _call(deck)
+    metadata = "<!--cover note--><?review key?>"
+    deck = _deck(tmp_path, ("01.svg", _PAGE.replace("<text", metadata + "<text", 1)))
+    assert _call(deck)["receipt"]["collateral"] == []
+    assert metadata in (tmp_path / "pages/01.svg").read_text(encoding="utf-8")
     before = _snapshot(tmp_path)
-    _call(deck)
+    assert _call(deck)["receipt"]["collateral"] == []
     assert _snapshot(tmp_path) == before
 
 
@@ -216,7 +241,8 @@ def test_transition_uses_the_same_millisecond_on_both_sides_of_a_speed_boundary(
         assert node.xpath('@*[local-name()="dur"]') == [str(ms)]
 
 
-def test_edit_keeps_the_link_on_copied_template_artwork(tmp_path: Path) -> None:
+@pytest.mark.parametrize("changed", ["destination", "artwork"])
+def test_edit_keeps_the_link_on_copied_template_artwork(tmp_path: Path, changed: str) -> None:
     from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
 
     from .test_deck_view_template import _build, _page, _template
@@ -234,7 +260,10 @@ def test_edit_keeps_the_link_on_copied_template_artwork(tmp_path: Path) -> None:
 
     def redirect(check, *args, **kwargs):
         bind(check, *args, **kwargs)
-        check.projection.shapes[0].click_action.hyperlink.address = "https://example.com/wrong"
+        if changed == "destination":
+            check.projection.shapes[0].click_action.hyperlink.address = "https://example.com/wrong"
+        else:
+            check.projection.shapes[0].left += 12700
 
     files = _snapshot(tmp_path)
     with (

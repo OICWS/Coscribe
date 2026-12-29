@@ -50,6 +50,7 @@ def test_panel_transition_changes_only_one_slide_and_undo_is_exact(
     request = _request(deck, name)
     saved = save_slide(deck, 0, **request)
     assert saved["name"] == "01.svg"
+    assert etree.parse(tmp_path / "pages/01.svg").getroot().get("data-transition-ms") == "700"
     edited, after = deck.read_bytes(), _parts(deck)
     assert after.keys() == prior.keys()
     assert [n for n in prior if prior[n] != after[n]] == ["ppt/slides/slide1.xml"]
@@ -83,6 +84,22 @@ def test_panel_can_replace_then_remove_a_tool_transition(tmp_path: Path) -> None
     assert read_deck(deck)["slides"][0]["transition"] is None
     step_history(deck, -1, resource_root=tmp_path)
     assert deck.read_bytes() == before
+
+
+def test_a_panel_transition_cannot_change_the_duration(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx.engine import local_edit
+
+    # The panel changes only the effect. A page without an explicit duration
+    # uses the SVG default (one second) even when the effect is replaced.
+    svg = _PAGE.replace("<svg ", '<svg data-transition="fade" ', 1)
+    deck = _deck(tmp_path, ("01.svg", svg))
+    request = _request(deck, "push")
+    before = _snapshot(tmp_path)
+    with patch.object(local_edit, "set_slide_transition"), pytest.raises(SectionError):
+        save_slide(deck, 0, **request)
+    assert _snapshot(tmp_path) == before
+    assert save_slide(deck, 0, **request)["name"] == "01.svg"
+    assert etree.parse(tmp_path / "pages/01.svg").getroot().get("data-transition-ms") == "1000"
 
 
 def test_transition_cannot_authorise_new_words(tmp_path: Path) -> None:
