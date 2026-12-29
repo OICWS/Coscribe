@@ -851,6 +851,13 @@ def test_connector_tool_permissions_change_what_a_conversation_may_do_lg(
         client.post("/api/mcp/servers", json={"name": "notes", "command": "npx", "args": ["n"]})
 
         listed = client.get("/api/mcp/servers").json()["notes"]["tools"]
+        assert "input_schema" not in listed[0] and "More." not in listed[0]["description"]
+        detail = client.get("/api/mcp/servers/notes/tool", params={"tool": "notes_read"}).json()
+        assert detail["name"] == "read"
+        assert detail["description"] == "notes_read. More."
+        assert detail["input_schema"]["properties"]["x"]["type"] == "string"
+        assert client.get("/api/mcp/servers/other/tool?tool=notes_read").status_code == 404
+        assert client.get("/api/mcp/servers/notes/tool?tool=missing").status_code == 404
         with client.websocket_connect("/ws/t_perm_ask") as ws:
             ws.receive_json()
             ws.receive_json()
@@ -1397,6 +1404,36 @@ async def test_stale_task_skips_retry_that_finished_before_it_ran(
     assert (await connectors.client.post("a/reconnect")).json()["connected"]
     await asyncio.gather(*connectors.manager.sign_in_tasks)
     assert connectors.calls == ["a"]
+
+
+def test_tool_details_belong_to_the_live_provider_even_for_blocked_tools(tmp_path: Path) -> None:
+    from coscribe.tools import ConnectorPermissions
+
+    settings = _settings(tmp_path)
+    manager = ConnectorManager(settings, {}, lambda *args: None)
+    manager.connections = {"one": object(), "two": object()}
+    first = _connector_tool("one", "lookup")
+    first.description = "First line.\n\nFull text."
+    first.args_schema = {
+        "properties": {"draft": {"type": "boolean", "default": False, "description": "Draft"}},
+        "required": ["draft"],
+    }
+    manager.tools = [first, _connector_tool("two", "lookup")]
+    ConnectorPermissions(settings.state_dir).update("one", {"one_lookup": "block"})
+    assert manager.tool_detail("one", "two_lookup") is None
+    assert manager.tool_detail("one", "one_lookup") == {
+        "name": "lookup",
+        "description": first.description,
+        "input_schema": first.args_schema,
+    }
+    assert manager.tool_detail("two", "two_lookup") == {
+        "name": "lookup",
+        "description": "Does a thing. And then more.",
+        "input_schema": None,
+    }
+    assert manager.connector_tools("one")[0]["policy"] == "block"
+    del manager.connections["one"]
+    assert manager.tool_detail("one", "one_lookup") is None
 
 
 def test_connector_manager_lists_a_connectors_tools_with_their_policy(tmp_path: Path) -> None:

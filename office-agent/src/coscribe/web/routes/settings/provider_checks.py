@@ -7,6 +7,7 @@ import logging
 from secrets import token_hex
 from typing import Any
 
+from langchain_core.exceptions import IncompleteStreamError
 from langchain_core.messages import HumanMessage, ToolMessage, message_chunk_to_message
 from openai import APIConnectionError, APIError, APIStatusError, APITimeoutError
 
@@ -85,6 +86,12 @@ async def check_provider_connection(
         if status == 429:
             return "The provider rate-limited the request or the account is out of quota."
         return f"The provider returned HTTP {status} during the {stage}."
+    except IncompleteStreamError:
+        logger.debug("Provider reply ended early during the %s", stage, exc_info=True)
+        return (
+            f"The provider ended the reply early during the {stage}. "
+            "Check the API format and model ID."
+        )
     except (APIError, ValueError, TypeError, RuntimeError, KeyError, AttributeError):
         # The message stays generic so a provider body never reaches the page; the log keeps
         # the cause, which may be a bug here rather than a wrong setting.

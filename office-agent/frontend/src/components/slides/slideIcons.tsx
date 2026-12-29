@@ -67,3 +67,19 @@ export function ChevronLeftIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+
+export function SlideDeckIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...stroke} aria-hidden="true" {...props}>
+      <path d="M3 4h18M5 4v11h14V4M12 15v3m-4 3 4-3 4 3" />
+    </svg>
+  );
+}
+
+export function RestoreEditsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...stroke} aria-hidden="true" {...props}>
+      <path d="M3 5v5h5M3 10a9 9 0 1 1 1.8 7.6M12 7v5l3.5 2" />
+    </svg>
+  );
+}

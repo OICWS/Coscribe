@@ -1,0 +1,6 @@
+Read a .docx revision and exact paragraph text with body and table locations.
+
+Use a path relative to the shared folder. Follow next_offset until null, keeping
+one revision. A page holds up to 100 paragraphs and 32,000 characters. The returned
+paragraph number can differ from its position on the page. A reason on the
+file or paragraph, or missing or empty text, rules out a paragraph edit.

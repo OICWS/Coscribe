@@ -313,3 +313,495 @@ covers = [
   "office-agent/src/coscribe/web/browser_detect.py",
   "office-agent/src/coscribe/runtime_lg/providers.py",
 ]
+
+# User guides are published in pairs. A change to a control or its behaviour
+# prompts a check of both pages. Label-only edits point to the matching language.
+[[doc]]
+path = "site/_docs/content/en/index.md"
+covers = ["site/_docs/nav.toml"]
+
+[[doc]]
+path = "site/_docs/content/zh/index.md"
+covers = ["site/_docs/nav.toml"]
+
+[[doc]]
+path = "site/_docs/content/en/get-started/what-is-coscribe.md"
+covers = [
+  "office-agent/frontend/src/components/settings/CapabilitiesTab.tsx",
+  "office-agent/frontend/src/components/FirstWorkspaceDialog.tsx",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/get-started/what-is-coscribe.md"
+covers = [
+  "office-agent/frontend/src/components/settings/CapabilitiesTab.tsx",
+  "office-agent/frontend/src/components/FirstWorkspaceDialog.tsx",
+]
+
+[[doc]]
+path = "site/_docs/content/en/get-started/install.md"
+covers = [
+  ".github/workflows/desktop-build.yml",
+  "office-agent/frontend/src/components/FirstWorkspaceDialog.tsx",
+  "office-agent/frontend/src/components/onboarding/",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/get-started/install.md"
+covers = [
+  ".github/workflows/desktop-build.yml",
+  "office-agent/frontend/src/components/FirstWorkspaceDialog.tsx",
+  "office-agent/frontend/src/components/onboarding/",
+]
+
+[[doc]]
+path = "site/_docs/content/en/get-started/first-conversation.md"
+covers = [
+  "office-agent/frontend/src/components/Composer.tsx",
+  "office-agent/frontend/src/components/ModePill.tsx",
+  "office-agent/frontend/src/locales/en/permissions.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/get-started/first-conversation.md"
+covers = [
+  "office-agent/frontend/src/components/Composer.tsx",
+  "office-agent/frontend/src/components/ModePill.tsx",
+  "office-agent/frontend/src/locales/zh-CN/permissions.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/get-started/providers.md"
+covers = [
+  "office-agent/frontend/src/components/settings/ProvidersTab.tsx",
+  "office-agent/frontend/src/components/settings/providers/",
+  "office-agent/src/coscribe/runtime/models/web_search.json",
+  "office-agent/frontend/src/locales/en/providers.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/get-started/providers.md"
+covers = [
+  "office-agent/frontend/src/components/settings/ProvidersTab.tsx",
+  "office-agent/frontend/src/components/settings/providers/",
+  "office-agent/src/coscribe/runtime/models/web_search.json",
+  "office-agent/frontend/src/locales/zh-CN/providers.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/use/approvals.md"
+covers = [
+  "office-agent/src/coscribe/conversation/approvals.py",
+  "office-agent/src/coscribe/conversation/approval_scope.py",
+  "office-agent/frontend/src/components/chatlog/ApprovalPreview.tsx",
+  "office-agent/frontend/src/locales/en/permissions.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/use/approvals.md"
+covers = [
+  "office-agent/src/coscribe/conversation/approvals.py",
+  "office-agent/src/coscribe/conversation/approval_scope.py",
+  "office-agent/frontend/src/components/chatlog/ApprovalPreview.tsx",
+  "office-agent/frontend/src/locales/zh-CN/permissions.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/use/browser.md"
+covers = [
+  "office-agent/frontend/src/components/BrowserPanel.tsx",
+  "office-agent/frontend/src/components/DesktopBrowserPanel.tsx",
+  "office-agent/src/coscribe/tools/web/browser.py",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/use/browser.md"
+covers = [
+  "office-agent/frontend/src/components/BrowserPanel.tsx",
+  "office-agent/frontend/src/components/DesktopBrowserPanel.tsx",
+  "office-agent/src/coscribe/tools/web/browser.py",
+]
+
+[[doc]]
+path = "site/_docs/content/en/use/conversations.md"
+covers = [
+  "office-agent/frontend/src/components/ChatLog.tsx",
+  "office-agent/src/coscribe/conversation/history.py",
+  "office-agent/frontend/src/components/SideChatPanel.tsx",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/use/conversations.md"
+covers = [
+  "office-agent/frontend/src/components/ChatLog.tsx",
+  "office-agent/src/coscribe/conversation/history.py",
+  "office-agent/frontend/src/components/SideChatPanel.tsx",
+]
+
+[[doc]]
+path = "site/_docs/content/en/use/files-and-panels.md"
+covers = [
+  "office-agent/frontend/src/components/files/",
+  "office-agent/frontend/src/components/dock/PanelToggles.tsx",
+  "office-agent/frontend/src/locales/en/files.json",
+  "office-agent/frontend/src/locales/en/panels.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/use/files-and-panels.md"
+covers = [
+  "office-agent/frontend/src/components/files/",
+  "office-agent/frontend/src/components/dock/PanelToggles.tsx",
+  "office-agent/frontend/src/locales/zh-CN/files.json",
+  "office-agent/frontend/src/locales/zh-CN/panels.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/use/models.md"
+covers = [
+  "office-agent/frontend/src/components/ModelPicker.tsx",
+  "office-agent/frontend/src/components/EffortPicker.tsx",
+  "office-agent/frontend/src/components/sessions/ContextRing.tsx",
+  "office-agent/src/coscribe/conversation/agent_assembly.py",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/use/models.md"
+covers = [
+  "office-agent/frontend/src/components/ModelPicker.tsx",
+  "office-agent/frontend/src/components/EffortPicker.tsx",
+  "office-agent/frontend/src/components/sessions/ContextRing.tsx",
+  "office-agent/src/coscribe/conversation/agent_assembly.py",
+]
+
+[[doc]]
+path = "site/_docs/content/en/use/plans.md"
+covers = [
+  "office-agent/frontend/src/components/PlanCard.tsx",
+  "office-agent/frontend/src/components/PlanPanel.tsx",
+  "office-agent/frontend/src/components/PlanTaskEditor.tsx",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/use/plans.md"
+covers = [
+  "office-agent/frontend/src/components/PlanCard.tsx",
+  "office-agent/frontend/src/components/PlanPanel.tsx",
+  "office-agent/frontend/src/components/PlanTaskEditor.tsx",
+]
+
+[[doc]]
+path = "site/_docs/content/en/office/artifacts.md"
+covers = [
+  "office-agent/frontend/src/components/artifacts/",
+  "office-agent/frontend/src/components/DesignPanel.tsx",
+  "office-agent/frontend/src/locales/en/artifacts.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/office/artifacts.md"
+covers = [
+  "office-agent/frontend/src/components/artifacts/",
+  "office-agent/frontend/src/components/DesignPanel.tsx",
+  "office-agent/frontend/src/locales/zh-CN/artifacts.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/office/excel.md"
+covers = [
+  "office-agent/frontend/src/components/SpreadsheetPreview.tsx",
+  "office-agent/src/coscribe/tools/office/xlsx/toolkit.py",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/office/excel.md"
+covers = [
+  "office-agent/frontend/src/components/SpreadsheetPreview.tsx",
+  "office-agent/src/coscribe/tools/office/xlsx/toolkit.py",
+]
+
+[[doc]]
+path = "site/_docs/content/en/office/pdf.md"
+covers = [
+  "office-agent/src/coscribe/tools/office/pdf/tools.py",
+  "office-agent/src/coscribe/tools/office/pdf/toolkit.py",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/office/pdf.md"
+covers = [
+  "office-agent/src/coscribe/tools/office/pdf/tools.py",
+  "office-agent/src/coscribe/tools/office/pdf/toolkit.py",
+]
+
+[[doc]]
+path = "site/_docs/content/en/office/powerpoint.md"
+covers = [
+  "office-agent/frontend/src/components/slides/",
+  "office-agent/src/coscribe/tools/office/pptx/toolkit.py",
+  "office-agent/frontend/src/locales/en/slides.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/office/powerpoint.md"
+covers = [
+  "office-agent/frontend/src/components/slides/",
+  "office-agent/src/coscribe/tools/office/pptx/toolkit.py",
+  "office-agent/frontend/src/locales/zh-CN/slides.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/office/word.md"
+covers = [
+  "office-agent/frontend/src/components/doc/",
+  "office-agent/src/coscribe/tools/office/docx/tools.py",
+  "office-agent/frontend/src/locales/en/doc.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/office/word.md"
+covers = [
+  "office-agent/frontend/src/components/doc/",
+  "office-agent/src/coscribe/tools/office/docx/tools.py",
+  "office-agent/frontend/src/locales/zh-CN/doc.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/workspaces/folder-settings.md"
+covers = [
+  "office-agent/frontend/src/components/environment/WorkspaceRules.tsx",
+  "office-agent/src/coscribe/conversation/workspace_rules.py",
+  "office-agent/src/coscribe/conversation/workspace_folder.py",
+  "office-agent/frontend/src/locales/en/workspaceRules.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/workspaces/folder-settings.md"
+covers = [
+  "office-agent/frontend/src/components/environment/WorkspaceRules.tsx",
+  "office-agent/src/coscribe/conversation/workspace_rules.py",
+  "office-agent/src/coscribe/conversation/workspace_folder.py",
+  "office-agent/frontend/src/locales/zh-CN/workspaceRules.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/workspaces/workspaces.md"
+covers = [
+  "office-agent/frontend/src/components/EnvironmentDialog.tsx",
+  "office-agent/frontend/src/components/EnvironmentPicker.tsx",
+  "office-agent/frontend/src/components/settings/AllowedFoldersDialog.tsx",
+  "office-agent/frontend/src/components/settings/WorkspaceTab.tsx",
+  "office-agent/frontend/src/locales/en/workspace.json",
+  "office-agent/frontend/src/locales/en/workspaces.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/workspaces/workspaces.md"
+covers = [
+  "office-agent/frontend/src/components/EnvironmentDialog.tsx",
+  "office-agent/frontend/src/components/EnvironmentPicker.tsx",
+  "office-agent/frontend/src/components/settings/AllowedFoldersDialog.tsx",
+  "office-agent/frontend/src/components/settings/WorkspaceTab.tsx",
+  "office-agent/frontend/src/locales/zh-CN/workspace.json",
+  "office-agent/frontend/src/locales/zh-CN/workspaces.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/customize/instructions.md"
+covers = [
+  "office-agent/frontend/src/components/settings/GlobalInstructionsSection.tsx",
+  "office-agent/frontend/src/components/environment/WorkspaceNotesDialog.tsx",
+  "office-agent/src/coscribe/conversation/workspace_memory.py",
+  "office-agent/frontend/src/locales/en/workspaceNotes.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/customize/instructions.md"
+covers = [
+  "office-agent/frontend/src/components/settings/GlobalInstructionsSection.tsx",
+  "office-agent/frontend/src/components/environment/WorkspaceNotesDialog.tsx",
+  "office-agent/src/coscribe/conversation/workspace_memory.py",
+  "office-agent/frontend/src/locales/zh-CN/workspaceNotes.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/customize/skills.md"
+covers = [
+  "office-agent/frontend/src/components/settings/PluginsTab.tsx",
+  "office-agent/frontend/src/components/settings/skills/",
+  "office-agent/frontend/src/locales/en/skills.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/customize/skills.md"
+covers = [
+  "office-agent/frontend/src/components/settings/PluginsTab.tsx",
+  "office-agent/frontend/src/components/settings/skills/",
+  "office-agent/frontend/src/locales/zh-CN/skills.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/customize/connectors.md"
+covers = [
+  "office-agent/frontend/src/components/settings/PluginsTab.tsx",
+  "office-agent/frontend/src/components/settings/useConnectors.tsx",
+  "office-agent/frontend/src/components/settings/ConnectorSetup.tsx",
+  "office-agent/frontend/src/components/settings/connectors/",
+  "office-agent/frontend/src/locales/en/connections.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/customize/connectors.md"
+covers = [
+  "office-agent/frontend/src/components/settings/PluginsTab.tsx",
+  "office-agent/frontend/src/components/settings/useConnectors.tsx",
+  "office-agent/frontend/src/components/settings/ConnectorSetup.tsx",
+  "office-agent/frontend/src/components/settings/connectors/",
+  "office-agent/frontend/src/locales/zh-CN/connections.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/customize/coscribe-mcp.md"
+covers = [
+  "office-agent/packages/coscribe-mcp/pyproject.toml",
+  "office-agent/packages/coscribe-mcp/src/coscribe_mcp/server.py",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/customize/coscribe-mcp.md"
+covers = [
+  "office-agent/packages/coscribe-mcp/pyproject.toml",
+  "office-agent/packages/coscribe-mcp/src/coscribe_mcp/server.py",
+]
+
+[[doc]]
+path = "site/_docs/content/en/customize/design-systems.md"
+covers = [
+  "office-agent/frontend/src/components/settings/DesignSystemsTab.tsx",
+  "office-agent/frontend/src/components/settings/DesignSystemEditor.tsx",
+  "office-agent/frontend/src/locales/en/brand.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/customize/design-systems.md"
+covers = [
+  "office-agent/frontend/src/components/settings/DesignSystemsTab.tsx",
+  "office-agent/frontend/src/components/settings/DesignSystemEditor.tsx",
+  "office-agent/frontend/src/locales/zh-CN/brand.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/workflows/scheduled-tasks.md"
+covers = [
+  "office-agent/frontend/src/components/ScheduledTaskModal.tsx",
+  "office-agent/frontend/src/components/ScheduledTaskDetail.tsx",
+  "office-agent/frontend/src/components/ScheduleFields.tsx",
+  "office-agent/frontend/src/locales/en/workflowSchedule.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/workflows/scheduled-tasks.md"
+covers = [
+  "office-agent/frontend/src/components/ScheduledTaskModal.tsx",
+  "office-agent/frontend/src/components/ScheduledTaskDetail.tsx",
+  "office-agent/frontend/src/components/ScheduleFields.tsx",
+  "office-agent/frontend/src/locales/zh-CN/workflowSchedule.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/workflows/workflows.md"
+covers = [
+  "office-agent/frontend/src/components/workflow/",
+  "office-agent/frontend/src/locales/en/workflowEditor.json",
+  "office-agent/frontend/src/locales/en/workflowPanels.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/workflows/workflows.md"
+covers = [
+  "office-agent/frontend/src/components/workflow/",
+  "office-agent/frontend/src/locales/zh-CN/workflowEditor.json",
+  "office-agent/frontend/src/locales/zh-CN/workflowPanels.json",
+]
+
+[[doc]]
+path = "site/_docs/content/en/help/privacy-and-safety.md"
+covers = [
+  "office-agent/src/coscribe/tools/web/_provider_search.py",
+  "office-agent/src/coscribe/runtime/models/web_search.json",
+  "office-agent/frontend/src/components/settings/providers/PaidSearchSection.tsx",
+  "office-agent/frontend/src/components/settings/SecretsTab.tsx",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/help/privacy-and-safety.md"
+covers = [
+  "office-agent/src/coscribe/tools/web/_provider_search.py",
+  "office-agent/src/coscribe/runtime/models/web_search.json",
+  "office-agent/frontend/src/components/settings/providers/PaidSearchSection.tsx",
+  "office-agent/frontend/src/components/settings/SecretsTab.tsx",
+]
+
+[[doc]]
+path = "site/_docs/content/en/help/troubleshooting.md"
+covers = [
+  "office-agent/frontend/src/components/DoctorCard.tsx",
+  "office-agent/frontend/src/components/problemReport/ProblemReportDialog.tsx",
+  "office-agent/src/coscribe/web/problem_report.py",
+  "office-agent/src/coscribe/web/routes/settings/doctor.py",
+  "office-agent/frontend/src/components/FailedTurnDialog.tsx",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/help/troubleshooting.md"
+covers = [
+  "office-agent/frontend/src/components/DoctorCard.tsx",
+  "office-agent/frontend/src/components/problemReport/ProblemReportDialog.tsx",
+  "office-agent/src/coscribe/web/problem_report.py",
+  "office-agent/src/coscribe/web/routes/settings/doctor.py",
+  "office-agent/frontend/src/components/FailedTurnDialog.tsx",
+]
+
+[[doc]]
+path = "site/_docs/content/en/reference/commands-and-shortcuts.md"
+covers = [
+  "office-agent/frontend/src/components/ShortcutsDialog.tsx",
+  "office-agent/frontend/src/components/CommandMenu.tsx",
+  "office-agent/frontend/src/components/FindInPage.tsx",
+  "office-agent/frontend/src/lib/menuCommands.ts",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/reference/commands-and-shortcuts.md"
+covers = [
+  "office-agent/frontend/src/components/ShortcutsDialog.tsx",
+  "office-agent/frontend/src/components/CommandMenu.tsx",
+  "office-agent/frontend/src/components/FindInPage.tsx",
+  "office-agent/frontend/src/lib/menuCommands.ts",
+]
+
+[[doc]]
+path = "site/_docs/content/en/reference/settings.md"
+covers = [
+  "office-agent/frontend/src/components/settings/GeneralTab.tsx",
+  "office-agent/frontend/src/components/settings/BrowserTab.tsx",
+  "office-agent/frontend/src/components/settings/ActivityTab.tsx",
+  "office-agent/frontend/src/components/settings/CapabilitiesTab.tsx",
+  "office-agent/frontend/src/components/settings/SettingsDialog.tsx",
+  "office-agent/frontend/src/components/settings/searchIndex.ts",
+  "office-agent/frontend/src/locales/en/settings.json",
+  "office-agent/frontend/src/locales/en/privacy.json",
+]
+
+[[doc]]
+path = "site/_docs/content/zh/reference/settings.md"
+covers = [
+  "office-agent/frontend/src/components/settings/GeneralTab.tsx",
+  "office-agent/frontend/src/components/settings/BrowserTab.tsx",
+  "office-agent/frontend/src/components/settings/ActivityTab.tsx",
+  "office-agent/frontend/src/components/settings/CapabilitiesTab.tsx",
+  "office-agent/frontend/src/components/settings/SettingsDialog.tsx",
+  "office-agent/frontend/src/components/settings/searchIndex.ts",
+  "office-agent/frontend/src/locales/zh-CN/settings.json",
+  "office-agent/frontend/src/locales/zh-CN/privacy.json",
+]

@@ -1,3 +1,4 @@
+import { readStored, writeStored } from "../lib/storage";
 import { panelsText } from "../lib/taskPanelsCopy";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { deleteScheduledTask, getEnvironments, pauseScheduledTask, resumeScheduledTask } from "../lib/rest";
@@ -141,11 +142,7 @@ const SORT_LABEL: Record<SortKey, string> = { get next() { return panelsText("ne
 const SORT_STORAGE_KEY = "coscribe.scheduledSort";
 
 function storedSort(): SortKey {
-  try {
-    return localStorage.getItem(SORT_STORAGE_KEY) === "name" ? "name" : "next";
-  } catch {
-    return "next";
-  }
+  return readStored(SORT_STORAGE_KEY) === "name" ? "name" : "next";
 }
 
 function byName(a: ScheduledTask, b: ScheduledTask): number {
@@ -263,11 +260,7 @@ export function RunPanel({
   const chooseSort = (key: SortKey) => {
     setSort(key);
     setSortMenuOpen(false);
-    try {
-      localStorage.setItem(SORT_STORAGE_KEY, key);
-    } catch {
-      // Unavailable storage only costs remembering the choice.
-    }
+    writeStored(SORT_STORAGE_KEY, key);
   };
 
   const closeSearch = () => { setSearchOpen(false); setQuery(""); };

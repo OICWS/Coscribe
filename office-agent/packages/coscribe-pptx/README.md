@@ -42,7 +42,13 @@ coscribe-pptx edit original.pptx updated.pptx --revision SHA256_FROM_INSPECT --o
 coscribe-pptx inspect updated.pptx
 ```
 
-For `fill`, supply a hex colour in `value`. For `delete`, omit `value`. To insert a picture,
+For `fill`, supply a hex colour in `value`. For `delete`, omit `value`.
+For `move` and `resize`, pass a JSON string in `value` with the two absolute coordinates
+in English metric units (914,400 EMU per inch). For example, pass
+`{"left":914400,"top":457200}` or `{"width":2743200,"height":914400}` as a string.
+Moving a top-level group preserves all its members. A locked aspect ratio still applies.
+
+To insert a picture,
 use `{"action":"picture","slide_id":256,"image":"photo.png"}` with an image path relative
 to the JSON file. Review the paths in the batch before running it.
 

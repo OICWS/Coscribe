@@ -1595,6 +1595,29 @@ def test_provider_checks_stream_through_the_saved_adapter(
                     "delta": output["output"] if output else "OK",
                     "logprobs": [],
                 }
+            if event["type"] == "response.output_item.added":
+                final_item = {**event["item"], "status": "completed"}
+            else:
+                final_item = {
+                    "id": event["item_id"],
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": event["delta"], "annotations": []}],
+                }
+            terminal = {
+                "type": "response.completed",
+                "sequence_number": 2,
+                "response": {
+                    "id": "resp_test",
+                    "object": "response",
+                    "created_at": 0,
+                    "model": body["model"],
+                    "status": "completed",
+                    "output": [final_item],
+                },
+            }
+            data = f"data: {json.dumps(event)}\n\ndata: {json.dumps(terminal)}\n\n"
         else:
             messages = body["messages"]
             delta = {"role": "assistant"}
@@ -1610,10 +1633,11 @@ def test_provider_checks_stream_through_the_saved_adapter(
             else:
                 delta["content"] = messages[-1]["content"] if tools else "OK"
             event = {"id": "chatcmpl-test", "choices": [{"index": 0, "delta": delta}]}
+            data = f"data: {json.dumps(event)}\n\ndata: [DONE]\n\n"
         return sdk_httpx.Response(
             200,
             headers={"content-type": "text/event-stream"},
-            text=f"data: {json.dumps(event)}\n\ndata: [DONE]\n\n",
+            text=data,
         )
 
     transport = sdk_httpx.MockTransport(respond)

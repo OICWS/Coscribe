@@ -150,6 +150,24 @@ class ConnectorManager:
             )
         return result
 
+    def tool_detail(self, server: str, tool_name: str) -> dict[str, Any] | None:
+        """Keep full descriptions and schemas out of the four-second status poll.
+        Inspect only the named connection's registered tools, including blocked ones."""
+        if server not in self.connections:
+            return None
+        for tool in self.tools:
+            if connector_of(tool) != server or name_of(tool) != tool_name:
+                continue
+            schema = getattr(tool, "args_schema", None)
+            if isinstance(schema, type) and hasattr(schema, "model_json_schema"):
+                schema = schema.model_json_schema()
+            return {
+                "name": tool_name.removeprefix(f"{server}_"),
+                "description": getattr(tool, "description", None) or tool_description(tool),
+                "input_schema": schema if isinstance(schema, dict) else None,
+            }
+        return None
+
     @staticmethod
     def from_state(state: Any) -> ConnectorManager:
         # AppState exposes the manager through its bound methods.

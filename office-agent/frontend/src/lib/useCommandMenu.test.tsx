@@ -102,3 +102,16 @@ it("keeps the highlighted command when an open menu refreshes into a new order",
   expect(options()).toEqual(["compact", "clear", "branch"]);
   expect(selected()).toBe("compact");
 });
+
+it("finds qualified commands by either prefix and drops disabled copies on refresh", () => {
+  const one = { name: "one:onboarding", description: "Sales" };
+  const two = { name: "two:onboarding", description: "Support" };
+  refresh([clear, one, two]);
+  type("/onb");
+  expect(options()).toEqual([one.name, two.name]);
+  type("/two:o");
+  expect(options()).toEqual([two.name]);
+  type("/ONB");
+  refresh([clear, one]);
+  expect(options()).toEqual([one.name]);
+});

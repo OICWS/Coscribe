@@ -12,7 +12,7 @@ wakes and scheduled tasks and starts the daily removal of unused previews (`sche
 the browser panel (`browser_panel.py`, `browser_detect.py`) and the `Host`/`Origin` guard on every request and socket (`local_guard.py`). Does not own a conversation's turns
 or approvals (`conversation/`), the agent (`runtime_lg/`) or the UI (`frontend/`, built into `static/`).
 
-`doc_drafts.py` keeps private Doc changes outside the workspace. `preview_revision.py` pins Office previews to their file digest. `spreadsheet_preview.py` and `spreadsheet_drawings.py` read a worksheet in the conversation's scope. `storage.py` lists every place Coscribe writes, with its size and what may be cleared, for Settings › Storage (`routes/settings/storage.py`): a new name in the state folder needs a place there, or `tests/test_storage_places.py` fails.
+`problem_report.py` makes the file about a problem with the app that the person reads and saves. `doc_drafts.py` keeps private Doc changes outside the workspace. `preview_revision.py` pins Office previews to their file digest. `spreadsheet_preview.py` and `spreadsheet_drawings.py` read a worksheet in the conversation's scope. `storage.py` lists every place Coscribe writes, with its size and what may be cleared, for Settings › Storage (`routes/settings/storage.py`): a new name in the state folder needs a place there, or `tests/test_storage_places.py` fails.
 
 ## Public interface
 None re-exported: `__all__` is empty. Entry points: `create_app_lg` and `main` in `app.py`
@@ -33,24 +33,24 @@ None re-exported: `__all__` is empty. Entry points: `create_app_lg` and `main` i
   file: look at the open pull requests before editing it.
 - A new WebSocket event is added to `conversation/wire.py` first; the tests check every payload
   against it. A route's request and response shapes are pinned by `tests/test_openapi_snapshot.py`.
-- Every request and WebSocket passes `LocalOnlyGuard` (`local_guard.py`): `Host` and a browser `Origin` must be
-  loopback or in `COSCRIBE_ALLOWED_HOSTS`. A new app adds it; tests get `testserver` from
-  `tests/conftest.py`. The real app also passes a launch token: a WebSocket and every request that
-  is not a read must carry it, so a new GET route must change nothing
-  (`tests/web/test_launch_token.py` lists the audited ones); tests use `TokenClient` from
-  `tests/web/helpers.py`.
+- Every app uses `LocalOnlyGuard` (`local_guard.py`). Host and browser Origin must be loopback
+  or in `COSCRIBE_ALLOWED_HOSTS`. Tests allow `testserver` in `tests/conftest.py` and use
+  `TokenClient` from `tests/web/helpers.py`. WebSockets and writes require a launch token.
+  GET routes must change nothing. List them in `tests/web/test_launch_token.py`.
+- `GET /api/skills/connector-setup` selects one declaration by source, path, kind and name.
+  Omit credentials, environment and headers. Keep arguments and URLs out of the package list.
 - Hosted connectors sign in once in the user's own browser; the catalog lists no shared client
   secret (`docs/decisions/0004-connectors-sign-in-once-in-the-browser.md`).
 - A new route test goes into the file of its domain under `tests/web/`, shared fakes into
   `tests/web/helpers.py`.
 - Something new coscribe needs on the computer (a program, a runtime, a setup step) gets a check
   in `routes/settings/doctor.py` (`/doctor`), calling the feature's own lookup, and its module a
-  line under that file in `docs/doc-map.toml`.
+  line under that file in `docs/doc-map.toml`. Its `reason` is a fixed word or an exception's type: the problem report holds it and copies no text (decision 0102).
 
 ## Tests
 `tests/web/test_*.py` by domain (chat, threads, connectors, settings, skills, scheduled,
 subagents, internal), `tests/test_web_routes.py`, `tests/test_openapi_snapshot.py`,
-`tests/web/test_local_guard.py`, `tests/web/test_launch_token.py`, `tests/test_browser_panel.py`, `tests/test_browser_detect.py`;
+`tests/web/test_local_guard.py`, `tests/web/test_launch_token.py`, `tests/test_browser_panel.py`, `tests/test_browser_detect.py`, `tests/web/test_problem_report.py`;
 `frontend/tests/e2e/` runs the UI against a live server.
 
 ## Verify by hand

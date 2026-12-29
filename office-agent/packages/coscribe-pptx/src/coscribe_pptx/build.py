@@ -30,6 +30,7 @@ from .manifest import (
 )
 from .sections import check_sections, compile_sections
 from .slide_assets import asset_digest
+from .slide_drawing import drawing_digest
 from .theme import set_deck_fonts
 
 # A picture a page places: an SVG page's <image href>, a section's <img src>.
@@ -214,6 +215,7 @@ def build_manifest(
                 "source": source,
                 "slide": slide_digest(slide),
                 "assets": asset_digest(slide),
+                "drawing": drawing_digest(slide),
             }
             | ({"picture_inputs": picture_inputs([page])} if page.image_inputs else {})
             | ({"template_shapes": page.template_shapes} if page.template_shapes else {})

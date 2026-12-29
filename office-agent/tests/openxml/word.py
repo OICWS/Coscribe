@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterator
+from hashlib import sha256
 from pathlib import Path
 
 from docx import Document
@@ -12,6 +13,7 @@ from docx.shared import Inches
 from coscribe.tools.office.docx import DocxToolkit
 
 from . import Call, Edit
+from .stdio import local_session
 
 NAME = "input.docx"
 
@@ -83,6 +85,48 @@ def paragraph_copy(source: Path) -> Path:
             ParagraphReplacement(cell.paragraph, "South", "South & East"),
         ],
     )
+    return output
+
+
+async def local_paragraph_copy(source: Path) -> Path:
+    """A client must be able to repeat the app's edit from inspection alone."""
+    output = source.with_name("local harvest.docx")
+    digest = sha256(source.read_bytes()).hexdigest()
+    requested = {
+        "The first field was cut in July.": "Harvest:\tJune\n2026",
+        "South": "South & East",
+    }
+    async with local_session(source.parent) as client:
+        result = await client.call_tool("inspect_docx", {"path": source.name})
+        assert not result.isError and result.structuredContent, result
+        page = result.structuredContent
+        assert page["revision"] == digest
+        operations = [
+            {"paragraph": p["paragraph"], "old_text": p["text"], "new_text": requested[p["text"]]}
+            for p in page["paragraphs"]
+            if p["text"] in requested
+        ]
+        assert len(operations) == 2
+        edited = await client.call_tool(
+            "edit_docx",
+            {
+                "path": source.name,
+                "output": output.name,
+                "revision": page["revision"],
+                "operations": operations,
+            },
+        )
+        assert not edited.isError and edited.structuredContent, edited
+        saved = edited.structuredContent
+        assert saved["source_revision"] == digest
+        assert saved["revision"] == sha256(output.read_bytes()).hexdigest()
+        assert saved["receipt"]["collateral"] == []
+        readback = await client.call_tool("inspect_docx", {"path": saved["path"]})
+        assert not readback.isError and readback.structuredContent, readback
+        assert readback.structuredContent["revision"] == saved["revision"]
+        assert [p["text"] for p in readback.structuredContent["paragraphs"]] == [
+            requested.get(p["text"], p["text"]) for p in page["paragraphs"]
+        ]
     return output
 
 

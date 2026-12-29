@@ -431,3 +431,39 @@ def test_only_committed_inputs_get_a_receipt_when_the_reply_is_interrupted(
                         "view_id": view,
                     }
                 ]
+
+
+def test_deliberate_stop_before_save_identifies_only_its_request(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from coscribe.conversation.session import ChatSessionLG
+
+    entered = threading.Event()
+    blocked = asyncio.Event()
+    hook = ChatSessionLG._run_observational_hooks
+
+    async def hold(self, event, payload):
+        if event == "UserPromptSubmit":
+            entered.set()
+            await asyncio.wait_for(blocked.wait(), 20)
+        await hook(self, event, payload)
+
+    monkeypatch.setattr(ChatSessionLG, "_run_observational_hooks", hold)
+    model = FakeToolCallingChatModel(responses=[AIMessage("unexpected")])
+    path = "/ws/stop-before-save?identity=1"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect(path) as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "draft", "request_id": "stopped"})
+            assert entered.wait(10)
+            ws.send_json({"type": "stop"})
+            events = _receive_until(ws, "tasks_changed")
+            assert [e["text"] for e in events if e["type"] == "agent_message"] == ["[stopped]"]
+            assert not any(e["type"] == "message_saved" for e in events)
+            assert events[-1]["stopped_request_id"] == "stopped"
+        with client.websocket_connect(path) as ws:
+            history = _receive_until(ws, "history")[-1]
+            assert not history["entries"]
+            assert not history.get("interrupted_reply")
+            assert len(model.received) == 0

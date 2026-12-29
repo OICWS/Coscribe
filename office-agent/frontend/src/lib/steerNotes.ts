@@ -20,11 +20,14 @@ export interface SteerActions {
   composerHasDraft?: boolean;
 }
 
-/** A note as the composer hands it over: what the chat shows, what the model reads, and the
- * pictures (data URLs) and workspace files attached to it. */
+/** Input from the composer: visible text (including all pasted text), model text (including
+ * generated attachment notes), optional editable recovery text with selected preview context,
+ * and its pictures and workspace file paths. The recovery text omits generated file notes,
+ * since the composer recreates those from the restored attachments on an explicit resend. */
 export interface SteerDraft {
   displayText: string;
   outgoingText: string;
+  recoveryText?: string;
   images?: string[];
   files?: string[];
 }
@@ -36,7 +39,7 @@ export interface ComposerDraft {
   files?: string[];
 }
 
-type MessagePayload = { displayText: string; outgoingText: string; images?: string[]; files?: string[]; isInstant: boolean };
+type MessagePayload = SteerDraft & { isInstant: boolean };
 
 type Note = Extract<LogItem, { kind: "steer" }>;
 
@@ -47,9 +50,21 @@ function asMessage(notes: Note[]): MessagePayload {
   return {
     displayText: notes.map((note) => note.text).join("\n\n"),
     outgoingText: notes.map((note) => note.outgoingText ?? note.text).join("\n\n"),
+    ...(notes.some(note => note.recoveryText) ? { recoveryText: notes.map(note => note.recoveryText ?? note.text).join("\n\n") } : {}),
     images: nonEmpty(notes.flatMap((note) => note.images ?? [])),
     files: nonEmpty(notes.flatMap((note) => note.files ?? [])),
     isInstant: false,
+  };
+}
+
+/** Keep ordinary and send-now inputs' display, model and recovery text distinct. */
+function steerAction(id: string, draft: SteerDraft): ChatAction {
+  return {
+    type: "local_steer", id, text: draft.displayText,
+    ...(draft.outgoingText !== draft.displayText ? { outgoingText: draft.outgoingText } : {}),
+    ...(draft.recoveryText ? { recoveryText: draft.recoveryText } : {}),
+    ...(draft.images?.length ? { images: draft.images } : {}),
+    ...(draft.files?.length ? { files: draft.files } : {}),
   };
 }
 
@@ -133,14 +148,7 @@ export function useSteerNotes(
         return;
       }
       const id = `steer-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      dispatch({
-        type: "local_steer",
-        id,
-        text: draft.displayText,
-        ...(text !== draft.displayText ? { outgoingText: text } : {}),
-        ...(draft.images?.length ? { images: draft.images } : {}),
-        ...(draft.files?.length ? { files: draft.files } : {}),
-      });
+      dispatch(steerAction(id, draft));
       send({ type: "steer", id, text, ...(draft.images?.length ? { images: draft.images } : {}) });
     },
     stop: () => {
