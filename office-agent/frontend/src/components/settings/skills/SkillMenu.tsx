@@ -1,9 +1,8 @@
 import { itemClass, menuClass } from "../../menuStyle";
 import { sk } from "../../../lib/skillsCopy";
-import { useRef, useState } from "react";
 import { exportSkill } from "../../../lib/pluginRest";
 import { saveBlob } from "../../../lib/slides";
-import { useClickOutside } from "../../../lib/useClickOutside";
+import { usePluginMenu } from "../usePluginMenu";
 import { MoreIcon } from "../../icons";
 
 /** "Off"/"On" for a skill or a plugin, Export as a .zip and, unless it ships with coscribe, Remove. */
@@ -27,18 +26,14 @@ export function SkillMenu({
   onToggle?: () => void;
   onRemove: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useClickOutside(ref, () => setOpen(false), open);
+  const { open, close, trigger, container } = usePluginMenu();
   return (
-    <div className="relative" ref={ref} onClick={(e) => e.stopPropagation()}>
+    <div className="relative" {...container} onClick={(e) => e.stopPropagation()}>
       <button
         type="button"
         aria-label={sk("options", { name: label })}
-        aria-haspopup="menu"
-        aria-expanded={open}
+        {...trigger}
         className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
-        onClick={() => setOpen((v) => !v)}
       >
         <MoreIcon className="h-4 w-4" />
       </button>
@@ -52,7 +47,7 @@ export function SkillMenu({
             role="menuitem"
             className={itemClass}
             onClick={() => {
-              setOpen(false);
+              close();
               onToggle();
             }}
           >
@@ -63,7 +58,7 @@ export function SkillMenu({
             role="menuitem"
             className={itemClass}
             onClick={() => {
-              setOpen(false);
+              close();
               exportSkill(identity ?? label, plugin, sourceId)
                 .then(({ blob, name }) => saveBlob(blob, name))
                 .catch((error: unknown) => console.error(sk("exportError"), error));
@@ -77,7 +72,7 @@ export function SkillMenu({
               role="menuitem"
               className={`${itemClass} text-[var(--danger)]`}
               onClick={() => {
-                setOpen(false);
+                close();
                 onRemove();
               }}
             >

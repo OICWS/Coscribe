@@ -28,6 +28,7 @@ const render = (filter: "all" | "connectors" | "skills" = "all", start: string |
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  document.body.append(box);
   root = createRoot(box);
   requests = [];
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
@@ -43,7 +44,7 @@ beforeEach(() => {
         { kind: "connector", name: "notes", catalog: "provider", path: ".mcp.json" },
         { kind: "connector", name: "remote", path: ".mcp.json", setup: true },
         { kind: "mcp", name: "runner", path: ".mcp.json", setup: true },
-      ] }]);
+      ] }, { ...kit, name: "events", source_id: "events", components: [kit.components![5]], requirements: ["hooks"] }]);
       case "/api/skills/connector-setup?source_id=declarations&name=remote&path=.mcp.json&kind=connector":
         return Response.json({ server_url: "https://custom.example/mcp" });
       case "/api/skills/connector-setup?source_id=declarations&name=runner&path=.mcp.json&kind=mcp":
@@ -68,6 +69,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
+  box.remove();
   vi.unstubAllGlobals();
   setLocale("en");
 });
@@ -75,6 +77,52 @@ afterEach(() => {
 const buttons = (name: string) => [...box.querySelectorAll("button")].filter((b) =>
   (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
 const press = (name: string, index = 0) => act(async () => buttons(name)[index].click());
+
+it.each(["Options for toolkit", "Options for personal", "Add"])("closes only the %s menu on Escape", async (name) => {
+  await render();
+  if (name === "Add") await press("Find and add more plugins");
+  const trigger = buttons(name)[0];
+  await press(name);
+  const item = box.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+  item.focus();
+  const onEscape = vi.fn();
+  window.addEventListener("keydown", onEscape);
+  try {
+    const escape = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+    await act(async () => { item.dispatchEvent(escape()); });
+    expect(onEscape).not.toHaveBeenCalled();
+    expect(box.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    trigger.dispatchEvent(escape());
+    expect(onEscape).toHaveBeenCalledOnce();
+  } finally {
+    window.removeEventListener("keydown", onEscape);
+  }
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
+it("dismisses the menu on focus leaving and keeps the list as a direct connector's return target", async () => {
+  await render("connectors");
+  await press("Options for personal");
+  const row = buttons("Open personal")[0];
+  await act(async () => row.focus());
+  expect(box.querySelector('[role="menu"]')).toBeNull();
+  expect(document.activeElement).toBe(row);
+  await press("Open personal");
+  await press("Your plugins");
+  expect(buttons("Open personal")).toHaveLength(1);
+});
+
+it("does not suggest connector setup for a hooks-only plugin", async () => {
+  await render();
+  await press("Open events");
+  expect(box.textContent).not.toContain("Connectors require");
+  expect(box.textContent).toContain("Coscribe can’t run these components yet");
+  setLocale("zh-CN");
+  await render();
+  expect(box.textContent).not.toContain("连接器需单独配置");
+  expect(box.textContent).toContain("Coscribe 暂不支持运行这些组件");
+});
 
 it("lists a mixed plugin once under each matching filter, shows its components and scopes file access to the folder", async () => {
   await render();
@@ -125,9 +173,11 @@ it("keeps the browser visible and links to site permissions without a tool switc
 it("opens the existing connector from a connector-only package and returns to that package", async () => {
   await render();
   await press("Open declarations");
+  expect(box.textContent).toContain("Connectors require separate setup");
   await act(async () => [...box.querySelectorAll("button")].find((b) => b.textContent?.startsWith("crm"))!.click());
   await press("Tool permissions");
-  await press("Your plugins");
+  expect(buttons("declarations")).toHaveLength(1);
+  await press("declarations");
   expect(box.querySelector("h2")?.textContent).toBe("declarations");
   expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
@@ -168,6 +218,8 @@ it("opens the connector catalog page directly from the chat deep link without co
   await render("connectors", "provider");
   expect(box.querySelector("h2")?.textContent).toBe("Service");
   expect(buttons("Connect")).toHaveLength(1);
+  await press("Plugin marketplace");
+  expect(box.textContent).toContain("Popular plugins");
   expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
 
@@ -223,6 +275,9 @@ it("opens the matched catalog page for a service declared with another name", as
   await openService("notes");
   expect(box.querySelector("h2")?.textContent).toBe("Service");
   expect(buttons("Connect")).toHaveLength(1);
+  expect(buttons("declarations")).toHaveLength(1);
+  await press("declarations");
+  expect(box.querySelector("h2")?.textContent).toBe("declarations");
   expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
 
