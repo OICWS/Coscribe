@@ -5,12 +5,15 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from coscribe_pptx.manifest import MANIFEST, read_manifest, slide_digest
+from coscribe_pptx.manifest import MANIFEST, read_manifest, slide_digest, write_manifest
 from PIL import Image
 from pptx import Presentation
 
+from coscribe.tools.office.pptx import SectionError, save_slide
+
 from .test_deck_edit import _deck
-from .test_local_slide_edit import _OTHER, _TITLE, _parts
+from .test_deck_edit_safety import _snapshot
+from .test_local_slide_edit import _OTHER, _TITLE, _change, _parts
 
 # The line chart in the model's quarterly review has multiple series.
 _PAGE = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
@@ -90,3 +93,16 @@ def test_record_distinguishes_embedded_edits_from_repacking(tmp_path: Path, what
     if what == "workbook":
         assert entries[2]["slide"] == slide_digest(slides[2])
     assert deck.read_bytes() == original
+
+
+def test_a_local_save_must_not_replace_a_conflicting_chart_record(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _TITLE), ("02.svg", _PAGE))
+    folder = tmp_path / "pages"
+    record = read_manifest(folder / MANIFEST)
+    record["pages"][1]["assets"] = "0" * 64
+    write_manifest(folder, record)
+    request = _change(deck)
+    before = _snapshot(tmp_path)
+    with pytest.raises(SectionError, match="inconsistent slide assets"):
+        save_slide(deck, 0, **request)
+    assert _snapshot(tmp_path) == before

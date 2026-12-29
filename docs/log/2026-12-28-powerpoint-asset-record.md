@@ -8,6 +8,10 @@ covers the bytes of embedded images, native charts and their related
 parts. A worksheet check uses the same comparison as the panel, so a
 repacked workbook with unchanged contents still matches.
 
+When an unrelated page is edited, a local save must preserve a recorded
+chart or picture digest on an unchanged page. If the record disagrees,
+the save stops before publishing a new record or undo state.
+
 Missing evidence for a slide with dependencies, an unreadable workbook or
 an external chart source rules out a match. The existing file revision,
 package comparisons, local edit proof and output checks still apply.
