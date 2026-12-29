@@ -214,3 +214,39 @@ def test_transition_uses_the_same_millisecond_on_both_sides_of_a_speed_boundary(
         node = Presentation(path).slides[0].element.xpath("./p:transition")[0]
         assert node.get("spd") == speed
         assert node.xpath('@*[local-name()="dur"]') == [str(ms)]
+
+
+def test_edit_keeps_the_link_on_copied_template_artwork(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    from .test_deck_view_template import _build, _page, _template
+    from .test_panel_receipts import _save
+
+    template = tmp_path / "t.pptx"
+    _template(template)
+    source = Presentation(template)
+    url = "https://example.com/quarterly-review"
+    source.slides[0].shapes[-1].click_action.hyperlink.address = url
+    source.save(template)
+    deck = _build(tmp_path, _page('data-template-slide="1"'))
+    before = deck.read_bytes()
+    bind = PanelCheck.bind_section
+
+    def redirect(check, *args, **kwargs):
+        bind(check, *args, **kwargs)
+        check.projection.shapes[0].click_action.hyperlink.address = "https://example.com/wrong"
+
+    files = _snapshot(tmp_path)
+    with (
+        patch.object(PanelCheck, "bind_section", redirect),
+        pytest.raises(SectionError, match="remove"),
+    ):
+        _save(deck)
+    assert _snapshot(tmp_path) == files
+
+    assert _save(deck)["receipt"]["collateral"] == []
+    saved = Presentation(deck).slides[0]
+    assert saved.shapes[-1].text == "Edited"
+    assert [r.target_ref for r in saved.part.rels.values() if r.is_external] == [url]
+    step_history(deck, -1, resource_root=tmp_path)
+    assert deck.read_bytes() == before

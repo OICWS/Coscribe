@@ -337,14 +337,6 @@ def _bind_projection(
         if svg is not None:
             check.bind_svg(svg, resource_root, folder)
             return svg, None
-    # The section view omits PowerPoint actions. A full conversion could
-    # otherwise look faithful while discarding a link or the click sequence.
-    if page.suffix.lower() == ".svg" and check.prs.slides[index].element.xpath(
-        ".//p:transition | .//p:timing | .//a:hlinkClick | .//a:hlinkHover"
-    ):
-        raise SectionError(
-            "This edit would remove a transition, animation or link. Try one change at a time."
-        )
     check.bind_section(
         parse_section(original),
         section,
@@ -357,6 +349,10 @@ def _bind_projection(
             else None
         ),
     )
+    if page.suffix.lower() == ".svg" and not check.section_keeps_actions(index):
+        raise SectionError(
+            "This edit would remove a transition, animation or link. Try one change at a time."
+        )
     return None, None
 
 
