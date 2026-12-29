@@ -291,6 +291,6 @@ try {
 }
 
 const failed = steps.filter(([, error]) => error).length;
-const expectedSteps = process.platform === "win32" ? 15 : 7;
-if (steps.length !== expectedSteps && !failed) console.log("FAIL  the run ended before every step");
+const expectedSteps = process.platform === "win32" ? 18 : 7;
+if (steps.length !== expectedSteps && !failed) console.log(`FAIL  ran ${steps.length} steps, expected ${expectedSteps}`);
 process.exit(failed || steps.length !== expectedSteps ? 1 : 0);
