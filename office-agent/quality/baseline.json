@@ -1,5 +1,6 @@
 {
  "complex_functions": {
+  "src/coscribe/builtin_skills/pdf/skills/pdf-forms/scripts/extract_form_field_info.py::get_field_info": 17,
   "src/coscribe/cli.py::send_json": 19,
   "src/coscribe/conversation/activity.py::summarize_activity": 18,
   "src/coscribe/conversation/session.py::_handle_user_message_locked": 27,

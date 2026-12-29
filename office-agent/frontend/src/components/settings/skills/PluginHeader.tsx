@@ -1,6 +1,7 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { sk } from "../../../lib/skillsCopy";
 import { ArrowLeftIcon } from "../../icons";
+import { hasConnector } from "./helpers";
 
 export function PluginHeader({ name, source, icon, children, onBack, backLabel }: {
   name: string;
@@ -16,8 +17,8 @@ export function PluginHeader({ name, source, icon, children, onBack, backLabel }
   }, []);
   return (
     <>
-      <button ref={back} type="button" className="flex w-fit items-center gap-2 text-sm hover:opacity-70" onClick={onBack}>
-        <ArrowLeftIcon className="h-4 w-4" /> {backLabel ?? sk("yourSkills")}
+      <button ref={back} type="button" className="flex w-fit max-w-full items-center gap-2 text-left text-sm [overflow-wrap:anywhere] hover:opacity-70" onClick={onBack}>
+        <ArrowLeftIcon className="h-4 w-4 shrink-0" /> {backLabel ?? sk("yourSkills")}
       </button>
       <header className="flex flex-wrap items-center gap-3">
         {icon}
@@ -47,7 +48,7 @@ export function Requirements({ items }: { items?: string[] }) {
   return (
     <div className="rounded-lg bg-[var(--card-bg)] p-3 text-sm leading-relaxed">
       <p className="font-medium">{sk("requires", { name: items.map(requirementLabel).join(", ") })}</p>
-      <p className="text-[var(--muted)]">{sk("declaration")}</p>
+      {hasConnector({ requirements: items }) && <p className="text-[var(--muted)]">{sk("declaration")}</p>}
     </div>
   );
 }

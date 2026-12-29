@@ -44,6 +44,7 @@ export function ConnectorDetail({
   pending,
   notice,
   onBack,
+  backLabel,
   onDisconnect,
   onReconnect,
   onSignIn,
@@ -55,6 +56,7 @@ export function ConnectorDetail({
   pending: boolean;
   notice: Notice | null;
   onBack: () => void;
+  backLabel: string;
   onDisconnect: () => void;
   onReconnect: () => void;
   onSignIn: () => void;
@@ -71,7 +73,7 @@ export function ConnectorDetail({
   return (
     <div className="flex flex-col gap-5">
       <PluginHeader name={row.title} source={[source, sk("connector"), address].filter(Boolean).join(" · ")}
-        onBack={onBack} icon={<ConnectorIcon name={row.name} title={row.title} size="md" />}>
+        onBack={onBack} backLabel={backLabel} icon={<ConnectorIcon name={row.name} title={row.title} size="md" />}>
         <button type="button" className={secondaryButtonClass} onClick={onDisconnect}>
           {cx("disconnect")}
         </button>

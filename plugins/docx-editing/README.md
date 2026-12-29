@@ -1,8 +1,8 @@
 # DOCX Editing
 
-Use this guide in Claude Code or Codex to update text in an existing Word
-paragraph or table cell. Coscribe creates and verifies a separate file.
-Your host can receive the inspected text.
+Use this guide in Claude Code or Codex to change a paragraph or table
+cell, fill a native Word form or tick check boxes. Coscribe creates and
+verifies a separate file. Your host can receive inspected text and answers.
 
 ## Set up
 
@@ -32,5 +32,19 @@ Your host can receive the inspected text.
    first table’s Delivery cell. Keep the heading as April. Save a fresh
    report-may.docx and check both locations.”
 
+4. For a form, check for `inspect_docx_form` and `fill_docx_form`. Try “In
+   registration.docx, check Contact, change Applicant from Lee to Ada and
+   leave Approved by alone. Save registration-ada.docx and check the form.”
+   Locked fields are identified by name. Use inspection to distinguish
+   repeated names and confirm the original answer, including a check box's
+   current state.
+
 The guide grants no access. A refusal leaves the original intact. Never
 remove protection or rebuild the document to work around a refusal.
+
+## Marketplace layout
+
+Claude Code and Agent Plugins 1.1.0 clients start in this folder. Codex
+CLI 0.180.0 rejects its root manifest before reading the client manifest.
+The Codex marketplace entry starts in `skills/` and selects
+`./docx-editing`. Both clients install the same [guide](skills/docx-editing/SKILL.md).

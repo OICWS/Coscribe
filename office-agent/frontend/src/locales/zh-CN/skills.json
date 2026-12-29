@@ -137,6 +137,7 @@
   "app": "应用",
   "requires": "声明的组件 · {name}",
   "declaration": "连接器需单独配置和授权。安装插件不会启动任何服务。",
+  "unsupportedComponents": "Coscribe 暂不支持运行这些组件。",
   "skillAccess": "启用后可使用其中的技能，其他声明的组件不会运行。外部服务需单独连接。",
   "updateAvailable": "有不同版本",
   "updateHint": "来源中有不同版本。如需更换，请先导出备份，再移除已安装的插件并安装此版本。原文件不会被自动覆盖。",

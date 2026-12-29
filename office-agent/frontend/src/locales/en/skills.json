@@ -137,6 +137,7 @@
   "app": "App",
   "requires": "Declared components · {name}",
   "declaration": "Connectors require separate setup and authorization. Installing this plugin starts no services.",
+  "unsupportedComponents": "Coscribe can’t run these components yet.",
   "skillAccess": "Enabling this plugin makes its skills available. Other declared components stay inactive. Connect services separately.",
   "updateAvailable": "Different version available",
   "updateHint": "This source has a different version. To switch, export your installed copy, remove it, then install this version. Your copy won’t be overwritten.",

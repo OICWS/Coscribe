@@ -187,11 +187,15 @@ function connectorActions(
   return { performAdd, needsSetup, connectCatalog, signIn, disconnect, reconnect, checkUpdate, applyUpdate };
 }
 
-export function useConnectors(start: string | null, tab: Tab, setTab: (tab: Tab) => void, search: string, refreshPackages: () => void) {
+export function useConnectors(
+  start: string | null, tab: Tab, setTab: (tab: Tab) => void, search: string,
+  refreshPackages: () => void, parentPlugin?: string,
+) {
   const [adding, setAdding] = useState<ConnectorDraft | null>(null);
   const data = useConnectorData(start);
   const { rows, apps, notice, opened, status, refresh, setNotice, setOpenName, setPolicies, backToList } = data;
   const { performAdd, needsSetup, connectCatalog, signIn, disconnect, reconnect, checkUpdate, applyUpdate } = connectorActions(data, refreshPackages);
+  const backLabel = parentPlugin ?? sk(tab === "discover" ? "discover" : "yourSkills");
   let detail = null;
   // Discover is the store: a connector opened there shows its store page
   // whether or not it was added; Yours opens the page that manages it.
@@ -206,6 +210,7 @@ export function useConnectors(start: string | null, tab: Tab, setTab: (tab: Tab)
         redirectUri={apps.redirect_uri}
         onSetupChanged={refresh}
         onBack={backToList}
+        backLabel={backLabel}
         onConnect={() => connectCatalog(opened.catalogEntry!)}
         onSignIn={() => void signIn(opened.name)}
         onManage={() => setTab("yours")}
@@ -220,6 +225,7 @@ export function useConnectors(start: string | null, tab: Tab, setTab: (tab: Tab)
         pending={pendingConnectorAdds.has(opened.name)}
         notice={notice}
         onBack={backToList}
+        backLabel={backLabel}
         onDisconnect={() => void disconnect(opened.name)}
         onReconnect={() => void reconnect(opened.name)}
         onSignIn={() => void signIn(opened.name)}

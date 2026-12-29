@@ -79,7 +79,14 @@ way any other Word 2010+ extension already does (see
 from __future__ import annotations
 
 from .check import REVISION_KINDS, changes_outside_the_body, review_findings
-from .toolkit import DocxToolkit, docx_from_doc, edit_docx_copy, inspect_docx
+from .toolkit import (
+    DocxToolkit,
+    docx_from_doc,
+    edit_docx_copy,
+    fill_docx_form_copy,
+    inspect_docx,
+    inspect_docx_form,
+)
 from .tools import build_docx_tools
 
 __all__ = [
@@ -89,6 +96,8 @@ __all__ = [
     "changes_outside_the_body",
     "docx_from_doc",
     "edit_docx_copy",
+    "fill_docx_form_copy",
     "inspect_docx",
+    "inspect_docx_form",
     "review_findings",
 ]

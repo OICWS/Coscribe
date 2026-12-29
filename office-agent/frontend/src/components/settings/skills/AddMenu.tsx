@@ -1,6 +1,5 @@
 import { sk } from "../../../lib/skillsCopy";
-import { useRef, useState } from "react";
-import { useClickOutside } from "../../../lib/useClickOutside";
+import { usePluginMenu } from "../usePluginMenu";
 import { cx } from "../../../lib/connectionsCopy";
 import { primaryButtonClass } from "../SettingRow";
 import { menuClass, itemClass } from "../../menuStyle";
@@ -13,21 +12,17 @@ export function AddMenu({ onUpload, onCreate, onSource, onCustom }: {
   onSource: () => void;
   onCustom: () => void;
 }) {
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const addMenuRef = useRef<HTMLDivElement>(null);
-  useClickOutside(addMenuRef, () => setAddMenuOpen(false), addMenuOpen);
+  const { open, close, trigger, container } = usePluginMenu();
   return (
-    <div className="relative" ref={addMenuRef}>
+    <div className="relative" {...container}>
       <button
         type="button"
-        aria-haspopup="menu"
-        aria-expanded={addMenuOpen}
+        {...trigger}
         className={`${primaryButtonClass} flex items-center gap-1.5`}
-        onClick={() => setAddMenuOpen((v) => !v)}
       >
         {sk("add")} <ChevronDownIcon className="h-3.5 w-3.5" />
       </button>
-      {addMenuOpen && (
+      {open && (
         <div role="menu" className={`${menuClass} absolute right-0 top-full mt-1 w-max min-w-48 whitespace-nowrap`}>
           {[
             { label: sk("addSource"), icon: SearchIcon, select: onSource },
@@ -35,7 +30,7 @@ export function AddMenu({ onUpload, onCreate, onSource, onCustom }: {
             { label: sk("upload"), icon: UploadIcon, select: onUpload },
             { label: sk("create"), icon: PencilIcon, select: onCreate },
           ].map(({ label, icon: Icon, select }) => (
-            <button key={label} type="button" role="menuitem" className={itemClass} onClick={() => { setAddMenuOpen(false); select(); }}>
+            <button key={label} type="button" role="menuitem" className={itemClass} onClick={() => { close(); select(); }}>
               <Icon className="h-3.5 w-3.5" /> {label}
             </button>
           ))}

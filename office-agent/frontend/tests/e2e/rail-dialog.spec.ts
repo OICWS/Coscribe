@@ -149,12 +149,20 @@ test("a workspace's Sites limit its conversations to the sites listed", async ({
     await expect(dialog.getByRole("cell", { name: "example.com", exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: "example.com in the browser" }).click();
     await page.getByRole("menuitemradio", { name: "Use without asking" }).click();
+    await site.fill("mail.example.com");
+    await site.press("Enter");
+    const mail = dialog.getByRole("button", { name: "mail.example.com in the browser" });
+    await expect(mail).toHaveText("Use without asking");
+    await mail.click();
+    await page.getByRole("menuitemradio", { name: "Ask each time" }).click();
+    await site.fill("docs.example.com");
+    await site.press("Enter");
     await dialog.getByRole("button", { name: "Update workspace" }).click();
     await expect(dialog).toHaveCount(0);
     expect((await environmentNamed(request, name))?.network).toEqual({
       mode: "limited",
-      domains: ["example.com", "docs.python.org"],
-      browser: { "example.com": "allow" },
+      domains: ["example.com", "docs.python.org", "mail.example.com", "docs.example.com"],
+      browser: { "example.com": "allow", "mail.example.com": "ask" },
     });
 
     // The Browser panel's prompt keeps a level the same way, in the conversation's workspace.
@@ -163,6 +171,8 @@ test("a workspace's Sites limit its conversations to the sites listed", async ({
     await editEnvironment(page, name);
     await dialog.getByRole("button", { name: /^Sites/ }).click();
     await expect(dialog.getByRole("button", { name: "Listed sites", pressed: true })).toBeVisible();
+    await expect(mail).toHaveText("Ask each time");
+    await expect(dialog.getByRole("button", { name: "docs.example.com in the browser" })).toHaveText("Use without asking");
     await expect(dialog.getByRole("button", { name: "docs.python.org in the browser" })).toHaveText("Not in the browser");
     await dialog.getByRole("button", { name: "Remove docs.python.org" }).click();
     await dialog.getByRole("button", { name: "None", exact: true }).click();
