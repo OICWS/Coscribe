@@ -13,8 +13,8 @@ the chat was called. The search boxes compared titles only.
 - No index, no new dependency, no model call and no network request. Saving a message is unchanged.
 - A chat whose file is damaged is left out and counted under the results.
 - `POST /api/threads/search`: a POST, so the words searched for stay out of logged addresses.
-- 500 synthetic chats (141 MB) on Linux: 0.4 to 1.0 s for the first search and 0.4 to 0.9 s after
-  that; up to 1.4 s for a word that is part of the file format and hardly ever said.
+- 500 synthetic chats (141 MB) on Linux: 0.4 to 1.0 s for the first search and 0.4 to 0.8 s after
+  that; up to 1.2 s for a word that is part of the file format and hardly ever said.
 
 ## Not verified
 - Windows: search time on a real disk with an antivirus. The app in a real window.

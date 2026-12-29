@@ -44,7 +44,18 @@ def _name(path: str) -> str:
     return re.split(r"[\\/]", path)[-1]
 
 
+def _names(*paths: Any) -> Iterator[str]:
+    yield from dict.fromkeys(_name(p) for p in paths if isinstance(p, str) and p)
+
+
+def _listed(result: dict[str, Any], key: str) -> list[Any]:
+    value = result.get(key)
+    return value if isinstance(value, list) else []
+
+
 def _made(tool: str, args: dict[str, Any], result: Any) -> Iterator[str]:
+    """The files a call made. What it says it saved counts before the name it was asked for: a
+    tool can add the extension, or take another name where that one was in use."""
     from .tool_deferral import unwrap_use_tool_call
 
     tool, args = unwrap_use_tool_call(tool, args)
@@ -52,15 +63,15 @@ def _made(tool: str, args: dict[str, Any], result: Any) -> Iterator[str]:
     if title is None:  # a connector's: what it names is not on this computer
         return
     told = result if isinstance(result, dict) else {}
-    written = told.get("files_written")
-    paths = list(written) if isinstance(written, list) else []
+    paths = _listed(told, "files_written")
     paths += [args.get(key) for key in ("destination", "output_path", "save_as")]
-    if title.startswith(_MAKERS):
-        paths.append(told.get("path"))
+    if title == "WaitForPage":
+        paths += _listed(told, "files")  # what the page downloaded
+    if title.startswith(_MAKERS) or told.get("saved_as_copy"):
+        saved = told.get("file") or told.get("path")
         # What a conversion was given is its source.
-        if title != "ConvertFile":
-            paths.append(args.get("path"))
-    yield from dict.fromkeys(_name(p) for p in paths if isinstance(p, str) and p)
+        paths.append(saved or (args.get("path") if title != "ConvertFile" else None))
+    yield from _names(*paths)
 
 
 def _shown(entry: dict[str, Any]) -> Iterator[str]:
@@ -90,7 +101,10 @@ def _saved_texts(message: dict[str, Any]) -> Iterator[str]:
     data = message["data"]
     text = extract_text(data["content"])
     if message["type"] == "tool":
-        yield from _made("ConvertFile", {}, tool_result_value(data["content"]))
+        told = tool_result_value(data["content"])
+        if isinstance(told, dict):
+            listed = _listed(told, "files_written") + _listed(told, "files")
+            yield from _names(told.get("file"), told.get("path"), *listed)
         return
     if message["type"] == "human":
         text, files = split_attached_files(strip_mode_note(text))

@@ -148,6 +148,26 @@ async def test_a_chat_is_found_by_the_files_attached_to_it_or_made_in_it(chats: 
         assert await chats.named(name) == [], name
 
 
+async def test_a_file_is_found_by_the_name_it_was_saved_under(chats: Chats) -> None:
+    copy = {"path": "/w/报价 (coscribe).xlsx", "saved_as_copy": True}
+    edited = {"path": "/w/原表.xlsx", "saved_as_copy": False}
+    download = {"file": "导出 (2).zip", "files": ["说明书.pdf", "导出 (2).zip"], "message": "Done"}
+    await chats.save(
+        "t",
+        [
+            user("go", "1"),
+            *call("SaveTable", {"path": "价格"}, {"file": "out/价格 (2).csv", "rows": 3}, "a"),
+            *call("EditSpreadsheet", {"path": "报价.xlsx"}, copy, "b"),
+            *call("EditSpreadsheet", {"path": "原表.xlsx"}, edited, "c"),
+            *call("WaitForPage", {"download": True}, download, "d"),
+            reply("ok", "2"),
+        ],
+    )
+    for name in ("价格 (2).csv", "报价 (coscribe)", "说明书.pdf", "导出 (2)"):
+        assert await chats.named(name) == ["t"], name
+    assert await chats.named("原表") == []
+
+
 async def test_a_file_named_only_inside_a_json_text_is_found(chats: Chats) -> None:
     saved = call("SaveConnectorFile", {"file_ref": "r1"}, {}, "a")
     # As the tool writes it: every character that is not ASCII escaped.

@@ -41,8 +41,9 @@ Ranges = list[list[int]]
 _TOOL_LINE = b'"message": {"type": "tool"'
 # Where a line can name a file inside a JSON text of its own, spelled in any of JSON's escapes:
 # a result with a file its call did not name, and a `UseTool` call's arguments sent as text.
-_MADE_A_FILE = (b"files_written", b"converted_from")
-_ARGUMENTS_AS_TEXT = b'"arguments": "'
+# The shared start lets one search pass over the long results quickly.
+_MADE_A_FILE = re.compile(rb'\\"(?:files_written|converted_from|saved_as_copy\\": true|file\\":)')
+_ARGUMENTS_AS_TEXT = re.compile(b'"arguments": "')
 
 
 def _ranges(numbers: list[int]) -> Ranges:
@@ -660,12 +661,10 @@ class ChatSaver(BoundedSqliteSaver):
             index = db.execute(
                 "SELECT n,pos,size,digest FROM lines WHERE thread=? ORDER BY n DESC", (thread,)
             )
-            made = [mark for mark in _MADE_A_FILE if mark in data]
             for n, pos, size, digest in index:
                 start, stop = f'{{"n":{n},'.encode(), pos + size
                 tool = data.startswith(start + _TOOL_LINE, pos)
-                marks = made if tool else (_ARGUMENTS_AS_TEXT,)
-                within = any(data.find(mark, pos, stop) >= 0 for mark in marks)
+                within = (_MADE_A_FILE if tool else _ARGUMENTS_AS_TEXT).search(data, pos, stop)
                 if tool and not within:
                     continue
                 body = b"{" + data[pos + len(start) : stop - 1]
