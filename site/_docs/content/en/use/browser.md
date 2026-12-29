@@ -16,7 +16,11 @@ When the desktop app asks to use a site, check the domain before choosing.
 - **Always allow** adds the site to the current workspace so Coscribe can use it again without asking.
 - **Don't allow** declines the request.
 
+To take back a temporary permission, go to **Settings › Browser › Allowed for this chat**. Find the site and chat, then click **Revoke**. Coscribe asks again on the next visit if the workspace requires it. Other chats keep their permissions.
+
 In **Edit workspace › Sites**, choose **Use without asking**, **Ask each time** or **Not in the browser** for each site. The most specific entry takes priority. You can allow `example.com` and block `admin.example.com`.
+
+If your workspace lists `mail.example.com` separately with **Ask each time**, Coscribe still asks before opening it even after you allow `example.com` for a chat.
 
 ## Sign in or take over {#take-over}
 

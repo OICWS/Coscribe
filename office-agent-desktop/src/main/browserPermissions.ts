@@ -5,7 +5,7 @@
  *
  * The conversation's workspace sets each site's level (decision 0050): Use without asking goes
  * ahead, Not in the browser is refused, and any other site goes ahead when it is on the app's own
- * allowed list or was allowed for this conversation, else it gets a prompt in the Browser panel.
+ * allowed list or was allowed for this conversation. A more specific Ask needs its own grant.
  * The app's own list is what the UI moves into the workspaces once; until then it still counts.
  */
 
@@ -23,7 +23,7 @@ const SET_ALLOWED_SITES_CHANNEL = "browser-panel:set-allowed-sites";
 
 const PROMPT_TIMEOUT_MS = 3 * 60_000;
 
-export type PermissionAnswer = "once" | "always" | "deny";
+export type PermissionAnswer = "once" | "workspace" | "always" | "deny";
 
 interface BrowserSettings {
   openLinksInBuiltIn: boolean;
@@ -43,7 +43,8 @@ const DEFAULTS: BrowserSettings = { openLinksInBuiltIn: true, allowedSites: [], 
 let cached: BrowserSettings | undefined;
 let pending: PendingPrompt | null = null;
 let nextRequestId = 1;
-const allowedForThread = new Map<string, Set<string>>();
+type ChatSites = Map<string, "allow" | "ask">;
+const allowedForThread = new Map<string, ChatSites>();
 
 function settingsPath(): string {
   return join(app.getPath("userData"), "browser-settings.json");
@@ -162,18 +163,24 @@ export function checkNetworkLanding(page: WebContents | undefined, networkSites:
 
 export type SiteLevel = "allow" | "ask" | "off";
 
-/** A site's level in the conversation's workspace: the most specific site that covers `host`,
- * "ask" when none does. */
-export function siteLevel(host: string, browserSites: unknown): SiteLevel {
-  const site = normalizeSite(host);
-  if (!site || !browserSites || typeof browserSites !== "object") return "ask";
+function mostSpecific(site: string, entries: Iterable<[string, unknown]>): [string, SiteLevel] | null {
   let best: [string, SiteLevel] | null = null;
-  for (const [key, level] of Object.entries(browserSites as Record<string, unknown>)) {
+  for (const [key, level] of entries) {
     const listed = normalizeSite(key);
     if (!listed || !covers(listed, site) || (level !== "allow" && level !== "off" && level !== "ask")) continue;
     if (!best || listed.length > best[0].length) best = [listed, level];
   }
-  return best ? best[1] : "ask";
+  return best;
+}
+
+function workspaceRule(site: string, browserSites: unknown) {
+  if (!browserSites || typeof browserSites !== "object") return null;
+  return mostSpecific(site, Object.entries(browserSites));
+}
+
+export function siteLevel(host: string, browserSites: unknown): SiteLevel {
+  const site = normalizeSite(host);
+  return site ? workspaceRule(site, browserSites)?.[1] ?? "ask" : "ask";
 }
 
 /** Refuses a site outside the workspace's sites, or one it keeps out of the browser (its other
@@ -191,12 +198,28 @@ function checkBrowserLevel(host: string, browserSites: unknown): void {
   );
 }
 
-export function isAllowed(host: string, threadId: string, browserSites?: unknown): boolean {
+export function isAllowed(host: string, threadId: string, browserSites?: unknown, networkSites?: unknown): boolean {
   const site = normalizeSite(host);
   if (!site) return false;
-  if (siteLevel(site, browserSites) === "allow") return true;
+  const rule = workspaceRule(site, browserSites);
+  if (rule && rule[1] !== "ask") return rule[1] === "allow";
   if (browserSettings().allowedSites.some((allowed) => covers(allowed, site))) return true;
-  return [...(allowedForThread.get(threadId) ?? [])].some((allowed) => covers(allowed, site));
+  const grants = allowedForThread.get(threadId);
+  const grant = grants && mostSpecific(site, grants);
+  if (grant?.[1] !== "allow") return false;
+  if (rule && !covers(rule[0], grant[0])) return false;
+  // The server omits default Ask levels. A separately listed child still needs its own
+  // consent, just like an explicit Ask in a pending workspace revision.
+  return !siteList(networkSites).some((listed) => covers(listed, site) && !covers(listed, grant[0]));
+}
+
+function revokeChatSiteGrant(threadId: string, site: string): void {
+  const sites = allowedForThread.get(threadId);
+  if (sites?.get(site) !== "allow") return;
+  sites.delete(site);
+  // If the parent was granted later, falling back to it would silently undo this revocation.
+  if (mostSpecific(site, sites)?.[1] === "allow") sites.set(site, "ask");
+  if (![...sites.values()].includes("allow")) allowedForThread.delete(threadId);
 }
 
 function sendPending(win: BrowserWindow | undefined): void {
@@ -205,10 +228,10 @@ function sendPending(win: BrowserWindow | undefined): void {
 }
 
 /** Native permission prompts share one foreground answer UI. */
-export function requestPermission(host: string, threadId: string, win: BrowserWindow | undefined, browserSites?: unknown): Promise<void> {
+export function requestPermission(host: string, threadId: string, win: BrowserWindow | undefined, browserSites?: unknown, networkSites?: unknown): Promise<void> {
   return new Promise((resolve, reject) => enqueue("permissions", async () => {
     try {
-      if (!isAllowed(host, threadId, browserSites)) await askPermission(host, threadId, win);
+      if (!isAllowed(host, threadId, browserSites, networkSites)) await askPermission(host, threadId, win);
       resolve();
     } catch (error) { reject(error); }
   }));
@@ -227,9 +250,12 @@ async function askPermission(host: string, threadId: string, win: BrowserWindow 
     pending = { requestId, host: site, threadId, resolve: settle };
     sendPending(win);
   });
+  // A successful workspace save already authorizes this step. A second, temporary grant
+  // would outlive a later change back to Ask and would appear revocable in the wrong place.
+  if (answer === "workspace") return;
   if (answer === "once") {
-    const sites = allowedForThread.get(threadId) ?? new Set<string>();
-    sites.add(site);
+    const sites: ChatSites = allowedForThread.get(threadId) ?? new Map();
+    sites.set(site, "allow");
     allowedForThread.set(threadId, sites);
   } else if (answer === "always") {
     const sites = browserSettings().allowedSites;
@@ -244,10 +270,22 @@ async function askPermission(host: string, threadId: string, win: BrowserWindow 
 
 export function registerBrowserPermissionHandlers(win: BrowserWindow): void {
   ipcMain.handle(PERMISSION_ANSWER_CHANNEL, (_event, requestId: number, answer: PermissionAnswer) => {
-    if (pending?.requestId === Number(requestId) && ["once", "always", "deny"].includes(answer)) pending.resolve(answer);
+    if (pending?.requestId === Number(requestId) && ["once", "workspace", "always", "deny"].includes(answer)) pending.resolve(answer);
   });
   ipcMain.handle(PENDING_PERMISSION_CHANNEL, () => {
     sendPending(win);
+  });
+  ipcMain.handle("browser-panel:chat-site-grants", (event) => {
+    if (event.sender !== win.webContents) throw new Error("Only the main window can list chat grants.");
+    const grants = [];
+    for (const [threadId, sites] of allowedForThread) {
+      for (const [site, level] of sites) if (level === "allow") grants.push({ threadId, site });
+    }
+    return grants;
+  });
+  ipcMain.handle("browser-panel:revoke-chat-site-grant", (event, threadId: string, site: string) => {
+    if (event.sender !== win.webContents) throw new Error("Only the main window can revoke chat grants.");
+    revokeChatSiteGrant(threadId, site);
   });
   ipcMain.handle(GET_ALLOWED_SITES_CHANNEL, () => browserSettings().allowedSites);
   ipcMain.handle(SET_ALLOWED_SITES_CHANNEL, async (_event, sites: unknown) => {

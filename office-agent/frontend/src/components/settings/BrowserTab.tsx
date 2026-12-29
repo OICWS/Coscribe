@@ -3,15 +3,16 @@ import { t } from "../../lib/i18n";
 import { useEffect, useState } from "react";
 import { ToggleSwitch } from "../ToggleSwitch";
 import { sk } from "../../lib/skillsCopy";
-import { linkPreference, canClearBrowsingData, clearBrowsingData } from "../../lib/electron";
-import { deleteSecret, getSecrets, saveSecret } from "../../lib/rest";
+import { threadLabel } from "../../lib/threadStatus";
+import { linkPreference, canClearBrowsingData, clearBrowsingData, type ChatSiteGrant } from "../../lib/electron";
+import { deleteSecret, getSecrets, getThreads, saveSecret } from "../../lib/rest";
 import { useFetchOnActive } from "../../lib/useFetchOnActive";
 import type { SecretInfo, SecretsResponse } from "../../types/settings";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { AlertCircleIcon, ArrowRightIcon, LockIcon, PlusIcon, ShieldCheckIcon } from "../icons";
+import { AlertCircleIcon, ArrowRightIcon, LockIcon, MessageCircleIcon, PlusIcon, ShieldCheckIcon } from "../icons";
 import { FetchRetry } from "./FetchRetry";
 import { loginName } from "./loginName";
-import { SettingRow, fieldClass, primaryButtonClass, secondaryButtonClass } from "./SettingRow";
+import { SettingRow, SettingRows, fieldClass, primaryButtonClass, secondaryButtonClass } from "./SettingRow";
 
 const EMPTY: SecretsResponse = { keychain: true, secrets: [] };
 const cardClass = "rounded-xl border border-[var(--border)] bg-[var(--field-bg)] p-4 @lg:p-5";
@@ -74,17 +75,14 @@ function LoginForm({ login, taken, onDone, onCancel }: { login: Login | null; ta
   );
 }
 
-function LoginSecurity({ onOpenWorkspaces }: { onOpenWorkspaces: () => void }) {
+function LoginSecurity() {
   return (
     <div className="flex items-start gap-3 rounded-lg bg-[var(--card-bg)] p-3.5 text-sm leading-relaxed">
       <ShieldCheckIcon aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--muted)]" />
       <div className="min-w-0 space-y-1">
         <h3 className="font-semibold">{pv("loginSecurity")}</h3>
         <p className="text-[var(--muted)]">{pv("loginHint")}</p>
-        <p className="text-[var(--muted)]">
-          {pv("workspaceHint")}{" "}
-          <button type="button" className="inline-flex items-center gap-1 text-[var(--fg)] underline underline-offset-2" onClick={onOpenWorkspaces}>{pv("workspaces")}<ArrowRightIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /></button>
-        </p>
+        <p className="text-[var(--muted)]">{pv("grantLogin")}</p>
       </div>
     </div>
   );
@@ -149,7 +147,79 @@ function OpenLinksRow() {
   />;
 }
 
-/** Settings > Browser: the logins the assistant may sign in with, and the browser's own data. */
+function getChatSiteGrants(): Promise<ChatSiteGrant[]> {
+  return window.coscribeDesktop?.getChatSiteGrants?.() ?? Promise.resolve([]);
+}
+
+function ChatSiteGrants({ active }: { active: boolean }) {
+  const { data: grants, status, retry } = useFetchOnActive(active, getChatSiteGrants, []);
+  const [titles, setTitles] = useState(new Map<string, string>());
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const hasGrants = grants.length > 0;
+
+  // A missing or slow chat list must never prevent revocation by ID.
+  useEffect(() => {
+    if (!hasGrants) return;
+    let current = true;
+    void getThreads().then((threads) => {
+      if (!current) return;
+      const labels = new Map(threads.map((thread) => [thread.thread_id, threadLabel(thread)]));
+      const seen = new Set<string>();
+      const duplicates = new Set<string>();
+      for (const label of labels.values()) {
+        if (seen.has(label)) duplicates.add(label);
+        seen.add(label);
+      }
+      for (const [id, label] of labels) if (duplicates.has(label)) labels.set(id, `${label} · ${id}`);
+      setTitles(labels);
+    }).catch(() => undefined);
+    return () => { current = false; };
+  }, [hasGrants]);
+
+  const revoke = async (grant: ChatSiteGrant) => {
+    setSaving(true);
+    setFailed(false);
+    try {
+      await window.coscribeDesktop.revokeChatSiteGrant(grant.threadId, grant.site);
+      retry();
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (status === "error") return <FetchRetry status={status} error={pv("chatGrants")} onRetry={retry} />;
+  if (!hasGrants) return null;
+  return (
+    <section className={cardClass}>
+      <h3 className="text-[17px] font-semibold">{pv("chatGrants")}</h3>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">{pv("chatGrantsHint")}</p>
+      <ul className="mt-2 divide-y divide-[var(--border)]" aria-label={pv("chatGrants")}>
+        {grants.map((grant) => {
+          const { threadId, site } = grant;
+          const chat = titles.get(threadId) || threadId;
+          return (
+            <li key={`${threadId}:${site}`} className="flex items-center gap-3 py-2 last:pb-0">
+              <div className="grid min-w-0 flex-1 gap-1 text-sm @lg:grid-cols-2 @lg:gap-4">
+                <span className="break-all font-mono">{site}</span>
+                <span className="flex min-w-0 items-center gap-2 text-[var(--muted)]">
+                  <MessageCircleIcon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <span className="truncate" title={chat}>{chat}</span>
+                </span>
+              </div>
+              <button type="button" className={secondaryButtonClass} disabled={saving || status === "loading"}
+                aria-label={pv("revokeSite", { site, chat })} onClick={() => void revoke(grant)}>{pv("revoke")}</button>
+            </li>
+          );
+        })}
+      </ul>
+      {failed && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{pv("revokeFailed")}</p>}
+    </section>
+  );
+}
+
 export function BrowserTab({ active, onOpenWorkspaces }: { active: boolean; onOpenWorkspaces: () => void }) {
   const { data, status, error, retry } = useFetchOnActive(active, getSecrets, EMPTY);
   const [form, setForm] = useState<{ login: Login | null } | null>(null);
@@ -179,7 +249,15 @@ export function BrowserTab({ active, onOpenWorkspaces }: { active: boolean; onOp
         <h2 className="text-[22px] font-semibold">{pv("browser")}</h2>
         <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">{pv("browserDescription")}</p>
       </header>
-      <OpenLinksRow />
+      <SettingRows>
+        <OpenLinksRow />
+        <SettingRow label={t("workspaceSites")} description={pv("workspaceHint")} control={
+          <button type="button" className="inline-flex items-center gap-1 text-sm text-[var(--fg)] underline underline-offset-2" onClick={onOpenWorkspaces}>
+            {pv("workspaces")}<ArrowRightIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          </button>
+        } />
+      </SettingRows>
+      <ChatSiteGrants active={active} />
       <section data-setting-label={t("logins")} className={`${cardClass} flex flex-col gap-4`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 basis-full @lg:basis-0">
@@ -190,7 +268,7 @@ export function BrowserTab({ active, onOpenWorkspaces }: { active: boolean; onOp
             <PlusIcon aria-hidden="true" className="h-4 w-4" /> {pv("addLogin")}
           </button>}
         </div>
-        <LoginSecurity onOpenWorkspaces={onOpenWorkspaces} />
+        <LoginSecurity />
         {!data.keychain && (
           <div role="alert" className="flex gap-3 rounded-xl border border-[var(--danger)] px-4 py-3 text-sm">
             <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]" />

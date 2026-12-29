@@ -91,8 +91,15 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
   `browserLoginOffer.ts` turns into the offer to save that login (decision 0064).
 
 - **Opening links.** Settings → Browser and the panel menu share
-  `openLinksInBuiltIn`. The preload bridge reads or writes this boolean only.
-  Allowed sites are still managed in Workspaces.
+  `openLinksInBuiltIn`. Workspaces still owns the saved rules for each site.
+
+- **Site access.** Each step checks the workspace's network limit and the most specific
+  browser rule first (decision 0050). A blocked site stays blocked. Saved workflows keep
+  their reviewed sites inside those limits. For a chat, a workspace allowance wins, then
+  a temporary grant, then a prompt. A more specific Ask needs a grant at that site or
+  below, even when the server omits the default level for a listed site.
+  Settings → Browser can list and revoke a single chat's grant. These grants live in
+  memory until quit, separately from the cookies and site data shared by all chats.
 
 - **Tabs, shared with the AI.** `browserPanel.ts` keeps one
   `WebContentsView` per tab, with sixteen tabs per conversation and background views

@@ -161,7 +161,7 @@
   "notConfigured": "尚未配置",
   "moreNames": "等另外 {count} 项",
   "model": "模型",
-  "linksHint": "选择桌面应用中链接的打开方式。此设置不会改变网站权限。",
+  "linksHint": "选择这台设备上 Coscribe 链接的打开方式。此设置不会改变网站权限。",
   "linksDesktop": "仅桌面应用可用。",
   "linksError": "无法读取或保存此偏好设置，请重试。"
 }

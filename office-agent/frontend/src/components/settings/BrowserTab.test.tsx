@@ -12,6 +12,88 @@ vi.mock(import("../../lib/electron"), async (importOriginal) => ({
   clearBrowsingData: vi.fn(),
 }));
 
+it("shows only live chat grants, revokes one site in one chat and leaves the workspace link in place", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let grants = [
+    { threadId: "a", site: "example.com" },
+    { threadId: "b", site: "example.com" },
+    { threadId: "b", site: "example.org" },
+  ];
+  const revoke = vi.fn(async (id: string, site: string) => {
+    grants = grants.filter((g) => g.threadId !== id || g.site !== site);
+  });
+  vi.stubGlobal("coscribeDesktop", { getChatSiteGrants: async () => grants, revokeChatSiteGrant: revoke });
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path === "/api/threads") return Response.json([{ thread_id: "a", preview: "Budget" }, { thread_id: "b", preview: "Invoices" }]);
+    if (path === "/api/secrets") return Response.json({ keychain: true, secrets: [] });
+    throw new Error(path);
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const render = () => root.render(<BrowserTab active onOpenWorkspaces={vi.fn()} />);
+  const rows = () => [...container.querySelectorAll("li")];
+  const press = (index: number) => act(async () => rows()[index].querySelector("button")!.click());
+  try {
+    setLocale("en");
+    await act(async () => render());
+    expect(container.textContent).toContain("Allowed for this chat");
+    expect(container.textContent).toContain("this device");
+    expect(container.textContent?.match(/Open Workspaces/g)).toHaveLength(1);
+    expect(rows()).toHaveLength(3);
+    expect(rows()[0].textContent).toContain("Budget");
+    expect(rows()[1].textContent).toContain("Invoices");
+    expect(rows()[0].querySelector("button")?.textContent).toBe("Revoke");
+    revoke.mockRejectedValueOnce(new Error("unavailable"));
+    await press(1);
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(rows()).toHaveLength(3);
+    await press(1);
+    expect(revoke).toHaveBeenLastCalledWith("b", "example.com");
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0].textContent).toContain("example.com");
+    expect(rows()[1].textContent).toContain("example.org");
+    setLocale("zh-CN");
+    await act(async () => render());
+    expect(container.textContent).toContain("本次对话允许");
+    expect(rows()[0].querySelector("button")?.textContent).toBe("撤回");
+    await press(0);
+    await press(0);
+    expect(container.textContent).not.toContain("本次对话允许");
+    expect(container.textContent).toContain("打开工作区设置");
+    expect(container.textContent).toContain("这台设备");
+  } finally {
+    act(() => root.unmount());
+    setLocale("en");
+    vi.unstubAllGlobals();
+  }
+});
+
+it("distinguishes chats with identical titles and keeps an unlisted chat revocable", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const revoke = vi.fn();
+  vi.stubGlobal("coscribeDesktop", {
+    getChatSiteGrants: async () => ["alpha", "beta", "missing"].map((threadId) => ({ threadId, site: "example.org" })),
+    revokeChatSiteGrant: revoke,
+  });
+  vi.stubGlobal("fetch", async (path: string) => Response.json(path === "/api/secrets"
+    ? { keychain: true, secrets: [] }
+    : ["alpha", "beta"].map((thread_id) => ({ thread_id, preview: "Report" }))));
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<BrowserTab active onOpenWorkspaces={vi.fn()} />));
+    const rows = [...container.querySelectorAll("li")];
+    expect(rows[0].textContent).toContain("Report · alpha");
+    expect(rows[1].textContent).toContain("Report · beta");
+    expect(rows[2].textContent).toContain("missing");
+    await act(async () => rows[2].querySelector("button")!.click());
+    expect(revoke).toHaveBeenCalledWith("missing", "example.org");
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it("translates the clear confirmation when the mounted browser settings change language", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const clear = vi.mocked(clearBrowsingData);
@@ -67,6 +149,7 @@ it("groups the login controls, keeps authorization instructions and preserves ed
     setLocale("en");
     await act(async () => render());
     const group = container.querySelector('[data-setting-label="Saved logins"]')!;
+    expect(container.textContent).not.toContain("Allowed for this chat");
     const browsing = container.querySelector('[data-setting-label="Browsing data"]')!;
     expect(group.textContent).toContain("Login information");
     expect(group.textContent).toContain("HTTPS page");

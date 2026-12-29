@@ -169,6 +169,7 @@ export interface BrowserPermissionRequest {
 }
 
 export type BrowserPermissionAnswer = "once" | "always" | "deny";
+export type ChatSiteGrant = { threadId: string; site: string };
 
 export function onBrowserPermission(callback: (request: BrowserPermissionRequest) => void): () => void {
   if (!window.coscribeDesktop?.onBrowserPermission) return () => {};
@@ -178,7 +179,7 @@ export function onBrowserPermission(callback: (request: BrowserPermissionRequest
   return stop;
 }
 
-export async function answerBrowserPermission(requestId: number, answer: BrowserPermissionAnswer): Promise<void> {
+export async function answerBrowserPermission(requestId: number, answer: BrowserPermissionAnswer | "workspace"): Promise<void> {
   await window.coscribeDesktop.answerBrowserPermission?.(requestId, answer);
 }
 
@@ -315,6 +316,8 @@ declare global {
       onBrowserPermission?(callback: (payload: unknown) => void): () => void;
       answerBrowserPermission?(requestId: number, answer: string): Promise<void>;
       requestPendingBrowserPermission?(): Promise<void>;
+      getChatSiteGrants?(): Promise<ChatSiteGrant[]>;
+      revokeChatSiteGrant(threadId: string, site: string): Promise<void>;
       getAllowedSites?(): Promise<string[]>;
       setAllowedSites?(sites: string[]): Promise<string[]>;
       onShowAllowedSites?(callback: () => void): () => void;
