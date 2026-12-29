@@ -53,6 +53,11 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
 - A build must pass `tsc -b`, not only `tsc --noEmit`: use `npm run build`.
 
 ## Tests
+`src/lib/appearance.test.ts` covers saved font choices and locale defaults.
+`tests/e2e/settings.spec.ts` checks the bundled Inter font loads and that
+switching fonts reaches the composer and the page. An unset font uses Inter.
+The persisted value `default` means Figtree.
+
 Unit tests (vitest, `npm test`) sit next to the file as `x.test.ts`:
 `src/state/workflowTest.test.ts` covers streamed test records, parallel activity, loop passes and new-test reset; `src/state/reducer.test.ts`, `src/state/compaction.test.ts` (history and compaction lifecycle), `src/state/saveOffer.test.ts` (the save offer's state), `src/state/steerItems.test.ts` (notes sent mid-turn, attachments included),
 `src/lib/launchToken.test.ts`, `src/lib/attachments.test.ts` (which sent files show as cards), `src/lib/dockLayout.test.ts`, `src/lib/workspaceFiles.test.ts` (the Files panel's tabs, file kinds and CSV), `src/lib/dockArrangement.test.ts`,
