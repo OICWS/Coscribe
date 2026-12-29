@@ -14,6 +14,11 @@ The package check compares the exact planned output on publication. After a
 split, the editor also reopens the file to check the words covered by each
 run. It refuses to publish a late change to the words or selection.
 
+Click and hover links on the same words must both cover every piece of a
+split run. The format check compares the full actions, including tooltips,
+and the ranges they cover in each paragraph. It rejects a missing link in
+the middle of a word and preserves the actions on an empty run too.
+
 Combining a partial format and a whole-title replacement on the same shape
 could leave a suffix of the original text behind. Both orders are refused
 before writing. Use separate inspected revisions.
