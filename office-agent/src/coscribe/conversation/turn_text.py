@@ -414,4 +414,13 @@ def failed_turn_event(exc: BaseException) -> ErrorEvent:
     """The event that ends a turn that failed with `exc`. The chat may show nothing for it, so
     the log keeps the whole error."""
     logger.warning("Turn failed: %s", exc, exc_info=exc)
+    if isinstance(
+        exc,
+        (
+            chat_turn.ModelReplyInterrupted,
+            chat_turn.ModelReplyIncomplete,
+            chat_turn.ToolResultUncertain,
+        ),
+    ):
+        return ErrorEvent(type="error", message=str(exc), reply_failure=exc.reply_failure)
     return ErrorEvent(type="error", message=turn_error_text(exc))

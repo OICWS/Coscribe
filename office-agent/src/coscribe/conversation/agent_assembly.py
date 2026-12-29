@@ -459,6 +459,7 @@ class AgentAssembly:
             model,
             lg_tools,
             checkpointer=self._host._checkpointer,
+            recover_model_stream=True,
             extra_interrupt_tool_names=extra_interrupt_names,
             question_tool_names=QUESTION_TOOL_NAMES | TASK_DRAFT_TOOL_NAMES,
             defer_tools=defer,

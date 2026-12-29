@@ -95,7 +95,7 @@ def resolve_chat_model(
         # documented (not fixed) in this exact shape -- see this
         # package's own README.md, "burning through most of a run's
         # remaining budget on one 429 before the process gave up."
-        return ChatGoogleGenerativeAI(model=model_name, max_retries=2)
+        return ChatGoogleGenerativeAI(model=model_name, max_retries=2, require_finish_signal=True)
     if provider_key == "openai":
         return _openai_chat_model(model_name)
 
@@ -138,7 +138,11 @@ def _openai_chat_model(model_name: str) -> Any:
     # An environment override can point even the built-in provider at a compatible gateway.
     gateway = os.getenv("OPENAI_API_BASE") or os.getenv("OPENAI_BASE_URL")
     adapter = BaseChatOpenAI if gateway else ChatOpenAI
-    return adapter(model=model_name, stream_chunk_timeout=NO_CHUNK_TIMEOUT)
+    model = adapter(model=model_name, stream_chunk_timeout=NO_CHUNK_TIMEOUT)
+    if gateway:
+        _check_chat_streams(model.async_client)
+        _check_responses_streams(model.root_async_client.responses)
+    return model
 
 
 def _anthropic_chat_model(model_name: str) -> Any:
@@ -188,7 +192,7 @@ def _anthropic_chat_model(model_name: str) -> Any:
                 reported = current
             return chunk, (block, usage, reported)
 
-    return ChatAnthropic(model_name=model_name, timeout=None, stop=None)
+    return ChatAnthropic(model_name=model_name, timeout=None, stop=None, require_finish_signal=True)
 
 
 def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
@@ -201,7 +205,7 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
         from langchain_openai import AzureChatOpenAI
         from openai import DefaultAsyncHttpxClient, DefaultHttpxClient
 
-        return AzureChatOpenAI(
+        azure_model = AzureChatOpenAI(
             azure_endpoint=config["base_url"],
             azure_deployment=model_name,
             model=model_name,
@@ -218,6 +222,8 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
             default_headers=headers,
             stream_chunk_timeout=NO_CHUNK_TIMEOUT,
         )
+        _check_chat_streams(azure_model.async_client)
+        return azure_model
     if api_format == "responses":
         return ChatOpenAI(
             model=model_name,
@@ -249,6 +255,8 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
         stream_chunk_timeout=NO_CHUNK_TIMEOUT,
     )
     _check_chat_streams(model.async_client)
+    if api_format != "chat_completions":
+        _check_responses_streams(model.root_async_client.responses)
     return model
 
 
@@ -293,6 +301,39 @@ def _check_chat_streams(completions: Any) -> None:
         return await post(path, **kwargs)
 
     completions._post = checked_post
+
+
+def _check_responses_streams(responses: Any) -> None:
+    """Auto-routed gateway Responses need a reply terminal, not a finished item."""
+    from langchain_core.exceptions import IncompleteStreamError
+    from openai import AsyncStream
+    from openai.types.responses import ResponseStreamEvent
+
+    class ResponsesStream(AsyncStream[ResponseStreamEvent]):
+        async def __stream__(self) -> AsyncIterator[ResponseStreamEvent]:
+            finished = False
+            async for event in super().__stream__():
+                if event.type in (
+                    "response.completed",
+                    "response.incomplete",
+                    "response.failed",
+                    "error",
+                ):
+                    finished = True
+                yield event
+            if not finished:
+                raise IncompleteStreamError()
+
+    # An explicit server failure or incomplete result has its own terminal
+    # semantics; only normal exhaustion without a reply terminal is a cut.
+    post = responses._post
+
+    async def checked_post(path: str, **kwargs: Any) -> Any:
+        if path == "/responses" and kwargs.get("stream"):
+            kwargs["stream_cls"] = ResponsesStream
+        return await post(path, **kwargs)
+
+    responses._post = checked_post
 
 
 def with_prompt_cache_key(model: Any, key: str) -> Any:

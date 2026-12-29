@@ -35,9 +35,13 @@ from ..workflows import AgentCall
 from .agent_stream import RunRecord
 from .connector_results import identity, visible_result
 from .conversation_source import CheckpointConversations, Transcript
+from .effects import ToolResultUncertain as ToolResultUncertain
 from .messages import extract_images as extract_images
 from .messages import extract_text, tool_result_value
 from .messages import viewer_note as viewer_note
+from .model_recovery import ModelAttempt
+from .model_recovery import ModelReplyIncomplete as ModelReplyIncomplete
+from .model_recovery import ModelReplyInterrupted as ModelReplyInterrupted
 from .tool_calls import answer_every_tool_call, stopped_turn_messages
 from .tool_deferral import unwrap_use_tool_call
 
@@ -244,6 +248,37 @@ class DraftCalls:
 
 
 @dataclass(frozen=True)
+class ChatAttempt:
+    key: str
+    reset: bool
+    draft_ids: tuple[str, ...] = ()
+
+
+class _AttemptSnapshot:
+    def __init__(self) -> None:
+        self.key: str | None = None
+        self.segment: AIMessageChunk | None = None
+        self.pending: DraftCalls | None = None
+        self.ids: set[str] = set()
+
+    def marker(
+        self, marker: ModelAttempt, segment: AIMessageChunk | None, pending: DraftCalls | None
+    ) -> tuple[ChatAttempt | None, AIMessageChunk | None, DraftCalls | None]:
+        if not marker.reset:
+            self.key = marker.key
+            self.segment, self.pending = segment, pending
+            self.ids.clear()
+            return ChatAttempt(marker.key, False), segment, pending
+        if marker.key != self.key:
+            return None, segment, pending
+        self.key = None
+        return ChatAttempt(marker.key, True, tuple(sorted(self.ids))), self.segment, self.pending
+
+    def chunks(self, chunks: list[Any]) -> None:
+        self.ids.update(str(c["id"]) for c in chunks if c.get("id"))
+
+
+@dataclass(frozen=True)
 class ChatUpdate:
     calls: list[AgentCall]
     compacted: dict[str, Any] | None
@@ -269,6 +304,7 @@ class ChatDelta:
     ends_turn: bool
     result: ChatResult | None = None
     draft: DraftCalls | None = None
+    attempt_id: str | None = None
 
 
 def _update(chunk: Any, draft: DraftCalls | None, risks: dict[str, str]) -> ChatUpdate:
@@ -368,7 +404,9 @@ class ChatPass:
                 self.seen.add(key)
         return calls, segment.usage_metadata
 
-    async def events(self, record: RunRecord | None) -> AsyncGenerator[ChatUpdate | ChatDelta]:
+    async def events(
+        self, record: RunRecord | None
+    ) -> AsyncGenerator[ChatUpdate | ChatDelta | ChatAttempt]:
         request = self.request
         if isinstance(request, ChatInput):
             await close_orphaned_tool_calls(self.agent, self.config)
@@ -384,19 +422,28 @@ class ChatPass:
         source = self.agent.astream(
             data,
             config=config,
-            stream_mode=["messages", "updates"],
+            stream_mode=["messages", "updates", "custom"],
             # A checkpoint refused on low disk space must stop the run before the next step's
             # tools act; written in the background, the step runs and its results are lost.
             durability="sync",
         )
         pending: DraftCalls | None = None
+        attempt = _AttemptSnapshot()
         try:
             async for mode, chunk in _shown(observed(source, record)):
+                if mode == "custom":
+                    if isinstance(chunk, ModelAttempt):
+                        event, self.segment, pending = attempt.marker(chunk, self.segment, pending)
+                        if event is not None:
+                            yield event
+                    continue
                 if mode == "updates":
                     update = _update(chunk, pending, self.risks)
                     # Streamed chunks still have the model's reference. Use what approval saw.
                     self.resolved.update((call.call_id, call) for call in update.calls)
                     yield update
+                    if isinstance(chunk, dict) and "model" in chunk:
+                        attempt.key = None
                     continue
                 part = chunk[0]
                 ends = bool(part.response_metadata.get("ends_turn"))
@@ -427,11 +474,13 @@ class ChatPass:
                     )
                     self.segment = delta if self.segment is None else self.segment + delta
                     if part.tool_call_chunks:
+                        attempt.chunks(part.tool_call_chunks)
                         pending = draft = DraftCalls(self.segment.tool_call_chunks)
                 yield ChatDelta(
                     extract_text(part.content) if isinstance(part, AIMessage) else "",
                     ends,
                     draft=draft,
+                    attempt_id=attempt.key,
                 )
         finally:
             await source.aclose()
@@ -449,8 +498,19 @@ async def _without_summaries(stream: Any) -> Any:
 async def _shown(stream: Any) -> Any:
     """`_without_summaries`, with a paragraph break between two replies that no tool call
     separates (the model going on after the plan check), so they don't run together."""
-    spoke, last_id = False, None
+    spoke = False
+    last_id: str | None = None
+    prior: tuple[bool, str | None] = (spoke, last_id)
+    active: str | None = None
     async for mode, chunk in _without_summaries(stream):
+        if mode == "custom" and isinstance(chunk, ModelAttempt):
+            if not chunk.reset:
+                active, prior = chunk.key, (spoke, last_id)
+            elif active == chunk.key:
+                spoke, last_id = prior
+                active = None
+            yield mode, chunk
+            continue
         message = chunk[0] if mode == "messages" else None
         if isinstance(message, ToolMessage):
             spoke = False
@@ -509,7 +569,7 @@ async def observed(stream: Any, recorder: RunRecord | None) -> AsyncIterator[Any
     """A run's events, unchanged, counted into `recorder` as they pass."""
     try:
         async for mode, chunk in stream:
-            if recorder is not None:
+            if recorder is not None and mode != "custom":
                 recorder.count(mode, chunk)
             yield mode, chunk
     except (Exception, asyncio.CancelledError) as error:

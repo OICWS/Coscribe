@@ -1,4 +1,4 @@
-"""Request reconciliation metadata carried by a conversation's wire events."""
+"""Correlation metadata carried by conversation wire events."""
 
 from typing import Literal, TypedDict
 
@@ -24,3 +24,16 @@ class HistoryEnvelope(HistoryReceipt):
     """Discriminator for the authorised history and its reconciliation metadata."""
 
     type: Literal["history"]
+
+
+class ModelDelta(TypedDict, total=False):
+    """Correlate a discarded fragment with the attempt that produced it."""
+
+    attempt_id: str
+    reset: bool
+
+
+class ModelFailure(TypedDict, total=False):
+    """Reason an unfinished turn needs a localized failure message."""
+
+    reply_failure: str
