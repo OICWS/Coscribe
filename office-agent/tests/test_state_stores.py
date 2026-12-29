@@ -280,6 +280,10 @@ def test_no_module_replaces_a_state_file_its_own_way() -> None:
             plain.add(name)
     assert own == {*_OWN_REPLACE, "state_files.py"}
     assert plain == {
+        # Writes field IDs, types and locations to the JSON file named on the command line.
+        "builtin_skills/pdf/skills/pdf-forms/scripts/extract_form_field_info.py",
+        # Writes label, line and checkbox coordinates to the JSON file named on the command line.
+        "builtin_skills/pdf/skills/pdf-forms/scripts/extract_form_structure.py",
         "tools/office/doc/comments.py",  # fills the file it then replaces with the shared retry
         "conversation/artifact_files.py",  # the list inside a private rollback folder
         "tools/_move_doc.py",  # a private copy
