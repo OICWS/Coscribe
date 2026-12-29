@@ -53,6 +53,10 @@ describe("settings search index", () => {
     expect(missing, "add these rows to searchIndex.ts").toEqual([]);
   });
 
+  it.each(["flexible", "tabbed", "side panel"])("finds Panel layout by %s", (query) => {
+    expect(finds(query, "Panel layout")).toBe(true);
+  });
+
   it("knows every computed label, and finds what each one shows", () => {
     expect([...new Set(computed)].sort()).toEqual(Object.keys(COMPUTED).sort());
     const missing = Object.values(COMPUTED)

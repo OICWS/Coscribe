@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { Activity, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import {
   CloseIcon,
   CursorClickIcon,
@@ -83,9 +84,10 @@ function TabButton({
   const [faviconFailed, setFaviconFailed] = useState(false);
   useEffect(() => setFaviconFailed(false), [tab.favicon]);
   const ref = useRef<HTMLDivElement>(null);
+  const { hidden } = useDockPanel();
   useEffect(() => {
-    if (active) ref.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active]);
+    if (active && !hidden) ref.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active, hidden]);
   return (
     <div
       role="tab"
@@ -137,7 +139,7 @@ function useHostEvents(
   setPermission: (r: BrowserPermissionRequest | null) => void,
   setWorkspace: (environmentId: string) => void,
 ) {
-  useEffect(() => void browserPanelViewGroup(threadId), [threadId]);
+  useLayoutEffect(() => void browserPanelViewGroup(threadId), [threadId]);
   useEffect(() => onBrowserPermission(setPermission), [setPermission]);
   useEffect(
     () =>
@@ -155,6 +157,47 @@ function useHostEvents(
 async function answerAlways(permission: BrowserPermissionRequest): Promise<void> {
   const saved = await setThreadBrowserSite(permission.threadId, permission.host, "allow").catch(() => ({ error: "" }));
   await answerBrowserPermission(permission.requestId, "error" in saved ? "always" : "once");
+}
+
+function pageBounds(container: HTMLElement | null): BrowserPanelRect | null {
+  const box = container?.getBoundingClientRect();
+  if (!box || Math.round(box.width) < 1 || Math.round(box.height) < 1) return null;
+  return { x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) };
+}
+
+function useNativePage(container: RefObject<HTMLDivElement | null>, boundsKey: string, covered: boolean) {
+  const previous = useRef<{ key: string; hidden: boolean } | null>(null);
+  const sync = useEffectEvent(() => {
+    const last = previous.current;
+    const rect = covered ? null : pageBounds(container.current);
+    const hidden = rect === null;
+    const key = rect ? JSON.stringify(rect) : last?.key ?? "";
+    if (!last) {
+      // Automation waits for Open even when the panel starts behind another tab.
+      // Start off screen at the host's default size until there is a real box.
+      void browserPanelOpen(rect ?? { x: -1025, y: 0, width: 1024, height: 768 });
+    } else if (rect && key !== last.key) {
+      void browserPanelReposition(rect);
+    }
+    // Reposition before revealing the native view, or it can cover another panel.
+    if (last?.hidden !== hidden) void browserPanelSetViewHidden(hidden);
+    previous.current = { key, hidden };
+  });
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(sync);
+    if (container.current) observer.observe(container.current);
+    window.addEventListener("resize", sync);
+    return () => {
+      window.removeEventListener("resize", sync);
+      observer.disconnect();
+      previous.current = null;
+      void browserPanelClose();
+    };
+  }, [container]);
+
+  // A move to a box of the same size is no resize, so the observer misses it.
+  useLayoutEffect(() => sync(), [boundsKey, covered]);
 }
 
 /** The desktop app's Browser panel: real tabs (native views the desktop
@@ -181,7 +224,6 @@ export function DesktopBrowserPanel({
   const [permission, setPermission] = useState<BrowserPermissionRequest | null>(null);
   const [workspace, setWorkspace] = useState<string | null>(null);
   const dock = useDockPanel();
-  const repositionRef = useRef<() => void>(() => {});
   // While panels are dragged or a menu is open the live page, drawn by the
   // OS above the window, would cover them: a picture of it stands in.
   const [snapshot, setSnapshot] = useState<string | null>(null);
@@ -192,27 +234,7 @@ export function DesktopBrowserPanel({
     if (!editingAddress) setAddress(active?.url ?? "");
   }, [active?.url, editingAddress]);
 
-  // The native view is laid over containerRef's box; it moves whenever
-  // that box does -- the window resizing, the panel being resized or moved,
-  // the sidebar opening.
-  useEffect(() => {
-    let cancelled = false;
-    let observer: ResizeObserver | undefined;
-    const rect = (): BrowserPanelRect | null => {
-      const box = containerRef.current?.getBoundingClientRect();
-      if (!box) return null;
-      return { x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) };
-    };
-    let previous = "";
-    const reposition = () => {
-      const next = rect();
-      const key = JSON.stringify(next);
-      if (next && !cancelled && key !== previous) {
-        previous = key;
-        void browserPanelReposition(next);
-      }
-    };
-    repositionRef.current = reposition;
+  useLayoutEffect(() => {
     const stopTabs = onBrowserPanelTabs((payload) => {
       setTabs(payload.tabs);
       setActiveId(payload.activeId);
@@ -221,32 +243,14 @@ export function DesktopBrowserPanel({
       setPicked(payload);
       setPickMode(false);
     });
-    (async () => {
-      const first = rect();
-      if (!first || cancelled) return;
-      await browserPanelOpen(first);
-      if (cancelled) return;
-      window.addEventListener("resize", reposition);
-      if (containerRef.current) {
-        observer = new ResizeObserver(reposition);
-        observer.observe(containerRef.current);
-      }
-    })();
     return () => {
-      cancelled = true;
       stopTabs();
       stopPicked();
-      window.removeEventListener("resize", reposition);
-      observer?.disconnect();
-      void browserPanelClose();
     };
   }, []);
 
-  // A move to a box of the same size is no resize, so the observer misses it.
-  useEffect(() => repositionRef.current(), [dock.boundsKey]);
-
   const popoverOverlaps = useOverlayOverlap(containerRef);
-  const freezePage = dock.frozen || popoverOverlaps;
+  const freezePage = !dock.hidden && (dock.frozen || popoverOverlaps);
   useEffect(() => {
     if (!freezePage) {
       setSnapshot(null);
@@ -267,8 +271,8 @@ export function DesktopBrowserPanel({
   }, [freezePage]);
 
   useEffect(() => {
-    void browserPanelSetPickMode(pickMode);
-  }, [pickMode]);
+    void browserPanelSetPickMode(pickMode && !dock.hidden);
+  }, [pickMode, dock.hidden]);
 
   useEffect(() => {
     return onBrowserAgent((payload) => {
@@ -290,9 +294,8 @@ export function DesktopBrowserPanel({
   // drawing layer or any dialog needs that spot, the view steps aside.
   const backdropOpen = useBackdropOpen();
   const viewHidden = annotation !== null || backdropOpen || dock.hidden || snapshot !== null;
-  useEffect(() => {
-    void browserPanelSetViewHidden(viewHidden);
-  }, [viewHidden]);
+  useHostEvents(threadId, setPermission, setWorkspace);
+  useNativePage(containerRef, dock.boundsKey, viewHidden);
 
   // The drawing is of one page at one moment: switching tabs or the AI
   // acting on the page ends it.
@@ -300,8 +303,6 @@ export function DesktopBrowserPanel({
   useEffect(() => {
     if (agent?.busy && agent.tabId === activeId) setAnnotation(null);
   }, [agent, activeId]);
-
-  useHostEvents(threadId, setPermission, setWorkspace);
 
   const answerPermission = (answer: BrowserPermissionAnswer) => {
     if (!permission) return;
@@ -395,7 +396,9 @@ export function DesktopBrowserPanel({
             value={editingAddress ? address : displayUrl(address)}
             onFocus={(e) => {
               setEditingAddress(true);
-              requestAnimationFrame(() => e.target.select());
+              requestAnimationFrame(() => {
+                if (document.activeElement === e.target) e.target.select();
+              });
             }}
             onBlur={() => setEditingAddress(false)}
             onChange={(e) => setAddress(e.target.value)}
@@ -466,11 +469,7 @@ export function DesktopBrowserPanel({
 
       </div>
       {permission && (
-        <div
-          role="alertdialog"
-          aria-label="Site permission"
-          className="mx-2 mb-1.5 flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]"
-        >
+        <SitePermission hidden={dock.hidden}>
           <div className="flex items-start gap-2.5">
             <GlobeIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--muted)]" />
             <div className="min-w-0 text-sm">
@@ -507,13 +506,17 @@ export function DesktopBrowserPanel({
               Always allow
             </button>
           </div>
-        </div>
+        </SitePermission>
       )}
       <SaveLoginOffer key={threadId} threadId={threadId} />
       <div className="flex min-h-0 flex-1 flex-col px-1.5 pb-1.5">
         <div ref={containerRef} data-testid="browser-page-area" className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-[var(--bg)]">
           {snapshot && <img src={snapshot} alt="" className="absolute inset-0 h-full w-full object-cover" />}
-          {annotation && <BrowserAnnotator capture={annotation} onClose={stopAnnotating} onSendToChat={onSendToChat} />}
+          {annotation && (
+            <Activity mode={dock.hidden ? "hidden" : "visible"}>
+              <BrowserAnnotator capture={annotation} onClose={stopAnnotating} onSendToChat={onSendToChat} />
+            </Activity>
+          )}
           {showEmptyState && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-6 text-center">
               <GlobeIcon className="mb-1 h-5 w-5 text-[var(--muted)]" />
@@ -532,4 +535,23 @@ export function DesktopBrowserPanel({
       {picked && <PickedPreview picked={picked} onDiscard={() => setPicked(null)} onSendToChat={onSendToChat} />}
     </div>
   );
+}
+
+/** A site request expires even when a different tab fills the panel. */
+function SitePermission({ hidden, children }: { hidden: boolean; children: React.ReactNode }) {
+  const prompt = (
+    <div
+      role="alertdialog"
+      aria-label="Site permission"
+      className="mx-2 mb-1.5 flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]"
+    >
+      {children}
+    </div>
+  );
+  return hidden ? createPortal(
+    <div className="fixed right-2 top-14 z-40 max-h-[calc(100dvh-4rem)] w-[400px] max-w-[calc(100vw-1rem)] overflow-auto">
+      {prompt}
+    </div>,
+    document.body,
+  ) : prompt;
 }

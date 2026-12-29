@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import * as rest from "../lib/rest";
-import type { BackgroundScriptTask } from "../types/session";
+import type { BackgroundScriptTask, SubAgentTask } from "../types/session";
 window.matchMedia ??= (query) => ({
   matches: false,
   media: query,
@@ -15,7 +15,49 @@ window.matchMedia ??= (query) => ({
   dispatchEvent: () => true,
 });
 
+let hidden = false;
+vi.mock("./dock", () => ({ useDockPanel: () => ({ hidden }) }));
 const { BackgroundTasksPanel } = await import("./BackgroundTasksPanel");
+
+it("pauses a hidden detail and never shows the previous task's controls while the new one loads", async () => {
+  const first: SubAgentTask = {
+    task_id: "a", thread_id: "thread", instructions: "", prompt: "First prompt", tool_names: "",
+    description: "First task", status: "running", started_at: new Date().toISOString(), finished_at: null,
+    result: null, error: null, model: "test", tokens: 0, tool_uses: 0, last_tool: null, pending_approval: null, background: true,
+  };
+  const second = { ...first, task_id: "b", description: "Second task", prompt: "Second prompt" };
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(rest, "getSubAgentTasks").mockResolvedValue([first, second]);
+  vi.spyOn(rest, "getBackgroundScripts").mockResolvedValue([]);
+  const transcript = vi.spyOn(rest, "getSubAgentTranscript")
+    .mockResolvedValueOnce({ task: first, entries: [] })
+    .mockImplementation(() => new Promise(() => {}));
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const show = async (id: string, inactive: boolean) => {
+    hidden = inactive;
+    await act(async () => root.render(
+      <BackgroundTasksPanel threadId="thread" refreshKey={0} focusTaskId={id} onApprove={() => {}} />,
+    ));
+  };
+  try {
+    await show("a", false);
+    expect(container.textContent).toContain("First prompt");
+    expect(container.querySelector('[aria-label="Stop"]')).not.toBeNull();
+    await show("b", true);
+    expect(transcript).toHaveBeenCalledTimes(1);
+    await show("b", false);
+    expect(transcript).toHaveBeenLastCalledWith("b");
+    expect(container.textContent).toContain("Second task");
+    expect(container.textContent).not.toContain("First prompt");
+    expect(container.querySelector('[aria-label="Stop"]')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    hidden = false;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
 
 it("keeps the recorded duration fixed while another task keeps running", async () => {
   const started = Date.UTC(2026, 11, 7, 8);

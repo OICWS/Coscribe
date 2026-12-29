@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { styleChanges, treeRows, type ElementChange, type InspectedElement, type InspectedNode } from "../../lib/boardInspector";
 import { CloseIcon, RedoIcon, UndoIcon } from "../icons";
+import { useDockPanel } from "../dock";
 import { ElementProperties } from "./ElementProperties";
 
 type Tab = "properties" | "code";
@@ -98,8 +99,9 @@ function Tree({ tree, selected, onSelect }: { tree: InspectedNode; selected: str
 // Ctrl+Z (and Ctrl+Shift+Z or Ctrl+Y) in a field undoes typing there; elsewhere it steps through
 // the panel's edits to the page.
 function useStepKeys(canUndo: boolean, onUndo: () => void, canRedo: boolean, onRedo: () => void) {
+  const { hidden } = useDockPanel();
   useEffect(() => {
-    if (!canUndo && !canRedo) return;
+    if (hidden || (!canUndo && !canRedo)) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, [contenteditable]")) return;
@@ -112,7 +114,7 @@ function useStepKeys(canUndo: boolean, onUndo: () => void, canRedo: boolean, onR
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canUndo, onUndo, canRedo, onRedo]);
+  }, [hidden, canUndo, onUndo, canRedo, onRedo]);
 }
 
 function StepButton({ label, title, enabled, onClick, icon: Icon }: { label: string; title: string; enabled: boolean; onClick: () => void; icon: typeof UndoIcon }) {

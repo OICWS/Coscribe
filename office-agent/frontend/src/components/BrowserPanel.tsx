@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { CloseIcon } from "./icons";
 import { isElectron } from "../lib/electron";
 import { socketUrl } from "../lib/launchToken";
@@ -140,6 +140,13 @@ function ScreencastBrowserPanel({
   const [hoverElement, setHoverElement] = useState<HoveredElement | null>(null);
   const dock = useDockPanel();
 
+  // A static page might not send another frame after the tab returns or the canvas resizes.
+  const latestFrame = useRef<string | null>(null);
+  const paint = useEffectEvent(() => {
+    if (!dock.hidden && latestFrame.current) drawFrame(canvasRef.current, latestFrame.current);
+  });
+  useEffect(() => paint(), [dock.hidden, canvasSize]);
+
   useEffect(() => {
     statusRef.current = status;
   }, [status]);
@@ -185,7 +192,8 @@ function ScreencastBrowserPanel({
         return;
       }
       if (msg.type === "frame") {
-        drawFrame(canvasRef.current, msg.data as string);
+        latestFrame.current = msg.data as string;
+        paint();
       } else if (msg.type === "picked") {
         setPicked({ screenshot: msg.screenshot as string, text: msg.text as string, tag: msg.tag as string });
         setPickMode(false);
@@ -259,6 +267,7 @@ function ScreencastBrowserPanel({
     const canvas = canvasRef.current;
     if (!canvas) return [0, 0];
     const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return [0, 0];
     const viewport = remoteViewportSize();
     return [
       ((e.clientX - rect.left) / rect.width) * viewport.width,
@@ -281,21 +290,6 @@ function ScreencastBrowserPanel({
   // that leaves the canvas mid-gesture still completes correctly, same
   // as a real OS would report it.
   const mouseDownRef = useRef(false);
-
-  // Same math as toRemoteCoords, callable from the window-level mouseup
-  // effect below (registered once at mount) -- window.screen is a plain
-  // global, not React state, so there's no stale-closure concern reading
-  // it directly here the way canvasSizeRef exists to solve for canvasSize.
-  const remoteCoordsFromRefs = (clientX: number, clientY: number): [number, number] => {
-    const canvas = canvasRef.current;
-    if (!canvas) return [0, 0];
-    const rect = canvas.getBoundingClientRect();
-    const viewport = remoteViewportSize();
-    return [
-      ((clientX - rect.left) / rect.width) * viewport.width,
-      ((clientY - rect.top) / rect.height) * viewport.height,
-    ];
-  };
 
   const onCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (pickMode) return; // pick mode commits on click below, no drag involved
@@ -352,14 +346,12 @@ function ScreencastBrowserPanel({
   // drag: the pointer can leave the canvas mid-drag (dragging a
   // scrollbar thumb past the panel's own edge, e.g.) and the gesture
   // still needs to complete correctly rather than leaving mouseDownRef
-  // stuck true forever. remoteCoordsFromRefs reads window.screen
-  // directly (not React state), so this effect can safely register once
-  // at mount with no dependency array to keep in sync.
+  // stuck true forever.
   useEffect(() => {
     const onWindowMouseUp = (e: MouseEvent) => {
       if (!mouseDownRef.current) return;
       mouseDownRef.current = false;
-      const [x, y] = remoteCoordsFromRefs(e.clientX, e.clientY);
+      const [x, y] = toRemoteCoords(e);
       send({ type: "mouse", kind: "mouseReleased", x, y });
     };
     window.addEventListener("mouseup", onWindowMouseUp);
@@ -470,7 +462,7 @@ function ScreencastBrowserPanel({
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border)] pl-3.5 pr-2" {...dock.headerProps}>
+      <div hidden={dock.tabbed} className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border)] pl-3.5 pr-2" {...dock.headerProps}>
         <span className="text-sm font-medium">Browser</span>
         <div className="ml-auto flex items-center gap-0.5">{dock.controls}</div>
       </div>
@@ -581,6 +573,7 @@ function ScreencastBrowserPanel({
              * type instead of a fixed corner. */}
             <input
               ref={imeInputRef}
+              disabled={dock.hidden}
               data-testid="browser-ime-bridge"
               className="absolute h-5 w-1 border-none bg-transparent p-0 opacity-0 outline-none"
               style={{ left: imePos.left, top: imePos.top, pointerEvents: "none" }}
@@ -630,7 +623,8 @@ export function BrowserPanel({
   if (isElectron()) {
     return <DesktopBrowserPanel threadId={threadId} onSendToChat={onSendToChat} onStopAgent={onStopAgent} />;
   }
-  return <ScreencastBrowserPanel onSendToChat={onSendToChat} />;
+  // Unlike desktop groups, a screencast socket can represent only one conversation.
+  return <ScreencastBrowserPanel key={threadId} onSendToChat={onSendToChat} />;
 }
 
 function drawFrame(canvas: HTMLCanvasElement | null, base64Jpeg: string): void {

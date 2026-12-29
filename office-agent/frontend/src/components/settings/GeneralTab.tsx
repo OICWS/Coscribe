@@ -65,6 +65,11 @@ const CONVERSATION_VIEWS = [
   { value: "simple", label: "Simple" },
 ] as const;
 
+const PANEL_LAYOUTS = [
+  { value: "flexible", label: "Flexible" },
+  { value: "tabbed", label: "Tabbed" },
+] as const;
+
 /** Applied the moment it's picked, not with Save. */
 function AppearanceSection() {
   const appearance = useAppearance();
@@ -86,6 +91,11 @@ function AppearanceSection() {
           label="Conversation view"
           description="Simple shows each reply without the steps behind it, and one line saying what Coscribe is doing while it works. Detailed shows every step."
           control={<SegmentedControl value={appearance.conversationView} options={CONVERSATION_VIEWS} onChange={(v) => void setAppearance("conversationView", v)} />}
+        />
+        <SettingRow
+          label="Panel layout"
+          description="Flexible lets you arrange several panels at once. Tabbed puts them in one side panel so you can switch between them."
+          control={<SegmentedControl value={appearance.panelLayout} options={PANEL_LAYOUTS} onChange={(v) => void setAppearance("panelLayout", v)} />}
         />
       </SettingRows>
     </SettingsSection>

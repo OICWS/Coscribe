@@ -34,7 +34,7 @@ const TREE_KEY = "coscribe.files.tree";
 const WRAP_KEY = "coscribe.files.wrap";
 
 /** The panel's own view settings, kept in the browser: whether the tree shows and long lines wrap. */
-function useViewSettings() {
+function useViewSettings(hidden: boolean) {
   const [treeOpen, setTreeOpen] = useState(() => readStored(TREE_KEY) !== "closed");
   const [wrap, setWrap] = useState(() => readStored(WRAP_KEY) !== "off");
   const [findKey, setFindKey] = useState(0);
@@ -44,6 +44,7 @@ function useViewSettings() {
   };
   // While the panel is open, Ctrl+P finds a file, as in an editor, rather than printing the app.
   useEffect(() => {
+    if (hidden) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "p") return;
       e.preventDefault();
@@ -102,7 +103,7 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
   const { roots, rootsError } = useWorkspaceRoots(threadId, refreshKey);
   const [tabs, setTabs] = useState<Tabs>(NO_TABS);
   const [sourceOf, setSourceOf] = useState<Set<string>>(new Set());
-  const view = useViewSettings();
+  const view = useViewSettings(dock.hidden);
   const { treeOpen, showTree } = view;
   const isRun = threadId.startsWith(SCHEDULED_THREAD_PREFIX);
   const [fileScope, setFileScope] = useState<"workspace" | "conversation">(isRun ? "conversation" : "workspace");
@@ -122,7 +123,7 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
+      <div hidden={dock.tabbed && tabs.open.length === 0} className="flex h-12 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
         <div role="tablist" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {tabs.open.length === 0 && <span className="px-2 text-[15px]">Files</span>}
           {tabs.open.map(({ ref, kept }) => (

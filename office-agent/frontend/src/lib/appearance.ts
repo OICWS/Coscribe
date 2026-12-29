@@ -1,10 +1,9 @@
-/** Settings > General > Appearance: theme, interface font, motion and conversation view. Applied
- * as attributes on <html> (index.css keys its tokens off them) and saved
- * to the server's .env, since the desktop app serves this page from a new
+/** Appearance choices live in the server's .env, since the desktop app serves this page from a new
  * port each launch and browser storage doesn't survive that. A copy in
  * localStorage only spares the first frame a wrong theme. */
 
 import { useSyncExternalStore } from "react";
+import type { ConfigResponse } from "../types/settings";
 import { setThemeSource } from "./electron";
 import { getConfig, updateConfig } from "./rest";
 
@@ -19,6 +18,7 @@ export interface Appearance {
   interfaceFont: InterfaceFontChoice;
   motion: MotionChoice;
   conversationView: ConversationViewChoice;
+  panelLayout: "flexible" | "tabbed";
 }
 
 const OPTIONS: { [K in keyof Appearance]: readonly Appearance[K][] } = {
@@ -26,16 +26,24 @@ const OPTIONS: { [K in keyof Appearance]: readonly Appearance[K][] } = {
   interfaceFont: ["default", "system", "dyslexic", "simplified-chinese"],
   motion: ["system", "reduced"],
   conversationView: ["detailed", "simple"],
+  panelLayout: ["flexible", "tabbed"],
 };
 
-const CONFIG_KEYS: { [K in keyof Appearance]: string } = {
+const CONFIG_KEYS: { [K in keyof Appearance]: keyof ConfigResponse } = {
   theme: "COSCRIBE_THEME",
   interfaceFont: "COSCRIBE_INTERFACE_FONT",
   motion: "COSCRIBE_MOTION",
   conversationView: "COSCRIBE_CONVERSATION_VIEW",
+  panelLayout: "COSCRIBE_PANEL_LAYOUT",
 };
 
-const DEFAULTS: Appearance = { theme: "system", interfaceFont: "default", motion: "system", conversationView: "detailed" };
+const DEFAULTS: Appearance = {
+  theme: "system",
+  interfaceFont: "default",
+  motion: "system",
+  conversationView: "detailed",
+  panelLayout: "flexible",
+};
 const HINT_KEY = "coscribe-appearance";
 
 function valid(raw: Partial<Record<keyof Appearance, unknown>>): Partial<Appearance> {
@@ -88,8 +96,7 @@ export function startAppearance(): void {
   darkQuery.addEventListener("change", apply);
   reduceQuery.addEventListener("change", apply);
   getConfig()
-    .then((config) => {
-      const saved = config as unknown as Record<string, unknown>;
+    .then((saved) => {
       current = {
         ...DEFAULTS,
         ...valid({
@@ -97,6 +104,7 @@ export function startAppearance(): void {
           interfaceFont: saved[CONFIG_KEYS.interfaceFont],
           motion: saved[CONFIG_KEYS.motion],
           conversationView: saved[CONFIG_KEYS.conversationView],
+          panelLayout: saved[CONFIG_KEYS.panelLayout],
         }),
       };
       saveHint();

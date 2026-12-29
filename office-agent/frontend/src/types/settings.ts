@@ -1,12 +1,6 @@
 import type { StepRecord, TaskMemoryValues, Workflow } from "./workflow";
 
-/**
- * REST request/response shapes for the settings panel, hand-encoded from
- * coscribe/web/app.py the same way types/wire.ts encodes the WS
- * contract. Field names/optionality match the backend's actual dict
- * shapes exactly (see that file's endpoint handlers), not app.js's
- * assumptions about them.
- */
+/** REST shapes are maintained alongside the settings routes under coscribe/web. */
 
 // ---------------------------------------------------------------------
 // Config (the General and Environments pages)
@@ -50,6 +44,11 @@ export interface ConfigResponse {
   COSCRIBE_KEEP_AWAKE_ON_BATTERY: string | null;
   COSCRIBE_USER_NAME: string | null;
   COSCRIBE_USER_ROLE: string | null;
+  COSCRIBE_THEME: string | null;
+  COSCRIBE_INTERFACE_FONT: string | null;
+  COSCRIBE_MOTION: string | null;
+  COSCRIBE_CONVERSATION_VIEW: string | null;
+  COSCRIBE_PANEL_LAYOUT: string | null;
   /** Desktop-shell-only, Rust-consumed (see office-agent-desktop's
    * lib.rs) -- "false" opts out of the default hide-on-close/keep-
    * running-in-background behavior. Absent/null/anything but exactly

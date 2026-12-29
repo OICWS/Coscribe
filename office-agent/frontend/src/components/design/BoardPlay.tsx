@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useDockPanel } from "../dock";
 import { designFileUrl } from "../../lib/artifacts";
 import type { CanvasBoard } from "../../lib/designCanvas";
 import { ChevronRightIcon, PlayIcon } from "../icons";
@@ -60,12 +61,15 @@ export function BoardPlayButton({ live, onPlay, onEdit }: { live: boolean; onPla
 /** Left, right, Page Up and Page Down step through the boards while one fills the panel. A key
  * pressed inside the board's own page stays with the page: its frame keeps the event. */
 function useStepKeys(onStep: (delta: number) => void) {
+  const { hidden } = useDockPanel();
   const step = useRef(onStep);
   useEffect(() => {
     step.current = onStep;
   });
   useEffect(() => {
+    if (hidden) return;
     const down = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
       if (e.key === "ArrowRight" || e.key === "PageDown") step.current(1);
       else if (e.key === "ArrowLeft" || e.key === "PageUp") step.current(-1);
@@ -74,7 +78,7 @@ function useStepKeys(onStep: (delta: number) => void) {
     };
     window.addEventListener("keydown", down);
     return () => window.removeEventListener("keydown", down);
-  }, []);
+  }, [hidden]);
 }
 
 const STEP = "flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--panel-bg)] hover:bg-[var(--card-bg)] disabled:opacity-40 disabled:hover:bg-[var(--panel-bg)]";

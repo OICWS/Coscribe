@@ -136,8 +136,9 @@ def test_browser_host_is_closed_when_not_started_by_the_desktop_app(
 
 
 @pytest.mark.parametrize("font", ["dyslexic", "simplified-chinese"])
+@pytest.mark.parametrize("layout", ["flexible", "tabbed"])
 def test_appearance_settings_save_to_env_and_come_back_without_a_restart(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, font: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, font: str, layout: str
 ) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("", encoding="utf-8")
@@ -147,6 +148,7 @@ def test_appearance_settings_save_to_env_and_come_back_without_a_restart(
         "COSCRIBE_INTERFACE_FONT": font,
         "COSCRIBE_MOTION": "reduced",
         "COSCRIBE_CONVERSATION_VIEW": "simple",
+        "COSCRIBE_PANEL_LAYOUT": layout,
     }
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
         body = client.post("/api/config", json={"updates": updates}).json()
@@ -163,10 +165,11 @@ def test_appearance_settings_refuse_values_the_app_does_not_know(
     (tmp_path / ".env").write_text("", encoding="utf-8")
     fake_model = FakeToolCallingChatModel(responses=[])
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
-        body = client.post("/api/config", json={"updates": {"COSCRIBE_THEME": "purple"}}).json()
+        invalid = {"COSCRIBE_THEME": "purple", "COSCRIBE_PANEL_LAYOUT": "unknown"}
+        body = client.post("/api/config", json={"updates": invalid}).json()
 
-    assert "COSCRIBE_THEME" in body["rejected"]
-    assert "COSCRIBE_THEME" not in dotenv_values(tmp_path / ".env")
+    assert set(body["rejected"]) == set(invalid)
+    assert set(invalid).isdisjoint(dotenv_values(tmp_path / ".env"))
 
 
 def test_push_notification_reaches_the_desktop_app_with_the_conversation_title(

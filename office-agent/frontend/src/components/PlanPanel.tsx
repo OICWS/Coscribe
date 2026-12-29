@@ -45,7 +45,7 @@ export function PlanPanel({
   };
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
+      <div hidden={dock.tabbed} className="flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
         <span className="min-w-0 flex-1 truncate px-1 text-[15px]">Plan</span>
         {dock.controls}
       </div>

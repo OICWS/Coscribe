@@ -60,10 +60,11 @@ export async function checkBrowserOverlay(app, window, until) {
     const views = BrowserWindow.getAllWindows()[0].contentView.children;
     return views.find(view => view.webContents?.getURL().startsWith("data:text/html,"))?.getBounds();
   });
-  await until("the native browser layout to settle", 5000, async () => {
+  const matchesArea = async () => {
     const native = await bounds(), box = await area.boundingBox();
-    return native?.x >= 0 && ["x", "y", "width", "height"].every(key => native[key] === Math.round(box[key]));
-  });
+    return box && native?.x >= 0 && ["x", "y", "width", "height"].every(key => native[key] === Math.round(box[key]));
+  };
+  await until("the native browser layout to settle", 5000, matchesArea);
   const original = await bounds();
   await window.getByTitle("Context window", { exact: true }).click();
   const popup = window.getByRole("dialog", { name: "Context usage" });
@@ -94,4 +95,23 @@ export async function checkBrowserOverlay(app, window, until) {
   await until("Settings to keep native content behind it", 5000, async () => (await bounds())?.x < 0);
   await window.getByRole("button", { name: "Close settings", exact: true }).click();
   await until("the browser to return after Settings", 5000, async () => (await bounds())?.x >= 0);
+
+  // A native view sits above the renderer. A hidden section alone cannot stop it
+  // obscuring the tool picker, another tool, or the conversation after collapse.
+  const button = name => window.getByRole("button", { name, exact: true });
+  await window.getByTitle("Settings", { exact: true }).first().click();
+  await button("Tabbed").click();
+  await button("Close settings").click();
+  await until("the native page to fit below the tab strip", 5000, matchesArea);
+  await button("Open panel").click();
+  await until("the native page to step behind the panel picker", 5000, async () => (await bounds())?.x < 0);
+  await window.getByRole("menuitem", { name: "Side chat", exact: true }).click();
+  await window.getByLabel("Side question").waitFor();
+  await until("the inactive native page to stay hidden", 5000, async () => (await bounds())?.x < 0);
+  await window.getByRole("tab", { name: "Browser", exact: true }).click();
+  await until("the same page to return inside the panel", 5000, matchesArea);
+  await button("Collapse side panel").click();
+  await until("the collapsed panel to hide the native page", 5000, async () => (await bounds())?.x < 0);
+  await button("Show side panel").click();
+  await until("the reopened native page to fit the panel", 5000, matchesArea);
 }

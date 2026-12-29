@@ -82,3 +82,5 @@ tests it names, the wire contract and the launch-token rule still hold.
 2026-12-09: read against the code with Monitor's update card (#1308); the files and tests it names
 exist (the first-start dialog's path corrected), and the wire, launch-token and feature-index rules
 still hold.
+2026-12-29: checked the panel and appearance paths. The dock owns both layouts.
+`tests/e2e/tabbed-panels.spec.ts` checks switching, resizing and per-conversation state.

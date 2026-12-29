@@ -35,7 +35,7 @@ export function usePlanState(
   items: LogItem[],
   send: (message: WsClientMessage) => void,
   dispatch: Dispatch<ChatAction>,
-  openPanel: () => void,
+  openPanel: (planId: string) => void,
 ) {
   const { tasks, plan, pendingPlanId } = planPanelData(items);
   const comments = usePlanComments(plan);
@@ -44,7 +44,7 @@ export function usePlanState(
 
   // A plan waiting for an answer is read and edited in the panel, so it opens with the plan.
   useEffect(() => {
-    if (pendingPlanId !== null) openPanel();
+    if (pendingPlanId !== null) openPanel(pendingPlanId);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per new plan, not per render
   }, [pendingPlanId]);
 

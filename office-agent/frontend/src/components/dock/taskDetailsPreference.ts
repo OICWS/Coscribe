@@ -8,8 +8,9 @@ const TASK_DETAILS_OPEN = "coscribe.taskDetailsOpen";
 export function useTaskDetailsPreference(threadId: string) {
   const [preferred, setPreferred] = useState(() => readStored(TASK_DETAILS_OPEN) === "true");
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
-  const choose = (open: boolean) => {
+  const choose = (open: boolean, remember: boolean) => {
     setChosen((choices) => ({ ...choices, [threadId]: open }));
+    if (!remember) return;
     setPreferred(open);
     writeStored(TASK_DETAILS_OPEN, String(open));
   };

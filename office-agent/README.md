@@ -1398,9 +1398,21 @@ directly on runtime_lg -- `ChatSessionLG` compiles and drives a LangGraph
 agent per thread, it isn't a bridge in front of a separate execution
 engine.
 
-**Task details panel** (closed by default and toggled from the toolbar. The last
-choice is remembered in the browser, and explicit choices for individual conversations
-apply until the next reload) -- three collapsible sections, all derived
+**Panel layout** in Settings → General → Appearance offers two ways to work.
+**Flexible** is the default. Drag panel headers or dividers to arrange multiple tools
+around the conversation. **Tabbed** shares one right panel between tools. Use the
+toolbar or **+** to select a tool, or open a file to see it in Viewer. Select a tab
+to return to it. The browser's own pages stay inside Browser. Drag the divider to
+resize the panel, or expand it temporarily for a large document.
+
+Hide the whole panel to give the conversation more room. Its button brings back
+the same tabs, selection and width. Each conversation remembers these choices
+until the main window reloads. The × on a tab closes just that tool. Switching
+back to Flexible restores the arrangement of the panels that are still open.
+
+**Task details** starts closed. Flexible remembers the last choice in the browser.
+An explicit choice in a conversation takes precedence until the next reload.
+The panel has three collapsible sections, all derived
 from the thread's own checkpointed messages via
 `GET /api/threads/{id}/activity`, so they cover runs nobody watched and
 refresh live as each tool call finishes:
@@ -1422,8 +1434,7 @@ refresh live as each tool call finishes:
   built-in tools it used (with counts).
 
 On a scheduled run the panel's header names the task (click for its page)
-and shows that run's status. The Browser and Sub Agents panels use the
-same space, so opening either one hides this panel until it's toggled back.
+and shows that run's status.
 
 Below the message box, a small bar shows how much of the model's context
 window the current thread is using (updates after each reply) next to the
@@ -1497,9 +1508,10 @@ The **+** button next to the message box opens three things:
   Simplified Chinese fallback when the browser's primary language uses
   Simplified Chinese. Figtree and OpenDyslexic are bundled under the OFL. Motion (follow
   the system, or reduced) and Conversation view (Detailed, every step of a
-  turn; or Simple, the reply and, while it works, one status line). Applied
+  turn; or Simple, the reply and, while it works, one status line). Panel
+  layout selects Flexible or Tabbed. Applied
   the moment you pick it, and saved as `COSCRIBE_THEME`,
-  `COSCRIBE_INTERFACE_FONT`, `COSCRIBE_MOTION`, `COSCRIBE_CONVERSATION_VIEW` in `.env` --
+  `COSCRIBE_INTERFACE_FONT`, `COSCRIBE_MOTION`, `COSCRIBE_CONVERSATION_VIEW` and `COSCRIBE_PANEL_LAYOUT` in `.env` --
   the desktop app serves the page from a new port each launch, so browser
   storage wouldn't keep it. Claude's own Anthropic Serif isn't offered: it
   is Anthropic's proprietary typeface and can't be redistributed.

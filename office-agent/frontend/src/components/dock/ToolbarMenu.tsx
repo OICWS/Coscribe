@@ -44,7 +44,7 @@ export function ToolbarMenu({ entries, onEdit }: { entries: ToolbarEntry[]; onEd
         <ChevronDownIcon {...icon} />
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-40 mt-1 w-56 rounded-[10px] border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]">
+        <div role="menu" data-native-overlay="" className="absolute right-0 top-full z-40 mt-1 w-56 rounded-[10px] border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]">
           {entries.map(({ id, label, menuLabel, Icon, active, onSelect, badge }) => (
             <button
               key={id}

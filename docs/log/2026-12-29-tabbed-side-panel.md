@@ -1,0 +1,19 @@
+# One side panel for smaller screens (shipped)
+
+Opening several tools on a laptop can leave too little height for each one.
+
+## Shipped
+- Settings → General → Appearance saves Panel layout as `COSCRIBE_PANEL_LAYOUT`.
+  Flexible remains the default. Tabbed shows one resizable right column.
+- Each conversation keeps its tabs, selection, width and collapsed state in the
+  main window. The flexible arrangement stays separate. Switching tabs keeps
+  the other tools mounted, including the browser and the side chat draft.
+- Background approvals remain signalled. A site request that would be hidden
+  with the native browser is shown outside its tab.
+
+## Not verified
+- The Windows native browser and detached windows on physical displays.
+
+## Follow-ups
+- Check the native view across monitor scale changes, including the case
+  where an inactive browser asks for site permission.

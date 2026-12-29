@@ -125,6 +125,7 @@ APPEARANCE_ENV_VARS: dict[str, tuple[str, ...]] = {
     "COSCRIBE_INTERFACE_FONT": ("default", "system", "dyslexic", "simplified-chinese"),
     "COSCRIBE_MOTION": ("system", "reduced"),
     "COSCRIBE_CONVERSATION_VIEW": ("detailed", "simple"),
+    "COSCRIBE_PANEL_LAYOUT": ("flexible", "tabbed"),
 }
 
 

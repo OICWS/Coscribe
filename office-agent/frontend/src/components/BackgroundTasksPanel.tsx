@@ -269,7 +269,9 @@ function SubAgentDetail({
   const [items, setItems] = useState<LogItem[]>([]);
   const [answered, setAnswered] = useState<string | null>(null);
 
+  const { hidden } = useDockPanel();
   useEffect(() => {
+    if (hidden) return;
     let cancelled = false;
     const refresh = () =>
       getSubAgentTranscript(taskId).then((res) => {
@@ -283,7 +285,7 @@ function SubAgentDetail({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [taskId, refreshKey]);
+  }, [hidden, taskId, refreshKey]);
 
   if (!task) return null;
   const pending = approvalItem(task);
@@ -342,7 +344,9 @@ function ScriptDetail({
     if (el && atEnd.current) el.scrollTop = el.scrollHeight;
   }, [log?.output]);
 
+  const { hidden } = useDockPanel();
   useEffect(() => {
+    if (hidden) return;
     let cancelled = false;
     const refresh = () =>
       getBackgroundScriptLog(taskId)
@@ -356,7 +360,7 @@ function ScriptDetail({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [taskId, refreshKey, running]);
+  }, [hidden, taskId, refreshKey, running]);
 
   if (!log) return null;
   const { task, output } = log;
@@ -391,12 +395,36 @@ function orderEntries(entries: BackgroundEntry[]): BackgroundEntry[] {
   return orderFollowUps(entries.map((entry) => entry.task)).map((task) => byId.get(task.task_id)!);
 }
 
+function useEntries(threadId: string, refreshKey: number, hidden: boolean) {
+  const [entries, setEntries] = useState<BackgroundEntry[]>([]);
+  const entriesRef = useRef<BackgroundEntry[]>([]);
+  entriesRef.current = entries;
+  useEffect(() => {
+    if (hidden) return;
+    let cancelled = false;
+    const refresh = () =>
+      loadBackgroundEntries(threadId, entriesRef.current).then((list) => {
+        if (!cancelled) setEntries(list);
+      });
+    refresh();
+    const timer = setInterval(refresh, POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [threadId, refreshKey, hidden]);
+
+  const refresh = () => loadBackgroundEntries(threadId, entriesRef.current).then(setEntries);
+  return [entries, refresh] as const;
+}
+
 interface BackgroundTasksPanelProps {
   threadId: string;
   /** Bumped when the session reports a change, to refresh now. */
   refreshKey: number;
   /** A run to open, e.g. one that just asked for approval. */
   focusTaskId: string | null;
+  onBack?: () => void;
   onApprove: (id: string, approved: boolean, scope?: ApprovalScope) => void;
 }
 
@@ -409,11 +437,11 @@ export function BackgroundTasksPanel({
   threadId,
   refreshKey,
   focusTaskId,
+  onBack,
   onApprove,
 }: BackgroundTasksPanelProps) {
-  const [entries, setEntries] = useState<BackgroundEntry[]>([]);
-  const entriesRef = useRef<BackgroundEntry[]>([]);
-  entriesRef.current = entries;
+  const dock = useDockPanel();
+  const [entries, refresh] = useEntries(threadId, refreshKey, dock.hidden);
   const [openId, setOpenId] = useState<string | null>(focusTaskId);
   const [showFinished, setShowFinished] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -423,35 +451,21 @@ export function BackgroundTasksPanel({
     if (focusTaskId) setOpenId(focusTaskId);
   }, [focusTaskId]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const refresh = () =>
-      loadBackgroundEntries(threadId, entriesRef.current).then((list) => {
-        if (!cancelled) setEntries(list);
-      });
-    refresh();
-    const timer = setInterval(refresh, POLL_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [threadId, refreshKey]);
-
   const allTasks = entries.map((entry) => entry.task);
   const running = orderEntries(entries.filter(isEntryActive).reverse());
   const finished = orderEntries(entries.filter((entry) => !isEntryActive(entry)).reverse());
 
   useEffect(() => {
-    if (running.length === 0) return;
+    if (dock.hidden || running.length === 0) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [running.length]);
+  }, [running.length, dock.hidden]);
 
   const stop = async (entry: BackgroundEntry) => {
     setBusyId(entryId(entry));
     try {
       await (entry.kind === "agent" ? stopSubAgentTask : stopBackgroundScript)(entryId(entry));
-      setEntries(await loadBackgroundEntries(threadId, entriesRef.current));
+      await refresh();
     } finally {
       setBusyId(null);
     }
@@ -459,22 +473,21 @@ export function BackgroundTasksPanel({
 
   const clearFinished = async () => {
     await Promise.all([clearFinishedSubAgents(threadId), clearFinishedBackgroundScripts(threadId).catch(() => null)]);
-    setEntries(await loadBackgroundEntries(threadId, entriesRef.current));
+    await refresh();
   };
 
-  const dock = useDockPanel();
   const opened = openId ? entries.find((entry) => entryId(entry) === openId) : undefined;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
+      <div hidden={dock.tabbed && !openId} className="flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
         {openId && (
           <button
             type="button"
             title="All background tasks"
             aria-label="All background tasks"
             className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
-            onClick={() => setOpenId(null)}
+            onClick={() => { setOpenId(null); onBack?.(); }}
           >
             <ArrowLeftIcon className="h-4 w-4" />
           </button>
@@ -489,6 +502,7 @@ export function BackgroundTasksPanel({
         {openId ? (
           opened?.kind === "script" ? (
             <ScriptDetail
+              key={openId}
               taskId={openId}
               refreshKey={refreshKey}
               busy={busyId === openId}
@@ -496,6 +510,7 @@ export function BackgroundTasksPanel({
             />
           ) : (
             <SubAgentDetail
+              key={openId}
               taskId={openId}
               refreshKey={refreshKey}
               busy={busyId === openId}

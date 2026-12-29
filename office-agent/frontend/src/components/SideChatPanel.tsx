@@ -56,8 +56,9 @@ export function SideChatPanel({ threadId }: { threadId: string }) {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className={`flex h-full min-h-0 flex-col ${dock.tabbed ? "pt-3" : ""}`}>
       <div
+        hidden={dock.tabbed}
         className="flex h-12 shrink-0 items-center gap-2 px-3"
         {...dock.headerProps}
       >

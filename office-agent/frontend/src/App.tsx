@@ -37,8 +37,7 @@ import { FilesPanel } from "./components/files";
 import { deliveryEvidence } from "./lib/taskDeliverables";
 import { TaskPanel } from "./components/TaskPanel";
 import { usePlanState } from "./lib/planState";
-import { PanelDock } from "./components/dock";
-import { PanelToggles, useTaskDetailsPreference } from "./components/dock";
+import { PanelDock, PanelToggles, useConversationPanels } from "./components/dock";
 import { NoticeStack } from "./components/NoticeStack";
 import { useChatNotices } from "./components/chatNotices";
 import { draftCardsFrom } from "./components/workflow";
@@ -100,8 +99,6 @@ import type { StepRecord, Workflow } from "./types/workflow";
 
 type TaskDraftItem = Extract<LogItem, { kind: "task_draft" }>;
 
-type ConversationPanel = Exclude<PanelId, "task">;
-
 function App() {
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
   const socketRef = useRef<AgentSocket | null>(null);
@@ -117,27 +114,15 @@ function App() {
   const [findKey, setFindKey] = useState<number | null>(null);
   const [pendingComposerAction, setPendingComposerAction] = useState<ComposerAction | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  // Which panels are open is remembered per conversation: each one's
-  // sub-agents and browsing are its own. Where they sit is PanelDock's.
-  const [panelsByThread, setPanelsByThread] = useState<Record<string, ConversationPanel[]>>({});
-  const openPanels = panelsByThread[threadId] ?? [];
+  const { conversationView, panelLayout } = useAppearance();
+  const tabbed = panelLayout === "tabbed";
+  const { openPanels, taskPanelWanted, setPanelOpen, sidePanel } = useConversationPanels(threadId, tabbed);
   // The file each conversation's viewer shows.
   const [viewerFiles, setViewerFiles] = useState<Record<string, string>>({});
   // Which file it is for, so another conversation's viewer never opens at it.
   const [viewerAt, setViewerAt] = useState<{ file: string; at: FilePlace }>();
   const placeIn = (file: string) => (viewerAt?.file === `${threadId}:${file}` ? viewerAt.at : undefined);
   const viewerFile = openPanels.includes("viewer") ? viewerFiles[threadId] : undefined;
-  const setPanelOpen = (panel: ConversationPanel, open: boolean, thread = threadIdRef.current) =>
-    setPanelsByThread((panels) => {
-      const list = (panels[thread] ?? []).filter((p) => p !== panel);
-      return { ...panels, [thread]: open ? [...list, panel] : list };
-    });
-  const togglePanel = (panel: ConversationPanel) =>
-    setPanelsByThread((panels) => {
-      const current = threadIdRef.current;
-      const list = panels[current] ?? [];
-      return { ...panels, [current]: list.includes(panel) ? list.filter((p) => p !== panel) : [...list, panel] };
-    });
   const [subAgentsTick, setSubAgentsTick] = useState(0);
   const [subAgentFocus, setSubAgentFocus] = useState<{ threadId: string; taskId: string } | null>(null);
   // Set by BrowserPanel's "Send to chat" (an element it picked, screenshot
@@ -261,7 +246,7 @@ function App() {
     () =>
       onBrowserAgent((payload) => {
         if (!payload.open || (payload.threadId && payload.threadId !== threadIdRef.current)) return;
-        setPanelOpen("browser", true, payload.threadId);
+        setPanelOpen("browser", true, threadIdRef.current, !payload.threadId);
       }),
     [],
   );
@@ -314,7 +299,7 @@ function App() {
         if (event.type === "approval_required" && event.subagent_id) {
           // Its approval card lives in the Background tasks panel.
           setSubAgentFocus({ threadId, taskId: event.subagent_id });
-          setPanelOpen("background", true);
+          setPanelOpen("background", true, threadId, false);
           setSubAgentsTick((tick) => tick + 1);
           return;
         }
@@ -377,8 +362,12 @@ function App() {
   const threadTask = isScheduledTaskThread ? taskForThread(scheduledTasks, threadId) : null;
   const threadRun = threadTask?.runs.find((r) => r.thread_id === threadId) ?? null;
   const threadWorkflow = threadRun ? (threadTask?.workflow ?? null) : null;
-  const plans = usePlanState(state.items, (m) => socketRef.current?.send(m), dispatch, () => setPanelOpen("plan", true));
-  const { conversationView } = useAppearance();
+  const seenPlans = useRef(new Map<string, string>());
+  const plans = usePlanState(state.items, (m) => socketRef.current?.send(m), dispatch, (id) => {
+    // Replaying history should not undo the tab selection on return to a conversation.
+    if (!tabbed || seenPlans.current.get(threadId) !== id) setPanelOpen("plan", true);
+    seenPlans.current.set(threadId, id);
+  });
   const onHome =
     (useFreshThread(threadId, state.historyReceived) || state.historyReceived) &&
     state.items.length === 0 &&
@@ -388,19 +377,11 @@ function App() {
     !isScheduledTaskThread &&
     threadWorkflow === null &&
     !viewerFile; // the start page has no panels, so a file opened into a new conversation would not show
-  const [taskPanelWanted, chooseTaskPanel] = useTaskDetailsPreference(threadId);
   const taskPanelShown =
     navMode === "create" &&
     taskPanelWanted &&
     (threadWorkflow !== null || (state.historyReceived && (state.items.length > 0 || state.olderItems.length > 0)));
   const finishedToolCalls = state.items.filter((item) => item.kind === "tool" && item.result !== undefined).length;
-  const toggleTaskPanel = () => {
-    if (poppedOut.includes("task")) {
-      focusPanelWindow("task");
-      return;
-    }
-    chooseTaskPanel(!taskPanelShown);
-  };
   const selectedTask = scheduledTasks.find((t) => t.trigger_id === selectedTaskId) ?? null;
   // Browser and Background tasks belong to a conversation, not the Scheduled pages.
   const inConversation = navMode === "create" && !onHome && !artifactsOpen && pageView !== "sessions";
@@ -704,10 +685,6 @@ function App() {
   };
 
   const closePanel = (panel: PanelId) => {
-    if (panel === "task") {
-      chooseTaskPanel(false);
-      return;
-    }
     setPanelOpen(panel, false);
     if (panel === "background") setSubAgentFocus(null);
   };
@@ -742,6 +719,7 @@ function App() {
     },
     onClosed: (panel, dock) => {
       if (!dock) closePanel(panel);
+      else if (tabbed && panelOpen(panel)) setPanelOpen(panel, true);
     },
   });
   const artifacts = artifactActions((id, path) => {
@@ -752,7 +730,7 @@ function App() {
     if (!isViewable(path)) return false;
     setViewerFiles((files) => ({ ...files, [threadIdRef.current]: path }));
     setViewerAt(at && { file: `${threadIdRef.current}:${path}`, at: { ...at, asked: Date.now() } });
-    setPanelOpen("viewer", true);
+    setPanelOpen("viewer", true, threadIdRef.current);
     if (poppedOut.includes("viewer")) focusPanelWindow("viewer");
     return true;
   };
@@ -844,7 +822,7 @@ function App() {
     if (panel === "files") return <FilesPanel threadId={threadId} refreshKey={refreshSignal} onView={viewFile} />;
     if (panel === "side") return <SideChatPanel key={threadId} threadId={threadId} />;
     if (panel === "plan") return <PlanPanel {...plans.panelProps} busy={state.turnInFlight} />;
-    return <BackgroundTasksPanel key={threadId} {...backgroundProps} onApprove={onApprove} />;
+    return <BackgroundTasksPanel key={threadId} {...backgroundProps} onBack={() => setSubAgentFocus(null)} onApprove={onApprove} />;
   };
 
   // The page's title: the conversation's name, or where in Scheduled this is.
@@ -867,14 +845,17 @@ function App() {
       <div className="min-w-0 flex-1" />
     );
 
-  const togglePanelOrWindow = (panel: Exclude<PanelId, "task">) => {
+  const togglePanelOrWindow = (panel: PanelId) => {
     if (poppedOut.includes(panel)) focusPanelWindow(panel);
-    else togglePanel(panel);
+    else if (!tabbed && panelOpen(panel)) closePanel(panel);
+    else setPanelOpen(panel, true);
   };
+  const tabs = tabbed && inConversation ? sidePanel(visiblePanels, togglePanelOrWindow, subAgents.running, subAgents.waiting) : undefined;
   const panelToggles = (
     <PanelToggles
-      open={(panel) => panelOpen(panel) || poppedOut.includes(panel)}
-      onToggle={(panel) => (panel === "task" ? toggleTaskPanel() : togglePanelOrWindow(panel))}
+      tabs={tabs}
+      open={(panel) => poppedOut.includes(panel) || (tabs ? tabs.expanded && panel === tabs.active : panelOpen(panel))}
+      onToggle={togglePanelOrWindow}
       inConversation={inConversation}
       onStartScreen={navMode === "create" && onHome && !artifactsOpen && pageView !== "sessions"}
       pinned={pinnedItems}
@@ -893,6 +874,7 @@ function App() {
       {DRAWS_TITLE_BAR && <TitleBar navPinned={navPinned} title={pageTitle} toggles={panelToggles} onSettings={() => setSettingsOpen(true)} />}
       <div className="relative flex min-h-0 flex-1">
         <PanelDock
+          tabs={tabs}
           visible={inConversation ? visiblePanels : []}
           titles={PANEL_TITLES}
           render={renderPanel}
