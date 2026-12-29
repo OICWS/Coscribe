@@ -61,7 +61,9 @@ def _fill(source: Path, output: Path, values: list[dict]) -> subprocess.Complete
 
 
 @pytest.mark.parametrize("control", ["choice", "listbox"])
-def test_choice_keeps_whole_strings_and_distinct_export_values(tmp_path: Path, control: str) -> None:
+def test_choice_keeps_whole_strings_and_distinct_export_values(
+    tmp_path: Path, control: str
+) -> None:
     source, output = tmp_path / "choice.pdf", tmp_path / "filled.pdf"
     pdf = Canvas(str(source))
     create = pdf.acroForm.choice if control == "choice" else pdf.acroForm.listbox
@@ -396,7 +398,9 @@ def test_empty_signature_box_and_reader_usage_rights_still_allow_filling(
     assert output.read_bytes().startswith(original)  # /UR3 authenticates the original byte ranges.
     saved = PdfReader(output)
     assert "/UR3" in saved.root_object["/Perms"]
-    assert saved.root_object["/AcroForm"]["/XFA"][1].get_object().get_data().startswith(b"<template")
+    assert (
+        saved.root_object["/AcroForm"]["/XFA"][1].get_object().get_data().startswith(b"<template")
+    )
     if annotate:
         assert saved.pages[0]["/Annots"][-1].get_object()["/Contents"] == "River"
     else:
