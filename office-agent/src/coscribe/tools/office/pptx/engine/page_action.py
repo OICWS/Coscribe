@@ -9,6 +9,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from coscribe_pptx.build import compile_sources
 from coscribe_pptx.editing import write_parts
 from coscribe_pptx.manifest import (
     MANIFEST,
@@ -27,7 +28,7 @@ from . import local_edit
 from .build import DeckChangedError, build_deck, built_from_pages, page_files
 from .history import HISTORY, read_log, record_state, remember_archive
 from .panel_revision import deck_version, revision
-from .picture_inputs import check_pictures
+from .picture_inputs import check_pictures, picture_inputs
 
 
 def _authorised(edit: DeckEdit, folder: Path, page: Path) -> None:
@@ -148,7 +149,20 @@ def commit(edit: DeckEdit, slide: int, update: Callable[[ET.Element], None]) -> 
                 sources, folder, edit.workspace.root, edit.original.getvalue(), prior, slide - 1
             )
             if inputs is None:
-                raise VerificationError("PowerPoint save refused, unverified picture.")
+                # The local writer cannot read every picture a full build
+                # accepts, including an img inside a neighbouring section.
+                # Read the actual sources again, never paths from the record.
+                checked = compile_sources(
+                    [(p.name, p.read_text(encoding="utf-8")) for p in sources],
+                    candidate.with_name("pictures.pptx"),
+                    sections=any(p.suffix == ".html" for p in sources),
+                    assets=folder,
+                    resource_root=edit.workspace.root,
+                    fonts=prior.get("fonts", {}),
+                )
+                inputs = picture_inputs(checked.pages)
+                if any(p.picture_error or p.unsafe_to_publish for p in checked.pages):
+                    raise VerificationError("PowerPoint save refused, unverified picture.")
             check_pictures(prior, inputs, restoring=True)
         _authorised(edit, folder, page)
     return result

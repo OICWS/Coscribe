@@ -12,6 +12,9 @@ page read-only (#2083).
   groups in place, and undo restores the original package.
 - Compare the page build with the checked native edit. Bind the exact saved
   package and undo state, including original workbooks and picture inputs.
+- Recheck linked pictures with the full compiler when the local reader
+  cannot verify a neighbouring section. Refuse a picture replaced during
+  the edit.
 - Refuse a fallback that would discard a transition, animation or link. Edits
   on imported presentations still use the native path.
 

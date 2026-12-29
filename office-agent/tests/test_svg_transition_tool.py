@@ -155,3 +155,41 @@ def test_conversion_must_not_erase_the_transition_tool(tmp_path: Path) -> None:
             removed_ids=[],
         )
     assert _snapshot(tmp_path) == before
+
+
+def test_transition_beside_a_section_photo_changes_only_the_target(tmp_path: Path) -> None:
+    from .test_deck_sections import SECTION
+
+    deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.html", SECTION))
+    original = deck.read_bytes()
+    before = _parts(deck)
+    _call(deck)
+    after = _parts(deck)
+    assert before.keys() == after.keys()
+    assert [n for n in before if before[n] != after[n]] == ["ppt/slides/slide1.xml"]
+    assert read_deck(deck)["changed"] is False
+    assert (tmp_path / "pages/02.html").read_text(encoding="utf-8") == SECTION
+    step_history(deck, -1, resource_root=tmp_path)
+    assert deck.read_bytes() == original
+
+
+def test_late_section_photo_change_refuses_the_transition(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx.engine import page_action
+
+    from .test_deck_sections import SECTION
+
+    deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.html", SECTION))
+    photo = tmp_path / "pages/assets/photo.png"
+    initial = _snapshot(tmp_path)
+    write = page_action._write_tool_output
+
+    def replace(*args):
+        result = write(*args)
+        Image.new("RGB", (42, 23), "orange").save(photo)
+        return result
+
+    with patch.object(page_action, "_write_tool_output", replace), pytest.raises(ValueError):
+        _call(deck)
+    assert initial[photo.relative_to(tmp_path)] != photo.read_bytes()
+    initial[photo.relative_to(tmp_path)] = photo.read_bytes()
+    assert _snapshot(tmp_path) == initial
