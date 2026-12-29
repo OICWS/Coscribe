@@ -188,13 +188,16 @@ class XmlAnimationMixin(ToolkitBase):
                 f"Unknown transition {transition!r}. Use one of: {', '.join(sorted(TRANSITIONS))}"
             )
         edit, file_path, target_slide = self._edit_slide(path, slide)
-        set_slide_transition(target_slide.element, transition, duration)
+        # PowerPoint stores milliseconds. Derive the speed from the same
+        # rounded value as the page, including at 500 and 1500 ms.
+        duration_ms = 0 if transition == "none" else round(duration * 1000)
+        set_slide_transition(target_slide.element, transition, duration_ms / 1000)
         edit.check_schema(target_slide.part, "SetTransition")
         edit.scope.slide_field(slide, "transition")
         from .engine.page_action import transition as save_transition
 
         return {
-            **save_transition(edit, slide, transition, duration),
+            **save_transition(edit, slide, transition, duration_ms),
             "path": self._scope.relative(file_path),
             "slide": slide,
             "transition": transition,

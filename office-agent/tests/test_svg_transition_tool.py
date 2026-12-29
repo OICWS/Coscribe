@@ -193,3 +193,24 @@ def test_late_section_photo_change_refuses_the_transition(tmp_path: Path) -> Non
     assert initial[photo.relative_to(tmp_path)] != photo.read_bytes()
     initial[photo.relative_to(tmp_path)] = photo.read_bytes()
     assert _snapshot(tmp_path) == initial
+
+
+@pytest.mark.parametrize(
+    "seconds,ms,speed",
+    [(0.5004, 500, "fast"), (0.5006, 501, "med"), (1.5004, 1500, "med"), (1.5006, 1501, "slow")],
+)
+def test_transition_uses_the_same_millisecond_on_both_sides_of_a_speed_boundary(
+    tmp_path: Path, seconds: float, ms: int, speed: str
+) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE))
+    tool = _tools_by_name(tmp_path)["SetTransition"]
+    tool(path=deck.name, slide=1, transition="fade", duration=seconds)
+    pages = tmp_path / "pages"
+    svg = etree.parse(pages / "01.svg").getroot()
+    assert svg.get("data-transition-ms") == str(ms)
+    for path in (deck, tmp_path / "rebuilt.pptx"):
+        if path != deck:
+            assert build_deck(pages, path, resource_root=tmp_path).ok
+        node = Presentation(path).slides[0].element.xpath("./p:transition")[0]
+        assert node.get("spd") == speed
+        assert node.xpath('@*[local-name()="dur"]') == [str(ms)]

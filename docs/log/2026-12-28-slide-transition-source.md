@@ -7,6 +7,7 @@ page read-only (#2083).
 
 - Write the effect and its duration on an SVG page. Removing a transition
   clears both fields. Repeating a request leaves the existing files alone.
+  The page and PowerPoint use the same whole milliseconds to select the speed.
 - The panel shows the saved Fade, Push or Magic transition. Changing the
   effect keeps its duration. Removing it leaves the drawing and named
   groups in place, and undo restores the original package.

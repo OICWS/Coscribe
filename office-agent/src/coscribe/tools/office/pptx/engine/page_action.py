@@ -168,12 +168,12 @@ def commit(edit: DeckEdit, slide: int, update: Callable[[ET.Element], None]) -> 
     return result
 
 
-def transition(edit: DeckEdit, slide: int, name: str, duration: float) -> dict[str, Any]:
+def transition(edit: DeckEdit, slide: int, name: str, duration_ms: int) -> dict[str, Any]:
     def update(root: ET.Element) -> None:
         for key in ("data-transition", "data-transition-ms"):
             root.attrib.pop(key, None)
         if name != "none":
             root.set("data-transition", name)
-            root.set("data-transition-ms", str(round(duration * 1000)))
+            root.set("data-transition-ms", str(duration_ms))
 
     return commit(edit, slide, update)
