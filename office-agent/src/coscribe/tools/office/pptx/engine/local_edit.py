@@ -632,6 +632,12 @@ def stage(
     record["slide_ids"] = manifest["slide_ids"]
     write_manifest(work, record)
     record_state(work, files, "you")
+    # Undo only collects the final ZIP times lazily on all-SVG decks.
+    # Record this local SVG edit while its candidate is still private.
+    if any(page.suffix == ".html" for page in files):
+        from .history import remember_archive
+
+        remember_archive(work, candidate)
     receipt = check.verify(candidate)
     verify_revision(work, candidate, record, files)
     pictures = live_inputs(files, folder, root, check.original, manifest, index)
