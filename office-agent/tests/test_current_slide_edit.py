@@ -15,7 +15,7 @@ from coscribe.tools.office.pptx import (
     slide_parts,
     step_history,
 )
-from coscribe.tools.office.pptx.engine import build_deck, local_edit
+from coscribe.tools.office.pptx.engine import build_deck, file_edit, local_edit
 from coscribe.tools.office.pptx.engine.build import matches_build
 
 from .test_deck_edit_safety import _snapshot
@@ -175,6 +175,28 @@ def test_sequential_saves_cannot_lose_the_powerpoint_baseline(tmp_path: Path) ->
     assert deck.read_bytes() == baseline
     step_history(deck, 1, resource_root=tmp_path)
     assert deck.read_bytes() == current
+
+
+def test_live_writer_cannot_touch_the_powerpoint_slide(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx.engine.panel_revision import UnexpectedChange
+
+    deck = _file(tmp_path)
+    edit = _change(deck)
+    original = _snapshot(tmp_path)
+    write = file_edit.write_parts
+
+    def extra_change(package, result, changes):
+        other = "ppt/slides/slide2.xml"
+        assert set(changes) == {"ppt/slides/slide1.xml"}
+        # Even a parse-equivalent rewrite of the user's slide is out of scope.
+        write(package, result, {**changes, other: package.read(other) + b" "})
+
+    with (
+        patch.object(file_edit, "write_parts", extra_change),
+        pytest.raises(UnexpectedChange, match="Unexpected package change"),
+    ):
+        save_slide(deck, 0, **edit)
+    assert _snapshot(tmp_path) == original
 
 
 def test_schema_failure_on_the_live_slide_keeps_every_byte(tmp_path: Path) -> None:
