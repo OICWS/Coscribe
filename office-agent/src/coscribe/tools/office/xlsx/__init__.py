@@ -19,7 +19,7 @@ from .cell_text import displayed_text
 from .check import workbook_findings
 from .column_layout import sheet_default_width
 from .csv_blocks import decode_csv
-from .toolkit import SpreadsheetToolkit
+from .toolkit import SpreadsheetToolkit, edit_xlsx_copy, inspect_xlsx
 from .tools import build_spreadsheet_tools
 
 __all__ = [
@@ -27,6 +27,8 @@ __all__ = [
     "build_spreadsheet_tools",
     "decode_csv",
     "displayed_text",
+    "edit_xlsx_copy",
+    "inspect_xlsx",
     "sheet_default_width",
     "workbook_findings",
 ]

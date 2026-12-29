@@ -19,7 +19,7 @@ from coscribe.web.startup_recovery import StartupConfigError, serve_with_recover
 @pytest.mark.asyncio
 @pytest.mark.parametrize("fault", ["config", "database"])
 async def test_startup_fault_serves_loopback_recovery(
-    fault: str, monkeypatch: pytest.MonkeyPatch
+    fault: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     config_message = "The model provider configuration could not be read."
     data_message = "Coscribe could not open or upgrade its local data."
@@ -45,6 +45,8 @@ async def test_startup_fault_serves_loopback_recovery(
             assert response.status_code == 503
             assert expected in response.text
             assert "private database details" not in response.text
+            # Shown only by the desktop app, which makes the report (startUpReportWindow.ts).
+            assert "<button hidden></button>" in response.text
             assert client.get("/", headers={"host": "untrusted.invalid"}).status_code == 403
             assert client.post("/").status_code == 405
         checked = True
@@ -52,6 +54,9 @@ async def test_startup_fault_serves_loopback_recovery(
     monkeypatch.setattr(uvicorn.Server, "serve", inspect_server)
     await serve_with_recovery(factory, "127.0.0.1", 8000)
     assert checked
+    if fault == "database":
+        # startUpReport.ts reads the error's type from these words.
+        assert "Startup data initialization failed (DatabaseError)" in caplog.messages
 
 
 @pytest.mark.asyncio

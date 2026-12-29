@@ -24,6 +24,8 @@ DELETE /api/threads/{thread_id}/rules
 DELETE /api/threads/{thread_id}/slides/comments/{comment_id}
 DELETE /api/threads/{thread_id}/subagents
 GET /
+GET /api/app-update
+GET /api/app-version
 GET /api/artifacts
 GET /api/artifacts/lookup
 GET /api/artifacts/{artifact}/content
@@ -185,6 +187,7 @@ POST /api/script-env/packages
 POST /api/script-isolation/test
 POST /api/settings/proxy/test
 POST /api/skills/plugins/{plugin_id}
+POST /api/skills/plugins/{plugin_id}/resolve
 POST /api/skills/sources
 POST /api/skills/upload
 POST /api/skills/{name}/enabled

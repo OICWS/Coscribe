@@ -24,8 +24,9 @@
 import { BrowserWindow, app, dialog } from "electron";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { splashPagePath } from "./paths";
+import { appDataSubpath, splashPagePath } from "./paths";
 import { openLinkFromApp } from "./browserPanel";
+import { setStartUpFailure } from "./startUpReportWindow";
 import { t } from "./uiLanguage";
 import { titleBarWindowOptions } from "./windowChrome";
 import { rememberWindowsPlacement, windowsPlacement } from "./windowPlacement";
@@ -105,6 +106,13 @@ async function navigateUntil(win: BrowserWindow, url: string, deadline: number):
   }
 }
 
+/** As Explorer's address bar takes it, without the account name: people send pictures of this page. */
+function logPathShown(): string {
+  const path = appDataSubpath("logs", "coscribe-server.log");
+  const roaming = process.platform === "win32" ? process.env.APPDATA : undefined;
+  return roaming && path.startsWith(roaming) ? `%APPDATA%${path.slice(roaming.length)}` : path;
+}
+
 async function waitForSidecarThenNavigate(win: BrowserWindow, port: number): Promise<void> {
   const deadline = Date.now() + STARTUP_TIMEOUT_MS;
   for (;;) {
@@ -129,7 +137,15 @@ async function waitForSidecarThenNavigate(win: BrowserWindow, port: number): Pro
       if (!win.isDestroyed()) {
         win.webContents.stop();
         await win.loadFile(splashPagePath());
-        if (!win.isDestroyed()) win.webContents.send("sidecar-status", reason);
+        setStartUpFailure(reason);
+        if (!win.isDestroyed()) {
+          win.webContents.send("sidecar-status", {
+            title: t("startFailure"),
+            detail: t(reason === "timeout" ? "startTimeout" : "startExited"),
+            log: t("startLog").replace("{path}", () => logPathShown()),
+            report: t("reportOpen"),
+          });
+        }
       }
       return;
     }
@@ -165,6 +181,11 @@ export function createMainWindow(port: number, preloadPath: string): BrowserWind
     .catch(() => {
       if (!win.isDestroyed()) dialog.showErrorBox(t("startFailure"), t("restart"));
     });
+
+  // startup_recovery.py answers 503 when the server runs but the app can't.
+  win.webContents.on("did-navigate", (_event, url, status) => {
+    if (url.startsWith("http://127.0.0.1:")) setStartUpFailure(status === 503 ? "recovery" : undefined);
+  });
 
   // Links in the app's pages open in a browser tab, never in (or over) the
   // app window itself.

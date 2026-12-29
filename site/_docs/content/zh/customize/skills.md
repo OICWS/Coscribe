@@ -21,6 +21,7 @@ description: 保存写周报的方法，下次换一份数据也能沿用。还�
 
 - **从列表里挑**。点 **技能** 筛选包含技能的插件。插件市场收录了 [anthropics/skills](https://github.com/anthropics/skills) 和 [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) 的技能。先查看插件包含的技能、连接器和许可证，再点 **安装技能包**。各个服务仍需单独连接。
 - **已有文件**。点 **添加 › 上传插件或技能**，选择 `SKILL.md`、`.zip`、`.skill` 或 `.plugin` 文件。
+- **从 GitHub 添加来源**。点 **添加 › 添加来源**，填写含有 `marketplace.json` 的公开仓库地址。在 **全部** 中打开外部插件，核对文件所在的仓库、固定的提交、许可证和文件内容。读不到插件时，列表会显示原因。Coscribe 不会执行安装命令。重新添加来源可以刷新已保存的列表。
 
 > [!WARNING]
 > Coscribe 会照着技能里的说明做事。只添加可信来源的技能。打开插件的 **文件** 页签可以阅读说明。

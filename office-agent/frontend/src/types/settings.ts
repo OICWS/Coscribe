@@ -53,6 +53,7 @@ export interface ConfigResponse {
    * "false" means the default (keep running) is in effect. No-op in
    * browser mode, where there's no window to hide in the first place. */
   COSCRIBE_BACKGROUND_ON_CLOSE: string | null;
+  COSCRIBE_UPDATE_CHECK?: "true" | "false" | null;
 }
 
 // ---------------------------------------------------------------------

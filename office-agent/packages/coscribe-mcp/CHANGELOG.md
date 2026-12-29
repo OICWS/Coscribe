@@ -2,11 +2,13 @@
 
 ## Unreleased
 
-The new DOCX Editing guide for Claude Code and Codex uses two local stdio
-tools in a checkout build. The HTTP tool set is unchanged.
+The DOCX Editing and XLSX Editing guides for Claude Code and Codex use
+four new local stdio tools in a checkout build. The HTTP tool set is unchanged.
 
 - `inspect_docx` — Read a .docx revision and exact paragraph text with body and table locations.
 - `edit_docx` — Replace inspected text in a new .docx copy and verify the saved paragraphs.
+- `inspect_xlsx` — Read a .xlsx revision and locate typed input values and formats.
+- `edit_xlsx` — Replace existing input values in a new .xlsx copy and verify dependent caches.
 
 ## 0.2.1 (2026-12-27)
 
