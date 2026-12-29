@@ -41,3 +41,10 @@ verifies a separate file. Your host can receive inspected text and answers.
 
 The guide grants no access. A refusal leaves the original intact. Never
 remove protection or rebuild the document to work around a refusal.
+
+## Marketplace layout
+
+Claude Code and Agent Plugins 1.1.0 clients start in this folder. Codex
+CLI 0.180.0 rejects its root manifest before reading the client manifest.
+The Codex marketplace entry starts in `skills/` and selects
+`./docx-editing`. Both clients install the same [guide](skills/docx-editing/SKILL.md).

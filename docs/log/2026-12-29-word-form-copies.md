@@ -18,6 +18,10 @@ use the same copy path. Both paragraph and form copies require a fresh
 name in an existing directory. The [Claude Code and Codex guide](../../plugins/docx-editing/skills/docx-editing/SKILL.md)
 shows how to inspect the result.
 
+The Codex catalog now starts at the skill directory. Like XLSX Editing,
+this keeps a single guide for both clients and lets Codex CLI 0.180.0
+install it alongside the Agent Plugins 1.1.0 root manifest.
+
 A synthetic form has check boxes, text, a list in a table and a locked
 answer. The app and a local stdio client produce identical copies.
 Microsoft's Open XML SDK checks the original and both copies. Tests
@@ -25,8 +29,9 @@ also inject changes to a nearby label, the lock and a stored value.
 
 ## Not verified
 
-Opening and saving the forms in Microsoft Word on Windows. A model
-choosing the tools in a live session. The tools need checkout builds.
+Office — Opening and saving the forms in Microsoft Word on Windows.
+
+Real model — Choosing the tools in a live session. The tools need checkout builds.
 
 ## Follow-ups
 
