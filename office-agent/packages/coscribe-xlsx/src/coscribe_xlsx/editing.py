@@ -97,7 +97,8 @@ def _stage(original: Path, target: Path, plan: Calculation, before: Fields) -> E
         Block(*where, [[Input(value, text=isinstance(value, str))]])
         for where, value in plan.inputs.items()
     ]
-    patch = CellPatch(original, workbook, blocks, before)
+    shared = [sheet for sheet, formulas in plan.source.shared.items() if formulas]
+    patch = CellPatch(original, workbook, blocks, before, preserve_shared=shared)
     for block in blocks:
         set_value(workbook[block.sheet].cell(block.row, block.col), block.cells[0][0])
     patch.bind()

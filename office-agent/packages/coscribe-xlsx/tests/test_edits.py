@@ -45,15 +45,22 @@ CHANGE = CellReplacement(SHEET, "B2", 10, 11)
 
 
 def _change(data: bytes, part: str, action: Any) -> bytes:
+    def rewrite(content: bytes) -> bytes:
+        root = etree.fromstring(content)
+        action(root)
+        return etree.tostring(root, encoding="utf-8")
+
+    return _change_bytes(data, part, rewrite)
+
+
+def _change_bytes(data: bytes, part: str, action: Any) -> bytes:
     target = BytesIO()
     with ZipFile(BytesIO(data)) as src, ZipFile(target, "w") as dst:
         assert part in src.namelist()
         for info in src.infolist():
             content = src.read(info)
             if info.filename == part:
-                root = etree.fromstring(content)
-                action(root)
-                content = etree.tostring(root, encoding="utf-8")
+                content = action(content)
             dst.writestr(info, content)
     return target.getvalue()
 
@@ -225,6 +232,56 @@ def shared_sales(excel_markup: bytes) -> bytes:
         next_formula.text = None
 
     return _change(excel_markup, GRID, fill_down)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16le", "utf-16be"])
+def test_shared_formula_spelling_survives_a_cache_update(
+    shared_sales: bytes, encoding: str
+) -> None:
+    master = f"""<x:f xmlns:x="{S[1:-1]}" t='shared' si="0" ref='D2:D3'>B2&#42;C2</x:f>"""
+    follower = """<f t='shared' si="0"></f>"""
+    comment = """<!-- <f t="shared" si="0"/> -->"""
+
+    def spellings(content: bytes) -> bytes:
+        text = content.decode().replace('<f t="shared" si="0" ref="D2:D3">B2*C2</f>', master)
+        text = text.replace('<f t="shared" si="0"/>', follower)
+        xml = text.replace(master, comment + master)
+        return (f'<?xml version="1.0" encoding="{encoding}"?>' + xml).encode(encoding)
+
+    data = _change_bytes(shared_sales, GRID, spellings)
+    result = _edit(data, CellReplacement(SHEET, "B3", 20, 21))
+    with ZipFile(BytesIO(result.data)) as after:
+        xml = after.read(GRID)
+        assert (comment + master).encode(encoding) in xml
+        assert (follower + "<v>525</v>").encode(encoding) in xml
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (b"B2*C2", b"B2&#42;C2"),
+        (b' si="0"', b' si="7"'),
+        (b' ref="D2:D3"', b' ref="D2:D4"'),
+        (b'<f t="shared" si="0"/>', b'<f t="shared" si="0">B3*C3</f>'),
+    ],
+)
+def test_modified_shared_formula_blocks_publication(
+    shared_sales: bytes, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, old: bytes, new: bytes
+) -> None:
+    write = CellPatch.save
+
+    def inject(self: CellPatch, target: Path) -> Any:
+        report = write(self, target)
+        data = _change_bytes(target.read_bytes(), GRID, lambda b: b.replace(old, new))
+        target.write_bytes(data)
+        return report
+
+    monkeypatch.setattr(CellPatch, "save", inject)
+    source = tmp_path / "source.xlsx"
+    source.write_bytes(shared_sales)
+    with pytest.raises(EditRefused, match="Collateral"):
+        edit_copy(source, tmp_path / "copy.xlsx", sha256(shared_sales).hexdigest(), [CHANGE])
+    assert source.read_bytes() == shared_sales and list(tmp_path.iterdir()) == [source]
 
 
 @pytest.mark.parametrize(
@@ -710,11 +767,6 @@ def test_stale_precedent_cannot_certify_a_new_total(native: bytes) -> None:
         _edit(data)
 
 
-def _renumber_shared_group(sheet: Any) -> None:
-    for at in ("D2", "D3"):
-        _cell(sheet, at).find(S + "f").set("si", "7")
-
-
 @pytest.mark.parametrize(
     ("part", "action", "reason"),
     [
@@ -727,8 +779,6 @@ def _renumber_shared_group(sheet: Any) -> None:
         (GRID, _cache("D2", "١٣٢"), "formula cache"),
         (SECOND, _cache("A2", "622"), "formula cache"),
         (GRID, _formula("D2", "B2*C2+0"), "Collateral"),
-        (GRID, _renumber_shared_group, "Collateral"),
-        (GRID, _formula("D3", "B3*C3"), "Collateral"),
         (GRID, lambda s: _cell(s, "B2").set("s", "0"), "Collateral"),
         (GRID, lambda s: s.find(S + "sheetData")[1].set("hidden", "1"), "Collateral"),
         (CHART, lambda c: setattr(next(c.iter(C + "v")), "text", "120"), "Chart value"),
@@ -742,7 +792,7 @@ def _renumber_shared_group(sheet: Any) -> None:
     ],
 )
 def test_corrupt_staging_is_never_published(
-    shared_sales: bytes,
+    excel_markup: bytes,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     part: str,
@@ -758,10 +808,10 @@ def test_corrupt_staging_is_never_published(
 
     monkeypatch.setattr(CellPatch, "save", inject)
     source = tmp_path / "original.xlsx"
-    source.write_bytes(shared_sales)
+    source.write_bytes(excel_markup)
     with pytest.raises(EditRefused, match=reason):
-        edit_copy(source, tmp_path / "copy.xlsx", sha256(shared_sales).hexdigest(), [CHANGE])
-    assert source.read_bytes() == shared_sales and list(tmp_path.iterdir()) == [source]
+        edit_copy(source, tmp_path / "copy.xlsx", sha256(excel_markup).hexdigest(), [CHANGE])
+    assert source.read_bytes() == excel_markup and list(tmp_path.iterdir()) == [source]
 
 
 def test_source_race_withdraws_only_our_copy(

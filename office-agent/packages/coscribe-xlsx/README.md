@@ -68,7 +68,8 @@ assert saved.revision == result.revision and saved.cells[0].value == 16
   group with one master at the top left. Relative references move on each
   axis, including on other sheets. A `$` keeps its row or column fixed.
   Calculation and verification use the translated formulas. The copy keeps
-  the original master, range and followers and updates only affected caches.
+  the master and follower XML byte for byte, including the shared range,
+  and updates only affected caches.
   Missing or duplicate masters, gaps, invalid ranges and more than 100 MiB
   of expanded shared formula text stop the copy at the named cell.
 - Chart values must have a single row or column of direct references, with

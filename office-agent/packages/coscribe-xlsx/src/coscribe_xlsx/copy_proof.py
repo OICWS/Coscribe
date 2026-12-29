@@ -15,6 +15,7 @@ from .package import EditRefused, Source, xml
 from .parts import NAMESPACE as S
 from .parts import located_cells
 from .reading import Value
+from .shared_xml import shared_elements
 
 _C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 _SPACE = "{http://www.w3.org/XML/1998/namespace}space"
@@ -100,6 +101,11 @@ def _worksheet(
             node.attrib.pop("t", None)
     if _canonical(old) != _canonical(new):
         raise EditRefused(f"Collateral XML changes on worksheet {sheet}.")
+    # Canonical XML treats an empty tag and a pair of tags as identical.
+    if shared := plan.source.shared[sheet]:
+        expected = shared_elements(before)
+        if len(expected) != len(shared) or expected != shared_elements(after):
+            raise EditRefused(f"Collateral change to shared formula XML on worksheet {sheet}.")
 
 
 def _chart_cells(formula: Any, source: Source) -> tuple[list[Cell], dict[int, Any], bool]:
