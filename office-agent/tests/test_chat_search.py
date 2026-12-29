@@ -14,7 +14,7 @@ from langgraph.checkpoint.base import empty_checkpoint
 from coscribe.runtime_lg.chat_search import newest_match, words
 from coscribe.runtime_lg.chat_store import open_chat_store
 from coscribe.runtime_lg.conversation_source import CheckpointConversations
-from coscribe.runtime_lg.messages import steer_message
+from coscribe.runtime_lg.messages import attached_files_note, steer_message
 from coscribe.tools import WorkspaceScope
 
 NOTE = "[Earlier conversation compacted to save context.]\n\n"
@@ -292,3 +292,28 @@ async def test_a_message_saved_in_the_packed_form_is_found(chats: Chats) -> None
     odd = HumanMessage("打包的话", id="1", additional_kwargs={"raw": b"\x00"})
     await chats.save("t", [odd])
     assert await chats.named("打包") == ["t"]
+
+
+async def test_words_that_run_across_the_parts_of_a_message_are_found(chats: Chats) -> None:
+    thought = {"type": "thinking", "thinking": "心里想的"}
+    parts = [
+        "合计",
+        thought,
+        {"type": "text", "text": "金额是 "},
+        {"type": "text", "text": "42 元"},
+    ]
+    picture = {"type": "image_url", "image_url": {"url": "data:image/png;base64,QUJD"}}
+    asked = [{"type": "text", "text": "看这张"}, picture, {"type": "text", "text": "截图"}]
+    await chats.save("t", [HumanMessage(asked, id="1"), AIMessage(parts, id="2")])
+    await chats.save("other", [user("合计", "1"), reply("金额", "2")])
+    assert await chats.named("合计金额是 42") == await chats.named("这张截图") == ["t"]
+    match = (await chats.search("计金额")).found[0]
+    assert (match.before, match.match, match.after) == ("合", "计金额", "是 42 元")
+    for hidden in ("心里想", "QUJD", "thinking"):
+        assert await chats.named(hidden) == [], hidden
+
+
+async def test_an_attached_name_that_the_note_had_to_quote_is_found(chats: Chats) -> None:
+    note = attached_files_note(['uploads/甲, 乙 "终稿".xlsx', "b.txt"])
+    await chats.save("t", [user(f"看看\n\n{note}", "1"), reply("好", "2")])
+    assert await chats.named('乙 "终稿"') == ["t"]

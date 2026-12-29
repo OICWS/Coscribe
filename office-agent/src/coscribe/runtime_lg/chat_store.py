@@ -39,11 +39,13 @@ CREATE TABLE IF NOT EXISTS garbage(name TEXT PRIMARY KEY);
 """
 Ranges = list[list[int]]
 _TOOL_LINE = b'"message": {"type": "tool"'
-# Where a line can name a file inside a JSON text of its own, spelled in any of JSON's escapes:
-# a result with a file its call did not name, and a `UseTool` call's arguments sent as text.
-# The shared start lets one search pass over the long results quickly.
+# Where a line can name a file inside a JSON text of its own, spelled in any of JSON's escapes.
+# In a result, a file its call did not name. The shared start lets one search pass over the long
+# results quickly.
 _MADE_A_FILE = re.compile(rb'\\"(?:files_written|converted_from|saved_as_copy\\": true|file\\":)')
-_ARGUMENTS_AS_TEXT = re.compile(b'"arguments": "')
+# In the other lines, a `UseTool` call's arguments sent as text or a quoted list of attached
+# files. A message in parts is shown joined, so words can also run from one part into the next.
+_NOT_AS_SHOWN = (b'"arguments": "', b'"content": [', b"in the workspace: [")
 
 
 def _ranges(numbers: list[int]) -> Ranges:
@@ -664,9 +666,12 @@ class ChatSaver(BoundedSqliteSaver):
             for n, pos, size, digest in index:
                 start, stop = f'{{"n":{n},'.encode(), pos + size
                 tool = data.startswith(start + _TOOL_LINE, pos)
-                within = (_MADE_A_FILE if tool else _ARGUMENTS_AS_TEXT).search(data, pos, stop)
-                if tool and not within:
-                    continue
+                if tool:
+                    within = _MADE_A_FILE.search(data, pos, stop) is not None
+                    if not within:
+                        continue
+                else:
+                    within = any(data.find(mark, pos, stop) >= 0 for mark in _NOT_AS_SHOWN)
                 body = b"{" + data[pos + len(start) : stop - 1]
                 if hashlib.sha256(body).digest() != digest:
                     raise ValueError(f"Damaged chat line {n}")
