@@ -7,12 +7,13 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from typing import Any
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZipFile
 
 from coscribe_pptx.compiler import EMU_PER_PX, add_page
 from coscribe_pptx.rendering import scale_charts, scale_drawing
 from coscribe_pptx.section_format import CANVAS, Section, UnsafeRebuild, local
 from coscribe_pptx.sections import PAGE_CANVAS, project_section
+from coscribe_pptx.slide_assets import workbook as _workbook
 from coscribe_pptx.verification import EditScope, VerificationError
 from lxml import etree
 from pptx import Presentation
@@ -104,29 +105,6 @@ def _picture_bindings(slide: Any, template_shapes: int) -> tuple[list[bytes], li
     if used != images.keys():
         raise VerificationError("Unbound picture relationship")
     return artwork, page
-
-
-def _workbook(blob: bytes) -> dict[str, bytes]:
-    """Ignore ZIP metadata and the chart writer's own two timestamps only."""
-    result = {}
-    try:
-        with ZipFile(BytesIO(blob)) as book:
-            for member in book.infolist():
-                name = member.filename
-                if name in result:
-                    raise VerificationError("Ambiguous embedded workbook")
-                data = book.read(member)
-                if name == "docProps/core.xml":
-                    root = etree.fromstring(data, etree.XMLParser(resolve_entities=False))
-                    for key in ("created", "modified"):
-                        stamp = root.find(f"{{http://purl.org/dc/terms/}}{key}")
-                        if stamp is not None:
-                            stamp.text = None
-                    data = etree.tostring(root)
-                result[name] = sha256(data).digest()
-    except (BadZipFile, etree.XMLSyntaxError) as exc:
-        raise VerificationError("Invalid embedded workbook") from exc
-    return result
 
 
 def _chart_specs(section: Section) -> list[str | None]:

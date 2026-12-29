@@ -29,6 +29,7 @@ from .manifest import (
     write_manifest,
 )
 from .sections import check_sections, compile_sections
+from .slide_assets import asset_digest
 from .slide_drawing import drawing_digest
 from .theme import set_deck_fonts
 
@@ -213,6 +214,7 @@ def build_manifest(
                 "page": name,
                 "source": source,
                 "slide": slide_digest(slide),
+                "assets": asset_digest(slide),
                 "drawing": drawing_digest(slide),
             }
             | ({"picture_inputs": picture_inputs([page])} if page.image_inputs else {})
