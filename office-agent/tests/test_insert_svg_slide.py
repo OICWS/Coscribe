@@ -90,10 +90,13 @@ def test_panel_layout_adds_a_real_svg_and_restores_the_previous_file(
     if _TABLE in body:
         assert inserted.shapes[-1].table.cell(1, 1).text == "Ready"
     assert read_deck(deck)["changed"] is False
-    step_history(deck, -1, resource_root=tmp_path)
-    assert deck.read_bytes() == original
-    assert _names(deck) == before
-    step_history(deck, 1, resource_root=tmp_path)
+    after = deck.read_bytes()
+    with patch("zipfile.time.localtime", return_value=(2007, 10, 10, 8, 9, 10, 2, 283, 0)):
+        step_history(deck, -1, resource_root=tmp_path)
+        assert deck.read_bytes() == original
+        assert _names(deck) == before
+        step_history(deck, 1, resource_root=tmp_path)
+    assert deck.read_bytes() == after
     assert _names(deck)[1] == "02-slide.svg"
     assert build_deck(path.parent, deck, resource_root=tmp_path).ok
 
