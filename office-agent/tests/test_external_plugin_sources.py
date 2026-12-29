@@ -8,30 +8,34 @@ import pytest
 from coscribe.tools import PluginSources, SkillCatalogError, all_skills, load_skills
 
 from .test_plugin_resolution import _skill, _urls
-from .test_plugin_sources import _blob
+from .test_plugin_sources import _API, _blob
 
 ID = "gh:acme:plugins:notes"
-SHA = "1" * 40
+SHA = "ab" * 20
 API = "https://api.github.com/repos/team/notes"
 RAW = f"https://raw.githubusercontent.com/team/notes/{SHA}"
 URL = "https://github.com/team/notes.git"
 MARKET = ".claude-plugin/marketplace.json"
 
 
-def marketplace(spec, *, market=MARKET, selection=None):
+def marketplace(spec, *, market=MARKET, selection=None, commit="c0ffee"):
     entries = [
         {"name": "notes", "source": spec, "skills": selection},
         {"name": "here", "source": "./here"},
         {"name": "editor", "source": {"source": "command", "command": "never-run"}},
         {"name": "lsp", "source": "./lsp"},
     ]
-    return _urls(
+    files = _urls(
         {
             market: json.dumps({"plugins": entries}).encode(),
             "here/skills/local/SKILL.md": _skill("local"),
             "lsp/.claude-plugin/plugin.json": b'{"name":"lsp","lspServers":{}}',
         }
     )
+    return {
+        key.replace("c0ffee", commit): data.replace(b"c0ffee", commit.encode())
+        for key, data in files.items()
+    }
 
 
 def target(files, ref="HEAD", sha=SHA):
@@ -50,9 +54,8 @@ def target(files, ref="HEAD", sha=SHA):
 def test_only_opened_entry_reads_its_pinned_folder_and_selected_skills(
     tmp_path: Path, kind: str, folder: str
 ) -> None:
-    spec = {"source": kind, "url": URL, "sha": SHA, "ref": "moving"}
-    if folder:
-        spec["path"] = "./" + folder
+    spec = {"source": kind, "url": URL, "sha": SHA.upper(), "ref": "moving"}
+    spec["path"] = f"./{folder}/" if folder else "."
     files = marketplace(spec, selection=["./skills/tidy"])
     calls = []
 
@@ -75,21 +78,36 @@ def test_only_opened_entry_reads_its_pinned_folder_and_selected_skills(
 
     prefix = folder + "/" if folder else ""
     packages = {
-        prefix + ".claude-plugin/plugin.json": b'{"name":"notes","license":"MIT"}',
+        prefix + ".claude-plugin/plugin.json": json.dumps(
+            {
+                "name": "notes",
+                "license": "MIT",
+                "version": "2.0",
+                "author": {"name": "Team"},
+                "interface": {"shortDescription": "Tidy notes"},
+            }
+        ).encode(),
         prefix + "skills/tidy/SKILL.md": _skill("tidy"),
         prefix + "skills/hidden/SKILL.md": _skill("hidden"),
-        prefix + ".mcp.json": b'{"mcpServers":{"mail":{"command":"never-run"}}}',
+        prefix + ".mcp.json": b"not json",
+        prefix + "mcp.json": b'{"mcpServers":{"mail":{"command":"never-run"}}}',
         "LICENSE": b"Package terms",
     }
     if folder:
         packages["kit-extra/skills/neighbor/SKILL.md"] = _skill("neighbor")
+        packages["kit/LICENSE.txt"] = b"Plugin terms"
     files.update(target(packages))
     market, row = sources.resolve(ID)
     assert market["repo"] == "acme/plugins"
     assert (row["repo"], row["commit"], row["path"]) == ("team/notes", SHA, folder)
-    assert row["license"] == "MIT" and row["license_file"] == "LICENSE"
+    assert row["revision"] == f"{market['commit']}:{SHA}"
+    assert (row["author"], row["version"], row["description"]) == ("Team", "2.0", "Tidy notes")
+    assert row["license"] == "MIT"
+    assert row["license_file"] == ("kit/LICENSE.txt" if folder else "LICENSE")
     assert row["skills"] == ["tidy"]
-    assert row["components"][0]["name"] == "mail"
+    assert row["components"] == [
+        {"kind": "mcp", "name": "mail", "path": "mcp.json", "description": ""}
+    ]
     assert sources.file(ID, "skills/tidy/SKILL.md", commit=row["revision"]) == _skill("tidy")
     skills = tmp_path / "skills"
     assert sources.install(skills, ID, commit=row["revision"]) == ["tidy"]
@@ -112,24 +130,41 @@ def test_missing_sha_is_pinned_once_across_restarts_and_a_failed_read(tmp_path: 
     sources.add("acme/plugins")
     assert sources.resolve(ID)[1]["status"] == "pin_failed"
     link = f"{API}/commits/" + ("release%2Fv1" if ref else "HEAD")
-    files[link] = json.dumps({"sha": SHA}).encode()
+    files[link] = b'{"sha":"unresolved"}'
+    assert sources.resolve(ID)[1]["status"] == "pin_failed"
+    files[link] = json.dumps({"sha": SHA.upper()}).encode()
     assert sources.resolve(ID)[1]["status"] == "unreadable"
     assert sources.discover()[0]["plugins"][0]["status"] == "unreadable"
     assert sources.plugin("gh:acme:plugins:here")[1]["skills"] == ["local"]
 
-    files.update(target({"kit/skills/tidy/SKILL.md": _skill("tidy")}))
+    files.update(
+        target(
+            {
+                "kit/skills/tidy/SKILL.md": _skill("tidy"),
+                "kit/.mcp.json": b'{"mcpServers":{"mail":{"command":"never-run"}}}',
+            }
+        )
+    )
     del files[link]
     sources = PluginSources(tmp_path, fetch=files.__getitem__)
     _, row = sources.resolve(ID)
     assert row["skills"] == ["tidy"] and row["commit"] == SHA
     assert not row["license"]
-    files[f"{RAW}/kit/skills/tidy/SKILL.md"] = b"changed"
-    with pytest.raises(SkillCatalogError, match="didn't match"):
-        sources.install(tmp_path / "skills", ID, commit=row["revision"])
-    assert not list((tmp_path / "skills").iterdir())
-    assert sources.discover()[0]["plugins"][0]["status"] == "unverified"
+    del files[f"{RAW}/kit/skills/tidy/SKILL.md"]
+    for failure, message in (("unreadable", "Couldn't download"), ("unverified", "didn't match")):
+        if failure == "unverified":
+            files[f"{RAW}/kit/skills/tidy/SKILL.md"] = b"changed"
+        with pytest.raises(SkillCatalogError, match=message):
+            sources.install(tmp_path / "skills", ID, commit=row["revision"])
+        assert not list((tmp_path / "skills").iterdir())
+        failed = sources.discover()[0]["plugins"][0]
+        assert failed["status"] == failure
+        for field in ("files", "skills", "skill_paths", "components"):
+            assert failed[field] == []
+        with pytest.raises(SkillCatalogError, match="not available"):
+            sources.install(tmp_path / "skills", ID, commit=row["revision"])
+        assert sources.resolve(ID)[1]["revision"] == row["revision"]
     files[f"{RAW}/kit/skills/tidy/SKILL.md"] = _skill("tidy")
-    assert sources.resolve(ID)[1]["revision"] == row["revision"]
     assert sources.install(tmp_path / "skills", ID, commit=row["revision"]) == ["tidy"]
 
 
@@ -141,16 +176,25 @@ def test_missing_sha_is_pinned_once_across_restarts_and_a_failed_read(tmp_path: 
         {"path": "/absolute"},
         {"path": "folder\\outside"},
         {"path": "D:/other"},
+        {"path": "kit/.Git/config"},
+        {"path": "kit /sub"},
+        {"path": "kit\0"},
         {"path": ""},
         {"url": "https://github.com.invalid/org/name"},
+        {"url": "https://github.com/team/."},
+        {"url": "https://github.com/team/.."},
         {"url": "file:///somewhere"},
+        {"ref": "."},
+        {"ref": ".."},
+        {"ref": " "},
+        {"ref": None},
         {"sha": "main"},
         {"sha": "1" * 39},
         {"sha": ""},
     ],
 )
 def test_bad_locations_and_pins_stay_visible_and_cannot_be_followed(tmp_path: Path, bad):
-    files = marketplace({"source": "git-subdir", "url": URL, "path": "kit", "sha": SHA, **bad})
+    files = marketplace({"source": "git-subdir", "url": URL, "path": "kit", **bad})
     calls = []
 
     def fetch(url):
@@ -181,20 +225,44 @@ def test_failed_metadata_hash_is_not_a_partial_preview(tmp_path: Path, path: str
         sources.install(tmp_path / "skills", ID, commit=SHA)
 
 
-def test_deleted_source_stays_removed_if_a_detail_read_finishes_late(tmp_path: Path) -> None:
-    files = marketplace({"source": "url", "url": URL, "sha": SHA})
+@pytest.mark.parametrize("refresh", [False, True])
+def test_late_detail_never_restores_a_deleted_or_replaced_source(tmp_path: Path, refresh: bool):
+    spec = {"source": "url", "url": URL, "sha": SHA}
+    files = marketplace(spec)
     files.update(target({"skills/tidy/SKILL.md": _skill("tidy")}))
 
     def fetch(url: str) -> bytes:
         if url.startswith(API):
-            PluginSources(tmp_path).remove("acme/plugins")
+            other = PluginSources(tmp_path, fetch=files.__getitem__)
+            other.remove("acme/plugins")
+            if refresh:
+                files.update(marketplace(spec, commit="decade"))
+                other.add("acme/plugins")
         return files[url]
 
     sources = PluginSources(tmp_path, fetch=fetch)
     sources.add("acme/plugins")
     with pytest.raises(SkillCatalogError, match="changed"):
         sources.resolve(ID)
-    assert sources.sources() == []
+    if refresh:
+        source, row = sources.plugin(ID)
+        assert source["commit"] == "decade" and row["status"] == "pending"
+    else:
+        assert sources.sources() == []
+
+
+def test_legacy_index_keeps_its_pin_when_first_opening_an_external_entry(tmp_path: Path):
+    files = marketplace({"source": "url", "url": URL, "sha": SHA})
+    files[f"{_API}/commits/c0ffee"] = files.pop(f"{_API}/commits/HEAD")
+    files.update(target({"skills/tidy/SKILL.md": _skill("tidy")}))
+    old = {"repo": "acme/plugins", "commit": "c0ffee", "ref": "release", "plugins": []}
+    (tmp_path / "plugin_sources.json").write_text(json.dumps([old]), encoding="utf-8")
+    sources = PluginSources(tmp_path, fetch=files.__getitem__)
+    sources.resolve(ID)
+    files.clear()
+    source, row = PluginSources(tmp_path, fetch=files.__getitem__).plugin(ID)
+    assert (source["ref"], source["commit"]) == ("release", "c0ffee")
+    assert row["revision"] == f"c0ffee:{SHA}" and row["skills"] == ["tidy"]
 
 
 @pytest.mark.parametrize("path", ["/", ".//", "../", "\\outside"])
@@ -213,6 +281,30 @@ def test_invalid_tree_never_offers_add(tmp_path: Path):
     assert sources.resolve(ID)[1]["status"] == "missing_folder"
     files.update(target({"kit/../other/SKILL.md": _skill("unknown")}))
     assert sources.resolve(ID)[1]["status"] == "invalid"
+
+
+@pytest.mark.parametrize(
+    "change,status",
+    [
+        ({"mode": "120000"}, "invalid"),
+        ({"sha": "bad"}, "unverified"),
+        ({"truncated": True}, "unreadable"),
+    ],
+)
+def test_incomplete_or_unverifiable_tree_is_rejected_before_preview(tmp_path: Path, change, status):
+    files = marketplace({"source": "url", "url": URL, "sha": SHA})
+    sources = PluginSources(tmp_path, fetch=files.__getitem__)
+    sources.add("acme/plugins")
+    tree = target({"skills/tidy/SKILL.md": _skill("tidy")})
+    url = f"{API}/git/trees/{SHA}?recursive=1"
+    response = json.loads(tree[url])
+    if "truncated" in change:
+        response.update(change)
+    else:
+        response["tree"][0].update(change)
+    files[url] = json.dumps(response).encode()
+    _, row = sources.resolve(ID)
+    assert row["status"] == status and row["files"] == []
 
 
 def test_two_opens_share_the_same_pin_and_tree(tmp_path: Path) -> None:

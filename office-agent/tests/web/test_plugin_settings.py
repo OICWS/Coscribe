@@ -352,6 +352,7 @@ def test_external_plugin_preview_install_and_matching_use_the_reviewed_source(
     with _client_lg(
         tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[]), mcp_config_path=config
     ) as client:
+        assert client.post(f"{url}/resolve").status_code == 409
         assert client.post("/api/skills/sources", json=address).json()["plugins"] == 4
         rows = {r["id"]: r for r in client.get(listing).json()}
         assert rows[ID]["status"] == "pending"
@@ -422,8 +423,7 @@ def test_marketplace_selection_change_shows_update_at_the_same_package_commit(
         assert not client.get(url).json()["update_available"]
 
         # Only the marketplace changes. Both skills exist in the same upstream tree.
-        for key, data in marketplace(spec, selection=["skills/new"]).items():
-            files[key.replace("c0ffee", "decade")] = data.replace(b"c0ffee", b"decade")
+        files.update(marketplace(spec, selection=["skills/new"], commit="decade"))
         client.post("/api/skills/sources", json=address)
         row = next(item for item in client.get(listing).json() if item["id"] == ID)
         assert row["installed"] and row["update_available"]
