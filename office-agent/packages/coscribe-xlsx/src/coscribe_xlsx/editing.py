@@ -121,7 +121,7 @@ def edit_workbook(data: bytes, revision: str, operations: Sequence[CellReplaceme
         raise StaleRevision("The Excel file changed. Inspect it again.")
     if not 1 <= len(operations) <= MAX_REPLACEMENTS:
         raise EditRefused(f"Supply 1 to {MAX_REPLACEMENTS} cell replacements.")
-    source = load_source(data)
+    source = load_source(data, for_edit=True)
     try:
         validate(source, original=True)
         before = snapshot(data, source.workbook)
