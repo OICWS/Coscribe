@@ -7,8 +7,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from coscribe_xlsx import value_text
-
-from .number_text import number_text
+from coscribe_xlsx.number_text import number_text
 
 # A longer custom format is not one a person reads, and must not hide the worksheet.
 _LONGEST_FORMAT = 200
