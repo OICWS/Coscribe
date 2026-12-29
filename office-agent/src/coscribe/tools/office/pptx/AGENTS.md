@@ -4,8 +4,7 @@
 Owns PowerPoint tools and the app wrapper (`engine/`) around the `coscribe_pptx` builder, checks, inspection, native patching, SVG conversion and manifest.
 The app owns source reads, object and XML edits, review, QA (`qa.py`), locks, revision checks, publication and history.
 Word, Excel, PDF and the viewer's rendering belong elsewhere. `coscribe_pptx.slide_text` is the one reader of what a slide says (Read, Grep, the comparison and the checks): add a kind of content there, never a second walk.
-For picture redraws see `picture_measure.py`, `picture_reference.py` (text geometry), `picture_dashes.py`,
-`picture_strokes.py`, `picture_alike.py`, `picture_align.py` and `engine/picture_sizes.py` (compare text sizes).
+For picture redraws see `picture_measure.py`, `picture_reference.py` (text geometry), `picture_dashes.py`, `picture_strokes.py`, `picture_alike.py`, `picture_align.py` and `engine/picture_sizes.py` (compare text sizes).
 
 ## Public interface
 `NEW_DECK_INSTRUCTIONS`, `PresentationToolkit`, `build_legacy_presentation_tools` (the tools that still live in
@@ -15,24 +14,16 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 `coscribe.runtime`, `coscribe.state_files`, `coscribe.tools._changed_slides`, `coscribe.tools._chart_data`, `coscribe.tools._document_commit`, `coscribe.tools._panel_commit`, `coscribe.tools._file_locks`, `coscribe.tools._known_fields`,
 `coscribe_pptx` (compiler, checker, rendering, formula and converters), `coscribe_ooxml`, `coscribe.tools._office_com`, `coscribe.tools._output_truncation`, `coscribe.tools._pdfium`, `coscribe.tools._pptx_shapes`,
 `coscribe.tools._pptx_text`, `coscribe.tools._presentation_record`, `coscribe.tools._svg_slide`, `coscribe.tools._thumbnail`,
-`coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.design_systems` (the conversation's system a build checks against), `coscribe.tools.libreoffice`, `coscribe.tools.office.markdown_blocks`, `coscribe_pdf` (the PDF engine, for the checker's page text),
-`coscribe.tools.pptx_templates`.
+`coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.design_systems` (the conversation's system a build checks against), `coscribe.tools.libreoffice`, `coscribe.tools.office.markdown_blocks`, `coscribe_pdf` (the PDF engine, for the checker's page text), `coscribe.tools.pptx_templates`.
 
 ## Invariants
 - Use `convert_page` for SVG conversion. `inspect_page` maps each source object to emitted members.
   Request parts with `include_selection=true` for the tree and revision. PUT path, version,
   revision, key, action and arguments to the slide's `icon` route. `save_slide` keeps the SVG
   via `edit_page_icon` or `engine/svg_text.py`. Reopen parts after edits. Never index a child.
-- `engine/local_edit.py` verifies a generated page against the saved slide before
-  applying object, word, text style or transition changes to its XML. Check that
-  the staged package, sources, manifest and undo copy describe the same revision.
-  Keep other slides and their picture and chart inputs intact. For a full rebuild,
-  `engine/retained_png.py` can recover the only linked PNG from the saved deck.
-- For a generated SVG, keep the transition name and duration in milliseconds on
-  its root. A panel edit may replace or remove the effect. The `SetTransition`
-  tool uses `engine/page_action.py` to compare the compiled result with the
-  requested native edit before publishing the page and file together. Refuse a
-  conversion that would drop an effect, animation or link.
+- `engine/local_edit.py` verifies the saved slide against its page before writing object, text, formatting or transition changes to that slide's XML. Verify that the staged package, sources, manifest and undo copy describe one revision. Check the pictures and chart inputs on untouched slides.
+- The SVG root carries the transition and its duration in milliseconds. The panel edits the effect. `SetTransition` uses `engine/page_action.py` to check the compiled slide against the requested native change before publishing the page and file together. Refuse a conversion that drops an effect, animation or link.
+- For a full rebuild, `engine/retained_png.py` can recover the only linked PNG from the saved deck. `UnsafeRebuild` names the slide and cause for the panel.
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
 - For imported decks, `coscribe_pptx.inspect_deck` supplies the revision, IDs and actions. `engine/native_text.py` reads inherited styles for display only.
   Keep the preview, file lock, publication and conversation history in the app.
@@ -58,8 +49,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 - `WritePresentation` and `FillTemplate` bind destination and template before rendering. `WholeFileWrite` verifies the full replacement and reports the prior slide count.
 
 ## Tests
-Use `tests/test_svg_panel_transition.py` and `tests/test_svg_transition_tool.py` for transitions.
-`tests/test_verified_whole_file_writers.py`, `tests/test_office_revision_checks.py`, `tests/test_deck_native_edit.py`, `tests/test_local_slide_edit.py`, `tests/test_retained_slide_picture.py`, `tests/tools/office/pptx/` (the tool tests, one file per concern: layouts, charts, animation,
+`tests/test_svg_panel_transition.py`, `tests/test_svg_transition_tool.py`, `tests/test_verified_whole_file_writers.py`, `tests/test_office_revision_checks.py`, `tests/test_deck_native_edit.py`, `tests/test_local_slide_edit.py`, `tests/test_retained_slide_picture.py`, `tests/tools/office/pptx/` (the tool tests, one file per concern: layouts, charts, animation,
 templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 `tests/test_pptx_*.py`, `tests/test_office_golden.py` (XML goldens), `tests/test_evals_pptx.py`.
 
@@ -67,5 +57,4 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
-2026-12-29 (SVG editing, transition timing and publication, #2083).
-2026-12-24 (local moves, resizes, words and colours, #1786). 2026-12-22 (local title saves, staged revision check and retained pictures, #1786).
+2026-12-29 (SVG edits, transitions and publication, #2083). 2026-12-24 (local moves, resizes, words and colours, #1786). 2026-12-22 (local title saves, staged revision check and retained pictures, #1786).
