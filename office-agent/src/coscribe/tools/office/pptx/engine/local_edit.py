@@ -33,7 +33,7 @@ from lxml import etree
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
-from . import retained_png, svg_delete, svg_inline, svg_size
+from . import action_targets, retained_png, svg_delete, svg_inline, svg_size
 from .history import COMMENTS, HISTORY, read_log, record_state, state_digest
 from .object_ids import bind_ids
 from .panel_check import PanelCheck, Receipt, dependencies_of, links_of, pictures_of
@@ -362,6 +362,7 @@ def _objects(
     if changed is None:
         return None
 
+    changed = action_targets.bind(slide, changed, lambda svg: _compile(page, svg, root))
     ids = _shape_ids(slide, changed, lambda svg: _compile(page, svg, root))
     if ids is None:
         return None

@@ -322,6 +322,13 @@ def _compile_page(
     notes = _notes(root)
     if notes:
         slide.notes_slide.notes_text_frame.text = "\n".join(notes)
+    if "data-build-ins" in root.attrib:
+        from . import svg_animation
+
+        try:
+            svg_animation.apply(slide, root)
+        except (KeyError, OverflowError, TypeError, ValueError):
+            report.errors.append("invalid build-in, check the object, preset and timing")
     if transition := root.get("data-transition"):
         try:
             duration_ms = int(root.get("data-transition-ms", "1000"))
