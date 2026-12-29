@@ -66,6 +66,9 @@ export const getSkillPlugins = () => getJson<SkillPlugin[]>("/api/skills/plugins
 export const getSkillPlugin = (id: string) =>
   getJson<SkillPluginDetail>(`/api/skills/plugins/${encodeURIComponent(id)}`);
 
+export const resolveSkillPlugin = (id: string) =>
+  sendForResult<SkillPluginDetail>(`/api/skills/plugins/${encodeURIComponent(id)}/resolve`, "POST", undefined);
+
 const pinned = (commit?: string) => commit ? `?commit=${encodeURIComponent(commit)}` : "";
 
 export const addSkillPlugin = (id: string, commit?: string) =>
@@ -78,7 +81,6 @@ export interface PluginSourceRow {
   commit: string;
   updated: string;
   plugins: number;
-  /** Plugins its marketplace lists from other repositories, which are not shown. */
   elsewhere: number;
   unsupported?: { name: string; reason: "external" | "no_skills" | "invalid" | "command" | "unverified"; requirements: string[] }[];
 }

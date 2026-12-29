@@ -302,7 +302,8 @@ export function NativeSlideEditor(props: Props) {
             />
           )}
           <Selection box={box} zoom={zoom} handles={false} line={null} />
-          <FormatBarFrame x={box[0] * zoom} y={box[1] * zoom} bottom={(box[1] + box[3]) * zoom} width={canvas.width * zoom} wrap>
+          <FormatBarFrame x={box[0] * zoom} y={box[1] * zoom} bottom={(box[1] + box[3]) * zoom}
+            width={canvas.width * zoom} wrap anchor={{ frame: { box, neighbours: [], typing: !!typing }, zoom }}>
             {problem || (busy ? <span role="status">{saving ? "Saving…" : "Refreshing…"}</span> :
               <ObjectActions key={selected} object={object} typing={!!typing} edit={() => editing.start(selected)} save={editing.save} />)}
           </FormatBarFrame>

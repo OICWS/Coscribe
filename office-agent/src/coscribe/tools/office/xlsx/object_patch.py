@@ -13,16 +13,13 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from coscribe_xlsx.affected import Unsupported, formulas
+from coscribe_xlsx.calc import report_errors
+from coscribe_xlsx.cell_styles import PART as STYLES
+from coscribe_xlsx.cell_styles import CellStyles, spreadsheet_element
+from coscribe_xlsx.package_parts import declare, free_part, links_of, part_xml, relate
 from coscribe_xlsx.parts import NAMESPACE, REL_ID, rels_path, resolve_part, sheet_parts
-
-from .affected import Unsupported, formulas
-from .calc import report_errors
-from .cell_styles import PART as STYLES
-from .cell_styles import CellStyles, spreadsheet_element
-from .chart_values import fill_points
-from .engine_objects import cache_series, conditional_rule, validation_rule
-from .package_parts import declare, free_part, links_of, part_xml, relate
-from .patch import (
+from coscribe_xlsx.patch import (
     BOOK,
     TOTALS,
     SheetCells,
@@ -31,7 +28,10 @@ from .patch import (
     names_of,
     refuse_waiting_formulas,
 )
-from .precedents import Fields
+from coscribe_xlsx.precedents import Fields
+
+from .chart_values import fill_points
+from .engine_objects import cache_series, conditional_rule, validation_rule
 
 _OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _TYPES = "[Content_Types].xml"

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPackagedVersion } from "./packaged-version.mjs";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -9,6 +10,11 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const { _electron: electron } = createRequire(resolve(here, "../../office-agent/frontend/package.json"))("@playwright/test");
 const executablePath = resolve(process.argv[2]);
 const launchTimeout = 180_000;
+const manifest = JSON.parse(readFileSync(resolve(here, "../package.json"), "utf8"));
+const expected = {
+  version: process.env.COSCRIBE_BUILD_VERSION || manifest.version,
+  update_channel: process.env.COSCRIBE_BUILD_UPDATE_CHANNEL || manifest.coscribeUpdateChannel,
+};
 
 for (const scenario of ["fresh", "upgrade", "damaged database"]) {
   const data = mkdtempSync(join(tmpdir(), "coscribe-packaged-"));
@@ -20,6 +26,8 @@ for (const scenario of ["fresh", "upgrade", "damaged database"]) {
     mkdirSync(state);
     writeFileSync(join(data, ".env"), [
       "COSCRIBE_BACKGROUND_ON_CLOSE=false",
+      // This synthetic startup fixture never contacts a public service.
+      "COSCRIBE_UPDATE_CHECK=false",
       ...(scenario === "upgrade" ? ["COSCRIBE_DEFAULT_MODEL=openai:gpt-test", "OPENAI_API_KEY="] : []),
       "",
     ].join("\n"));
@@ -47,6 +55,18 @@ for (const scenario of ["fresh", "upgrade", "damaged database"]) {
       await window.reload();
       await history;
       await window.getByTitle("Settings", { exact: true }).first().waitFor();
+      const desktopIdentity = await app.evaluate(async ({ app }) => {
+        const { readFileSync } = await import("node:fs");
+        const { join } = await import("node:path");
+        const packageJson = JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8"));
+        return { version: app.getVersion(), update_channel: packageJson.coscribeUpdateChannel };
+      });
+      const serverIdentity = await window.evaluate(async () => {
+        const response = await fetch("/api/app-version");
+        if (!response.ok) throw Error("Could not read bundled server version");
+        return response.json();
+      });
+      assertPackagedVersion(expected, desktopIdentity, serverIdentity);
       if (scenario === "upgrade") assert.deepEqual(readFileSync(legacyTitle), Buffer.from([255]));
     }
     console.log(`PASS ${scenario} · ${executablePath}`);

@@ -214,17 +214,22 @@ def blocked_write(stderr: str) -> tuple[str | None, str]:
 
 
 _NODE_GUARD_WARNING = re.compile(
-    r"^\(node:\d+\) (?:\[PERM(?:0001|0002|0006)\] )?SecurityWarning: The flag --allow-.*\n"
-    r"|^\(node:\d+\) ExperimentalWarning: Permission is an experimental feature.*\n"
-    r"|^\(Use `node --trace-warnings.*\n",
+    r"^\(node:\d+\) (?:"
+    r"(?:\[PERM(?:0001|0002|0006)\] )?SecurityWarning: The flag --allow-.*"
+    r"|ExperimentalWarning: Permission is an experimental feature.*)\r?\n"
+    r"(?:\(Use `(?i:node(?:\.exe)?) --trace-warnings \.\.\.` "
+    r"to show where the warning was created\)\r?\n)?",
     re.MULTILINE,
 )
 
 
 def without_guard_warnings(stderr: str) -> str:
-    """Node prints a warning for each `--allow-*` flag it was given, and
-    Nodes before 22 one more for the experimental permission switch; they
-    say nothing about the script."""
+    """Remove permission-switch startup warnings and their adjacent trace hint.
+
+    Node's hint uses the executable basename (node.EXE on some Windows
+    installations). Other warnings and their trace hints describe the script
+    and must remain in stderr.
+    """
     return _NODE_GUARD_WARNING.sub("", stderr)
 
 

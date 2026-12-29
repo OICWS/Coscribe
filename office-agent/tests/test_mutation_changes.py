@@ -194,6 +194,19 @@ def test_a_mutant_can_read_the_command_sandboxs_codex_tag(
     ).read_text(encoding="utf-8")
 
 
+def test_a_mutant_can_read_the_desktop_version_build_script(
+    mutation: ModuleType, tmp_path: Path
+) -> None:
+    mutation._prepare_module(
+        tmp_path, "web/routes/settings/version.py", ["tests/test_desktop_version.py"]
+    )
+    copied = tmp_path / "mutants" / "tests" / "test_desktop_version.py"
+    relative = Path("office-agent-desktop/scripts/build_version.py")
+    assert (copied.parents[2] / relative).read_bytes() == (
+        mutation.ROOT.parent / relative
+    ).read_bytes()
+
+
 def test_a_mutmut_table_already_in_the_project_is_replaced(
     mutation: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -246,6 +259,70 @@ def test_only_scripts_splits_mutants_by_sorted_full_id(mutation: ModuleType) -> 
     assert [mutation.shard_ids(ids, job) for job in jobs] == [sorted(ids)[i::4] for i in range(4)]
     assert mutation.jobs_for("web/app.py") == ["web/app.py"]
     assert mutation.shard_ids(sorted(ids), "web/app.py") == sorted(ids)
+
+
+@pytest.mark.parametrize(
+    "module, canonical",
+    [
+        ("web/routes/settings/__init__.py", "coscribe.web.routes.settings"),
+        ("web/routes/settings/version.py", "coscribe.web.routes.settings.version"),
+    ],
+)
+def test_worker_selects_and_reports_every_canonical_router_mutant(
+    mutation: ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    module: str,
+    canonical: str,
+) -> None:
+    import subprocess
+
+    prefix = f"{canonical}.x_router__mutmut_"
+    ids = [prefix + str(i) for i in range(1, 4)]
+    tests = ["tests/test_desktop_version.py"]
+
+    def run(work: Path, command: str, *args: str, **kwargs: int) -> subprocess.CompletedProcess:
+        if command == "run":
+            assert args == (prefix + "*",)
+            assert kwargs["timeout"] == mutation.CHANGED_BUDGET_S
+            stats = work / "mutants" / "mutmut-stats.json"
+            stats.parent.mkdir()
+            stats.write_text(
+                json.dumps({"duration_by_test": {"demo::test_router": 1.0}}),
+                encoding="utf-8",
+            )
+            return subprocess.CompletedProcess([], 0, "", "")
+        assert command == "results"
+        listing = "\n".join(f"{name}: killed" for name in ids)
+        listing += f"\n{canonical}.x_other__mutmut_1: not checked"
+        return subprocess.CompletedProcess([], 0, listing, "")
+
+    monkeypatch.setattr(
+        mutation, "_changed_modules", lambda base: [(module, ["x_router__mutmut_"], tests)]
+    )
+    monkeypatch.setattr(mutation, "_prepare_module", lambda *args: None)
+    monkeypatch.setattr(mutation, "_mutmut", run)
+    assert mutation.changed("base", tmp_path, module) == 0
+    report = next(tmp_path.glob("*.json"))
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["module"] == f"src/coscribe/{module}"
+    assert data["ids"] == ids
+    assert data["results"] == [[name, "killed"] for name in ids]
+    assert data["tests"] == tests
+    assert data["collected"] == ["demo::test_router"]
+    assert "**Job complete**" in mutation.summary(tmp_path, job=module)
+    assert "**Complete**" in mutation.summary(tmp_path, [module])
+
+    # A package's canonical name is a prefix of its children, but the
+    # manifest must not accept another module's mutant as a router result.
+    foreign = f"{canonical}.child.x_router__mutmut_1"
+    data["ids"][0] = foreign
+    data["results"][0][0] = foreign
+    report.write_text(json.dumps(data), encoding="utf-8")
+    summary = mutation.summary(tmp_path, job=module)
+    assert "**Incomplete**" in summary
+    assert "results for another module" in summary
+    assert "**Incomplete**" in mutation.summary(tmp_path, [module])
 
 
 @pytest.mark.parametrize(
