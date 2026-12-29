@@ -207,3 +207,35 @@ def test_new_powerpoint_save_supersedes_the_old_redo_branch(tmp_path: Path) -> N
     step_history(deck, 1, resource_root=tmp_path)
     assert deck.read_bytes() == latest
     assert read_deck(deck)["history"]["redo"] is None
+
+
+@pytest.mark.parametrize("change", ["unchanged", "words", "insert"])
+def test_undo_a_replacement_restores_the_archived_deck(tmp_path: Path, change: str) -> None:
+    from coscribe.tools.office.pptx.engine import build_deck
+
+    deck = _file(tmp_path)
+    external = deck.read_bytes()
+    _store(deck, _next_file(deck, "Panel A"), _version(deck))
+    edited = deck.read_bytes()
+    pages = tmp_path / "pages"
+    first = pages / "01.svg"
+    old = first.read_bytes()
+    extra = pages / "04.svg"
+    if change == "insert":
+        extra.write_bytes(old)
+    if change == "words":
+        first.write_bytes(old.replace(b"Alpha", b"Next generation"))
+    new = first.read_bytes()
+    assert build_deck(pages, deck, resource_root=tmp_path, replace_changes=True).ok
+    generated = deck.read_bytes()
+    assert generated != edited and read_deck(deck)["history"]["undo"] == "coscribe"
+    step_history(deck, -1, resource_root=tmp_path)
+    assert deck.read_bytes() == edited and first.read_bytes() == old and not extra.exists()
+    step_history(deck, -1, resource_root=tmp_path)
+    assert deck.read_bytes() == external
+    step_history(deck, 1, resource_root=tmp_path)
+    assert deck.read_bytes() == edited
+    step_history(deck, 1, resource_root=tmp_path)
+    assert deck.read_bytes() == generated and first.read_bytes() == new
+    assert extra.exists() == (change == "insert")
+    assert not read_deck(deck)["changed"]

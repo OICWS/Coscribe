@@ -15,6 +15,9 @@ the more recent PowerPoint starting point (#2083).
   Leave the current version untouched if the stored files disagree.
 - Keep recent panel comments across undo and redo. Check the discussion
   archived with each snapshot and the active discussion separately.
+- After an approved rebuild, undo restores the previous file and pages.
+  Redo restores the exact new build, even if the page count changed. Only
+  that boundary needs an extra archive. Generated pages keep their editor.
 
 ## Follow-ups
 

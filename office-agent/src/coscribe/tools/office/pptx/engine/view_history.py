@@ -94,16 +94,26 @@ def step_history(
     Raises ValueError when there is no such change."""
     folder = _folder(deck)
     with file_lock(deck):
-        if read_manifest(folder / MANIFEST).get("file"):
+        log = read_log(folder)
+        target = _target(log, direction, discard)
+        state = log["states"][target]
+        if (
+            read_manifest(folder / MANIFEST).get("file")
+            or "file" in state
+            or "replacement" in state
+        ):
             from .file_revision import CurrentFile
             from .panel_revision import deck_version
 
-            current = CurrentFile.open(deck, folder, resource_root)
+            current = CurrentFile.for_history(deck, folder, resource_root, log, target)
             pages = page_files(folder, (".svg", ".html"))
             if version is None:
-                version = deck_version(deck, folder, pages, read_log(folder))
+                version = deck_version(deck, folder, pages, log)
             with revision(deck, folder, version, current=current) as (work, candidate):
-                target = _target(read_log(work), direction, discard)
+                if log != read_log(work):
+                    raise DeckChangedError("History changed")
+                if "replacement" in state and not current.original.get("file"):
+                    _remember_for_redo(work, deck, pages, log)
                 current.restore(work, target, candidate, discard=discard)
             return {
                 **deck_history(deck),

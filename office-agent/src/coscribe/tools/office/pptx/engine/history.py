@@ -90,7 +90,9 @@ def build_records(folder: Path) -> list[Path]:
     ]
 
 
-def record_state(folder: Path, pages: list[Path], by: str) -> None:
+def record_state(
+    folder: Path, pages: list[Path], by: str, *, replacement: bytes | None = None
+) -> None:
     root = folder / HISTORY
     log = read_log(folder, changing=True)
     inputs = _build_inputs(folder)
@@ -104,7 +106,14 @@ def record_state(folder: Path, pages: list[Path], by: str) -> None:
     for page in [*pages, folder / COMMENTS]:
         if page.is_file():
             shutil.copy2(page, target / page.name)
-    states.append({"dir": str(number), "by": by, "digest": digest, **inputs})
+    state = {"dir": str(number), "by": by, "digest": digest, **inputs}
+    if replacement is not None and states and "file" in states[-1]:
+        from .file_revision import archive
+
+        state["replacement"] = archive(
+            target, replacement, read_manifest(folder / MANIFEST), states[-1]["file"]["epoch"]
+        )
+    states.append(state)
     # A long run of panel edits must not evict the build they started from.
     # A new branch also ends any pending redo of that run.
     if len(states) > 1:

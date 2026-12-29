@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -19,7 +19,7 @@ from coscribe_pptx.manifest import MANIFEST, read_manifest, source_hash, write_m
 from coscribe_pptx.section_format import SectionError
 
 from . import local_edit
-from .build import DeckChangedError, page_files
+from .build import DeckChangedError, _refuse_if_changed, page_files
 from .history import (
     COMMENTS,
     HISTORY,
@@ -75,6 +75,13 @@ def _file(data: bytes, record: dict[str, Any]) -> str:
     return snapshot.revision
 
 
+def archive(target: Path, data: bytes, record: dict[str, Any], epoch: str) -> dict[str, str]:
+    proof = _proof(record)
+    (target / _ARCHIVE).write_bytes(data)
+    (target / _PROOF).write_bytes(proof)
+    return {"epoch": epoch, "pages": _digest(proof), "sha256": _digest(data)}
+
+
 @dataclass(frozen=True)
 class CurrentFile:
     data: bytes
@@ -98,6 +105,26 @@ class CurrentFile:
             epoch = prior["epoch"]
         return cls(data, root, record, epoch)
 
+    @classmethod
+    def for_history(
+        cls, deck: Path, folder: Path, root: Path, log: dict[str, Any], target: int
+    ) -> CurrentFile:
+        current = cls.open(deck, folder, root)
+        if current.original.get("file"):
+            return current
+        _refuse_if_changed(deck, current.original, folder)
+        # A generated copy has no file owner. Only the exact replacement can
+        # undo into an external edit. A later local edit can undo to that copy.
+        state = log["states"][target]
+        marker = state.get("replacement")
+        if marker is None:
+            marker = log["states"][log["at"]].get("replacement", {})
+            if marker.get("sha256") != _digest(current.data) or marker.get("pages") != _digest(
+                _proof(current.original)
+            ):
+                raise DeckChangedError("Different generation")
+        return replace(current, epoch=marker["epoch"])
+
     def check(self, deck: Path, folder: Path, record: dict[str, Any]) -> None:
         if record != self.original or deck.read_bytes() != self.data:
             raise DeckChangedError("The presentation changed during the edit")
@@ -120,19 +147,18 @@ class CurrentFile:
         target = work / HISTORY / state["dir"]
         # The transaction only stages new snapshots. Existing ones stay immutable.
         if target.is_dir():
-            (target / _ARCHIVE).write_bytes(data)
-            (target / _PROOF).write_bytes(proof)
+            archive(target, data, record, self.epoch)
 
     def restore(self, work: Path, target: int, candidate: Path, *, discard: bool) -> None:
         folder = work.parent.parent
         log = read_log(work)
         now = log["states"][log["at"]]
         state = log["states"][target]
-        marker = state.get("file", {})
+        marker = state.get("replacement") or state.get("file", {})
         if (
             now.get("file") != self.original.get("file")
             or marker.get("epoch") != self.epoch
-            or now.get("file", {}).get("epoch") != self.epoch
+            or (now.get("file") and now["file"]["epoch"] != self.epoch)
         ):
             raise DeckChangedError("Undo cannot cross an external save")
         source = folder / HISTORY / state["dir"]
@@ -142,10 +168,18 @@ class CurrentFile:
         data = (source / _ARCHIVE).read_bytes()
         if _digest(proof) != marker["pages"] or _digest(data) != marker["sha256"]:
             raise SectionError("Damaged history")
-        record = {**json.loads(proof), "deck": str(candidate), "file": marker}
+        record = {**json.loads(proof), "deck": str(candidate)}
+        if "file" in state:
+            record["file"] = marker
         saved = _sources(source, record)
-        if [f.name for f in saved] != [e["page"] for e in self.original["pages"]]:
-            raise SectionError("Different page order")
+        if now.get("file") and "file" in state:
+            if [f.name for f in saved] != [e["page"] for e in self.original["pages"]]:
+                raise SectionError("Different page order")
+        else:
+            # A verified new generation can have its own inventory. Replace
+            # the staged copies only, after both manifests proved their pages.
+            for prior in _sources(work, self.original):
+                prior.unlink()
         for page in saved:
             (work / page.name).write_bytes(page.read_bytes())
         write_manifest(work, record)
@@ -157,10 +191,12 @@ class CurrentFile:
 
     def _verify_snapshot(self, work: Path, folder: Path, data: bytes) -> None:
         record = read_manifest(work / MANIFEST)
-        marker = record["file"]
         pages = _sources(work, record)
         log = read_log(work)
         state = log["states"][log["at"]]
+        if ("replacement" in state) == ("file" in state):
+            raise SectionError("Ambiguous file history")
+        marker = state.get("replacement") or record["file"]
         snapshot = work / HISTORY / state["dir"]
         if not snapshot.exists():
             snapshot = folder / HISTORY / state["dir"]
@@ -168,7 +204,7 @@ class CurrentFile:
             marker["epoch"] != self.epoch
             or _digest(_proof(record)) != marker["pages"]
             or _file(data, record) != marker["sha256"]
-            or state.get("file") != marker
+            or state.get("file") != record.get("file")
             or snapshot.is_symlink()
             or any(f.is_symlink() for f in snapshot.iterdir())
             or state.get("digest") != snapshot_digest(snapshot, work, pages)
