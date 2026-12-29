@@ -70,7 +70,7 @@ def test_choice_keeps_whole_strings_and_distinct_export_values(tmp_path: Path) -
 
 
 def _annotate(
-    source: Path, output: Path, text: str, *, pixels: bool = False
+    source: Path, output: Path, text: str, *, pixels: bool = False, page_number: int = 1
 ) -> subprocess.CompletedProcess[str]:
     page = (
         {"image_width": 600, "image_height": 400}
@@ -81,13 +81,13 @@ def _annotate(
         }
     )
     field = {
-        "page_number": 1,
+        "page_number": page_number,
         "entry_bounding_box": [80, 40, 480, 90] if pixels else [40, 20, 240, 45],
         "entry_text": {"text": text, "font_size": 14, "font_color": "FF0000"},
     }
     data = source.parent / "annotations.json"
     data.write_text(
-        json.dumps({"pages": [{"page_number": 1, **page}], "form_fields": [field]}),
+        json.dumps({"pages": [{"page_number": page_number, **page}], "form_fields": [field]}),
         encoding="utf-8",
     )
     return _run("fill_pdf_form_with_annotations.py", source, data, output)
@@ -118,3 +118,34 @@ def test_nonfillable_text_is_visible_inside_the_entry_box(tmp_path: Path, pixels
     note = PdfReader(output).pages[0]["/Annots"][0].get_object()
     assert note["/Contents"] == text
     assert note["/AP"]["/N"].get_data()
+
+
+def _text_form(source: Path, value: str = "") -> None:
+    pdf = Canvas(str(source), pagesize=(300, 200), invariant=True)
+    pdf.acroForm.textfield(name="name", value=value, x=40, y=155, width=200, height=25)
+    pdf.showPage()
+    pdf.setPageSize((612, 792))
+    pdf.showPage()
+    pdf.save()
+
+
+def test_conversion_needs_no_poppler_and_draws_both_kinds_of_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", "")
+    source, output = tmp_path / "form.pdf", tmp_path / "copy.pdf"
+    _text_form(source, "Visible")
+    result = _annotate(source, output, "Red", page_number=2)
+    assert result.returncode == 0, result.stdout + result.stderr
+    images = tmp_path / "images"
+    images.mkdir()
+    result = _run("convert_pdf_to_images.py", output, images)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert sorted(p.name for p in images.iterdir()) == ["page_1.png", "page_2.png"]
+    with Image.open(images / "page_1.png") as page:
+        assert page.size == (834, 556)
+        assert page.convert("L").crop((122, 66, 225, 113)).getextrema()[0] < 100
+    with Image.open(images / "page_2.png") as page:
+        assert page.height == 1000 and abs(page.width - 1000 * 612 / 792) < 1
+        red, green, blue = page.convert("RGB").getextrema()
+        assert red[0] == 255 and green[0] == blue[0] < 100
