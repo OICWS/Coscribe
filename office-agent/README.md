@@ -911,10 +911,11 @@ any words you wrote on it.
 
 ## Skills
 
-Every skill is a folder with a `SKILL.md` (YAML frontmatter
-`name`+`description`, then markdown instructions), optionally with
-reference files and scripts beside it -- the same format [Claude Code's
-Skills](https://code.claude.com/docs/en/skills) use. A plugin can contain skills, connectors or both (decision 0058). **Settings → Plugins**
+Every skill is a folder with a `SKILL.md` (a YAML `description` and optional
+`name`, then Markdown instructions). A missing name defaults to the folder name.
+Reference files and scripts can sit beside `SKILL.md`, as in [Claude Code
+skills](https://code.claude.com/docs/en/skills). A plugin can contain skills,
+connectors or both (decision 0058). **Settings → Plugins**
 lists installed plugins and includes filters for **All**, **Connectors** and **Skills**.
 **Find and add more plugins** opens the marketplace. Skills can come from these sources.
 
@@ -943,7 +944,9 @@ lists installed plugins and includes filters for **All**, **Connectors** and **S
   the public GitHub repository and folder it names at the specified `sha`. Without a SHA,
   Coscribe pins the specified `ref` or the default branch on first open. Check the repository,
   commit, license and files before choosing **Add**. Coscribe verifies each file against its
-  Git blob hash and installs the selected package. Connectors need separate setup. An
+  Git blob hash. For a symbolic link it copies the target from the same commit and
+  checks the target's own hash. Missing targets, cycles and links outside the plugin
+  folder prevent installation. Connectors need separate setup. An
   unreadable plugin stays listed with a reason. Command sources never run.
   Sources live in `<COSCRIBE_STATE_DIR>/plugin_sources.json`. Add a source again to refresh
   its saved list, including lists saved before external repositories were supported.

@@ -152,11 +152,11 @@ function useHostEvents(
   );
 }
 
-/** Always allow keeps the site in the asking conversation's workspace, which every later step
- * carries to the desktop app; this step goes ahead as allowed for the conversation. */
+/** A saved workspace rule travels with later steps. Only a failed save needs the
+ * desktop's existing fallback. */
 async function answerAlways(permission: BrowserPermissionRequest): Promise<void> {
   const saved = await setThreadBrowserSite(permission.threadId, permission.host, "allow").catch(() => ({ error: "" }));
-  await answerBrowserPermission(permission.requestId, "error" in saved ? "always" : "once");
+  await answerBrowserPermission(permission.requestId, "error" in saved ? "always" : "workspace");
 }
 
 /** The desktop app's Browser panel: real tabs (native views the desktop
