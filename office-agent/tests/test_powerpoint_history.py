@@ -60,8 +60,15 @@ def _store(deck: Path, data: bytes, version: str | None) -> None:
 
 
 def test_undo_stops_at_the_external_save() -> None:
-    log = {"states": [{"by": "coscribe"}, {"by": "powerpoint"}, {"by": "you"}], "at": 1}
-    assert history.actions(log) == {"undo": None, "redo": "you"}
+    from coscribe.tools.office.pptx.engine.view_history import IncompleteHistory, _target
+
+    states = [{"by": "coscribe"}, {"by": "powerpoint"}, {"by": "you", "dir": "3"}]
+    assert history.actions({"states": states, "at": 1}) == {"undo": None, "redo": "you"}
+    assert history.actions({"states": states, "at": 2}) == {"undo": "you", "redo": None}
+    assert _target({"states": states, "at": 2}, -1, True) == 1
+    states[0]["redo_through"] = "3"
+    with pytest.raises(IncompleteHistory):
+        _target({"states": states, "at": 0}, 1, False)
 
 
 def test_same_pages_distinct_files_undo_redo_and_discard(
