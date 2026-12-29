@@ -1,0 +1,6 @@
+Read a .docx revision and locate body form fields, check boxes and locks.
+
+Use a relative path. Follow next_offset until null at one revision. A page
+holds up to 100 fields and 32,000 characters of names, values and choices.
+Read the exact name, place, displayed value or boolean state and any reason.
+A file or field refusal rules out filling it.

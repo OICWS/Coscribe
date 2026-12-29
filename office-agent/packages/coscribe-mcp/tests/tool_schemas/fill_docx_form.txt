@@ -1,0 +1,8 @@
+Fill inspected Word form fields in a new .docx copy and verify the stored answers.
+
+Use relative paths and a fresh output. From inspect_docx_form take one revision
+and each exact name, place and old_value, including prompt text. Always pass
+place for repeated or empty names. Supply new_value as a boolean for a check
+box or text for other fields. Use an exact list choice or a YYYY-MM-DD date.
+Supply up to 100 answers and 32,000 characters. A refusal stops the batch.
+Inspect the copy and check its revision and each displayed answer.

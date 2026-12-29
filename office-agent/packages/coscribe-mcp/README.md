@@ -24,7 +24,7 @@ A range can include up to 1,000 cells. A stored formula result is marked
 `unverified` because the reader does not recalculate the workbook.
 
 Use [DOCX Editing](#docx-editing-plugin) in a checkout build to change a
-specific phrase in a Word paragraph or table cell. Use
+specific phrase in a Word paragraph or table cell, fill a form or update a check box. Use
 [XLSX Editing](#xlsx-editing-plugin) to update Excel inputs and check derived
 formula results and chart values. Both leave the original in place.
 
@@ -183,6 +183,8 @@ take paths inside the shared folder (decision 0069).
 | `check_edit` (local stdio only) | Compare two XLSX, PPTX, DOCX or PDF files against the declared edit without writing. |
 | `inspect_docx` (local stdio only, checkout) | Read a .docx revision and exact paragraph text with body and table locations. |
 | `edit_docx` (local stdio only, checkout) | Replace inspected text in a new .docx copy and verify the saved paragraphs. |
+| `inspect_docx_form` (local stdio only, checkout) | Read a .docx revision and locate body form fields, check boxes and locks. |
+| `fill_docx_form` (local stdio only, checkout) | Fill inspected Word form fields in a new .docx copy and verify the stored answers. |
 | `inspect_xlsx` (local stdio only, checkout) | Read a .xlsx revision and locate typed input values and formats. |
 | `edit_xlsx` (local stdio only, checkout) | Replace existing input values in a new .xlsx copy and verify dependent caches. |
 | `check_deck` | Check an existing .pptx relative to the shared folder without modifying it. |
@@ -194,10 +196,10 @@ take paths inside the shared folder (decision 0069).
 ### Reading edit receipts
 
 Use `check_edit` to compare an original with a copy made by any editor. Use
-`edit_deck`, `edit_docx` or `edit_xlsx` to make a new copy from operations you
+`edit_deck`, `edit_docx`, `fill_docx_form` or `edit_xlsx` to make a new copy from operations you
 specify. These tools return a `receipt` over local stdio only.
 
-| What to check | `check_edit` (XLSX, PPTX, DOCX, PDF) | `edit_deck`, `edit_docx`, `edit_xlsx` |
+| What to check | `check_edit` (XLSX, PPTX, DOCX, PDF) | `edit_deck`, `edit_docx`, `fill_docx_form`, `edit_xlsx` |
 | --- | --- | --- |
 | Which files? | The version 1 receipt identifies the inputs by `before_sha256` and `after_sha256`. | The result's `path` and `revision` identify the new copy alongside the receipt. |
 | What changed? | `requested` lists changed targets. `unchanged` lists declared targets that stayed the same. | `requested` lists changes from the supplied operations. The writer checks the saved values against its plan before creating the copy. |
@@ -271,6 +273,19 @@ The paragraph number in `edit_docx` can distinguish two identical texts
 when the location is clear. A changed file needs fresh inspection. A locked
 or unsupported target, an invalid Word body or an existing output stops
 the write. Keep the refusal and the original file intact.
+
+For a form, inspect the fields with `inspect_docx_form`. If the Contact
+check box is off at f1, the following operation turns it on.
+
+```json
+{"place": "f1", "name": "Contact", "old_value": false, "new_value": true}
+```
+
+Give `fill_docx_form` a fresh output name, the inspected revision and one
+operation per field. A protected file or a blocked field stops the batch.
+Report the field's name and the refusal. Inspect the saved fields and
+check the receipt, which names the answers that changed. A paragraph
+comparison alone cannot verify hidden form state.
 
 ### XLSX Editing plugin
 

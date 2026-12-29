@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from coscribe_pptx import convert_page
+from coscribe_pptx import convert_page, svg_lines
 from coscribe_pptx.svg_to_section import _HEIGHT_ROOM
 from coscribe_pptx.verification import VerificationError
 from lxml import etree
@@ -24,6 +24,7 @@ _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 @dataclass(frozen=True)
 class Sized(Change):
     size: float = 0
+    line_step: float | None = None
 
 
 def _requested(first: etree._Element, last: etree._Element) -> tuple[int, Box, float] | None:
@@ -74,6 +75,7 @@ def project(
             return None
         leaf.set("id", key)
     labelled = etree.tostring(svg, encoding="unicode")
+    line_step = svg_lines.advance(leaf, _style(old).get("line-height", ""), size, scale)
     leaf.set("font-size", f"{size / scale:.12g}")
     # SVG uses the baseline, the card uses the top of the frame. Measure
     # once to move that baseline and again to check the actual final page.
@@ -109,7 +111,9 @@ def project(
         shown.set("style", old.get("style", ""))
         if canonical(actual) != canonical(before):
             return None
-        change = Sized(key, _native(initial), _native(box), is_text=True, size=size)
+        change = Sized(
+            key, _native(initial), _native(box), is_text=True, size=size, line_step=line_step
+        )
         return Changed(updated, labelled, (change,), scale)
     return None
 
@@ -123,3 +127,10 @@ def apply(shape: Any, change: Sized, px: float) -> None:
         raise VerificationError("PowerPoint save refused, imprecise text size.")
     for style in runs:
         style.set("sz", str(round(hundredths)))
+    if change.line_step is not None:
+        paragraphs = shape.findall(f"{_P}txBody/{_A}p")
+        for paragraph in paragraphs:
+            step = paragraph.find(f"{_A}pPr/{_A}lnSpc/{_A}spcPts")
+            if step is None or len(paragraphs) < 2:
+                raise VerificationError("PowerPoint save refused, missing paragraph spacing.")
+            step.set("val", str(round(change.line_step * px / 127)))

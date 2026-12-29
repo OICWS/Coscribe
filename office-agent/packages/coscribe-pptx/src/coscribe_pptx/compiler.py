@@ -481,20 +481,26 @@ def _share_script(result: ShapeResult, elem: ET.Element, ctx: ConvertContext) ->
     Otherwise formatting "Q3" in "Q3 经营分析" would also change the spelling
     language and the East Asian typeface of those two characters.
     """
-    if any(span.tag != _SVG_TSPAN or span.get("font-family") for span in elem):
+    if any(
+        span is not elem and (span.tag != _SVG_TSPAN or span.get("font-family"))
+        for span in elem.iter()
+    ):
         raise ValueError("shared script requires inline spans in one font family")
-    words = "".join(elem.itertext())
-    language = utils.detect_text_lang(words, ctx.primary_language)
     family = utils._get_attr(elem, "font-family", ctx) or ""
-    fonts = utils.resolve_text_run_fonts(
-        words, utils.parse_font_family(family, ctx.primary_language)
-    )
+    faces = utils.parse_font_family(family, ctx.primary_language)
     tree = etree.fromstring(f"<p:wrap {NSDECL}>{result.xml}</p:wrap>")
-    for run in tree.iter(f"{{{_NS['a']}}}rPr"):
-        run.set("lang", language)
-        ea = run.find(f"{{{_NS['a']}}}ea")
-        if ea is not None:
-            ea.set("typeface", fonts["ea"])
+    # Stacked lines had independent proofing languages and typefaces before
+    # the edit. A numeric prefix inherits those of its own paragraph only.
+    paragraphs = list(tree.iter(f"{{{_NS['a']}}}p"))
+    for paragraph in paragraphs:
+        words = "".join(t.text or "" for t in paragraph.iter(f"{{{_NS['a']}}}t"))
+        language = utils.detect_text_lang(words, ctx.primary_language)
+        fonts = utils.resolve_text_run_fonts(words, faces)
+        for run in paragraph.iter(f"{{{_NS['a']}}}rPr"):
+            run.set("lang", language)
+            ea = run.find(f"{{{_NS['a']}}}ea")
+            if ea is not None:
+                ea.set("typeface", fonts["ea"])
     _uniform_frame(result, tree, elem, ctx)
     result.xml = "".join(etree.tostring(child, encoding="unicode") for child in tree)
 

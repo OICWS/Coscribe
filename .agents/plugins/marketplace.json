@@ -23,7 +23,7 @@
     "category": "Productivity"
   }, {
     "name": "docx-editing",
-    "source": {"source": "local", "path": "./plugins/docx-editing"},
+    "source": {"source": "local", "path": "./plugins/docx-editing/skills"},
     "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
     "category": "Productivity"
   }, {

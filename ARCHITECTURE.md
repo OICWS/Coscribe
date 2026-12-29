@@ -77,7 +77,8 @@ tools, and repeat work on a schedule. It needs only a model API key.
   the build manifest. Its wheel also carries `coscribe_ooxml`, the standalone schema checks used by Word and PowerPoint.
   [`coscribe-docx`](office-agent/packages/coscribe-docx/README.md) and
   [`coscribe-xlsx`](office-agent/packages/coscribe-xlsx/README.md) inspect and compare files.
-  They also verify copies after changes to Word paragraphs or existing Excel inputs.
+  They also verify copies after edits to Word paragraphs, native Word form
+  fields or existing Excel inputs.
   The Excel engine checks formula results and chart points against the changed inputs.
   `coscribe-dashboard`, also a command of its own, reads a page's
   companion data and renders its HTML with embedded datasets, source details and optional d3.

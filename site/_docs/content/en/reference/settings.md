@@ -67,11 +67,13 @@ Add a key or token once, give it to the workspaces that need it and specify whic
 > [!IMPORTANT]
 > The model cannot read the value through these records. A program running with your Windows permissions could still read the credential store directly. Check the source before running local programs.
 
-## Browser · Logins and browsing data {#browser}
+## Browser · Site access, logins and browsing data {#browser}
 
-In the desktop app, **Open links in built-in browser** controls where links open. Manage allowed sites in **Workspaces**.
+In the desktop app, **Open links in built-in browser** controls where links open on this device. Choose **Open Workspaces** to manage the sites the assistant can visit in each workspace.
 
-Manage saved website logins under **Login information**. In the desktop app, **Clear browsing data** removes cookies and site data and signs you out of sites in Coscribe’s browser. Your saved logins and your own browser are unaffected.
+**Allowed for this chat** appears only when a chat has temporary site access. Choose **Revoke** beside a site and chat to [take back that permission](../use/browser.md#allow-a-site). Quitting Coscribe clears all temporary grants.
+
+Manage logins saved on this device under **Login information**. **Clear browsing data** clears the cookies and site data shared by all chats on this device and signs you out of sites in Coscribe’s browser. Saved logins, site permissions and your own browser are unaffected.
 
 ## Activity · Decisions and changes {#activity}
 

@@ -7,6 +7,7 @@ const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const scratch = mkdtempSync(join(tmpdir(), 'coscribe-browser-'));
+const handlers = new Map();
 const session = new EventEmitter();
 Object.assign(session, { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} });
 let onEvaluate = () => ({});
@@ -59,6 +60,7 @@ const cdpMock = {
 const load = Module._load;
 Module._load = function(name, ...rest) {
   if (name === 'electron') return {
+    ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) },
     BrowserWindow: { getAllWindows: () => [] },
     webContents: { getAllWebContents: () => contents },
     app: { getPath: () => scratch }, session: { fromPartition: () => session },
@@ -361,7 +363,61 @@ function download(wc, name, state = 'completed') {
   permissions.checkSite('example.com', ['example.com'], levels);
   assert.equal(permissions.isAllowed('docs.example.com', 'a', levels), true);
   assert.equal(permissions.isAllowed('news.org', 'a', levels), false);
-  console.log('Browser regressions passed: reuse, popup feedback/select/close, closing several pages, download ownership/cleanup/isolation, cancellation, protocol timeout and site levels.');
+
+  const prompts = [];
+  let answer = 'once';
+  const win = { isDestroyed: () => false, webContents: { send(channel, prompt) {
+    if (channel !== permissions.BROWSER_PERMISSION_EVENT) return;
+    prompts.push([prompt.threadId, prompt.host]);
+    invoke('permission-answer', prompt.requestId, answer);
+  } } };
+  const invoke = (name, ...args) => handlers.get('browser-panel:' + name)({ sender: win.webContents }, ...args);
+  permissions.registerBrowserPermissionHandlers(win);
+  assert.throws(() => handlers.get('browser-panel:chat-site-grants')({ sender: {} }), /main window/);
+  const ask = { 'mail.example.com': 'ask' };
+  await permissions.requestPermission('https://www.Example.com/', 'a', win, ask);
+  assert.equal(permissions.isAllowed('docs.example.com', 'a', ask), true);
+  assert.equal(permissions.isAllowed('mail.example.com', 'a', ask), false);
+  assert.equal(permissions.isAllowed('inbox.mail.example.com', 'a', ask), false);
+  // The workspace omits default Ask levels when it sends the listed domains.
+  const listed = ['example.com', 'mail.example.com'];
+  assert.equal(permissions.isAllowed('mail.example.com', 'a', {}, listed), false);
+  await permissions.requestPermission('mail.example.com', 'a', win, {}, listed);
+  assert.equal(permissions.isAllowed('mail.example.com', 'a', {}, listed), true);
+  assert.equal(permissions.isAllowed('mail.example.com', 'a', ask), true);
+  assert.equal(permissions.isAllowed('inbox.mail.example.com', 'a', ask), true);
+  // Chat b's workspace also lists the mail site. Only a's chat has granted it so far.
+  assert.equal(permissions.isAllowed('mail.example.com', 'b', ask), false);
+  await permissions.requestPermission('mail.example.com', 'b', win, ask);
+  assert.deepEqual(prompts, [['a', 'example.com'], ['a', 'mail.example.com'], ['b', 'mail.example.com']]);
+  assert.throws(() => permissions.checkSite('mail.example.com', ['other.org'], ask), /outside/);
+  assert.throws(() => permissions.checkSite('admin.example.com', listed, levels), /isn't used/);
+  const grants = () => invoke('chat-site-grants');
+  assert.throws(() => handlers.get('browser-panel:revoke-chat-site-grant')({ sender: {} }, 'b', 'mail.example.com'), /main window/);
+  await invoke('revoke-chat-site-grant', 'a', 'mail.example.com');
+  assert.deepEqual(await grants(), [{ threadId: 'a', host: 'example.com' }, { threadId: 'b', host: 'mail.example.com' }]);
+  assert.equal(permissions.isAllowed('mail.example.com', 'a', levels), true, 'the other workspace allows this site');
+  assert.equal(permissions.isAllowed('mail.example.com', 'a', {}, listed), false);
+  assert.equal(permissions.isAllowed('mail.example.com', 'b', ask), true);
+  answer = 'workspace';
+  await permissions.requestPermission('mail.example.com', 'a', win, ask);
+  assert.equal(prompts.length, 4);
+  assert.equal((await grants()).length, 2, 'saving Always allow does not create a chat grant');
+  await invoke('revoke-chat-site-grant', 'a', 'example.com');
+  await invoke('revoke-chat-site-grant', 'b', 'mail.example.com');
+  assert.deepEqual(await grants(), []);
+
+  // A child granted before its parent can be revoked without also revoking its siblings.
+  answer = 'once';
+  await permissions.requestPermission('mail.example.com', 'c', win);
+  await permissions.requestPermission('example.com', 'c', win);
+  await invoke('revoke-chat-site-grant', 'c', 'mail.example.com');
+  assert.deepEqual(await grants(), [{ threadId: 'c', host: 'example.com' }]);
+  assert.equal(permissions.isAllowed('docs.example.com', 'c'), true);
+  assert.equal(permissions.isAllowed('mail.example.com', 'c'), false);
+  await permissions.requestPermission('mail.example.com', 'c', win);
+  assert.equal(permissions.isAllowed('mail.example.com', 'c'), true);
+  console.log('Browser regressions passed: reuse, popup feedback/select/close, closing several pages, download ownership/cleanup/isolation, cancellation, protocol timeout, site levels and chat grants.');
 })().then(() => { rmSync(scratch, { recursive: true, force: true }); process.exit(0); }, error => {
   console.error(error); rmSync(scratch, { recursive: true, force: true }); process.exit(1);
 });

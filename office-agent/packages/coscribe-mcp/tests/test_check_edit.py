@@ -264,6 +264,66 @@ async def test_word_copy_matches_the_engine_and_exposes_a_changed_neighbor(share
     assert source.read_bytes() == original
 
 
+async def test_form_answers_are_typed_and_bound_to_the_shared_file(shared: Path) -> None:
+    source = shared / "form.docx"
+    text = (
+        '<w:sdt><w:sdtPr><w:alias w:val="Company"/><w:text/></w:sdtPr>'
+        "<w:sdtContent><w:r><w:t>Draft</w:t></w:r></w:sdtContent></w:sdt>"
+    )
+    locked = text.replace("Company", "Total").replace(
+        "<w:text/>", '<w:lock w:val="contentLocked"/><w:text/>'
+    )
+    _document(source, "Keep", properties=text + locked)
+    before = source.read_bytes()
+    original = sha256(before).hexdigest()
+    answer = {"name": "Company", "place": "f1", "old_value": "Draft", "new_value": "Approved"}
+    args = {
+        "path": source.name,
+        "output": "new.docx",
+        "revision": original,
+        "operations": [answer],
+    }
+    async with _session(shared) as session:
+        for path in ("../form.docx", str(source)):
+            assert (await session.call_tool("inspect_docx_form", {"path": path})).isError
+        page = await session.call_tool("inspect_docx_form", {"path": source.name, "limit": 1})
+        assert page.structuredContent and page.structuredContent["next_offset"] == 1
+        assert page.structuredContent["revision"] == original
+        more = await session.call_tool("inspect_docx_form", {"path": source.name, "offset": 1})
+        assert more.structuredContent and more.structuredContent["fields"][0]["reason"]
+        refused = await session.call_tool(
+            "fill_docx_form",
+            {**args, "operations": [answer, {**answer, "name": "Total", "place": "f2"}]},
+        )
+        assert (
+            refused.isError and "Total" in str(refused.content) and "locked" in str(refused.content)
+        )
+        for invalid in (
+            {"output": "../escape.docx"},
+            {"output": source.name},
+            {"path": "../form.docx"},
+            {"revision": "0" * 64},
+            {"operations": []},
+            {"operations": [answer] * 101},
+            {"operations": [answer, answer]},
+            {"operations": [{**answer, "old_value": "wrong"}]},
+            {"operations": [{**answer, "new_value": 1}]},
+            {"operations": [{**answer, "unlock": True}]},
+        ):
+            assert (await session.call_tool("fill_docx_form", {**args, **invalid})).isError
+        assert not (shared / "new.docx").exists() and not (shared.parent / "escape.docx").exists()
+        saved = await session.call_tool("fill_docx_form", args)
+        assert not saved.isError and saved.structuredContent, saved
+        copy = shared / saved.structuredContent["path"]
+        assert sha256(copy.read_bytes()).hexdigest() == saved.structuredContent["revision"]
+        assert saved.structuredContent["source_revision"] == original
+        assert saved.structuredContent["receipt"]["collateral"] == []
+        checked = await session.call_tool("inspect_docx_form", {"path": copy.name})
+        assert checked.structuredContent
+        assert [f["value"] for f in checked.structuredContent["fields"]] == ["Approved", "Draft"]
+        assert source.read_bytes() == before
+
+
 async def test_word_copy_refuses_invalid_targets_or_paths_before_publication(shared: Path) -> None:
     source = shared / "before.docx"
     _document(source, "Draft")
