@@ -203,7 +203,7 @@ def test_a_folder_that_holds_home_is_too_broad(monkeypatch: pytest.MonkeyPatch) 
     assert not Environments.too_broad(Path("/srv/other"))
 
 
-def test_a_site_keeps_its_browser_level_and_ask_is_left_out(tmp_path: Path) -> None:
+def test_a_site_keeps_its_browser_level_and_only_default_ask_is_left_out(tmp_path: Path) -> None:
     environments = Environments(tmp_path)
     network = {
         "mode": "limited",
@@ -211,6 +211,7 @@ def test_a_site_keeps_its_browser_level_and_ask_is_left_out(tmp_path: Path) -> N
         "browser": {
             "https://www.example.com/a": "allow",
             "docs.example.com": "ask",
+            "unrelated.org": "ask",
             "b.org": "off",
         },
     }
@@ -218,7 +219,7 @@ def test_a_site_keeps_its_browser_level_and_ask_is_left_out(tmp_path: Path) -> N
     assert env["network"] == {
         "mode": "limited",
         "domains": ["example.com"],
-        "browser": {"example.com": "allow", "b.org": "off"},
+        "browser": {"example.com": "allow", "docs.example.com": "ask", "b.org": "off"},
     }
     assert (
         "browser"
@@ -232,6 +233,27 @@ def test_a_site_keeps_its_browser_level_and_ask_is_left_out(tmp_path: Path) -> N
     assert "isn't a site" in _refusal(
         environments, {"network": {"mode": "full", "domains": [], "browser": {"*": "allow"}}}
     )
+
+
+@pytest.mark.parametrize("parent", ["allow", "off"])
+def test_resetting_a_site_to_ask_overrides_its_parent_in_a_pending_chat(
+    tmp_path: Path, parent: str
+) -> None:
+    envs = Environments(tmp_path)
+    rules = {"example.com": parent, "mail.example.com": "allow", "other.org": "off"}
+    old = {"mode": "limited", "domains": ["example.com"], "browser": rules}
+    env = envs.create({"name": "Mail", "network": old}, set())["id"]
+    envs.assign("chat", env)
+    new = {"mode": "full", "browser": rules}
+    envs.update(env, {"network": new}, set(), chats={"chat"})
+    envs.set_browser_level("chat", "mail.example.com", "ask")
+
+    reopened = Environments(tmp_path)
+    expected = {"example.com": parent, "mail.example.com": "ask"}
+    assert reopened.get(env)["network"]["browser"] == {**expected, "other.org": "off"}
+    assert reopened.for_thread("chat")["network"] == {**old, "browser": expected}
+    with pytest.raises(EnvironmentRefused, match="outside"):
+        reopened.set_browser_level("chat", "other.org", "ask")
 
 
 def test_always_allow_adds_the_site_to_the_conversations_workspace_only(tmp_path: Path) -> None:
@@ -408,6 +430,21 @@ def test_narrowed_domain_keeps_inherited_browser_restriction(tmp_path: Path):
     limited = {"mode": "limited", "domains": ["docs.example.com"], "browser": rules}
     envs.update(env, {"network": limited}, set(), chats={"chat"})
     assert envs.for_thread("chat")["network"]["browser"] == {"docs.example.com": "off"}
+
+
+def test_pending_workspace_keeps_ask_when_parent_allow_is_not_applied(tmp_path: Path):
+    envs = Environments(tmp_path)
+    env = envs.create({"name": "Shared"}, set())["id"]
+    envs.assign("chat", env)
+    rules = {"example.com": "allow", "mail.example.com": "ask"}
+    network = {"mode": "limited", "domains": ["*"], "browser": rules}
+    envs.update(env, {"network": network}, set(), chats={"chat"})
+
+    # Without this entry the desktop would accept a chat grant for example.com.
+    pending = Environments(tmp_path).for_thread("chat")["network"]
+    assert pending["browser"] == {"mail.example.com": "ask"}
+    envs.assign("chat", env)
+    assert envs.for_thread("chat")["network"] == network
 
 
 def test_pending_workspace_keeps_ask_under_blocked_parent(tmp_path: Path):
