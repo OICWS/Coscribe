@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from coscribe.tools import PluginSources, SkillCatalogError, all_skills, load_skills
+from coscribe.tools import PluginSources, SkillCatalogError, all_skills, load_skills, plugin_sources
 
 from .test_plugin_resolution import _skill, _urls
 from .test_plugin_sources import _API, _RAW, _blob
@@ -105,6 +105,7 @@ def test_only_opened_entry_reads_its_pinned_folder_and_selected_skills(
     assert row["license"] == "MIT"
     assert row["license_file"] == ("kit/LICENSE.txt" if folder else "LICENSE")
     assert row["skills"] == ["tidy"]
+    assert all("target" not in entry for entry in row["files"])
     assert row["components"] == [
         {"kind": "mcp", "name": "mail", "path": "mcp.json", "description": ""}
     ]
@@ -330,7 +331,7 @@ def linked_package(tmp_path: Path, links: dict[str, str]):
 
 
 def test_file_and_folder_links_preview_and_install_verified_copies(tmp_path: Path):
-    links = {"skills/tidy/scripts": "../../shared", "tool": "./skills/tidy/scripts/run"}
+    links = {"skills/tidy/scripts": "../../shared/", "tool": "./skills/tidy/scripts/run"}
     sources, files = linked_package(tmp_path, links)
     _, row = sources.resolve(ID)
     assert "status" not in row
@@ -350,6 +351,13 @@ def test_file_and_folder_links_preview_and_install_verified_copies(tmp_path: Pat
         assert saved.file(ID, alias, commit=pin) == data
         assert (skills / "notes" / alias).read_bytes() == data
     assert not any(p.is_symlink() for p in skills.rglob("*"))
+
+
+def test_folder_copies_count_toward_the_file_limit(tmp_path: Path, monkeypatch):
+    sources, _ = linked_package(tmp_path, {"alias": "shared"})
+    # Three regular files and two copies.
+    monkeypatch.setattr(plugin_sources, "_PLUGIN_MAX_FILES", 4)
+    assert sources.resolve(ID)[1]["status"] == "invalid"
 
 
 @pytest.mark.parametrize(
@@ -402,15 +410,16 @@ def test_changed_link_or_target_cannot_install(tmp_path: Path):
     assert not list((tmp_path / "skills").iterdir())
 
 
-def test_unnamed_skill_loads_under_its_folder_name_after_install(tmp_path: Path):
+@pytest.mark.parametrize(("folder", "name"), [("skills/fix-test/", "fix-test"), ("", "notes")])
+def test_unnamed_skill_loads_under_its_folder_name_after_install(tmp_path: Path, folder, name):
     files = marketplace({"source": "url", "url": URL, "sha": SHA})
-    files.update(target({"skills/fix-test/SKILL.md": b"---\ndescription: Fix a test\n---\nBody"}))
+    files.update(target({f"{folder}SKILL.md": b"---\ndescription: Fix a test\n---\nBody"}))
     sources = PluginSources(tmp_path, fetch=files.__getitem__)
     sources.add("acme/plugins")
     _, row = sources.resolve(ID)
     skills = tmp_path / "skills"
-    assert sources.install(skills, ID, commit=row["revision"]) == row["skills"] == ["fix-test"]
-    assert [skill.name for skill in load_skills(skills)] == ["fix-test"]
+    assert sources.install(skills, ID, commit=row["revision"]) == row["skills"] == [name]
+    assert [skill.name for skill in load_skills(skills)] == [name]
 
 
 def test_two_opens_share_the_same_pin_and_tree(tmp_path: Path) -> None:
