@@ -64,7 +64,7 @@ def bounded_conditionals(
     """
     from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 
-    from .helpers import split_sheet_ref
+    from .references import split_sheet_ref
 
     original = refs + ([amount] if amount else [])
     columns = [_WHOLE_COLUMN.fullmatch(split_sheet_ref(ref, sheet)[1]) for ref in original]

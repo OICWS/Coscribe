@@ -1,4 +1,4 @@
-"""Read-only worksheet access and workbook comparison shared by the app and independent callers."""
+"""Read, edit and verify Excel copies from the app or a standalone installation."""
 
 from .compare import (
     Fields,
@@ -10,7 +10,11 @@ from .compare import (
     snapshot,
     table_binding,
 )
+from .editing import CellReplacement, EditResult, edit_workbook
+from .file_edit import edit_copy, inspect_file
+from .inspection import MAX_REPLACEMENTS, MAX_TEXT, InputCell, WorkbookSnapshot, inspect_workbook
 from .opening import FormulaCaches, open_workbook, shown_text, stored_text, value_text
+from .package import EditRefused, StaleRevision
 from .parts import located_cells
 from .reading import (
     CellReading,
@@ -25,29 +29,41 @@ from .schema_order import write_in_schema_order
 from .scope import WITH_CELL, Differences, Scope
 
 __all__ = [
-    "CellReading",
-    "Differences",
-    "Fields",
-    "FormulaCaches",
-    "Key",
-    "UNTYPED_KINDS",
-    "WITH_CELL",
-    "Scope",
-    "SheetReadError",
-    "SheetReading",
     "cell_bounds",
+    "CellReading",
+    "CellReplacement",
     "chart_places",
     "compare_fields",
     "describe",
+    "Differences",
+    "edit_copy",
+    "edit_workbook",
+    "EditRefused",
+    "EditResult",
+    "Fields",
+    "FormulaCaches",
     "full_calc_on_load",
+    "InputCell",
+    "inspect_file",
+    "inspect_workbook",
+    "Key",
     "located_cells",
+    "MAX_REPLACEMENTS",
+    "MAX_TEXT",
     "open_workbook",
     "read_sheet",
     "reading_value",
+    "Scope",
+    "SheetReadError",
+    "SheetReading",
     "shown_text",
     "snapshot",
+    "StaleRevision",
     "stored_text",
     "table_binding",
+    "UNTYPED_KINDS",
     "value_text",
+    "WITH_CELL",
+    "WorkbookSnapshot",
     "write_in_schema_order",
 ]

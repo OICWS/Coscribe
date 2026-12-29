@@ -4,6 +4,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from coscribe_xlsx import CellReplacement, EditResult, WorkbookSnapshot, edit_copy, inspect_file
+
+from ..._document_commit import publish_copy, reserve_files
 from ..._file_locks import locked_by_path
 from ..._workspace import WorkspaceScope
 from .build import modify_workbook, recalculate_workbook, write_cells
@@ -13,6 +16,29 @@ from .read_view import read_workbook
 
 if TYPE_CHECKING:
     from .drafts import CellDrafts
+
+
+@locked_by_path
+def inspect_xlsx(
+    toolkit: SpreadsheetToolkit, /, path: str, sheet: str | None = None, area: str | None = None
+) -> WorkbookSnapshot:
+    """Bounded copy-edit anchors with the same read grants as the spreadsheet view."""
+    return inspect_file(toolkit._check_readable(path), sheet, area)
+
+
+def edit_xlsx_copy(
+    toolkit: SpreadsheetToolkit,
+    /,
+    path: str,
+    output_path: str,
+    revision: str,
+    operations: Sequence[CellReplacement],
+) -> EditResult:
+    """Publish only a verified new workbook under the App's existing grants."""
+    source = toolkit._check_readable(path)
+    target = toolkit._scope.resolve(output_path, write=True)
+    with reserve_files(source, target):
+        return edit_copy(source, target, revision, operations, publish=publish_copy)
 
 
 class SpreadsheetToolkit:

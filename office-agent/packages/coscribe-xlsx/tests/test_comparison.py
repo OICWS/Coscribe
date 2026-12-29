@@ -1,4 +1,4 @@
-"""Public comparison contract, with no writer or calculator installed."""
+"""Public comparison contract, independent of the writer and calculator."""
 
 import re
 from collections.abc import Callable
