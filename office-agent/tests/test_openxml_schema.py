@@ -222,6 +222,16 @@ def test_a_word_copy_preserves_the_schema_of_the_body_and_table(tmp_path: Path) 
     assert not any(validate([source, copy, local]))
 
 
+def test_app_and_stdio_fill_identical_word_forms(tmp_path: Path) -> None:
+    source = tmp_path / "registration.docx"
+    word.registration_form(source)
+    original = source.read_bytes()
+    app, local = asyncio.run(word.form_copies(source))
+    assert source.read_bytes() == original != app.read_bytes()
+    assert local.read_bytes() == app.read_bytes()
+    assert not any(validate([source, app, local]))
+
+
 def test_a_doc_exported_to_word_follows_the_schema(tmp_path: Path) -> None:
     path = tmp_path / "doc.docx"
     path.write_bytes(docx_from_doc(doc_body(DOC)))

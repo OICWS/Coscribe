@@ -2,7 +2,7 @@
 
 Same convention as Claude Code's own skills (see ARCHITECTURE.md's
 "Extension points"): a Skill is a directory with a SKILL.md (YAML frontmatter
-name+description, then markdown instructions), plus optional
+description and an optional name, then markdown instructions), plus optional
 scripts/references/assets. Metadata (name+description) is always visible to
 the Coordinator via its instructions; the full body is loaded on demand via
 Skill, which also gives the skill's absolute folder so its bundled
@@ -453,23 +453,23 @@ def _qualify_members(folder: Path, skills: list[SkillInfo]) -> None:
             skill.command_path = member
 
 
-def parse_skill_frontmatter(text: str) -> tuple[str, str, str]:
-    """Parse a SKILL.md's YAML frontmatter (name, description) and body --
-    shared by disk-scanning (_parse_skill) and upload validation
-    (save_uploaded_skill) below, so both apply the exact same rules."""
+def parse_skill_frontmatter(text: str, *, folder_name: str | None = None) -> tuple[str, str, str]:
+    """A folder can supply an omitted name. A bare Markdown upload has no folder yet."""
     try:
         _, raw_frontmatter, body = text.split("---", 2)
     except ValueError:
         raise ValueError("SKILL.md must start with a '---' YAML frontmatter block") from None
     frontmatter = yaml.safe_load(raw_frontmatter) or {}
-    name, description = frontmatter.get("name"), frontmatter.get("description")
+    name, description = frontmatter.get("name", folder_name), frontmatter.get("description")
     if not name or not description:
         raise ValueError("SKILL.md frontmatter needs name and description")
     return str(name), str(description), body.strip()
 
 
 def _parse_skill(skill_dir: Path, skill_md: Path) -> SkillInfo:
-    name, description, body = parse_skill_frontmatter(skill_md.read_text(encoding="utf-8"))
+    name, description, body = parse_skill_frontmatter(
+        skill_md.read_text(encoding="utf-8"), folder_name=skill_dir.name
+    )
     return SkillInfo(name=name, description=description, dir=skill_dir, body=body)
 
 
@@ -602,7 +602,9 @@ def _save_uploaded_skill_archive(
             except UnicodeDecodeError as exc:
                 raise SkillUploadError("SKILL.md must be UTF-8 text") from exc
             try:
-                name, _, _ = parse_skill_frontmatter(text)
+                name, _, _ = parse_skill_frontmatter(
+                    text, folder_name=Path(skill_md_name).parent.name
+                )
             except ValueError as exc:
                 raise SkillUploadError(str(exc)) from exc
             target = root / slugify_skill_name(name)

@@ -39,6 +39,7 @@ _ADDRESS = re.compile(
     r"(?:/tree/([^?#]+))?/?$"
 )
 _PLUGIN_MAX_BYTES = 50_000_000
+_PLUGIN_MAX_FILES = 100_000  # Keep expanded copies within GitHub's recursive tree limit.
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 _GITHUB = re.compile(r"https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?", re.I)
 _SHA = re.compile(r"[0-9a-fA-F]{40}")
@@ -50,6 +51,10 @@ _LICENSE = re.compile(r"(?:licen[cs]e|copying)(?:\.(?:md|txt|rst))?", re.I)
 
 class _ChangedBlob(SkillCatalogError):
     """A preview must not offer installation after a blob check failed."""
+
+
+class _InvalidLink(SkillCatalogError):
+    """The link has no finite target inside this plugin at the pinned commit."""
 
 
 def parse_address(address: str) -> tuple[str, str | None]:
@@ -136,6 +141,81 @@ def _folder(blobs: dict[str, Any], path: str) -> dict[str, Any]:
         for p, b in blobs.items()
         if p.startswith(prefix) and not p.startswith(".git/")
     }
+
+
+def _link_targets(links: dict[str, str], folders: dict[str, dict[str, str]]) -> dict[str, str]:
+    """Resolve a chain to a file or directory in the plugin's own tree."""
+    resolved: dict[str, str] = {}
+    active: set[str] = set()
+
+    def follow(path: str) -> str:
+        if path not in links:
+            return path
+        if path in resolved:
+            return resolved[path]
+        if path in active:
+            raise _InvalidLink
+        active.add(path)
+        target = links[path]
+        if not target or target.startswith("/"):
+            raise _InvalidLink
+        # Resolve each component before '..' so a directory alias cannot mask
+        # an escape or a missing intermediate folder.
+        node = posixpath.dirname(path)
+        for part in target.split("/"):
+            if node not in folders:
+                raise _InvalidLink
+            if part in ("", "."):
+                continue
+            if part == ".." and node:
+                node = posixpath.dirname(node)
+            elif part in folders[node]:
+                node = follow(folders[node][part])
+            else:
+                raise _InvalidLink
+        active.remove(path)
+        resolved[path] = node
+        return node
+
+    return {path: follow(path) for path in links}
+
+
+def _link_copies(files: dict[str, Any], read: Callable[[str], bytes]) -> dict[str, Any]:
+    """Map each install path to its actual Git blob. Never create links on disk."""
+    links = [p for p, blob in files.items() if blob.get("mode") == "120000"]
+    if not links:
+        return files
+    folders: dict[str, dict[str, str]] = {}
+    for path in files:
+        if not _relative(path):
+            raise _InvalidLink
+        while path:
+            parent, name = posixpath.split(path)
+            folders.setdefault(parent, {})[name] = path
+            path = parent
+
+    copies: dict[str, Any] = {}
+    active: set[str] = set()
+
+    def copy(path: str, dest: str) -> None:
+        source = targets.get(path, path)
+        # A link to an ancestor is a cycle even when the link chain itself ends.
+        if source in active or len(copies) >= _PLUGIN_MAX_FILES:
+            raise _InvalidLink
+        if source in files:
+            copies[dest] = files[source]
+            return
+        active.add(source)
+        for name, child in folders[source].items():
+            copy(child, posixpath.join(dest, name))
+        active.remove(source)
+
+    try:
+        targets = _link_targets({p: read(p).decode("utf-8") for p in links}, folders)
+        copy("", "")
+    except RecursionError as exc:
+        raise _InvalidLink from exc
+    return copies
 
 
 def _listing(entry: dict[str, Any], root: str, owner: str) -> dict[str, Any] | None:
@@ -249,6 +329,8 @@ class PluginSources:
                 return plugin
             try:
                 return self._describe(repo, commit, plugin, _folder(blobs, plugin["path"]))
+            except _InvalidLink:
+                return {**plugin, "status": "invalid"}
             except _ChangedBlob:
                 return {**plugin, "status": "unverified"}
             except _READ_ERRORS:
@@ -281,8 +363,10 @@ class PluginSources:
         prefix = f"{plugin['path']}/" if plugin["path"] else ""
 
         def data(path: str) -> bytes:
-            return self._verified(repo, commit, prefix + path, files[path]["sha"])
+            blob = files[path]
+            return self._verified(repo, commit, blob["path"], blob["sha"])
 
+        files = _link_copies(files, data)
         manifest_path, manifest = manifest_at(files.__contains__, data)
         available = {PurePosixPath(p).parent for p in files if PurePosixPath(p).name == "SKILL.md"}
         plugin["subset"] = plugin["selection"] is not None
@@ -292,7 +376,12 @@ class PluginSources:
         plugin["skill_paths"] = [str(p) for p in selected]
         plugin["skills"] = sorted(p.name or plugin["name"] for p in selected)
         plugin["files"] = [
-            {"path": p, "sha": b["sha"], "size": b.get("size", 0)}
+            {
+                "path": p,
+                "sha": b["sha"],
+                "size": b.get("size", 0),
+                **({"target": b["path"]} if b["path"] != prefix + p else {}),
+            }
             for p, b in files.items()
             if _include(p, chosen, excluded)
         ]
@@ -379,11 +468,13 @@ class PluginSources:
             files = _folder(tree, path)
             if not files:
                 return {**item, "status": "missing_folder"}
-            if any(not _relative(p) or b.get("mode") == "120000" for p, b in files.items()):
+            if any(not _relative(p) for p in files):
                 return {**item, "status": "invalid"}
             if any(not _SHA.fullmatch(b["sha"]) for b in files.values()):
                 return {**item, "status": "unverified"}
             plugin = self._describe(repo, commit, item, files)
+        except _InvalidLink:
+            return {**item, "status": "invalid"}
         except _ChangedBlob:
             return {**item, "status": "unverified"}
         except _READ_ERRORS:
@@ -468,7 +559,7 @@ class PluginSources:
         return self._verified(
             plugin.get("repo", source["repo"]),
             plugin.get("commit", source["commit"]),
-            prefix + entry["path"],
+            entry.get("target", prefix + entry["path"]),
             entry["sha"],
         )
 

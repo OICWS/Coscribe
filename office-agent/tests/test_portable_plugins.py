@@ -31,9 +31,9 @@ def test_portable_plugin_matches_client_manifests(folder: Path) -> None:
         assert manifest["version"] == existing["version"], vendor
 
 
-def test_excel_marketplaces_install_the_same_guide() -> None:
+@pytest.mark.parametrize("name", ["xlsx-editing", "docx-editing"])
+def test_editing_marketplaces_install_the_same_guide(name: str) -> None:
     root = PLUGINS.parent
-    name = "xlsx-editing"
 
     def entry(path: str) -> dict:
         catalog = json.loads((root / path).read_text(encoding="utf-8"))
@@ -48,10 +48,11 @@ def test_excel_marketplaces_install_the_same_guide() -> None:
     assert codex == claude / "skills"
     assert not (codex / "plugin.json").exists()
     vendor = Path(".codex-plugin/plugin.json")
+    portable = json.loads((claude / "plugin.json").read_text(encoding="utf-8"))
+    portable.pop("$schema")
+    for path in (vendor, Path(".claude-plugin/plugin.json")):
+        assert json.loads((claude / path).read_text(encoding="utf-8")) == portable
     descriptor = json.loads((codex / vendor).read_text(encoding="utf-8"))
-    assert descriptor == {
-        **json.loads((claude / vendor).read_text(encoding="utf-8")),
-        "skills": f"./{name}",
-    }
+    assert descriptor == {**portable, "skills": f"./{name}"}
     guide = claude / "skills" / name / "SKILL.md"
     assert (codex / descriptor["skills"] / "SKILL.md").samefile(guide)

@@ -829,18 +829,18 @@ export function startBrowserAgent(port: number, token: string, getWindow: () => 
     }
     try {
       const site = siteFor(command);
-      if (site) checkSite(site, command.args?.network_sites, command.args?.browser_sites);
+      const { network_sites: networkSites, browser_sites: browserSites, allowed_sites: reviewed } = command.args ?? {};
+      if (site) checkSite(site, networkSites, browserSites);
       // A saved workflow's steps were reviewed and saved by the user -- that's consent to the
       // sites they name -- and a prompt would stall a run no one is watching. Any other site is
       // refused, and the run stops to ask the person instead.
       const savedWorkflow = command.args?.saved_workflow === true;
-      const allowedSites = Array.isArray(command.args?.allowed_sites) ? command.args.allowed_sites.map(String) : null;
-      if (site && savedWorkflow && allowedSites) {
-        if (!inSites(site, allowedSites) && !isAllowed(site, command.thread_id, command.args?.browser_sites)) {
+      if (site && savedWorkflow && Array.isArray(reviewed)) {
+        if (!inSites(site, reviewed.map(String)) && !isAllowed(site, command.thread_id, browserSites, networkSites)) {
           throw new Error(`NEEDS_SITE_PERMISSION:${normalizeSite(site) ?? site}`);
         }
-      } else if (site && !savedWorkflow && !isAllowed(site, command.thread_id, command.args?.browser_sites)) {
-        await requestPermission(site, command.thread_id, getWindow(), command.args?.browser_sites);
+      } else if (site && !savedWorkflow && !isAllowed(site, command.thread_id, browserSites, networkSites)) {
+        await requestPermission(site, command.thread_id, getWindow(), browserSites, networkSites);
       }
     } catch (err) {
       await reply(command.id, { ok: false, error: err instanceof Error ? err.message : String(err) });

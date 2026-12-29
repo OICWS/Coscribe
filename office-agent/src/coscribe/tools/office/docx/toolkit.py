@@ -7,12 +7,17 @@ from pathlib import Path
 from typing import Any
 
 from coscribe_docx import (
+    MAX_FIELDS,
     MAX_PARAGRAPHS,
     DocumentSnapshot,
     EditResult,
+    FormAnswer,
+    FormSnapshot,
     ParagraphReplacement,
     edit_copy,
+    fill_copy,
     inspect_file,
+    inspect_form_file,
 )
 from coscribe_docx.package import Package
 from coscribe_ooxml import assert_wml_valid, upright_picture
@@ -114,6 +119,19 @@ def inspect_docx(
     return inspect_file(toolkit._check_readable(path), offset=offset, limit=limit)
 
 
+def _copy_target(toolkit: DocxToolkit, path: str) -> Path:
+    # _check_writable creates missing parents even for a refused edit. These
+    # copy APIs require a fresh name in a directory that already exists.
+    target = toolkit._scope.resolve(path, write=True)
+    if target.is_dir():
+        raise ValueError(f"Path is a directory: {path}")
+    if target.exists():
+        raise FileExistsError(f"File already exists: {path}")
+    if not target.parent.is_dir():
+        raise ValueError("The output directory does not exist.")
+    return target
+
+
 def edit_docx_copy(
     toolkit: DocxToolkit,
     /,
@@ -124,9 +142,32 @@ def edit_docx_copy(
 ) -> EditResult:
     """A new copy under the app's existing grants and file reservations."""
     source = toolkit._check_readable(path)
-    target = toolkit._check_writable(output_path, overwrite=False)
+    target = _copy_target(toolkit, output_path)
     with reserve_files(source, target):
         return edit_copy(source, target, revision, operations, publish=publish_copy)
+
+
+@locked_by_path
+def inspect_docx_form(
+    toolkit: DocxToolkit, /, path: str, *, offset: int = 0, limit: int = MAX_FIELDS
+) -> FormSnapshot:
+    """Inspect native form fields under the workspace read grant."""
+    return inspect_form_file(toolkit._check_readable(path), offset=offset, limit=limit)
+
+
+def fill_docx_form_copy(
+    toolkit: DocxToolkit,
+    /,
+    path: str,
+    output_path: str,
+    revision: str,
+    operations: Sequence[FormAnswer],
+) -> EditResult:
+    """Bind both paths under the app's grants before filling a separate copy."""
+    source = toolkit._check_readable(path)
+    target = _copy_target(toolkit, output_path)
+    with reserve_files(source, target):
+        return fill_copy(source, target, revision, operations, publish=publish_copy)
 
 
 class DocxToolkit(WorkspaceToolkit):

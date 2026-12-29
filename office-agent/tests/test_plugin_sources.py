@@ -155,5 +155,7 @@ def test_install_from_repository(
     guide = next(target.rglob("SKILL.md")).read_text(encoding="utf-8")
     if plugin.endswith("-editing"):
         assert f"inspect_{tool}" in guide and f"edit_{tool}" in guide
+        if tool == "docx":
+            assert "inspect_docx_form" in guide and "fill_docx_form" in guide
     else:
         assert f"build_{tool}" in guide and f"check_{tool}" in guide

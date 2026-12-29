@@ -49,12 +49,9 @@ async def _pdf_check(session: ClientSession, root: Path) -> None:
         assert source.read_bytes() == before and target.read_bytes() == candidate
 
 
-async def _word_check(session: ClientSession, root: Path) -> None:
-    source = root / "report.docx"
-    output = root / "new report.docx"
+def _word_file(source: Path, body: str) -> None:
     rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     package = "http://schemas.openxmlformats.org/package/2006"
-    paragraph = "<w:p><w:r><w:t>April</w:t></w:r></w:p>"
     with ZipFile(source, "w") as archive:
         archive.writestr(
             "[Content_Types].xml",
@@ -72,9 +69,19 @@ async def _word_check(session: ClientSession, root: Path) -> None:
         archive.writestr(
             "word/document.xml",
             '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-            f"<w:body>{paragraph}<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid>"
-            f"<w:tr><w:tc>{paragraph}</w:tc></w:tr></w:tbl></w:body></w:document>",
+            f"<w:body>{body}</w:body></w:document>",
         )
+
+
+async def _word_check(session: ClientSession, root: Path) -> None:
+    source = root / "report.docx"
+    output = root / "new report.docx"
+    paragraph = "<w:p><w:r><w:t>April</w:t></w:r></w:p>"
+    _word_file(
+        source,
+        f"{paragraph}<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid>"
+        f"<w:tr><w:tc>{paragraph}</w:tc></w:tr></w:tbl>",
+    )
     original = source.read_bytes()
     page = await session.call_tool("inspect_docx", {"path": source.name, "offset": 1})
     assert not page.isError and page.structuredContent, page
@@ -97,6 +104,46 @@ async def _word_check(session: ClientSession, root: Path) -> None:
     saved = await session.call_tool("inspect_docx", {"path": report["path"]})
     assert not saved.isError and saved.structuredContent, saved
     assert [p["text"] for p in saved.structuredContent["paragraphs"]] == ["April", "May"]
+
+
+async def _form_check(session: ClientSession, root: Path) -> None:
+    source = root / "form.docx"
+    output = root / "completed.docx"
+    _word_file(
+        source,
+        '<w:p><w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val="Paid"/>'
+        "<w:checkBox><w:sizeAuto/></w:checkBox></w:ffData></w:fldChar></w:r>"
+        "<w:r><w:instrText>FORMCHECKBOX</w:instrText></w:r>"
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>',
+    )
+    original = source.read_bytes()
+    inspected = await session.call_tool("inspect_docx_form", {"path": source.name})
+    assert not inspected.isError and inspected.structuredContent, inspected
+    (field,) = inspected.structuredContent["fields"]
+    assert field["name"] == "Paid" and field["value"] is False
+    request = {
+        "path": source.name,
+        "output": output.name,
+        "revision": inspected.structuredContent["revision"],
+        "operations": [
+            {
+                "name": field["name"],
+                "place": field["place"],
+                "old_value": field["value"],
+                "new_value": True,
+            }
+        ],
+    }
+    result = await session.call_tool("fill_docx_form", request)
+    assert not result.isError and result.structuredContent, result
+    report = result.structuredContent
+    assert report["receipt"]["requested"] == ["f1 (check box, 'Paid')"]
+    assert report["source_revision"] == sha256(original).hexdigest()
+    assert report["revision"] == sha256(output.read_bytes()).hexdigest()
+    saved = await session.call_tool("inspect_docx_form", {"path": report["path"]})
+    assert not saved.isError and saved.structuredContent, saved
+    assert saved.structuredContent["fields"][0]["value"] is True
+    assert source.read_bytes() == original
 
 
 async def _excel_check(session: ClientSession, root: Path) -> None:
@@ -196,6 +243,7 @@ async def check() -> None:
             http_tools = {t["name"] for t in response.json()["result"]["tools"]}
             assert "read_sheet" in http_tools
             assert {"inspect_docx", "edit_docx", "inspect_xlsx", "edit_xlsx"}.isdisjoint(http_tools)
+            assert {"inspect_docx_form", "fill_docx_form"}.isdisjoint(http_tools)
         parameters = StdioServerParameters(command=command, args=["--root", directory])
         async with (
             stdio_client(parameters) as (reader, writer),
@@ -214,6 +262,8 @@ async def check() -> None:
                 "edit_deck",
                 "inspect_docx",
                 "edit_docx",
+                "inspect_docx_form",
+                "fill_docx_form",
                 "inspect_xlsx",
                 "edit_xlsx",
                 "build_dashboard",
@@ -241,6 +291,7 @@ async def check() -> None:
             }, page
             await _pdf_check(session, Path(directory))
             await _word_check(session, Path(directory))
+            await _form_check(session, Path(directory))
             await _excel_check(session, Path(directory))
             pages = Path(directory) / "slides"
             pages.mkdir()

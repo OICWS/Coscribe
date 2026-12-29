@@ -130,6 +130,109 @@ async def local_paragraph_copy(source: Path) -> Path:
     return output
 
 
+def registration_form(path: Path) -> None:
+    """A native check box beside a sentence, a legacy field and a protected table cell."""
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+
+    doc = Document()
+    doc.sections[0].header.paragraphs[0].text = "Registration"
+    doc.sections[0].footer.paragraphs[0].text = "Retain a copy"
+    doc.add_heading("Open day", 1)
+    consent = doc.add_paragraph("Contact by email ")
+    consent._p.append(
+        parse_xml(
+            f'<w:sdt {nsdecls("w", "w14")}><w:sdtPr><w:alias w:val="Contact"/>'
+            '<w:id w:val="101"/><w14:checkbox><w14:checked w14:val="0"/>'
+            '<w14:checkedState w14:font="Segoe UI Symbol" w14:val="2611"/>'
+            "</w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:t>☐</w:t></w:r>"
+            "</w:sdtContent></w:sdt>"
+        )
+    )
+    consent.add_run(" (optional)").italic = True
+    name = doc.add_paragraph("Your name ")
+    name._p.extend(
+        list(
+            parse_xml(
+                f'<w:p {nsdecls("w")}><w:r><w:fldChar w:fldCharType="begin"><w:ffData>'
+                '<w:name w:val="Applicant"/><w:enabled/><w:calcOnExit w:val="0"/>'
+                "<w:textInput/></w:ffData></w:fldChar></w:r>"
+                '<w:r><w:instrText xml:space="preserve"> FORMTEXT </w:instrText></w:r>'
+                '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+                "<w:r><w:rPr><w:b/></w:rPr><w:t>Lee</w:t></w:r>"
+                '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+            )
+        )
+    )
+    table = doc.add_table(rows=2, cols=2, style="Table Grid")
+    for i, label in enumerate(("Team", "Approved by")):
+        table.cell(i, 0).text = label
+        field = (
+            '<w:lock w:val="contentLocked"/><w:text/>'
+            if i
+            else (
+                '<w:dropDownList w:lastValue="L"><w:listItem w:displayText="Lee" w:value="L"/>'
+                '<w:listItem w:displayText="East" w:value="E"/></w:dropDownList>'
+            )
+        )
+        table.cell(i, 1).paragraphs[0]._p.append(
+            parse_xml(
+                f'<w:sdt {nsdecls("w")}><w:sdtPr><w:alias w:val="{label}"/>'
+                f'<w:id w:val="{102 + i}"/>{field}</w:sdtPr><w:sdtContent><w:r>'
+                "<w:t>Lee</w:t></w:r></w:sdtContent></w:sdt>"
+            )
+        )
+    doc.save(str(path))
+
+
+async def form_copies(source: Path) -> tuple[Path, Path]:
+    from dataclasses import asdict
+
+    from coscribe_docx import FormAnswer
+
+    from coscribe.tools.office.docx import fill_docx_form_copy, inspect_docx_form
+
+    toolkit = DocxToolkit(source.parent)
+    original = inspect_docx_form(toolkit, source.name)
+    requested = [
+        FormAnswer("Contact", False, True, "f1"),
+        FormAnswer("Applicant", "Lee", "李 & Ada", "f2"),
+        FormAnswer("Team", "Lee", "East", "f3"),
+    ]
+    host, local = source.with_name("app.docx"), source.with_name("local.docx")
+    edited = fill_docx_form_copy(toolkit, source.name, host.name, original.revision, requested)
+    async with local_session(source.parent) as client:
+        response = await client.call_tool("inspect_docx_form", {"path": source.name})
+        assert not response.isError and response.structuredContent, response
+        page = response.structuredContent
+        assert page["revision"] == original.revision
+        assert [item["value"] for item in page["fields"]] == [False, "Lee", "Lee", "Lee"]
+        assert page["fields"][2]["choices"] == ["Lee", "East"]
+        assert "locked" in page["fields"][3]["reason"]
+        filled = await client.call_tool(
+            "fill_docx_form",
+            {
+                "path": source.name,
+                "output": local.name,
+                "revision": page["revision"],
+                "operations": [asdict(answer) for answer in requested],
+            },
+        )
+        assert not filled.isError and filled.structuredContent, filled
+        result = filled.structuredContent
+        assert result["receipt"] == edited.receipt and result["revision"] == edited.revision
+        saved = await client.call_tool("inspect_docx_form", {"path": result["path"]})
+        assert not saved.isError and saved.structuredContent, saved
+        assert saved.structuredContent["revision"] == sha256(local.read_bytes()).hexdigest()
+        assert [item["value"] for item in saved.structuredContent["fields"]] == [
+            True,
+            "李 & Ada",
+            "East",
+            "Lee",
+        ]
+    return host, local
+
+
 def _paragraphs(path: Path) -> list[str]:
     """Body paragraphs of several words that stand in the document once."""
     texts = [paragraph.text for paragraph in Document(str(path)).paragraphs]
