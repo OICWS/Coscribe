@@ -1,3 +1,4 @@
+import { readStored, writeStored } from "../../lib/storage";
 import { canvasText } from "../../lib/canvasCopy";
 import { useState } from "react";
 import { currentWorkflowDrafts, draftsInTheWorks, workflowTests, type WorkflowDraftEntry } from "../../lib/transcriptGrouping";
@@ -11,7 +12,7 @@ const CLOSED_KEY = "coscribe.closedDraftBars";
 
 function readClosed(): Set<string> {
   try {
-    const raw = localStorage.getItem(CLOSED_KEY);
+    const raw = readStored(CLOSED_KEY);
     return new Set(raw ? (JSON.parse(raw) as string[]) : []);
   } catch {
     return new Set();
@@ -20,7 +21,7 @@ function readClosed(): Set<string> {
 
 function writeClosed(ids: Set<string>) {
   try {
-    localStorage.setItem(CLOSED_KEY, JSON.stringify([...ids].slice(-50)));
+    writeStored(CLOSED_KEY, JSON.stringify([...ids].slice(-50)));
   } catch {
     // Without storage a closed notice comes back after a reload, which only costs a click.
   }

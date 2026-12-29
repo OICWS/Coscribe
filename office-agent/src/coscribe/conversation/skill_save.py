@@ -11,7 +11,7 @@ from typing import Any, Protocol
 from ..config import Settings
 from ..runtime_lg import SkillSaveProposal, propose_skill_save_lg, write_skill_lg
 from ..tools import load_builtin_skills, slugify_skill_name
-from .events import EventSink
+from .events import EventSink, SendReceipts
 
 # How many rounds of clarifying question/answer /create-skill goes through
 # before giving up.
@@ -25,6 +25,7 @@ class SkillSaveHost(Protocol):
     model: Any
     enabled_skill_names: set[str]
     pending_save_skill_proposal: dict[str, Any] | None
+    send_receipts: SendReceipts
 
     async def _current_messages(self) -> list[Any]: ...
 
@@ -55,6 +56,7 @@ class SkillSave:
         self._host.pending_save_skill_proposal = await self._present_skill_save_proposal(
             name, proposal, [], 1, websocket
         )
+        self._host.send_receipts.record_handled(websocket)
 
     async def _present_skill_save_proposal(
         self,
@@ -115,6 +117,7 @@ class SkillSave:
                 return
             if answer.lower() == "cancel":
                 self._host.pending_save_skill_proposal = None
+                self._host.send_receipts.record_handled(websocket)
                 await websocket.send_json({"type": "agent_message", "text": "Cancelled."})
                 return
             name = proposal_state["name"]
@@ -125,6 +128,7 @@ class SkillSave:
             rounds = proposal_state["rounds"]
             if rounds >= MAX_SAVE_CLARIFICATION_ROUNDS:
                 self._host.pending_save_skill_proposal = None
+                self._host.send_receipts.record_handled(websocket)
                 await websocket.send_json(
                     {
                         "type": "agent_message",
@@ -141,6 +145,7 @@ class SkillSave:
             self._host.pending_save_skill_proposal = await self._present_skill_save_proposal(
                 name, proposal, history, rounds + 1, websocket
             )
+            self._host.send_receipts.record_handled(websocket)
             return
 
         # stage == "confirm"
@@ -149,6 +154,7 @@ class SkillSave:
         proposal = proposal_state["proposal"]
         self._host.pending_save_skill_proposal = None
         if answer not in {"y", "yes"}:
+            self._host.send_receipts.record_handled(websocket)
             await websocket.send_json(
                 {
                     "type": "agent_message",
@@ -180,6 +186,7 @@ class SkillSave:
             proposal.body or "",
             skills_dir=self._host.settings.skills_dir,
         )
+        self._host.send_receipts.record_handled(websocket)
         await websocket.send_json(
             {"type": "skill_saved", "name": saved["name"], "slug": saved["slug"]}
         )

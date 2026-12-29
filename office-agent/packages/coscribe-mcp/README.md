@@ -23,6 +23,9 @@ Use `read_sheet` with `{"path":"budget.xlsx"}` to list worksheets. Add
 A range can include up to 1,000 cells. A stored formula result is marked
 `unverified` because the reader does not recalculate the workbook.
 
+Use [DOCX Editing](#docx-editing-plugin) in a checkout build to change a
+specific phrase in a Word paragraph or table cell. The original stays in place.
+
 The Coscribe app adds what a standalone tool can't: searching every PDF in a folder, repairing
 those CJK pages when it saves (`EditPdf`), page images, writing and editing PDFs, and a preview
 beside the conversation.
@@ -49,14 +52,16 @@ The server is also listed in the official
 [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=coscribe) as
 `io.github.OICWS/coscribe-mcp`.
 
-To run unreleased changes, build the six packages from a checkout's repository root and
-install the adapter from those files.
+For unreleased tools, including DOCX Editing, build the six packages from
+the same checkout. Start in the repository root with an empty `dist` directory.
+Use `--reinstall` to replace older engines that have the same version number.
+Otherwise the adapter can fail to start when it imports a new function.
 
 ```sh
 for p in coscribe-pdf coscribe-pptx coscribe-dashboard coscribe-docx coscribe-xlsx coscribe-mcp; do
   uv build office-agent/packages/$p --out-dir dist
 done
-uv tool install dist/coscribe_mcp-*-py3-none-any.whl --find-links dist
+uv tool install --reinstall dist/coscribe_mcp-*-py3-none-any.whl --find-links dist
 ```
 
 Maintainers publish new versions with the `MCP release` workflow; the steps are in
@@ -117,7 +122,7 @@ the source page. [OpenCode MCP configuration](https://opencode.ai/docs/mcp-serve
 
 ### Install optional plugin guides
 
-The server already provides all ten tools. Use local stdio for the writing tools.
+The server provides the tools. Use local stdio for the writing tools.
 Plugins teach a client how to use them and grant no folder access.
 
 In Claude Code, add the marketplace once and run the install command for each
@@ -127,12 +132,19 @@ guide you want.
 /plugin marketplace add OICWS/Coscribe
 /plugin install pptx-pages@coscribe
 /plugin install pptx-editing@coscribe
+/plugin install docx-editing@coscribe
 /plugin install dashboard@coscribe
 ```
 
 In Codex, add the [Coscribe marketplace](https://github.com/OICWS/Coscribe/blob/main/.agents/plugins/marketplace.json)
-and select [PPTX Pages](#pptx-pages-plugin), [PPTX Editing](#pptx-editing-plugin)
-or [Dashboard](#dashboard-plugin). PDF reading needs only the server.
+and select [PPTX Pages](#pptx-pages-plugin), [PPTX Editing](#pptx-editing-plugin),
+[DOCX Editing](#docx-editing-plugin) or [Dashboard](#dashboard-plugin).
+PDF reading needs only the server.
+
+To test an unreleased guide locally, add the checkout as the marketplace in
+each client. Use `claude plugin marketplace add /path/to/Coscribe` or
+`codex plugin marketplace add /path/to/Coscribe`, then install the chosen
+guide, for example `codex plugin add docx-editing@coscribe`.
 
 ## Connect over Streamable HTTP
 
@@ -165,6 +177,8 @@ take paths inside the shared folder (decision 0069).
 | `read_pdf` | Extract selectable PDF text with 1-based physical page numbers. |
 | `build_deck` (local stdio only) | Compile a pages directory of numbered SVG or HTML slides into an editable .pptx. |
 | `check_edit` (local stdio only) | Compare two XLSX, PPTX, DOCX or PDF files against the declared edit without writing. |
+| `inspect_docx` (local stdio only, checkout) | Read a .docx revision and exact paragraph text with body and table locations. |
+| `edit_docx` (local stdio only, checkout) | Replace inspected text in a new .docx copy and verify the saved paragraphs. |
 | `check_deck` | Check an existing .pptx relative to the shared folder without modifying it. |
 | `inspect_deck` (local stdio only) | List a presentation's revision, slide IDs, shape IDs and permitted edits. |
 | `edit_deck` (local stdio only) | Apply inspected edits to a new .pptx copy without replacing any file. |
@@ -173,11 +187,11 @@ take paths inside the shared folder (decision 0069).
 
 ### Reading edit receipts
 
-Use `check_edit` to compare an original with a copy made by any editor. Use `edit_deck`
-to make a new PowerPoint copy from operations you specify. Both return a `receipt`
-over local stdio only.
+Use `check_edit` to compare an original with a copy made by any editor. Use
+`edit_deck` or `edit_docx` to make a new copy from operations you specify.
+All three return a `receipt` over local stdio only.
 
-| What to check | `check_edit` (XLSX, PPTX, DOCX, PDF) | `edit_deck` (PPTX) |
+| What to check | `check_edit` (XLSX, PPTX, DOCX, PDF) | `edit_deck`, `edit_docx` |
 | --- | --- | --- |
 | Which files? | The version 1 receipt identifies the inputs by `before_sha256` and `after_sha256`. | The result's `path` and `revision` identify the new copy alongside the receipt. |
 | What changed? | `requested` lists changed targets. `unchanged` lists declared targets that stayed the same. | `requested` lists changes from the supplied operations. The writer checks the saved values against its plan before creating the copy. |
@@ -231,6 +245,26 @@ shared folder. Ask the agent to check `sales.html`, report the order count, then
 including the underlying data needed offline. Use a new output name for each export.
 Keep the source files for edits. The Coscribe app adds a live Dashboard panel where you
 can see each figure's sources as you work.
+
+### DOCX Editing plugin
+
+Connect the checkout build over local stdio. Share a folder that supports
+hard links for creating new files. The host model can receive the returned
+paragraphs. Share only documents the client should see.
+
+For example, ask “In report.docx, change April to May in the first table’s
+Delivery cell. Keep April in the heading. Save report-may.docx and check it.”
+Use the location from `inspect_docx` to distinguish the two paragraphs.
+Pass the exact full original text, the new text, the paragraph number and
+the same inspection's revision to `edit_docx`. The result binds the
+source digest (`source_revision`) and the copy digest (`revision`).
+Inspect the copy at that revision and check both locations.
+
+For `check_edit` an original paragraph ID or text anchor must be unique.
+The paragraph number in `edit_docx` can distinguish two identical texts
+when the location is clear. A changed file needs fresh inspection. A locked
+or unsupported target, an invalid Word body or an existing output stops
+the write. Keep the refusal and the original file intact.
 
 ### PPTX Pages plugin
 

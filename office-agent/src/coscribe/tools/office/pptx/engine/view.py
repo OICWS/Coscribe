@@ -24,6 +24,7 @@ from coscribe_pptx.icons import expand_icons
 from coscribe_pptx.manifest import slide_digest
 from coscribe_pptx.native import native_kind
 from coscribe_pptx.section_format import PAGE_SIZES, TEMPLATE_SIZES
+from coscribe_pptx.slide_drawing import drawing_digest
 from coscribe_pptx.template import canvas
 from coscribe_pptx.text_box import EMU_PER_PX as SECTION_EMU_PER_PX
 from lxml import etree
@@ -103,7 +104,8 @@ def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str
     for entry, slide in zip(entries, prs.slides, strict=False):
         page = folder / entry["page"]
         text = page.read_text(encoding="utf-8") if page.is_file() else None
-        if text is None or _source_hash(text) != entry["source"]:
+        source_matches = text is not None and _source_hash(text) == entry["source"]
+        if not source_matches:
             changed = True
         identity = slide_id(manifest, page.stem)
         picture = None
@@ -121,6 +123,8 @@ def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str
         slides.append(
             {
                 "name": entry["page"],
+                "drawingMatchesPage": source_matches
+                and entry.get("drawing") == drawing_digest(slide),
                 **({"draftFingerprint": fingerprint} if fingerprint else {}),
                 **({"pageSize": size} if size else {}),
                 "slide_id": identity,

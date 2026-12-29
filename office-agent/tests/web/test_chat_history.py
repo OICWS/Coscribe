@@ -1,6 +1,9 @@
 # ruff: noqa: E402
 """Web tests: compaction, paging back, editing and rewinding a message."""
 
+import asyncio
+import threading
+from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
 
@@ -10,10 +13,16 @@ pytest.importorskip("langgraph", reason="needs the langgraph_spike extra install
 
 from langchain_core.messages import (
     AIMessage,
+    AIMessageChunk,
 )
 from langchain_core.messages.ai import UsageMetadata
+from langchain_core.outputs import ChatGenerationChunk
 
+from coscribe.conversation.history import ConversationHistory, chat_turn
+from coscribe.conversation.session import ChatSessionLG
 from coscribe.tools import TaskToolkit
+from coscribe.web.routes import ws as ws_routes
+from coscribe.web.session_start import SessionStartHooks
 
 from .helpers import (
     FakeToolCallingChatModel,
@@ -945,3 +954,482 @@ def test_scroll_reveals_editable_turns_without_changing_the_model_context(
         with client.websocket_connect(path) as ws:
             assert _receive_until(ws, "history")[-1]["entries"] == full[:2]
         assert len(model.received) == 22
+
+
+def test_same_send_request_id_is_not_repeated_after_reconnect(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage(text) for text in ("one", "two", "three")]
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        path = "/ws/reconnect-send?identity=1"
+        frame = {"type": "user_message", "text": "same words", "request_id": "one"}
+        with client.websocket_connect(path) as ws:
+            _receive_until(ws, "history")
+            ws.send_json(frame)
+            _receive_until(ws, "tasks_changed")
+        with client.websocket_connect(path) as ws:
+            initial = _receive_until(ws, "history")[-1]
+            ws.send_json(frame)
+            result = ws.receive_json()
+            while result["type"] not in ("history", "error", "tasks_changed"):
+                result = ws.receive_json()
+            assert result["type"] == "history"
+            assert "one" in result["saved_requests"]
+            assert result["entries"] == initial["entries"]
+            assert len(model.received) == 1
+            ws.send_json({**frame, "request_id": "two"})
+            _receive_until(ws, "tasks_changed")
+        with client.websocket_connect(path) as ws:
+            saved = _receive_until(ws, "history")[-1]["entries"]
+            users = [entry for entry in saved if entry["kind"] == "user"]
+            assert len(users) == 2
+            assert users[0]["message_id"] != users[1]["message_id"]
+            assert len(model.received) == 2
+
+
+def test_disconnect_while_prompt_hook_waits_keeps_the_admitted_send(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = FakeToolCallingChatModel(responses=[AIMessage("answer")])
+    entered, disconnected = threading.Event(), threading.Event()
+    release = asyncio.Event()
+    hook = ChatSessionLG._run_observational_hooks
+    end = ChatSessionLG.run_session_end_hooks
+
+    async def hold(self, event, payload):
+        if event == "UserPromptSubmit":
+            entered.set()
+            await asyncio.wait_for(release.wait(), 10)
+        await hook(self, event, payload)
+
+    async def ended(self):
+        await end(self)
+        disconnected.set()
+
+    monkeypatch.setattr(ChatSessionLG, "_run_observational_hooks", hold)
+    monkeypatch.setattr(ChatSessionLG, "run_session_end_hooks", ended)
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        path = "/ws/reconnect-before-save?identity=1"
+        with client.websocket_connect(path) as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "keep this", "request_id": "one"})
+            assert entered.wait(10)
+            ws.close()
+            assert disconnected.wait(10)
+            client.portal.call(release.set)
+        # Wait for the admitted turn to settle without creating another send.
+        from .test_cancelled_turn_record import _settle
+
+        client.portal.call(_settle)
+        with client.websocket_connect(path) as ws:
+            entries = _receive_until(ws, "history")[-1]["entries"]
+        assert len(model.received) == 1
+        assert [e["text"] for e in entries if e["kind"] == "user"] == ["keep this"]
+        assert [e["text"] for e in entries if e["kind"] == "agent"] == ["answer"]
+
+
+def test_failure_while_disconnected_is_visible_on_return(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entered, disconnected = threading.Event(), threading.Event()
+    release = asyncio.Event()
+    end = ChatSessionLG.run_session_end_hooks
+
+    class FailingModel(FakeToolCallingChatModel):
+        async def _astream(self, messages, *args, **kwargs):
+            self.received.append(list(messages))
+            yield ChatGenerationChunk(message=AIMessageChunk(content="partial"))
+            entered.set()
+            await asyncio.wait_for(release.wait(), 10)
+            raise ConnectionError("synthetic failure")
+
+    async def ended(self):
+        await end(self)
+        disconnected.set()
+
+    monkeypatch.setattr(ChatSessionLG, "run_session_end_hooks", ended)
+    model = FailingModel(responses=[])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        path = "/ws/offline-failure?identity=1"
+        with client.websocket_connect(path) as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "keep this", "request_id": "one"})
+            assert entered.wait(10)
+            ws.close()
+            assert disconnected.wait(10)
+            client.portal.call(release.set)
+        from .test_cancelled_turn_record import _settle
+
+        client.portal.call(_settle)
+        with client.websocket_connect(path) as ws:
+            history = _receive_until(ws, "history")[-1]
+            assert history.get("interrupted_reply") is True
+            assert [e["text"] for e in history["entries"] if e["kind"] == "user"] == ["keep this"]
+            assert [e for e in history["entries"] if e["kind"] == "agent"] == []
+        assert len(model.received) == 1
+
+
+@pytest.mark.parametrize("finish_before_rejoin", [False, True])
+def test_rejoin_completed_or_inflight_reply_has_one_authoritative_history(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    finish_before_rejoin: bool,
+) -> None:
+    entered = threading.Event()
+    release = asyncio.Event()
+
+    class Model(FakeToolCallingChatModel):
+        async def _astream(self, messages, *args, **kwargs):
+            self.received.append(list(messages))
+            yield ChatGenerationChunk(message=AIMessageChunk(content="partial "))
+            entered.set()
+            await asyncio.wait_for(release.wait(), 10)
+            yield ChatGenerationChunk(message=AIMessageChunk(content="reply"))
+
+    model = Model(responses=[])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        path = "/ws/rejoin-reply?identity=1"
+        with client.websocket_connect(path) as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "prompt", "request_id": "one"})
+            assert entered.wait(10)
+            _receive_until(ws, "agent_delta")
+        from .test_cancelled_turn_record import _settle
+
+        if finish_before_rejoin:
+            client.portal.call(release.set)
+            client.portal.call(_settle)
+        with client.websocket_connect(path) as ws:
+            history = _receive_until(ws, "history")[-1]
+            if not finish_before_rejoin:
+                assert "one" in history["pending_requests"]
+                # A duplicate that arrives while the original is still running
+                # must return pending state without prematurely ending the turn.
+                ws.send_json({"type": "user_message", "text": "prompt", "request_id": "one"})
+                repeated = _receive_until(ws, "history")
+                assert not any(event["type"] == "error" for event in repeated)
+                assert "one" in repeated[-1]["pending_requests"]
+                assert len(model.received) == 1
+                client.portal.call(release.set)
+                delivered = _receive_until(ws, "tasks_changed")
+                assert not any(e["type"] == "agent_message" for e in delivered)
+                [history] = [e for e in delivered if e["type"] == "history"]
+            assert "one" in history["saved_requests"]
+            assert [e["text"] for e in history["entries"] if e["kind"] == "agent"] == [
+                "partial reply"
+            ]
+            assert len(model.received) == 1
+
+
+def _during_call(monkeypatch: pytest.MonkeyPatch, owner, method: str) -> ContextVar[bool]:
+    """Mark the real async call's context, even when mutmut wraps its implementation."""
+    active: ContextVar[bool] = ContextVar(method, default=False)
+    original = getattr(owner, method)
+
+    async def observed(*args, **kwargs):
+        token = active.set(True)
+        try:
+            return await original(*args, **kwargs)
+        finally:
+            active.reset(token)
+
+    monkeypatch.setattr(owner, method, observed)
+    return active
+
+
+def test_stale_initial_snapshot_cannot_replace_the_completed_reply(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entered, snapshot_captured, model_done = (threading.Event() for _ in range(3))
+    release_model, release_snapshot = asyncio.Event(), asyncio.Event()
+    base_page = chat_turn.history_page
+    base_turn = ChatSessionLG._run_model_turn
+    replaying = _during_call(monkeypatch, ConversationHistory, "send_history")
+    snapshots = 0
+
+    async def delayed_page(*args, **kwargs):
+        nonlocal snapshots
+        page = await base_page(*args, **kwargs)
+        if replaying.get():
+            snapshots += 1
+            if snapshots == 2:
+                snapshot_captured.set()
+                await asyncio.wait_for(release_snapshot.wait(), 15)
+        return page
+
+    async def observed_turn(*args, **kwargs):
+        await base_turn(*args, **kwargs)
+        model_done.set()
+
+    class Model(FakeToolCallingChatModel):
+        async def _astream(self, messages, *args, **kwargs):
+            self.received.append(list(messages))
+            yield ChatGenerationChunk(message=AIMessageChunk(content="half "))
+            entered.set()
+            await asyncio.wait_for(release_model.wait(), 15)
+            yield ChatGenerationChunk(message=AIMessageChunk(content="reply"))
+
+    monkeypatch.setattr(chat_turn, "history_page", delayed_page)
+    monkeypatch.setattr(ChatSessionLG, "_run_model_turn", observed_turn)
+    model = Model(responses=[])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        path = "/ws/rejoin-stale?identity=1"
+        with client.websocket_connect(path) as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "prompt", "request_id": "one"})
+            assert entered.wait(10)
+            _receive_until(ws, "agent_delta")
+        with client.websocket_connect(path) as ws:
+            try:
+                assert snapshot_captured.wait(10)
+                client.portal.call(release_model.set)
+                assert model_done.wait(10)
+            finally:
+                # A failing assertion must not leave the test's held read/turn alive
+                # while the TestClient closes its checkpointer.
+                client.portal.call(release_model.set)
+                client.portal.call(release_snapshot.set)
+            events = []
+            while not {"history", "tasks_changed"} <= {e["type"] for e in events}:
+                events.append(ws.receive_json())
+            histories = [e for e in events if e["type"] == "history"]
+            assert len(histories) == 2
+            assert not any(
+                e["kind"] == "agent" and e["text"] == "half reply" for e in histories[0]["entries"]
+            )
+            assert [e["text"] for e in histories[-1]["entries"] if e["kind"] == "agent"] == [
+                "half reply"
+            ]
+            assert not any(e["type"] == "agent_message" for e in events)
+            assert len(model.received) == 1
+
+
+@pytest.mark.parametrize("prepared", [True, False])
+def test_rejoin_while_send_prepares_reconciles_only_when_outcome_known(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    prepared: bool,
+) -> None:
+    """An old socket's received frame must not be restored while preparation is pending."""
+    entered = threading.Event()
+    release = asyncio.Event()
+    wait = SessionStartHooks.wait
+    preparing = _during_call(monkeypatch, ws_routes, "_message")
+    ready = ws_routes._model_ready
+
+    async def delayed_wait(self, thread_id):
+        if preparing.get() and not entered.is_set():
+            entered.set()
+            await asyncio.wait_for(release.wait(), 20)
+        await wait(self, thread_id)
+
+    async def rejected_model(session, socket, default_model):
+        if not entered.is_set():
+            entered.set()
+            await asyncio.wait_for(release.wait(), 20)
+            # The normal model readiness check may reject without starting a turn.
+            return False
+        return await ready(session, socket, default_model)
+
+    if prepared:
+        monkeypatch.setattr(SessionStartHooks, "wait", delayed_wait)
+    else:
+        monkeypatch.setattr(ws_routes, "_model_ready", rejected_model)
+
+    model = FakeToolCallingChatModel(responses=[AIMessage("answer")])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        path = "/ws/preparing-reconnect?identity=1&pages=1"
+        with client.websocket_connect(path) as old:
+            _receive_until(old, "history")
+            old.send_json({"type": "user_message", "text": "Keep this", "request_id": "one"})
+            assert entered.wait(10)
+            old.close()
+            with client.websocket_connect(path) as new:
+                initial = _receive_until(new, "history")[-1]
+                try:
+                    assert "one" in initial["pending_requests"]
+                    assert "one" not in initial["saved_requests"]
+                    assert len(model.received) == 0
+                finally:
+                    client.portal.call(release.set)
+                if prepared:
+                    events = _receive_until(new, "tasks_changed")
+                    [settled] = [e for e in events if e["type"] == "history"]
+                    assert "one" in settled["saved_requests"]
+                    assert "one" not in settled["pending_requests"]
+                    assert [e["text"] for e in settled["entries"] if e["kind"] == "user"] == [
+                        "Keep this"
+                    ]
+                else:
+                    events = _receive_until(new, "history")
+                    settled = events[-1]
+                    assert "one" not in settled["saved_requests"]
+                    assert "one" not in settled["pending_requests"]
+                    assert not any(e["type"] == "tasks_changed" for e in events)
+                    assert settled["entries"] == []
+                    assert len(model.received) == 0
+                    # Recovery requires an explicit, new request ID, not an automatic retry.
+                    new.send_json(
+                        {"type": "user_message", "text": "Keep this", "request_id": "two"}
+                    )
+                    _receive_until(new, "tasks_changed")
+                assert len(model.received) == 1
+
+
+def test_preparing_send_that_finishes_during_history_read_stays_reconcilable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entered, captured, finishing = (threading.Event() for _ in range(3))
+    release_prepare, release_snapshot = asyncio.Event(), asyncio.Event()
+    wait = SessionStartHooks.wait
+    page = chat_turn.history_page
+    finish = ChatSessionLG.finish_send_request
+    preparing = _during_call(monkeypatch, ws_routes, "_message")
+    replaying = _during_call(monkeypatch, ConversationHistory, "send_history")
+    snapshots = 0
+
+    async def delayed_wait(self, thread_id):
+        if preparing.get() and not entered.is_set():
+            entered.set()
+            await asyncio.wait_for(release_prepare.wait(), 20)
+        await wait(self, thread_id)
+
+    async def delayed_page(*args, **kwargs):
+        nonlocal snapshots
+        snapshot = await page(*args, **kwargs)
+        if replaying.get():
+            snapshots += 1
+            if snapshots == 2:
+                captured.set()
+                await asyncio.wait_for(release_snapshot.wait(), 20)
+        return snapshot
+
+    async def observed_finish(self, request_id, origin, *, completed):
+        if request_id == "one" and completed:
+            finishing.set()
+        await finish(self, request_id, origin, completed=completed)
+
+    monkeypatch.setattr(SessionStartHooks, "wait", delayed_wait)
+    monkeypatch.setattr(chat_turn, "history_page", delayed_page)
+    monkeypatch.setattr(ChatSessionLG, "finish_send_request", observed_finish)
+    model = FakeToolCallingChatModel(responses=[AIMessage("answer")])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        path = "/ws/preparing-during-snapshot?identity=1"
+        with client.websocket_connect(path) as old:
+            _receive_until(old, "history")
+            old.send_json({"type": "user_message", "text": "Keep this", "request_id": "one"})
+            assert entered.wait(10)
+            old.close()
+            with client.websocket_connect(path) as new:
+                assert captured.wait(10)
+                client.portal.call(release_prepare.set)
+                try:
+                    assert finishing.wait(10)
+                finally:
+                    client.portal.call(release_snapshot.set)
+                initial = _receive_until(new, "history")[-1]
+                assert "one" in initial["pending_requests"] or "one" in initial["saved_requests"]
+                events = _receive_until(new, "tasks_changed")
+                [settled] = [e for e in events if e["type"] == "history"]
+                assert "one" in settled["saved_requests"]
+                assert "one" not in settled["pending_requests"]
+                assert len(model.received) == 1
+
+
+def test_exception_in_preparation_settles_request_without_executing_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entered = threading.Event()
+    release = asyncio.Event()
+    wait = SessionStartHooks.wait
+    preparing = _during_call(monkeypatch, ws_routes, "_message")
+
+    async def failed_wait(self, thread_id):
+        if preparing.get() and not entered.is_set():
+            entered.set()
+            await asyncio.wait_for(release.wait(), 20)
+            raise RuntimeError("scripted preparation failure")
+        await wait(self, thread_id)
+
+    monkeypatch.setattr(SessionStartHooks, "wait", failed_wait)
+    model = FakeToolCallingChatModel(responses=[AIMessage("answer")])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        path = "/ws/preparation-exception?identity=1"
+        # The original exception still propagates on its owning connection.
+        with pytest.raises(RuntimeError, match="scripted preparation failure"):
+            with client.websocket_connect(path) as old:
+                _receive_until(old, "history")
+                old.send_json({"type": "user_message", "text": "Keep this", "request_id": "one"})
+                assert entered.wait(10)
+                old.close()
+                with client.websocket_connect(path) as new:
+                    initial = _receive_until(new, "history")[-1]
+                    try:
+                        assert "one" in initial["pending_requests"]
+                    finally:
+                        client.portal.call(release.set)
+                    events = _receive_until(new, "history")
+                    [settled] = [e for e in events if e["type"] == "history"]
+                    assert "one" not in settled["pending_requests"]
+                    assert "one" not in settled["saved_requests"]
+                    assert settled["entries"] == []
+                    assert not any(e["type"] == "tasks_changed" for e in events)
+                    assert len(model.received) == 0
+
+
+@pytest.mark.parametrize("failed", [False, True])
+@pytest.mark.parametrize("takeover", [False, True])
+def test_receipt_checks_live_tab_after_sending(
+    monkeypatch: pytest.MonkeyPatch, failed: bool, takeover: bool
+) -> None:
+    from types import SimpleNamespace
+
+    from coscribe.conversation.history import ConversationHistory
+    from coscribe.conversation.history_identity import HistoryView
+
+    async def exercise() -> None:
+        events: list[str] = []
+        host = SimpleNamespace(checkpointer=None, config={}, _live_websocket=None)
+
+        class Socket:
+            async def send_json(self, event):
+                events.append(event["type"])
+                if event["type"] == "message_saved":
+                    await asyncio.sleep(0)
+                    if takeover:
+                        host._live_websocket = successor
+
+        origin, successor = Socket(), Socket()
+        host._live_websocket = origin
+        history = ConversationHistory(host)
+        history.use_message_ids(True)
+        page = SimpleNamespace(paused=False)
+
+        async def committed(*_args):
+            return page
+
+        async def replay(socket):
+            assert socket is origin
+            await socket.send_json({"type": "history"})
+
+        monkeypatch.setattr(chat_turn, "committed_history", committed)
+        monkeypatch.setattr(
+            history, "_capture", lambda _page: HistoryView("checkpoint", ("m",), ("m",), (b"m",))
+        )
+        monkeypatch.setattr(history, "send_history", replay)
+        saved = history.receipt(origin, "request")
+        assert saved is not None
+        await saved("m", failed=failed)
+        assert events == (
+            ["message_saved", "history", "tasks_changed"] if takeover else ["message_saved"]
+        )
+
+    asyncio.run(exercise())

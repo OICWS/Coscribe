@@ -13,6 +13,7 @@ export interface SteerItem {
   /** What the model gets when it differs from `text` (the note naming the attached files, an
    * element picked in a preview); only on a note sent from this page. */
   outgoingText?: string;
+  recoveryText?: string;
 }
 
 export type NewSteer = Omit<SteerItem, "kind" | "status">;

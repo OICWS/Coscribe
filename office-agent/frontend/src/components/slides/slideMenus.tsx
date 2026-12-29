@@ -1,3 +1,4 @@
+import { RestoreEditsIcon } from "./slideIcons";
 import { copy } from "./copy";
 import { ZOOM_STEPS, stepZoom, zoomLabel, type SlideExport } from "../../lib/slides";
 import { BookOpenIcon, PlayIcon } from "../icons";
@@ -62,6 +63,6 @@ export function presentEntries(present: (withNotes: boolean) => void): MenuEntry
 
 /** What only a deck's menu has, after the entries every artifact's menu has. */
 export function deckEntries(history: ReturnType<typeof useSlideHistory>, askDiscard: () => void): MenuEntry[] {
-  return [{ label: copy("discardMyEdits"), disabled: !history.canDiscard, onSelect: askDiscard }];
+  return [{ label: copy("discardMyEdits"), icon: <RestoreEditsIcon className="size-4" />, disabled: !history.canDiscard, onSelect: askDiscard }];
 }
 

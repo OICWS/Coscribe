@@ -9,7 +9,7 @@ description: 保存写周报的方法，下次换一份数据也能沿用。还�
 
 在刚完成周报的对话里输入 `/create-skill weekly-report`。你也可以把 `weekly-report` 换成别的技能名。如果多步骤任务结束后出现 **Save this job?**，直接选 **Save as skill**。
 
-想从头描述做法，打开 **Settings › Skills › Add › Create with Coscribe**，在新对话里说明步骤。
+想从头描述做法，打开 **设置 › 插件 › 查找并添加更多插件**，选择 **添加 › 用 Coscribe 创建**，在新对话里说明步骤。
 
 ## 下次怎么用 {#use-a-skill}
 
@@ -17,17 +17,19 @@ description: 保存写周报的方法，下次换一份数据也能沿用。还�
 
 ## 添加别人做好的技能 {#add-skills-others-made}
 
-打开 **Settings › Skills**，按来源选择添加方式。
+打开 **设置 › 插件 › 查找并添加更多插件**。
 
-- **从列表里挑**。点 **Discover**，查看来自 [github.com/anthropics/skills](https://github.com/anthropics/skills) 和 [github.com/anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) 的开源技能。一个插件可以包含多个技能。先查看它包含的技能、使用的连接器和许可证，再点 **Add** 下载整组技能。
-- **已有文件**。点 **Add › Upload a skill**，选择 `SKILL.md`、`.zip`、`.skill` 或 `.plugin` 文件。
+- **从列表里挑**。点 **技能** 筛选包含技能的插件。插件市场收录了 [anthropics/skills](https://github.com/anthropics/skills) 和 [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) 的技能。先查看插件包含的技能、连接器和许可证，再点 **安装技能包**。各个服务仍需单独连接。
+- **已有文件**。点 **添加 › 上传插件或技能**，选择 `SKILL.md`、`.zip`、`.skill` 或 `.plugin` 文件。
 
 > [!WARNING]
-> Coscribe 会照着技能里的说明做事。只添加可信来源的技能，使用前在 **Yours** 中打开并阅读它的文件。
+> Coscribe 会照着技能里的说明做事。只添加可信来源的技能。打开插件的 **文件** 页签可以阅读说明。
 
 ## 暂停使用或删除 {#turn-skills-on-or-off}
 
-在 **Yours** 中关掉技能旁的开关，就能停用它，以后可以再打开。要删除，请打开技能旁的菜单。**删除插件中的一个技能，会一并删除这个插件的所有技能。**
+在 **设置 › 插件** 中选择 **技能**，打开要停用的技能并关掉开关。它的命令会从斜杠菜单中消失，重新启用前也无法执行。如果两个插件有同名命令，在 `/` 后输入开头几个字母，按插件名选择即可。
+
+要删除已安装的插件，请打开它的菜单。**删除插件会一并删除其中的所有技能。**
 
 ## 只在一个文件夹里用的技能 {#skills-for-one-folder}
 

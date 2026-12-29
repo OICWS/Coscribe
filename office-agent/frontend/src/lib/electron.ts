@@ -20,6 +20,10 @@ export async function printToPdf(): Promise<Uint8Array> {
   return print();
 }
 
+export function linkPreference() {
+  return isElectron() ? window.coscribeDesktop.openLinksInBuiltIn : undefined;
+}
+
 /** True where the shell can clear its browser's cookies and site data. */
 export function canClearBrowsingData(): boolean {
   return isElectron() && typeof window.coscribeDesktop.clearBrowsingData === "function";
@@ -268,6 +272,9 @@ declare global {
   interface Window {
     coscribeDesktop: {
       platform?: string;
+      readUiPreference?: (key: string) => string | null | undefined;
+      writeUiPreference?: (key: string, value: string) => boolean;
+      setUiArtifactPin?: (id: string, pinned: boolean) => string | undefined;
       showAppMenu?(x: number, y: number): void;
       setTitleBarColors?(color: string, symbolColor: string): void;
       setUiLanguage?(lang: UiLanguage): void;
@@ -289,6 +296,7 @@ declare global {
       pickFolder(): Promise<string | null>;
       pickFile?(options?: PickFileOptions): Promise<string | null>;
       printToPdf?(): Promise<Uint8Array>;
+      openLinksInBuiltIn?(enabled?: boolean): Promise<boolean>;
       clearBrowsingData?(): Promise<boolean>;
       onBrowserLoginOffer?(callback: (offer: BrowserLoginOffer) => void): () => void;
       browserPanelOpen(rect: BrowserPanelRect): Promise<void>;

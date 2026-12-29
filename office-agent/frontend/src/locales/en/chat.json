@@ -1,4 +1,6 @@
 {
+  "sendUnconfirmed": "Delivery could not be confirmed. Your text and attachments are back in the composer; check the conversation before sending again.",
+  "replyInterruptedOffline": "The reply failed while you were disconnected. You can retry from the conversation.",
   "vision": "Vision",
   "audio": "Audio",
   "video": "Video",

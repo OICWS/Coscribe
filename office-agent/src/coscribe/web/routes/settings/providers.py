@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from dotenv import dotenv_values, set_key
+from dotenv import dotenv_values
 from fastapi import (
     APIRouter,
     HTTPException,
@@ -393,9 +393,10 @@ def _save_custom_provider(
     raw["providers"][name] = entry
     path.parent.mkdir(parents=True, exist_ok=True)
     write_state(path, raw, indent=2, private=True)
-    if state.settings.providers_config_path is None:
-        state.settings.providers_config_path = path
-        set_key(".env", "COSCRIBE_PROVIDERS_CONFIG_PATH", str(path))
+    try:
+        _save_custom_selection(state.settings, path, f"{name}:{models[1]}")
+    except EnvSaveError:
+        return "Could not save the provider. Check the settings file and keychain."
     # Only context_window_client needs live registration -- the next
     # new session's own model resolves this provider by re-reading
     # providers.json fresh (see _get_session above), not through this
@@ -406,12 +407,18 @@ def _save_custom_provider(
     return None
 
 
-def _default_to(settings: Settings, model: str) -> None:
-    """Make `model` the default when there is none yet, i.e. for the first provider added."""
-    if settings.default_model:
+def _save_custom_selection(settings: Settings, path: Path, model: str) -> None:
+    """Keep the first provider and its default in the same settings file startup reads."""
+    if settings.providers_config_path is not None and settings.default_model:
         return
-    settings.default_model = model
-    set_key(".env", "COSCRIBE_DEFAULT_MODEL", model)
+    with edit_env() as update:
+        if settings.providers_config_path is None:
+            update.changes["COSCRIBE_PROVIDERS_CONFIG_PATH"] = str(path)
+        if not settings.default_model:
+            update.changes["COSCRIBE_DEFAULT_MODEL"] = model
+    settings.providers_config_path = path
+    if not settings.default_model:
+        settings.default_model = model
 
 
 def _remove_builtin(key: str) -> None:
@@ -485,8 +492,6 @@ def router(state: AppState) -> APIRouter:
             return _add_builtin(builtin, payload, models, settings)
 
         problem = _save_custom_provider(state, path, raw, name, payload, models)
-        if problem is None:
-            _default_to(settings, f"{name}:{models[1]}")
         return {"restart_required": False, "rejected": {name: problem} if problem else {}}
 
     @router.delete("/api/providers/{name}")

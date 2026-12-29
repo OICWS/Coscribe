@@ -19,6 +19,7 @@ from PIL import Image
 from pptx import Presentation
 from pptx.oxml.shapes.picture import CT_Picture
 
+from . import native_frame
 from .appearance import set_fill
 from .inspection import MAX_DECK_BYTES, inspect_deck
 from .references import Removed, remove_shape
@@ -120,7 +121,7 @@ class StaleRevision(ValueError):
 
 @dataclass(frozen=True)
 class EditOperation:
-    """Text and fill take a value. Picture insertion takes bytes and no shape ID."""
+    """Text and fill take strings. Frames take an EMU pair in JSON and pictures take bytes."""
 
     slide_id: int
     action: str
@@ -151,6 +152,8 @@ def _change(slide: Any, op: EditOperation) -> Removed | None:
         if not re.fullmatch("#[0-9a-fA-F]{6}", op.value):
             raise ValueError("invalid colour")
         set_fill(shape, op.value[1:])
+    elif op.action in native_frame.EDGES:
+        native_frame.apply(shape._element, op.action, op.value)
     elif op.action == "delete":
         return remove_shape(slide._element, shape._element)
     else:
@@ -237,7 +240,8 @@ def edit_deck(
                 if removed is not None:
                     scope.removes(scope.slides[str(slide.part.partname).lstrip("/")], removed)
             number = scope.slides[str(slide.part.partname).lstrip("/")]
-            scope.request(number, target, op.action)
+            for edge in native_frame.EDGES.get(op.action, (op.action,)):
+                scope.request(number, target, edge)
             affected[sid, target] = None
         for sid in last_id:
             slide = slides[sid]

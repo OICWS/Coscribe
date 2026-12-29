@@ -1,6 +1,6 @@
 import { sk } from "../../../lib/skillsCopy";
 import { useState } from "react";
-import { addPluginSource } from "../../../lib/rest";
+import { addPluginSource } from "../../../lib/pluginRest";
 
 /** Adds a GitHub repository with a marketplace.json to Discover. */
 export function AddSourceForm({ onAdded }: { onAdded: () => void }) {
