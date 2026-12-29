@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "re
 import { rememberModel, splitChoices, type ModelChoice } from "../lib/pickerModels";
 import { getProviders } from "../lib/rest";
 import { useClickOutside } from "../lib/useClickOutside";
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "./icons";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, SparkIcon } from "./icons";
 import { ModelTip, type ModelTipAnchor } from "./ModelTip";
 
 interface ModelPickerProps {
@@ -71,6 +71,7 @@ export function ModelPicker({ currentModel, onSwitch }: ModelPickerProps) {
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { close(); return; }
       const tag = (event.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
       const choice = top[Number(event.key) - 1];
@@ -96,20 +97,22 @@ export function ModelPicker({ currentModel, onSwitch }: ModelPickerProps) {
   );
 
   return (
-    <div data-tour="model" className="relative min-w-0 max-w-[9rem]" ref={rootRef}>
+    <div data-tour="model" className="min-w-8 max-w-[9rem]" ref={rootRef}>
       <button
         type="button"
         data-testid="model-pill"
+        aria-haspopup="menu" aria-expanded={open} title={shortLabel}
         className="flex h-8 max-w-full items-center gap-1 rounded-lg px-2 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
         onClick={() => (open ? close() : setOpen(true))}
       >
-        <span className="truncate">{shortLabel}</span>
-        <ChevronDownIcon className="h-3.5 w-3.5 shrink-0" />
+        <SparkIcon aria-hidden="true" className="size-4 @[275px]:hidden" />
+        <span className="truncate @max-[275px]:sr-only">{shortLabel}</span>
+        <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 @max-[320px]:hidden" />
       </button>
       {open && (
         <div
-          role="menu"
-          className="absolute bottom-full left-0 z-20 mb-1 w-64 rounded-[12px] border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]"
+          role="menu" data-native-overlay=""
+          className="absolute bottom-full right-0 z-20 mb-1 w-64 max-w-full @max-[540px]:max-h-[60dvh] @max-[540px]:overflow-y-auto rounded-[12px] border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]"
         >
           {top.map((choice, index) => row(choice, index + 1))}
           {choices.length === 0 && <div className="px-3 py-2 text-sm text-[var(--muted)]">No models turned on. Add a provider in Settings.</div>}
@@ -125,25 +128,25 @@ export function ModelPicker({ currentModel, onSwitch }: ModelPickerProps) {
   );
 }
 
-/** The last row: the models beyond the first four, in a submenu that opens to the left. */
+/** Keep all models in one scrollable list when a submenu would leave the conversation. */
 function MoreModels({ open, onOpen, children }: { open: boolean; onOpen: (open: boolean) => void; children: ReactNode }) {
   return (
-    <div className="relative mt-1 border-t border-[var(--border)] pt-1" onMouseEnter={() => onOpen(true)} onMouseLeave={() => onOpen(false)}>
+    <div className="relative mt-1 border-t border-[var(--border)] pt-1" onMouseLeave={() => onOpen(false)}>
       <button
         type="button"
-        className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm hover:bg-[var(--card-bg)] ${open ? "bg-[var(--card-bg)]" : ""}`}
+        aria-expanded={open}
+        className={`hidden @[540px]:flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm hover:bg-[var(--card-bg)] ${open ? "bg-[var(--card-bg)]" : ""}`}
+        onMouseEnter={() => onOpen(true)}
         onClick={() => onOpen(!open)}
       >
         More models
         <ChevronRightIcon className="h-3.5 w-3.5 text-[var(--muted)]" />
       </button>
-      {open && (
-        <div className="absolute bottom-0 right-full w-64 pr-1">
-          <div className="max-h-80 overflow-y-auto rounded-[12px] border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]">
-            {children}
-          </div>
+      <div className={`@[540px]:absolute @[540px]:bottom-0 @[540px]:right-full @[540px]:w-64 @[540px]:pr-1 ${open ? "" : "@[540px]:hidden"}`}>
+        <div className="@[540px]:max-h-80 @[540px]:overflow-y-auto @[540px]:rounded-[12px] @[540px]:border border-[var(--border)] bg-[var(--panel-bg)] @[540px]:p-1 @[540px]:shadow-[var(--shadow)]">
+          {children}
         </div>
-      )}
+      </div>
     </div>
   );
 }

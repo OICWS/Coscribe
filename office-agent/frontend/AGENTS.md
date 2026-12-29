@@ -83,4 +83,6 @@ tests it names, the wire contract and the launch-token rule still hold.
 exist (the first-start dialog's path corrected), and the wire, launch-token and feature-index rules
 still hold.
 2026-12-29: checked the panel and appearance paths. The dock owns both layouts.
-`tests/e2e/tabbed-panels.spec.ts` checks switching, resizing and per-conversation state.
+`tests/e2e/tabbed-panels.spec.ts` checks switching, resizing, per-conversation state,
+the compact composer and two Files previews. `src/components/files/comparison.test.ts`
+checks which tabs stay open when selecting, replacing or closing either preview.

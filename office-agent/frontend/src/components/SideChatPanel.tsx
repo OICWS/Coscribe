@@ -5,11 +5,10 @@ import {
   useRef,
   useState,
   type RefObject,
-  type SVGProps,
 } from "react";
 import { askSideQuestion, type SideChatMessage } from "../lib/rest";
 import { useDockPanel } from "./dock";
-import { ArrowUpIcon, EyeIcon } from "./icons";
+import { ArrowUpIcon, EyeIcon, MessagesIcon } from "./icons";
 
 const Markdown = lazy(() =>
   import("./Markdown").then((m) => ({ default: m.Markdown })),
@@ -187,23 +186,5 @@ function SideComposer({
         </button>
       </div>
     </div>
-  );
-}
-
-/** Two speech bubbles: Side chat, a conversation beside the current one. */
-export function MessagesIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      {...props}
-    >
-      <path d="M16.5 10a6.5 6.5 0 0 1-9.4 5.8L3 17l1.2-3.8A6.5 6.5 0 1 1 16.5 10z" />
-      <path d="M18.8 9.9a5.5 5.5 0 0 1 1.6 7.9l.9 3.2-3.2-.9a5.5 5.5 0 0 1-7.3-2.5" />
-    </svg>
   );
 }

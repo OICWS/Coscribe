@@ -7,7 +7,7 @@ import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalLinkIcon, PlusIcon } fro
 
 const NOUNS: Record<PageKind, string> = { docs: "document", slides: "deck", design: "design", dashboard: "dashboard", "design-system": "design system" };
 const item = "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--card-bg)]";
-const menu = "absolute bottom-full left-0 z-20 mb-2 min-w-72 max-w-96 rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 shadow-[var(--shadow)]";
+const menu = "absolute bottom-full left-0 z-20 mb-2 min-w-72 max-w-96 @max-[560px]:min-w-0 @max-[560px]:w-full rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 shadow-[var(--shadow)]";
 
 /** A pill in the message box that opens a small menu above it. */
 function PillMenu({ pill, children }: { pill: (props: { open: boolean; onClick: () => void }) => ReactNode; children: (close: () => void) => ReactNode }) {
@@ -15,10 +15,10 @@ function PillMenu({ pill, children }: { pill: (props: { open: boolean; onClick: 
   const rootRef = useRef<HTMLDivElement>(null);
   useClickOutside(rootRef, () => setOpen(false), open);
   return (
-    <div className="relative shrink-0" ref={rootRef}>
+    <div className="shrink-0 @[560px]:relative" ref={rootRef}>
       {pill({ open, onClick: () => setOpen((v) => !v) })}
       {open && (
-        <div role="menu" className={menu}>
+        <div role="menu" data-native-overlay="" className={menu}>
           {children(() => setOpen(false))}
         </div>
       )}
@@ -42,7 +42,7 @@ function DesignSystemChoice({ chosen, onChoose, onManage }: { chosen: string | n
   return (
     <PillMenu
       pill={({ open, onClick }) => (
-        <button type="button" aria-haspopup="menu" aria-expanded={open} className="inline-flex h-7 max-w-64 items-center gap-1 rounded-lg bg-[var(--card-bg)] px-2.5 text-sm hover:bg-[var(--border)]" onClick={onClick}>
+        <button type="button" aria-haspopup="menu" aria-expanded={open} className="inline-flex h-7 max-w-64 @max-[560px]:max-w-[calc(100cqw-9rem)] items-center gap-1 rounded-lg bg-[var(--card-bg)] px-2.5 text-sm hover:bg-[var(--border)]" onClick={onClick}>
           <span className="truncate">{chosen ? (name ?? "Design system") : "Choose design system…"}</span>
           <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
         </button>
@@ -91,7 +91,7 @@ export function ArtifactChip({
 }) {
   const { colour, label } = PAGE_KINDS[kind];
   return (
-    <div className="mr-2 flex shrink-0 items-center gap-1.5">
+    <div className="mr-2 flex max-w-full shrink-0 flex-wrap items-center gap-1.5">
       <PillMenu
         pill={({ open, onClick }) => (
           <button

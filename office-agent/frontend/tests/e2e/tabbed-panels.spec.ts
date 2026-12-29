@@ -1,3 +1,5 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { expect, test as base, type Page } from "@playwright/test";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
@@ -173,4 +175,161 @@ test("a narrow side panel can be expanded, emptied and reopened without trapping
   await expect(panel(page, "files")).toBeVisible();
   await button(page, "Collapse side panel").click();
   await expect(panel(page, "files")).toBeHidden();
+});
+
+test("dragging the panel to its limit reflows the draft and keeps composer controls accessible", async ({ page }) => {
+  await setLayout(page, "tabbed");
+  await page.goto(freshThreadPath("panel-composer"));
+  await sendMessage(page);
+  await button(page, "Files").click();
+  const composer = page.getByTestId("composer");
+  const input = composer.locator("textarea");
+  const tools = composer.getByTestId("composer-tools");
+  const folder = tools.getByTitle("Choose this conversation's workspace");
+  const mode = tools.getByTitle(/^Permission mode · /);
+  const draft = "Review the notes and the print deadline, then check the handoff date with the team.";
+  await input.fill(draft);
+  const height = () => input.evaluate((el) => el.clientHeight);
+  const wideHeight = await height();
+  await resizePanel(page, 820);
+  await expect.poll(() => composer.evaluate((el) => el.clientWidth)).toBe(320);
+  await expect.poll(height).toBeGreaterThan(wideHeight);
+  const field = await input.boundingBox();
+  const plus = await composer.getByTitle("Attach a file or photo").boundingBox();
+  expect(plus!.y).toBeGreaterThan(field!.y + field!.height);
+  for (const control of [folder, mode]) {
+    await expect(control.locator("svg")).toBeVisible();
+    expect((await control.boundingBox())!.width).toBeLessThanOrEqual(36);
+  }
+
+  const bounds = await composer.boundingBox();
+  for (const trigger of [folder, mode, tools.getByTestId("model-pill"), tools.getByTestId("effort-pill")]) {
+    await trigger.click();
+    const popup = tools.locator("[data-native-overlay]");
+    await expect(popup).toBeVisible();
+    const box = await popup.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(bounds!.x);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width);
+    await page.keyboard.press("Escape");
+    await expect(popup).toBeHidden();
+  }
+  await resizePanel(page, -640);
+  await expect.poll(height).toBe(wideHeight);
+  await expect(input).toHaveValue(draft);
+  for (const control of [folder, mode]) expect((await control.boundingBox())!.width).toBeGreaterThan(36);
+});
+
+test("clicking inside either HTML preview selects the file for toolbar actions", async ({ page }) => {
+  const workspace = process.env.COSCRIBE_E2E_WORKSPACE ?? "";
+  test.skip(!workspace, "COSCRIBE_E2E_WORKSPACE names the server's workspace folder");
+  const folder = mkdtempSync(join(workspace, "frames-"));
+  const files = panel(page, "files");
+  const name = (label: string) => `${label}-${basename(folder)}.html`;
+  try {
+    await setLayout(page, "tabbed");
+    await page.goto(freshThreadPath("panel-frames"));
+    await sendMessage(page);
+    await button(page, "Files").click();
+    for (const label of ["First", "Second"]) {
+      writeFileSync(join(folder, name(label)), `<h1>${label}</h1>`);
+      await files.getByLabel("Filter files").fill(name(label));
+      await files.getByRole("button", { name: name(label) }).click();
+      if (label === "First") await button(page, "Compare files").click();
+    }
+    for (const label of ["First", "Second", "First"]) {
+      const frame = files.frameLocator(`iframe[title$="${name(label)}"]`);
+      await frame.getByRole("heading", { name: label }).click();
+      await expect(files.getByRole("tab", { selected: true })).toHaveAccessibleName(name(label));
+    }
+    await button(page, "View source").click();
+    await expect(files.getByTestId("code-view")).toContainText("<h1>First</h1>");
+    await expect(files.frameLocator("iframe").getByText("Second")).toBeVisible();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("Files compares two previews, adapts to the panel width and keeps pinned tabs", async ({ page }) => {
+  const workspace = process.env.COSCRIBE_E2E_WORKSPACE ?? "";
+  test.skip(!workspace, "COSCRIBE_E2E_WORKSPACE names the server's workspace folder");
+  const folder = mkdtempSync(join(workspace, "compare-"));
+  const name = (label: string) => `${label}-${basename(folder)}.md`;
+  const path = (label: string) => `${basename(folder)}/${name(label)}`;
+  const files = panel(page, "files");
+  const filter = files.getByLabel("Filter files");
+  const fileTab = (label: string) => files.getByRole("tab", { name: name(label) });
+  const preview = (label: string) => files.getByRole("region", { name: `Preview ${path(label)}`, exact: true });
+  const heading = (label: string) => files.getByRole("heading", { name: label, exact: true });
+  const open = async (label: string) => {
+    await filter.fill(name(label));
+    await files.getByRole("button", { name: name(label) }).click();
+    await expect(heading(label)).toBeVisible();
+  };
+  const placement = () => files.getByRole("region", { name: /^Preview / }).evaluateAll((panes) => {
+    const [a, b] = panes.map((pane) => pane.getBoundingClientRect());
+    if (!a || !b) return "loading";
+    if (a.bottom <= b.top || b.bottom <= a.top) return "stacked";
+    if (a.right <= b.left || b.right <= a.left) return "side by side";
+    return "overlapping";
+  });
+
+  try {
+    for (const label of ["Alpha", "Beta", "Gamma"]) writeFileSync(join(folder, name(label)), `# ${label}\n`);
+    await setLayout(page, "tabbed");
+    await page.goto(freshThreadPath("panel-compare"));
+    await sendMessage(page);
+    await button(page, "Files").click();
+    await open("Alpha");
+    await fileTab("Alpha").getByTitle("Keep this tab open").click();
+    await button(page, "Compare files").click();
+    await expect(filter).toBeFocused();
+    await expect(filter).toHaveValue("");
+    await expect(files.getByText("Choose a second file")).toBeVisible();
+    await expect(heading("Alpha")).toBeVisible();
+    await open("Beta");
+    await expect(filter).toBeHidden();
+    await expect.poll(placement).toBe("stacked");
+    await fileTab("Beta").press("ArrowLeft");
+    await expect(fileTab("Alpha")).toBeFocused();
+    await button(page, "View source").click();
+    await expect(preview("Alpha").getByTestId("code-view")).toContainText("# Alpha");
+    await expect(heading("Beta")).toBeVisible();
+    await button(page, "Preview").click();
+    await button(page, "Side chat").click();
+    await expect(files).toBeHidden();
+    await tabs(page).getByRole("tab", { name: "Files", exact: true }).click();
+    await expect(preview("Alpha").getByRole("heading", { name: "Alpha" })).toBeVisible();
+    await expect(preview("Beta").getByRole("heading", { name: "Beta" })).toBeVisible();
+    await resizePanel(page, 360);
+    await expect.poll(placement).toBe("side by side");
+
+    await button(page, `Select ${path("Alpha")}`).click();
+    await button(page, "Show file tree").click();
+    await open("Gamma");
+    await expect(preview("Alpha")).toHaveCount(0);
+    await expect(preview("Beta")).toBeVisible();
+    await expect(files.getByRole("tab")).toHaveCount(3);
+    await fileTab("Alpha").click();
+    await expect(preview("Alpha")).toBeVisible();
+    await expect(preview("Beta")).toBeVisible();
+    await button(page, "Exit split view").click();
+    await expect(heading("Alpha")).toBeVisible();
+    await expect(heading("Beta")).toBeHidden();
+    await expect(files.getByRole("tab")).toHaveCount(3);
+    await fileTab("Gamma").click();
+    await expect(heading("Gamma")).toBeVisible();
+    await button(page, "Compare files").click();
+    await expect(preview("Beta")).toBeVisible();
+    await fileTab("Gamma").getByTitle("Close", { exact: true }).click();
+    await expect(button(page, "Compare files")).toHaveAttribute("aria-pressed", "false");
+    await expect(heading("Beta")).toBeVisible();
+    await expect(files.getByRole("tab")).toHaveCount(2);
+    await resizePanel(page, -580);
+    await expect(filter).toBeVisible();
+    const tree = await filter.boundingBox();
+    const text = await heading("Beta").boundingBox();
+    expect(tree!.y).toBeGreaterThan(text!.y + text!.height);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

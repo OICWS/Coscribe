@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { SCHEDULED_THREAD_PREFIX } from "../../lib/nav";
 import { readStored, writeStored } from "../../lib/storage";
 import { useClickOutside } from "../../lib/useClickOutside";
@@ -7,24 +7,21 @@ import { openThreadFile, threadFileDownloadUrl } from "../../lib/rest";
 import {
   appPath,
   baseName,
-  closeTab,
   type FileRef,
   fileKind,
   getRoots,
   hasSource,
   keepTab,
   NO_TABS,
-  openTab,
   previewAvailability,
   refKey,
   sameRef,
-  type Tabs,
   type WorkspaceRoot,
 } from "../../lib/workspaceFiles";
-import { useDockPanel } from "../dock";
-import { CheckIcon, CloseIcon, CodeIcon, EyeIcon, MoreIcon, SearchIcon } from "../icons";
+import { PinIcon, useDockPanel } from "../dock";
+import { CheckIcon, CloseIcon, CodeIcon, EyeIcon, LayoutColumnsIcon, MoreIcon, SearchIcon } from "../icons";
 import { itemClass, menuClass } from "../menuStyle";
-import { PinIcon } from "../dock";
+import { closeFile, openFile, toggleComparison, type FileTabs } from "./comparison";
 import { CollapseAllIcon, TreeToggleIcon } from "./fileIcons";
 import { ConversationFiles } from "./ConversationFiles";
 import { FilePreview } from "./FilePreview";
@@ -34,18 +31,20 @@ const TREE_KEY = "coscribe.files.tree";
 const WRAP_KEY = "coscribe.files.wrap";
 
 /** The panel's own view settings, kept in the browser: whether the tree shows and long lines wrap. */
-function useViewSettings(hidden: boolean) {
+function useViewSettings(hidden: boolean, comparing: boolean) {
   const [treeOpen, setTreeOpen] = useState(() => readStored(TREE_KEY) !== "closed");
+  const [compareTree, setCompareTree] = useState(false);
   const [wrap, setWrap] = useState(() => readStored(WRAP_KEY) !== "off");
   const [findKey, setFindKey] = useState(0);
   const showTree = (open: boolean) => {
+    if (comparing) return setCompareTree(open);
     setTreeOpen(open);
     writeStored(TREE_KEY, open ? "open" : "closed");
   };
   // While the panel is open, Ctrl+P finds a file, as in an editor, rather than printing the app.
   useEffect(() => {
     if (hidden) return;
-    const onKey = (e: KeyboardEvent) => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "p") return;
       e.preventDefault();
       showTree(true);
@@ -55,7 +54,11 @@ function useViewSettings(hidden: boolean) {
     return () => window.removeEventListener("keydown", onKey);
   });
   return {
-    treeOpen,
+    treeOpen: comparing ? compareTree : treeOpen,
+    startComparison: (choose: boolean) => {
+      setCompareTree(choose);
+      if (choose) setFindKey((k) => k + 1);
+    },
     showTree,
     wrap,
     setWrap: (on: boolean) => {
@@ -98,21 +101,21 @@ export function FilesPanel(props: FilesPanelProps) {
   return <ThreadFiles key={props.threadId} {...props} />;
 }
 
-function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
-  const dock = useDockPanel();
-  const { roots, rootsError } = useWorkspaceRoots(threadId, refreshKey);
-  const [tabs, setTabs] = useState<Tabs>(NO_TABS);
+function useFileTabs(hidden: boolean) {
+  const [tabs, setTabs] = useState<FileTabs>(NO_TABS);
   const [sourceOf, setSourceOf] = useState<Set<string>>(new Set());
-  const view = useViewSettings(dock.hidden);
-  const { treeOpen, showTree } = view;
-  const isRun = threadId.startsWith(SCHEDULED_THREAD_PREFIX);
-  const [fileScope, setFileScope] = useState<"workspace" | "conversation">(isRun ? "conversation" : "workspace");
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-
+  const comparing = !!tabs.pair;
+  const choosing = tabs.pair?.[1] === null;
+  const view = useViewSettings(hidden, comparing);
   const active = tabs.active;
-  const kind = active ? fileKind(active.path) : null;
-  const availability = kind ? previewAvailability(kind, active?.size) : "inline";
-  const source = !!active && kind !== null && hasSource(kind) && sourceOf.has(refKey(active));
+  const select = (file: FileRef, keep = false) => {
+    if (choosing && !sameRef(active, file)) view.showTree(false);
+    setTabs((prev) => openFile(prev, file, keep));
+  };
+  const compare = () => {
+    if (!comparing) view.startComparison(tabs.open.length === 1);
+    setTabs(toggleComparison);
+  };
   const toggleSource = () => {
     if (!active) return;
     const next = new Set(sourceOf);
@@ -120,11 +123,44 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
     else next.add(refKey(active));
     setSourceOf(next);
   };
+  const pin = (file: FileRef) => setTabs((t) => ({ ...t, open: keepTab(t, file).open }));
+  const close = (file: FileRef) => setTabs((t) => closeFile(t, file));
+  return { tabs, active, comparing, choosing, view, sourceOf, select, compare, toggleSource, pin, close };
+}
+
+function CompareButton({ comparing, onClick }: { comparing: boolean; onClick: () => void }) {
+  const label = comparing ? "Exit split view" : "Compare files";
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={comparing}
+      className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium ${comparing ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]" : "hover:bg-[var(--card-bg)]"}`}
+      onClick={onClick}
+    >
+      <LayoutColumnsIcon className="h-[18px] w-[18px]" />
+      <span className="hidden @[22rem]/files:inline">{comparing ? "Exit split" : "Compare"}</span>
+    </button>
+  );
+}
+
+function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
+  const dock = useDockPanel();
+  const { roots, rootsError } = useWorkspaceRoots(threadId, refreshKey);
+  const { tabs, active, comparing, choosing, view, sourceOf, select, compare, toggleSource, pin, close } = useFileTabs(dock.hidden);
+  const { treeOpen, showTree } = view;
+  const isRun = threadId.startsWith(SCHEDULED_THREAD_PREFIX);
+  const [fileScope, setFileScope] = useState<"workspace" | "conversation">(isRun ? "conversation" : "workspace");
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const kind = active ? fileKind(active.path) : null;
+  const availability = kind ? previewAvailability(kind, active?.size) : "inline";
+  const source = !!active && sourceOf.has(refKey(active));
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="@container/files flex h-full min-h-0 flex-col">
       <div hidden={dock.tabbed && tabs.open.length === 0} className="flex h-12 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
-        <div role="tablist" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <div role="tablist" aria-label="Open files" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {tabs.open.length === 0 && <span className="px-2 text-[15px]">Files</span>}
           {tabs.open.map(({ ref, kept }) => (
             <FileTab
@@ -133,9 +169,9 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
               title={ref.path}
               selected={sameRef(ref, active)}
               kept={kept}
-              onSelect={() => setTabs((t) => openTab(t, ref))}
-              onKeep={() => setTabs((t) => keepTab(t, ref))}
-              onClose={() => setTabs((t) => closeTab(t, ref))}
+              onSelect={() => select(ref)}
+              onKeep={() => pin(ref)}
+              onClose={() => close(ref)}
             />
           ))}
         </div>
@@ -143,6 +179,7 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
       </div>
       <div className="flex h-12 shrink-0 items-center gap-1 border-y border-[var(--border)] px-3">
         <Breadcrumb roots={roots} file={active} />
+        {active && <CompareButton comparing={comparing} onClick={compare} />}
         {active && kind && hasSource(kind) && (
           <button type="button" title={source ? "Preview" : "View source"} aria-pressed={source} className={iconButton(source)} onClick={toggleSource}>
             {source ? <EyeIcon className="h-[18px] w-[18px]" /> : <CodeIcon className="h-[18px] w-[18px]" />}
@@ -158,24 +195,30 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
         </button>
         <FileMenu threadId={threadId} path={active && roots ? appPath(roots, active) : null} previewAllowed={availability !== "too-large"} onView={onView} view={view} onCollapse={() => setExpanded(new Set())} />
       </div>
-      <div className="flex min-h-0 flex-1">
-        <div className="min-h-0 min-w-0 flex-1">
-          {active && kind && roots && availability !== "inline" ? (
-            <div className="flex h-full items-center justify-center px-6 text-center text-sm text-[var(--muted)]">
-              <NoPreview threadId={threadId} path={appPath(roots, active)} onView={onView} availability={availability} />
+      <div className="flex min-h-0 flex-1 flex-col @[544px]/files:flex-row">
+        <div className={`@container/previews min-h-0 min-w-0 flex-1 ${!active && treeOpen && roots && !rootsError ? "hidden @[544px]/files:block" : ""}`}>
+          {active ? (
+            <div className={comparing ? "grid h-full grid-cols-1 grid-rows-2 gap-px bg-[var(--border)] @[640px]/previews:grid-cols-2 @[640px]/previews:grid-rows-1" : "h-full"}>
+              {(tabs.pair ?? [active]).map((file) => file ? (
+                <PreviewPane
+                  key={refKey(file)}
+                  file={file}
+                  threadId={threadId}
+                  roots={roots}
+                  refreshKey={refreshKey}
+                  source={sourceOf.has(refKey(file))}
+                  wrap={view.wrap}
+                  onView={onView}
+                  selected={sameRef(active, file)}
+                  select={comparing ? () => select(file) : undefined}
+                />
+              ) : (
+                <button key="choose" type="button" onClick={view.goToFile} className="flex flex-col items-center justify-center gap-2 bg-[var(--panel-bg)] p-2 text-sm text-[var(--muted)] hover:text-[var(--fg)]">
+                  <SearchIcon className="h-5 w-5" />
+                  Choose a second file
+                </button>
+              ))}
             </div>
-          ) : active && kind ? (
-            <FilePreview
-              key={refKey(active)}
-              threadId={threadId}
-              file={active}
-              kind={kind}
-              path={roots ? appPath(roots, active) : undefined}
-              source={source}
-              wrap={view.wrap}
-              refreshKey={refreshKey}
-              fallback={roots && <NoPreview threadId={threadId} path={appPath(roots, active)} onView={onView} />}
-            />
           ) : (
             <div className="flex h-full items-center justify-center px-6 text-center text-sm text-[var(--muted)]">
               {rootsError ?? "Pick a file to see it here."}
@@ -183,7 +226,87 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
           )}
         </div>
         {treeOpen && roots && (
-          <TreePane isRun={isRun} scope={fileScope} onScope={setFileScope} findKey={view.findKey} threadId={threadId} roots={roots} refreshKey={refreshKey} expanded={expanded} onExpanded={setExpanded} selected={active} onOpen={(ref, keep) => setTabs((t) => openTab(t, ref, keep))} />
+          <TreePane key={choosing ? "pick" : "browse"} isRun={isRun} scope={fileScope} onScope={setFileScope} findKey={view.findKey} threadId={threadId} roots={roots} refreshKey={refreshKey} expanded={expanded} onExpanded={setExpanded} selected={active} onOpen={select} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// HTML and PDF clicks stay inside the frame. A focus change between two
+// frames doesn't blur the parent window a second time.
+function useFrameFocus(select: (() => void) | undefined) {
+  const pane = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!select) return;
+    const frame = pane.current?.querySelector("iframe");
+    if (!frame) return;
+    const listen = () => frame.contentDocument?.defaultView?.addEventListener("focus", select);
+    const onBlur = () => {
+      if (document.activeElement === frame) select();
+    };
+    listen();
+    frame.addEventListener("load", listen);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      frame.contentDocument?.defaultView?.removeEventListener("focus", select);
+      frame.removeEventListener("load", listen);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [select]);
+  return pane;
+}
+
+function PreviewPane({ threadId, file, roots, source, wrap, refreshKey, onView, selected, select }: FilesPanelProps & {
+  file: FileRef;
+  roots: WorkspaceRoot[] | null;
+  source: boolean;
+  wrap: boolean;
+  selected: boolean;
+  select?: () => void;
+}) {
+  const kind = fileKind(file.path);
+  const availability = previewAvailability(kind, file.size);
+  const path = roots ? appPath(roots, file) : undefined;
+  const focus = selected ? undefined : select;
+  const pane = useFrameFocus(focus);
+  return (
+    <div
+      ref={pane}
+      role={select ? "region" : undefined}
+      aria-label={select ? `Preview ${file.path}` : undefined}
+      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[var(--panel-bg)]"
+      onPointerDownCapture={focus}
+      onFocusCapture={focus}
+    >
+      {select && (
+        <button
+          type="button"
+          title={path ?? file.path}
+          aria-label={`Select ${file.path}`}
+          aria-pressed={selected}
+          onClick={focus}
+          className={`shrink-0 truncate border-b border-[var(--border)] px-3 py-1.5 text-left text-[13px] font-medium ${selected ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]" : "text-[var(--muted)] hover:bg-[var(--card-bg)]"}`}
+        >
+          {baseName(file.path)}
+        </button>
+      )}
+      <div className="min-h-0 flex-1 overflow-auto">
+        {path && availability !== "inline" ? (
+          <div className="flex min-h-full items-center justify-center p-3 text-center text-sm text-[var(--muted)]">
+            <NoPreview threadId={threadId} path={path} onView={onView} availability={availability} />
+          </div>
+        ) : (
+          <FilePreview
+            threadId={threadId}
+            file={file}
+            kind={kind}
+            path={path}
+            source={source}
+            wrap={wrap}
+            refreshKey={refreshKey}
+            fallback={path && <NoPreview threadId={threadId} path={path} onView={onView} />}
+          />
         )}
       </div>
     </div>
@@ -202,29 +325,31 @@ function TreePane({ findKey, scope, onScope, isRun, ...props }: Omit<Parameters<
     if (findKey > 0) input.current?.focus();
   }, [findKey]);
   return (
-    <div className="flex w-[42%] min-w-[220px] max-w-[420px] shrink-0 flex-col border-l border-[var(--border)]">
-      <select
-        aria-label="File scope"
-        value={scope}
-        onChange={(e) => onScope(e.target.value === "conversation" ? "conversation" : "workspace")}
-        className="mx-3 mt-3 h-8 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-2 text-sm"
-      >
-        <option value="workspace">Whole workspace</option>
-        <option value="conversation">{isRun ? "This run" : "This conversation"}</option>
-      </select>
-      <label className="m-3 flex h-10 shrink-0 items-center gap-2 rounded-xl border border-[var(--border)] px-3 focus-within:border-[var(--accent)]">
-        <SearchIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
-        <input
-          ref={input}
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          onKeyDown={(e) => e.key === "Escape" && setFilter("")}
-          placeholder="Filter files..."
-          aria-label="Filter files"
-          className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-[var(--muted)]"
-        />
-      </label>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className={`flex min-h-0 flex-col overflow-auto border-[var(--border)] ${props.selected ? "h-[min(34%,14rem)] border-t" : "flex-1"} @[544px]/files:h-auto @[544px]/files:w-[42%] @[544px]/files:max-w-[420px] @[544px]/files:flex-none @[544px]/files:border-t-0 @[544px]/files:border-l`}>
+      <div className="flex shrink-0 gap-2 p-2 @[544px]/files:flex-col @[544px]/files:gap-3 @[544px]/files:p-3">
+        <select
+          aria-label="File scope"
+          value={scope}
+          onChange={(e) => onScope(e.target.value === "conversation" ? "conversation" : "workspace")}
+          className="h-8 min-w-0 max-w-[56%] shrink-0 rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-2 text-[13px] @[544px]/files:max-w-none @[544px]/files:text-sm"
+        >
+          <option value="workspace">Whole workspace</option>
+          <option value="conversation">{isRun ? "This run" : "This conversation"}</option>
+        </select>
+        <label className="flex h-8 min-w-0 grow items-center gap-2 rounded-lg border border-[var(--border)] px-2 focus-within:border-[var(--accent)] @[544px]/files:h-10 @[544px]/files:rounded-xl @[544px]/files:px-3">
+          <SearchIcon className="hidden h-4 w-4 shrink-0 text-[var(--muted)] @[320px]/files:block" />
+          <input
+            ref={input}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setFilter("")}
+            placeholder="Filter files..."
+            aria-label="Filter files"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted)] @[544px]/files:text-[15px]"
+          />
+        </label>
+      </div>
+      <div className="min-h-9 flex-1 overflow-y-auto">
         {scope === "conversation" ? (
           <ConversationFiles isRun={isRun} threadId={props.threadId} roots={props.roots} refreshKey={props.refreshKey} selected={props.selected} onOpen={props.onOpen} filter={filter} />
         ) : <FileTree {...props} filter={filter} />}
@@ -235,12 +360,39 @@ function TreePane({ findKey, scope, onScope, isRun, ...props }: Omit<Parameters<
 
 function FileTab(props: { name: string; title: string; selected: boolean; kept: boolean; onSelect: () => void; onKeep: () => void; onClose: () => void }) {
   const { name, title, selected, kept, onSelect, onKeep, onClose } = props;
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const tab = ref.current;
+    if (!selected || !tab?.parentElement) return;
+    const reveal = () => tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const observer = new ResizeObserver(reveal);
+    observer.observe(tab.parentElement);
+    reveal();
+    return () => observer.disconnect();
+  }, [selected]);
+  const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    const row = event.currentTarget.parentElement;
+    if (!row) return;
+    const files = Array.from(row.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const index = files.indexOf(event.currentTarget);
+    const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: files.length - 1, Enter: index, " ": index }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    const target = files[(next + files.length) % files.length];
+    target.focus();
+    target.click();
+  };
   return (
     <div
+      ref={ref}
       role="tab"
+      aria-label={name}
       aria-selected={selected}
+      tabIndex={selected ? 0 : -1}
       title={title}
-      className={`group flex h-9 shrink-0 cursor-default items-center gap-1 rounded-xl pl-3 pr-1 text-[15px] ${selected ? "bg-[var(--card-bg)]" : "hover:bg-[var(--card-bg)]"}`}
+      className={`group flex h-9 max-w-full shrink-0 cursor-default items-center gap-1 rounded-xl pl-3 pr-1 text-[15px] focus-visible:-outline-offset-2 ${selected ? "bg-[var(--card-bg)]" : "hover:bg-[var(--card-bg)]"}`}
+      onKeyDown={navigate}
       onClick={onSelect}
       onDoubleClick={onKeep}
     >
@@ -259,8 +411,8 @@ function FileTab(props: { name: string; title: string; selected: boolean; kept: 
 
 function Breadcrumb({ roots, file }: { roots: WorkspaceRoot[] | null; file: FileRef | null }) {
   if (!file) return <span className="min-w-0 flex-1" />;
-  const parts = file.path.split("/");
-  const shown = roots && roots.length > 1 ? [roots[file.root]?.name ?? "", ...parts] : parts;
+  const folders = file.path.split("/").slice(0, -1);
+  const shown = [roots?.[file.root]?.name ?? "Workspace", ...folders];
   return (
     <span className="min-w-0 flex-1 truncate text-[15px] text-[var(--muted)]" title={file.path}>
       {shown.map((part, i) => (
@@ -324,7 +476,7 @@ function NoPreview({ threadId, path, onView, availability = "inline" }: {
     <span className="flex flex-col items-center gap-3">
       <span>{availability === "defer" ? "This file may take a while to preview." :
         availability === "too-large" ? "This file exceeds the preview size limit." : "No preview for this file here."}</span>
-      <span className="flex gap-2">
+      <span className="flex flex-wrap justify-center gap-2">
         {availability !== "too-large" && isViewable(path) && <button type="button" className={link} onClick={() => onView(path)}>Open in Viewer</button>}
         <button type="button" className={link} onClick={() => void openThreadFile(threadId, path, false)}>Open in its app</button>
       </span>

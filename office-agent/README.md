@@ -1410,6 +1410,19 @@ the same tabs, selection and width. Each conversation remembers these choices
 until the main window reloads. The × on a tab closes just that tool. Switching
 back to Flexible restores the arrangement of the panels that are still open.
 
+As the conversation narrows, the workspace and permission buttons show icons.
+The effort control turns into a small level indicator. Hover over a control to
+read its label. The attachment and send buttons move below the draft so the
+text can use the full width of the message box.
+
+**Files** opens a temporary preview when you select a file. Double-click a file
+or pin its tab to keep it open. Choose **Compare** to see two files together.
+If only one file is open, pick a second in the file tree. With several tabs
+open, Compare starts with the current tab and its neighbour. Select a preview
+before switching its file or showing its source. Each preview scrolls separately.
+The two files sit side by side when there is room and stack in a narrow panel.
+**Exit split** keeps the tabs open.
+
 **Task details** starts closed. Flexible remembers the last choice in the browser.
 An explicit choice in a conversation takes precedence until the next reload.
 The panel has three collapsible sections, all derived
@@ -1461,7 +1474,8 @@ toggle: it survives a page reload (restored from the session's live
 state) but not a process restart, which resets every thread back to
 `COSCRIBE_DEFAULT_MODEL`.
 
-The **+** button next to the message box opens three things:
+Use **+** inside the message box to attach a file or photo. Type `/` for
+commands. Settings also provides connector and provider options.
 
 - **Slash commands** -- the same autocomplete list that also pops up
   automatically while typing `/` in the message box (fixed commands plus

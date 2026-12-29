@@ -4,9 +4,8 @@ import { showArtifacts } from "../../lib/nav";
 import { CONVERSATION_ITEMS, type ToolbarItem } from "../../lib/toolbarItems";
 import { DRAWS_TITLE_BAR, TITLE_BAR_ICON } from "../../lib/titleBar";
 import { ArtifactsIcon } from "../artifacts";
-import { BrowserIcon, FolderIcon, LayoutRightIcon, ListChecksIcon, PanelRightIcon, SidebarIcon, SubAgentsIcon } from "../icons";
+import { BrowserIcon, FolderIcon, LayoutRightIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, SidebarIcon, SubAgentsIcon } from "../icons";
 import type { SidePanel } from "./conversationPanels";
-import { MessagesIcon } from "../SideChatPanel";
 import { ToolbarDialog, ToolbarMenu, type ToolbarEntry } from "./ToolbarMenu";
 
 const on = "bg-[var(--accent-soft)] text-[var(--accent-ink)]";

@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useComposerAction } from "../lib/menuCommands";
 import { getEnvironments } from "../lib/rest";
 import type { Environment } from "../types/settings";
 import { DEFAULT_ENVIRONMENT, EnvironmentDialog } from "./EnvironmentDialog";
-import { CheckIcon, PlusIcon, SearchIcon, SettingsIcon } from "./icons";
+import { CheckIcon, FolderIcon, ReloadIcon, PlusIcon, SearchIcon, SettingsIcon } from "./icons";
 
 interface EnvironmentPickerProps {
   /** The id of the environment this conversation (or task) uses. */
@@ -45,8 +45,9 @@ function EnvironmentMenu({
   return (
     <div
       ref={menuRef}
+      data-native-overlay=""
       style={placement}
-      className={`${placement ? "fixed z-[60]" : "absolute bottom-full left-0 z-20 mb-1"} w-72 rounded-[10px] border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]`}
+      className={`${placement ? "fixed z-[60]" : "absolute bottom-full left-0 z-20 mb-1 max-w-full @[620px]:max-w-none"} w-72 rounded-[10px] border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]`}
     >
       <div className="flex items-center gap-2 px-2.5 py-1.5">
         <SearchIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
@@ -100,36 +101,43 @@ function EnvironmentMenu({
   );
 }
 
-/** Closes the open menu on a press outside the button's root and the (possibly portaled) menu. */
-function useCloseOnOutsidePress(
-  open: boolean,
-  roots: RefObject<HTMLElement | null>[],
-  close: () => void,
-) {
+/** A task's menu can be portaled out of the dialog, so either root counts as inside. */
+function useWorkspaceMenu(saved: string | undefined, current: string) {
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => setPreview(false), [current, saved]);
+  const close = () => {
+    setOpen(false);
+    setPreview(false);
+  };
   useEffect(() => {
-    if (!open) return;
+    if (!open && !preview) return;
     const handler = (event: MouseEvent) => {
-      if (!roots.some((root) => root.current?.contains(event.target as Node))) close();
+      const target = event.target as Node;
+      if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) close();
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
-  }, [open, roots, close]);
+  }, [open, preview]);
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || (!open && !preview)) return;
+    event.stopPropagation();
+    close();
+    rootRef.current?.querySelector("button")?.focus();
+  };
+  return { open, setOpen, preview, setPreview, rootRef, menuRef, onKeyDown };
 }
 
 /** Which environment this conversation uses: search, pick, edit one with its gear, or make a new
  * one. Saved changes are offered to each chat. */
 export function EnvironmentPicker({ current, disabled, onPick, update, folder, forTask = false }: EnvironmentPickerProps) {
-  const [open, setOpen] = useState(false);
-  const [preview, setPreview] = useState(false);
-  useEffect(() => setPreview(false), [current, update?.saved]);
+  const { open, setOpen, preview, setPreview, rootRef, menuRef, onKeyDown } = useWorkspaceMenu(update?.saved, current);
   const [query, setQuery] = useState("");
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [editing, setEditing] = useState<string | null | undefined>(undefined);
   const [placement, setPlacement] = useState<CSSProperties | undefined>(undefined);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const roots = useMemo(() => [rootRef, menuRef], []);
-  useCloseOnOutsidePress(open, roots, useCallback(() => { setOpen(false); setPreview(false); }, []));
 
   const reload = useCallback(() => {
     getEnvironments()
@@ -152,7 +160,7 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
   const wrapMenu = (menu: ReactElement) => (placement ? createPortal(menu, document.body) : menu);
 
   return (
-    <div className="relative flex min-w-0 max-w-72" ref={rootRef}>
+    <div className={`flex min-w-0 max-w-72 ${forTask ? "relative" : "@[620px]:relative"}`} ref={rootRef} onKeyDown={onKeyDown}>
       <button
         type="button"
         disabled={disabled}
@@ -164,7 +172,7 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
               : "Choose this conversation's workspace"
         }
         aria-expanded={open}
-        className="flex h-8 max-w-full items-center rounded-lg px-2 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-50 disabled:hover:bg-transparent"
+        className="flex h-8 min-w-8 max-w-full items-center gap-1.5 rounded-lg px-2 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-50 disabled:hover:bg-transparent"
         onClick={() => {
           setPreview(false);
           if (!open) {
@@ -176,12 +184,14 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
           setOpen((v) => !v);
         }}
       >
-        <span className="truncate">{label}</span>
+        {!forTask && <span title={label} aria-hidden="true" className="shrink-0"><FolderIcon className="size-4" strokeWidth={1.8} /></span>}
+        <span className={forTask ? "truncate" : "truncate @max-[490px]:sr-only"}>{label}</span>
       </button>
       {update && <>
         <button type="button" aria-expanded={preview} onClick={() => { setOpen(false); setPreview(!preview); }}
-          className="shrink-0 rounded-lg px-2 text-xs font-medium text-[var(--fg)] hover:bg-[var(--card-bg)]">
-          Update available
+          title="Update available" className="flex h-8 shrink-0 items-center rounded-lg px-2 text-xs font-medium text-[var(--accent-ink)] hover:bg-[var(--card-bg)]">
+          <ReloadIcon aria-hidden="true" className="size-4 @[720px]:hidden" />
+          <span className="@max-[720px]:sr-only">Update available</span>
         </button>
         {preview && <WorkspaceUpdate update={update} folder={folder} disabled={disabled} apply={() => onPick(current, update.saved)} />}
       </>}
@@ -225,7 +235,7 @@ function WorkspaceUpdate({ update, folder, disabled, apply }: {
   apply: () => void;
 }) {
   return (
-    <div role="region" aria-label="Workspace update" className="absolute bottom-full left-0 z-20 mb-2 w-80 max-w-[85vw] rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] p-4 text-sm text-[var(--fg)] shadow-[var(--shadow)]">
+    <div role="region" data-native-overlay="" aria-label="Workspace update" className="absolute bottom-full left-0 z-20 mb-2 w-80 max-w-[85vw] @max-[620px]:max-w-full whitespace-normal rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] p-4 text-sm text-[var(--fg)] shadow-[var(--shadow)]">
       <p className="font-medium">Saved, not applied to this chat</p>
       <dl className="my-3 space-y-2 break-all text-xs">
         <div><dt className="text-[var(--muted)]">Current folder</dt><dd>{folder}</dd></div>

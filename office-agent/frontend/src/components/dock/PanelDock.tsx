@@ -402,7 +402,7 @@ function SideResize({ side, resize }: { side: ReturnType<typeof sidePanelLayout>
         const from = e.clientX;
         track(e, (ev) => set(width + from - ev.clientX));
       }}>
-      <span className={`${GUTTER_LINE} h-10 w-0.5 bg-[var(--border)]`} />
+      <span className="h-10 w-0.5 rounded-full bg-[var(--border)] group-hover/gutter:h-full group-hover/gutter:bg-[var(--accent)] group-focus-visible/gutter:h-full group-focus-visible/gutter:bg-[var(--accent)] group-active/gutter:h-full group-active/gutter:bg-[var(--accent)]" />
     </div>
   );
 }

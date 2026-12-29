@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { PAGE_KINDS, type PageKind } from "../lib/artifacts";
 import { withAnnotatedCopy } from "../lib/annotation";
 import { useComposerAction } from "../lib/menuCommands";
@@ -95,6 +95,32 @@ const PASTE_CARD_MIN_LINES = 12;
 // Explicit cap: images and files share this limit (both are literal file
 // attachments, unlike a pasted-text card, which isn't).
 const MAX_ATTACHED_FILES = 5;
+
+// Resizing the side panel reflows an existing draft without a keystroke.
+// Only width changes should trigger a new measurement of the text height.
+function useDraftBox(value: string) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const fit = () => {
+    const el = box.current;
+    if (!el || !el.clientWidth) return;
+    el.style.height = "auto";
+    if (el.value) el.style.height = `${el.scrollHeight}px`;
+  };
+  useLayoutEffect(fit, [value]);
+  useLayoutEffect(() => {
+    if (!box.current || typeof ResizeObserver === "undefined") return;
+    let width = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry.contentRect.width;
+      if (next === width) return;
+      width = next;
+      fit();
+    });
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, []);
+  return box;
+}
 
 // The Send/Stop button's middle on the middle of the last text line: the box's 0.75rem padding
 // less half of what the h-7 button is taller than a 0.9rem line at leading-normal (1.35rem).
@@ -205,7 +231,7 @@ export function Composer({
   const [openAttachment, setOpenAttachment] = useState<AttachmentView | null>(null);
   const [pastePreview, setPastePreview] = useState<string | null>(null);
   const menu = useCommandMenu(commands, value);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = useDraftBox(value);
   const fileInputRef = useRef<HTMLInputElement>(null);
   useComposerAction("open-file", () => fileInputRef.current?.click());
 
@@ -239,29 +265,16 @@ export function Composer({
       setPendingFiles((prev) => [...prev, ...files.map((path) => ({ name: path.split(/[\\/]/).pop() ?? path, path }))]);
     }
     onExternalTextConsumed();
-    requestAnimationFrame(() => {
-      resize();
-      textareaRef.current?.focus();
-    });
+    requestAnimationFrame(() => textareaRef.current?.focus());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalDraft, onExternalTextConsumed]);
-
-  const resize = () => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  };
 
   const selectAutocomplete = (index: number) => {
     const cmd = menu.matches[index];
     if (!cmd) return;
     setValue(`/${cmd.name} `);
     menu.hide();
-    requestAnimationFrame(() => {
-      resize();
-      textareaRef.current?.focus();
-    });
+    requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
   const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0 || pendingPastes.length > 0;
@@ -344,7 +357,6 @@ export function Composer({
     setPendingImages([]);
     setPendingFiles([]);
     setPendingPastes([]);
-    requestAnimationFrame(resize);
   };
 
   const performSend = () => {
@@ -390,7 +402,6 @@ export function Composer({
         const el = event.currentTarget;
         requestAnimationFrame(() => {
           if (el.value === ghost) el.selectionStart = el.selectionEnd = ghost.length; // else a key typed meanwhile placed it
-          resize();
         });
         return;
       }
@@ -414,7 +425,6 @@ export function Composer({
       setValue(next);
       requestAnimationFrame(() => {
         el.selectionStart = el.selectionEnd = start + 1;
-        resize();
       });
       return;
     }
@@ -492,7 +502,7 @@ export function Composer({
           e.preventDefault(); textareaRef.current.focus();
           textareaRef.current.setSelectionRange(textareaRef.current.value.length, textareaRef.current.value.length);
         }}
-        className={`relative rounded-2xl p-3 shadow-sm transition-colors ${
+        className={`relative rounded-2xl p-3 shadow-sm transition-colors @max-[400px]:pb-11 ${
           turnInFlight
             ? // Running-turn indicator: a rose->sage wave sweeping around
               // the composer's *entire* outline, not just the top edge --
@@ -558,25 +568,43 @@ export function Composer({
           </div>
         )}
 
-        <div className="flex items-start">
+        <div className="flex items-start @max-[560px]:flex-col @max-[560px]:gap-2 @[400px]:pl-8">
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onFileChosen(file);
+              e.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            title="Attach a file or photo"
+            disabled={isCompacting}
+            className={`absolute ${besideLastLine} left-2 flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]`}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <PlusIcon className="h-[18px] w-[18px]" />
+          </button>
           {artifact && <ArtifactChip kind={artifact} designSystem={designSystem} onDesignSystem={onDesignSystem} onManageDesignSystems={onManageDesignSystems} onRemove={onArtifactRemoved} />}
           <textarea
-          ref={textareaRef}
-          className={`max-h-40 min-w-0 flex-1 resize-none bg-transparent px-0.5 pr-9 text-[0.9rem] leading-normal outline-none ${artifact ? "mt-[3px]" : ""}`}
-          rows={1}
-          disabled={isCompacting}
-          value={value}
-          placeholder={ghost ?? ((artifact && PAGE_KINDS[artifact].placeholder) || "Type / for commands")}
-          onChange={(event) => {
-            if (suggestion) onSuggestionDismiss();
-            setValue(event.target.value);
-            if (event.target.value === "/") onCommandsWanted?.();
-            menu.update(event.target.value);
-            resize();
-          }}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-        />
+            ref={textareaRef}
+            className={`max-h-40 min-w-0 flex-1 resize-none bg-transparent px-0.5 @[400px]:pr-9 @max-[560px]:w-full @max-[560px]:flex-none text-[0.9rem] leading-normal outline-none ${artifact ? "mt-[3px]" : ""}`}
+            rows={1}
+            disabled={isCompacting}
+            value={value}
+            placeholder={ghost ?? ((artifact && PAGE_KINDS[artifact].placeholder) || "Type / for commands")}
+            onChange={(event) => {
+              if (suggestion) onSuggestionDismiss();
+              setValue(event.target.value);
+              if (event.target.value === "/") onCommandsWanted?.();
+              menu.update(event.target.value);
+            }}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+          />
         </div>
 
         {turnInFlight && !value.trim() ? (
@@ -603,33 +631,13 @@ export function Composer({
       </div>
 
       {sendFailed && canSend && <p role="alert" className="pt-2 text-sm text-[var(--danger)]">Your message wasn't sent. Try again.</p>}
-      <div className="flex items-center justify-between gap-2 whitespace-nowrap pt-2">
-        {/* ml-1.5 puts the + under the first letter typed in the box above. */}
-        <div className="ml-1.5 flex min-w-0 items-center gap-0.5">
-          <input
-            ref={fileInputRef}
-            type="file"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) onFileChosen(file);
-              e.target.value = "";
-            }}
-          />
-          <button
-            type="button"
-            title="Attach a file or photo"
-            disabled={isCompacting}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <PlusIcon className="h-[18px] w-[18px]" />
-          </button>
+      <div data-testid="composer-tools" className="relative flex items-center justify-between gap-x-2 gap-y-1 whitespace-nowrap pt-1 @max-[600px]:flex-wrap">
+        <div className="flex min-w-0 items-center gap-0.5 @[400px]:ml-1 @max-[600px]:max-w-[46%]">
           {environmentPicker}
           {modePill}
         </div>
         <RunStatus key={threadId} threadId={threadId} turnInFlight={turnInFlight} compaction={compaction} serverStartedAt={turnStartedAt} totalTokens={totalTokens} workflowTest={workflowTest} stopping={stopping} />
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-0.5 @[520px]:gap-1.5 @[400px]:@max-[600px]:max-w-[50%] @max-[400px]:max-w-[calc(100%-6.75rem)]">
           {modelPicker}
           {effortPicker}
           {usageRing}

@@ -61,7 +61,7 @@ export function ModelTip({ tip }: { tip: ModelTipAnchor | null }) {
   };
   return createPortal(
     <div
-      role="tooltip"
+      role="tooltip" data-native-overlay=""
       className="pointer-events-none fixed z-[1000] flex -translate-y-1/2 flex-col gap-3 rounded-xl bg-[var(--fg)] px-3.5 py-3 text-[13px] leading-snug text-[var(--bg)] shadow-[var(--shadow)]"
       style={style}
     >

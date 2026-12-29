@@ -16,6 +16,20 @@ interface EffortPickerProps {
   onChange: (effort: Effort) => void;
 }
 
+function EffortMark({ level, last, label, highlight }: { level: number; last: number; label: string; highlight: boolean }) {
+  const bars = Math.round((level / Math.max(1, last)) * 3) + 1;
+  return (
+    <>
+      <span className={`@max-[360px]:sr-only ${highlight ? "effort-ultra-text font-medium" : ""}`}>{label}</span>
+      <span aria-hidden="true" title={label} className="flex size-4 items-end justify-center gap-[2px] pb-0.5 @[360px]:hidden">
+        {[0, 1, 2, 3].map((i) => (
+          <span key={i} className="w-0.5 rounded-full bg-current" style={{ height: 5 + 3 * i, opacity: i < bars ? 1 : 0.25 }} />
+        ))}
+      </span>
+    </>
+  );
+}
+
 export function EffortPicker({ effort: confirmed, runsAs, levels, onChange }: EffortPickerProps) {
   const [open, setOpen] = useState(false);
   // The level just picked, shown until the server confirms that same level: a key press or drag
@@ -76,22 +90,22 @@ export function EffortPicker({ effort: confirmed, runsAs, levels, onChange }: Ef
   const at = (i: number) => `calc(10px + (100% - 20px) * ${last === 0 ? 0 : i / last})`;
 
   return (
-    <div className="relative shrink-0" ref={rootRef}>
+    <div className="shrink-0 @[420px]:relative" ref={rootRef} onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
       <button
         type="button"
-        data-testid="effort-pill"
+        data-testid="effort-pill" aria-expanded={open}
         title="How hard the model thinks"
         className={`flex h-8 items-center rounded-lg px-2 text-sm hover:bg-[var(--card-bg)] ${
           unsupported ? "text-[var(--muted)] opacity-60" : "text-[var(--muted)] hover:text-[var(--fg)]"
         }`}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className={top && !unsupported ? "effort-ultra-text font-medium" : ""}>{label}</span>
+        <EffortMark level={index} last={last} label={label} highlight={top && !unsupported} />
       </button>
       {open && (
         <div
-          data-testid="effort-panel"
-          className="absolute bottom-full right-0 z-20 mb-1 w-72 rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] px-4 pb-3 pt-3 shadow-[var(--shadow)]"
+          data-testid="effort-panel" data-native-overlay=""
+          className="absolute bottom-full right-0 z-20 mb-1 w-72 @max-[420px]:max-w-full whitespace-normal rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] px-4 pb-3 pt-3 shadow-[var(--shadow)]"
         >
           <div className="mb-3 flex items-center justify-between">
             <div className="text-[15px]">

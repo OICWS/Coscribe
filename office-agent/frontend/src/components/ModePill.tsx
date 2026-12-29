@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getConfig } from "../lib/rest";
 import { useClickOutside } from "../lib/useClickOutside";
-import { CheckIcon } from "./icons";
+import { AlertCircleIcon, CheckIcon, HandIcon, ListChecksIcon, PencilIcon, ReloadIcon, ShieldCheckIcon } from "./icons";
 
 type Mode = "manual" | "accept-edits" | "plan" | "auto" | "bypass";
 
@@ -41,8 +41,12 @@ export function ModePill({ planMode, acceptEdits, autoMode, bypassMode, bypassAl
   useClickOutside(rootRef, () => setOpen(false), open);
   const current = currentMode({ planMode, acceptEdits, autoMode, bypassMode });
   const shownMode = current === "bypass" && !canBypass ? "manual" : current;
-  // During a reply the server applies a change only when the reply ends.
   const [switchingFrom, setSwitchingFrom] = useState<Mode | null>(null);
+  const label = switchingFrom ? "Switching" : MODES.find((m) => m.mode === shownMode)?.label;
+  const ModeIcon = switchingFrom ? ReloadIcon : {
+    auto: ShieldCheckIcon, manual: HandIcon, "accept-edits": PencilIcon, plan: ListChecksIcon, bypass: AlertCircleIcon,
+  }[shownMode];
+  // During a reply the server applies a change only when the reply ends.
   if (switchingFrom !== null && switchingFrom !== current) setSwitchingFrom(null);
 
   // The server keeps one mode at a time: switching on a mode switches the
@@ -55,7 +59,7 @@ export function ModePill({ planMode, acceptEdits, autoMode, bypassMode, bypassAl
   };
 
   return (
-    <div className="relative min-w-0" ref={rootRef}
+    <div className="min-w-8 @[700px]:relative" ref={rootRef}
       onKeyDown={(event) => {
         if (!open || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         const mode = /^[1-5]$/.test(event.key) ? offered[Number(event.key) - 1]?.mode : undefined;
@@ -70,10 +74,12 @@ export function ModePill({ planMode, acceptEdits, autoMode, bypassMode, bypassAl
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex h-8 max-w-full items-center rounded-lg px-2 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
+        title={`Permission mode · ${label}`}
+        className={`flex h-8 max-w-full items-center gap-1.5 rounded-lg px-2 text-sm hover:bg-[var(--card-bg)] ${shownMode === "bypass" ? "text-[var(--danger)]" : "text-[var(--muted)] hover:text-[var(--fg)]"}`}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="truncate">{switchingFrom ? "Switching" : MODES.find((m) => m.mode === shownMode)?.label}</span>
+        <ModeIcon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.8} />
+        <span className="truncate @max-[400px]:sr-only">{label}</span>
       </button>
       {open && (
         <PermissionMenu modes={offered} current={shownMode} defaultMode={defaultMode} canBypass={canBypass}
@@ -114,8 +120,8 @@ function PermissionMenu({ modes, current, defaultMode, canBypass, onSelect, onSe
   return (
     <div
       role="menu"
-      aria-label="Permission mode"
-      className="absolute bottom-full left-0 z-20 mb-1 max-h-[min(30rem,calc(100dvh-5rem))] w-[min(24.5rem,calc(100vw-1.5rem))] overflow-y-auto whitespace-normal rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] px-1 pb-1 pt-2 shadow-[var(--shadow)]"
+      aria-label="Permission mode" data-native-overlay=""
+      className="absolute @max-[700px]:max-w-full bottom-full left-0 z-20 mb-1 max-h-[min(30rem,calc(100dvh-5rem))] w-[min(24.5rem,calc(100vw-1.5rem))] overflow-y-auto whitespace-normal rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] px-1 pb-1 pt-2 shadow-[var(--shadow)]"
     >
       <div aria-hidden className="px-2 pb-1 text-[13px] leading-5 text-[var(--muted)]">Permission mode</div>
       {modes.map(({ mode, label, description }, index) => {
