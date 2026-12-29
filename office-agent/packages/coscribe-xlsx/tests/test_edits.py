@@ -451,6 +451,36 @@ def test_original_constraints(native: bytes, part: str, action: Any, reason: str
 
 
 @pytest.mark.parametrize(
+    "expression",
+    [
+        "AVERAGE(IF(B2:B3>0,B2:B3))*8",
+        'SUMIFS(B:B,A:A,"<>Missing")*4',
+        'SUMIFS(Expenses[Units],Expenses[Region],"<>Missing")*4',
+        'SUMIF(A2:A3,"<>+1-555-1234",B2:B3)*4',
+        'SUMIF(A2:A3,"<>27/12/2026",B2:B3)*4',
+    ],
+)
+def test_unverified_conditional_result_stops_a_chart_copy(
+    native: bytes, tmp_path: Path, expression: str
+) -> None:
+    # Each expression agrees with the saved 120 and the chart before the edit.
+    # Neither cache proves the result after changing B2.
+    def conditional(sheet: Any) -> None:
+        formula = _cell(sheet, "D2").find(S + "f")
+        formula.text = expression
+        if expression.startswith("AVERAGE("):
+            formula.attrib.update({"t": "array", "ref": "D2"})
+
+    source, target = tmp_path / "original.xlsx", tmp_path / "copy.xlsx"
+    data = _change(native, GRID, conditional)
+    source.write_bytes(data)
+    page = inspect_file(source, SHEET, "B2")
+    with pytest.raises(EditRefused, match="Formula unverified at Q1 Sales!D2"):
+        edit_copy(source, target, page.revision, [CHANGE])
+    assert source.read_bytes() == data and not target.exists()
+
+
+@pytest.mark.parametrize(
     ("path", "reason"),
     [
         ("XL/workbook.xml", "Duplicate"),

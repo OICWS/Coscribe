@@ -30,6 +30,12 @@ content type, Excel's extended input validation, both features or neither.
 The copy API refuses unverified worksheet extensions, including sparklines
 and extended conditional formatting.
 
+The 298 calculation tests passed both on main at `42e0d6a3` and after the
+move, with matching `xl/` contents across 351 workbook pairs. This includes
+the fixes for conditional totals, array IF formulas and table references.
+On 48 additional workbooks with charts the copy API named the unsupported
+formula in 43 cases. The other five had the expected totals and chart values.
+
 ## Not verified
 
 Office — Opening and saving the copies in Microsoft Excel on Windows.

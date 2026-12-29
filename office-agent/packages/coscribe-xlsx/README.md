@@ -59,7 +59,9 @@ assert saved.revision == result.revision and saved.cells[0].value == 16
   inputs, intermediate results and caches must stay within Excel's number range.
   Ambiguous XML numbers such as `1_1` are refused. Unsupported
   formulas anywhere in the workbook, including dynamic and conditional expressions,
-  or stale unrelated results cause a refusal.
+  or stale unrelated results cause a refusal. The app's registered spreadsheet
+  tools can calculate some conditional totals. The copy API also needs a
+  second calculation for every result, so it refuses those totals by cell.
 - Chart values must have a single row or column of direct references, with
   verifiable saved points. The check preserves the point layout. It compares the
   saved values, worksheet and chart XML, all other part bytes and the field
