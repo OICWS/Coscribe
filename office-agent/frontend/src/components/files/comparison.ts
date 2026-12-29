@@ -1,4 +1,4 @@
-import { closeTab, openTab, sameRef, type FileRef, type Tabs } from "../../lib/workspaceFiles";
+import { closeTab, openTab, refKey, sameRef, type FileRef, type Tabs } from "../../lib/workspaceFiles";
 
 /** A split changes what is visible, not the order of the file tabs. A missing
  * second file leaves the first preview intact until a distinct file is picked. */
@@ -37,4 +37,20 @@ export function closeFile(tabs: FileTabs, file: FileRef): FileTabs {
   if (sameRef(pair[0], file)) return { ...next, active: pair[1] };
   if (sameRef(pair[1], file)) return { ...next, active: pair[0] };
   return { ...next, pair };
+}
+
+export function closeFiles(tabs: FileTabs, ids: string[]): FileTabs {
+  const closing = new Set(ids);
+  // Resolve the whole selection against the original strip. A surviving
+  // comparison pane takes precedence over the active tab's neighbour.
+  return tabs.open.reduce((next, { ref }) => closing.has(refKey(ref)) ? closeFile(next, ref) : next, tabs);
+}
+
+export function moveFileTab(tabs: FileTabs, id: string, direction: -1 | 1): FileTabs {
+  const index = tabs.open.findIndex(({ ref }) => refKey(ref) === id);
+  const to = index + direction;
+  if (index < 0 || !tabs.open[to]) return tabs;
+  const open = tabs.open.slice();
+  [open[index], open[to]] = [open[to], open[index]];
+  return { ...tabs, open };
 }

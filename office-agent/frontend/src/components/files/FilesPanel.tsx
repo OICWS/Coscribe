@@ -21,7 +21,8 @@ import {
 import { PinIcon, useDockPanel } from "../dock";
 import { CheckIcon, CloseIcon, CodeIcon, EyeIcon, LayoutColumnsIcon, MoreIcon, SearchIcon } from "../icons";
 import { itemClass, menuClass } from "../menuStyle";
-import { closeFile, openFile, toggleComparison, type FileTabs } from "./comparison";
+import { useTabContextMenu } from "../TabContextMenu";
+import { closeFile, closeFiles, moveFileTab, openFile, toggleComparison, type FileTabs } from "./comparison";
 import { CollapseAllIcon, TreeToggleIcon } from "./fileIcons";
 import { ConversationFiles } from "./ConversationFiles";
 import { FilePreview } from "./FilePreview";
@@ -125,7 +126,13 @@ function useFileTabs(hidden: boolean) {
   };
   const pin = (file: FileRef) => setTabs((t) => ({ ...t, open: keepTab(t, file).open }));
   const close = (file: FileRef) => setTabs((t) => closeFile(t, file));
-  return { tabs, active, comparing, choosing, view, sourceOf, select, compare, toggleSource, pin, close };
+  const menu = useTabContextMenu({
+    ids: tabs.open.map(({ ref }) => refKey(ref)),
+    onClose: (ids) => setTabs((t) => closeFiles(t, ids)),
+    onMove: (id, direction) => setTabs((t) => moveFileTab(t, id, direction)),
+    disabled: hidden,
+  });
+  return { tabs, active, comparing, choosing, view, sourceOf, select, compare, toggleSource, pin, close, menu };
 }
 
 function CompareButton({ comparing, onClick }: { comparing: boolean; onClick: () => void }) {
@@ -148,7 +155,7 @@ function CompareButton({ comparing, onClick }: { comparing: boolean; onClick: ()
 function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
   const dock = useDockPanel();
   const { roots, rootsError } = useWorkspaceRoots(threadId, refreshKey);
-  const { tabs, active, comparing, choosing, view, sourceOf, select, compare, toggleSource, pin, close } = useFileTabs(dock.hidden);
+  const { tabs, active, comparing, choosing, view, sourceOf, select, compare, toggleSource, pin, close, menu } = useFileTabs(dock.hidden);
   const { treeOpen, showTree } = view;
   const isRun = threadId.startsWith(SCHEDULED_THREAD_PREFIX);
   const [fileScope, setFileScope] = useState<"workspace" | "conversation">(isRun ? "conversation" : "workspace");
@@ -162,11 +169,12 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
       <div hidden={dock.tabbed && tabs.open.length === 0} className="flex h-12 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
         <div role="tablist" aria-label="Open files" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {tabs.open.length === 0 && <span className="px-2 text-[15px]">Files</span>}
-          {tabs.open.map(({ ref, kept }) => (
+          {tabs.open.map(({ ref, kept }, index) => (
             <FileTab
               key={refKey(ref)}
-              name={baseName(ref.path)}
-              title={ref.path}
+              file={ref}
+              index={index}
+              menu={menu}
               selected={sameRef(ref, active)}
               kept={kept}
               onSelect={() => select(ref)}
@@ -177,6 +185,7 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
         </div>
         {dock.controls}
       </div>
+      {menu.popup}
       <div className="flex h-12 shrink-0 items-center gap-1 border-y border-[var(--border)] px-3">
         <Breadcrumb roots={roots} file={active} />
         {active && <CompareButton comparing={comparing} onClick={compare} />}
@@ -358,8 +367,18 @@ function TreePane({ findKey, scope, onScope, isRun, ...props }: Omit<Parameters<
   );
 }
 
-function FileTab(props: { name: string; title: string; selected: boolean; kept: boolean; onSelect: () => void; onKeep: () => void; onClose: () => void }) {
-  const { name, title, selected, kept, onSelect, onKeep, onClose } = props;
+function FileTab(props: {
+  file: FileRef;
+  index: number;
+  menu: ReturnType<typeof useFileTabs>["menu"];
+  selected: boolean;
+  kept: boolean;
+  onSelect: () => void;
+  onKeep: () => void;
+  onClose: () => void;
+}) {
+  const { file, index, menu, selected, kept, onSelect, onKeep, onClose } = props;
+  const name = baseName(file.path);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const tab = ref.current;
@@ -369,7 +388,7 @@ function FileTab(props: { name: string; title: string; selected: boolean; kept: 
     observer.observe(tab.parentElement);
     reveal();
     return () => observer.disconnect();
-  }, [selected]);
+  }, [selected, index]);
   const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
     const row = event.currentTarget.parentElement;
@@ -385,13 +404,14 @@ function FileTab(props: { name: string; title: string; selected: boolean; kept: 
   };
   return (
     <div
+      {...menu.trigger(refKey(file))}
       ref={ref}
       role="tab"
       aria-label={name}
       aria-selected={selected}
       tabIndex={selected ? 0 : -1}
-      title={title}
-      className={`group flex h-9 max-w-full shrink-0 cursor-default items-center gap-1 rounded-xl pl-3 pr-1 text-[15px] focus-visible:-outline-offset-2 ${selected ? "bg-[var(--card-bg)]" : "hover:bg-[var(--card-bg)]"}`}
+      title={file.path}
+      className={`group flex h-9 max-w-full shrink-0 cursor-default items-center gap-1 rounded-xl pl-3 pr-1 text-[15px] focus-visible:-outline-offset-2 data-[menu-open=true]:ring-1 data-[menu-open=true]:ring-inset data-[menu-open=true]:ring-[var(--border-hover)] ${selected ? "bg-[var(--card-bg)]" : "hover:bg-[var(--card-bg)]"}`}
       onKeyDown={navigate}
       onClick={onSelect}
       onDoubleClick={onKeep}

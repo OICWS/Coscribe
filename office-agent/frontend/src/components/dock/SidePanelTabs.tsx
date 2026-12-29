@@ -3,6 +3,7 @@ import { PANEL_IDS, PANEL_TITLES, STAYS_IN_MAIN_WINDOW, type PanelId } from "../
 import { useClickOutside } from "../../lib/useClickOutside";
 import { showArtifacts } from "../../lib/nav";
 import { ArtifactsIcon } from "../artifacts";
+import { useTabContextMenu } from "../TabContextMenu";
 import { ToolbarOptions } from "./ToolbarMenu";
 import { BrowserIcon, CheckIcon, CloseIcon, ExpandIcon, FileTextIcon, FolderIcon, LayoutRightIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, PlusIcon, ShrinkIcon, SubAgentsIcon } from "../icons";
 import type { SidePanel } from "./conversationPanels";
@@ -79,6 +80,8 @@ function AddPanel({ tabs }: { tabs: SidePanel }) {
 function TabList({ tabs, close }: { tabs: SidePanel; close: DockActions["close"] }) {
   const list = useRef<HTMLDivElement>(null);
   const { active, ids } = tabs;
+  const menu = useTabContextMenu({ ids, onClose: (closing) => closing.forEach(close), onMove: tabs.move });
+  const activeIndex = active ? ids.indexOf(active) : -1;
   const names = ids.length <= 2 ? "@[25rem]:inline" : ids.length === 3 ? "@[30rem]:inline" : "@[40rem]:inline";
   useLayoutEffect(() => {
     const row = list.current;
@@ -88,7 +91,7 @@ function TabList({ tabs, close }: { tabs: SidePanel; close: DockActions["close"]
     observer.observe(row);
     reveal();
     return () => observer.disconnect();
-  }, [active, ids.length]);
+  }, [active, activeIndex, ids.length]);
   const navigate = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: ids.length - 1 }[event.key];
     if (next === undefined) return;
@@ -99,12 +102,13 @@ function TabList({ tabs, close }: { tabs: SidePanel; close: DockActions["close"]
   };
   return (
     <div ref={list} role="tablist" aria-label="Side panel" className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none]">
+      {menu.popup}
       {ids.map((id, i) => {
         const current = active === id;
         const title = PANEL_TITLES[id];
         const activity = activityLabel(id, tabs);
         return (
-          <div key={id} className={`flex min-w-fit items-center rounded-lg border ${current ? "border-[var(--border)] bg-[var(--field-bg)] text-[var(--fg)] shadow-sm" : "border-transparent text-[var(--muted)] hover:bg-[var(--card-bg)]"}`}>
+          <div key={id} {...menu.trigger(id)} className={`flex min-w-fit items-center rounded-lg border ${current ? "border-[var(--border)] bg-[var(--field-bg)] text-[var(--fg)] shadow-sm" : "border-transparent text-[var(--muted)] hover:bg-[var(--card-bg)] data-[menu-open]:bg-[var(--card-bg)]"}`}>
             <button type="button" role="tab" aria-label={title} aria-description={activity} title={activity ? `${title} · ${activity}` : `Switch to ${title}`} aria-selected={current} tabIndex={current ? 0 : -1}
               onClick={() => tabs.select(id)} onKeyDown={(event) => navigate(event, i)}
               className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] focus-visible:-outline-offset-2">

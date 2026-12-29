@@ -45,6 +45,9 @@ function desktop() {
     browserPanelSetPickMode: vi.fn(),
     browserPanelShowMenu: vi.fn(),
     browserPanelOpenExternal: vi.fn(),
+    browserPanelTabAction: vi.fn(),
+    browserPanelDefaultBrowserName: vi.fn(async () => "Microsoft Edge"),
+    browserPanelSelectTab: vi.fn(),
     browserPanelTakeOver: vi.fn(),
     browserPanelClose: vi.fn(),
     onBrowserPanelPicked: () => vi.fn(),
@@ -191,6 +194,45 @@ it("keeps web navigation and the typed address intact as secondary actions colla
   expect(container.querySelector('[aria-label="Forward"]')).not.toBeNull();
   expect(document.activeElement).toBe(address);
   expect(address.value).toBe("https://example.org");
+});
+
+it("opens the clicked web tab externally and reorders by id without selecting it", async () => {
+  const host = desktop();
+  const scrollIntoView = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  try {
+    render(false);
+    const [receive] = host.onBrowserPanelTabs.mock.calls[0];
+    const tabs = [{ id: 3, url: "https://example.org", title: "Guide" }, { id: 6, url: "", title: "New tab" }];
+    act(() => receive({ activeId: 6, tabs }));
+    const open = async (id: number) => {
+      const node = container.querySelectorAll('[role="tab"]')[id];
+      await act(async () => { node.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, button: 2 })); });
+    };
+    const menu = () => document.querySelector<HTMLElement>('[aria-label="Tab actions"]');
+    const click = (title: string) => act(() => {
+      [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((el) => el.textContent?.trim() === title)!.click();
+    });
+    await open(0);
+    expect(menu()?.hasAttribute("data-native-overlay")).toBe(true);
+    expect(host.browserPanelDefaultBrowserName).toHaveBeenCalledWith(3);
+    click("Open in Microsoft Edge");
+    expect(host.browserPanelTabAction).toHaveBeenLastCalledWith(3, "openExternal");
+    expect(host.browserPanelOpenExternal).not.toHaveBeenCalled();
+    await open(1);
+    expect(menu()!.textContent).not.toContain("Open in");
+    expect(menu()!.textContent).not.toContain("Close tabs to the right");
+    click("Reorder");
+    expect(document.querySelector('[aria-label="Reorder"]')?.hasAttribute("data-native-overlay")).toBe(true);
+    click("Move left");
+    expect(host.browserPanelTabAction).toHaveBeenLastCalledWith(6, "moveLeft");
+    await open(0);
+    act(() => receive({ activeId: 6, tabs: [tabs[1]] }));
+    expect(menu()).toBeNull();
+    expect(host.browserPanelSelectTab).not.toHaveBeenCalled();
+  } finally {
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+  }
 });
 
 it("keeps native takeover, the browser menu and the page actions accessible at 320px", () => {

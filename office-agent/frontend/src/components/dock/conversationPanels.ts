@@ -37,9 +37,21 @@ export interface SidePanel {
   expanded: boolean;
   toggle: () => void;
   select: (id: PanelId, intent?: "review") => void;
+  move: (id: PanelId, direction: -1 | 1) => void;
   running: number;
   waiting: number;
   sideUnread: boolean;
+}
+
+/** Swap visible neighbours. Detached tools keep their slots and a
+ * remembered first tab can be active without a recent click. */
+export function moveTab(state: Panels, ids: PanelId[], id: PanelId, direction: -1 | 1): Panels {
+  const index = ids.indexOf(id);
+  const next = ids[index + direction];
+  if (index < 0 || !next) return state;
+  const order = state.order.map((p) => p === id ? next : p === next ? id : p);
+  const recent = state.recent.some((p) => ids.includes(p)) ? state.recent : [...state.recent, ids[0]];
+  return { ...state, order, recent };
 }
 
 export function useConversationPanels(threadId: string, tabbed: boolean) {
@@ -60,7 +72,9 @@ export function useConversationPanels(threadId: string, tabbed: boolean) {
     const expanded = !current.collapsed && (ids.length > 0 || current.picker);
     const toggle = () => update(threadId, (prev) => ({ ...prev, collapsed: expanded, picker: !expanded && !active }));
     const sideUnread = unreadThread === threadId && ids.includes("side");
-    return { threadId, ids, active, expanded, toggle, select, running, waiting, toolbar, sideUnread };
+    const move: SidePanel["move"] = (id, direction) =>
+      update(threadId, (prev) => moveTab(withTaskPreference(prev, taskPanelWanted), ids, id, direction));
+    return { threadId, ids, active, expanded, toggle, select, move, running, waiting, toolbar, sideUnread };
   };
   return { openPanels: current.order, taskPanelWanted, setPanelOpen, sidePanel, setSideUnread };
 }

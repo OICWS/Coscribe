@@ -71,6 +71,12 @@ if (!process.versions.electron) {
     panel.viewGroup(group);
     const rect = { x: 10, y: 50, width: 700, height: 400 };
     await invoke(panel.BROWSER_PANEL_OPEN_CHANNEL, rect);
+    const spare = panel.createTab(undefined, group);
+    await invoke('browser-panel:tab-action', spare.id, 'moveLeft');
+    assert.equal(panel.allTabs(group)[0], spare);
+    assert.equal(panel.activeTab(group), source, 'reordering must not select another native page');
+    await invoke('browser-panel:tab-action', source.id, 'closeOthers');
+    assert.deepEqual(panel.allTabs(group).map(tab => tab.id), [source.id]);
     let boundsCalls = 0;
     const originalBounds = source.view.setBounds.bind(source.view);
     source.view.setBounds = next => { boundsCalls++; originalBounds(next); };

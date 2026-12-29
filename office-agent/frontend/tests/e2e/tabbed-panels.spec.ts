@@ -268,6 +268,52 @@ test("the web browser reflows in Tabbed and maps picks to the page through layou
   await expect(address).toHaveValue("https://example.org");
 });
 
+test("the tab menu targets the clicked tool, preserves drafts and respects the visible order", async ({ page }) => {
+  await setLayout(page, "tabbed");
+  await page.goto(freshThreadPath("panel-tab-menu"));
+  await sendMessage(page);
+  await button(page, "Side chat").click();
+  const draft = page.getByLabel("Side question");
+  await draft.fill("Remember this draft");
+  await addPanel(page, "Plan");
+  await addPanel(page, "Files");
+  const tab = (name: string) => tabs(page).getByRole("tab", { name, exact: true });
+  const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+  const menu = page.getByRole("menu", { name: "Tab actions" });
+  const order = () => tabs(page).getByRole("tab").evaluateAll((buttons) => buttons.map((tab) => tab.ariaLabel));
+  await tab("Side chat").click({ button: "right" });
+  await expect(tab("Files")).toHaveAttribute("aria-selected", "true");
+  await item("Reorder").hover();
+  await expect(item("Move left")).toBeDisabled();
+  await item("Move right").click();
+  await expect.poll(order).toEqual(["Plan", "Side chat", "Files"]);
+  await expect(tab("Files")).toHaveAttribute("aria-selected", "true");
+  await tab("Files").press("Shift+F10");
+  await expect(item("Close tabs to the right")).toHaveCount(0);
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowRight");
+  await expect(item("Move right")).toBeDisabled();
+  await expect(item("Move left")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(item("Reorder")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(tab("Files")).toBeFocused();
+  await tab("Side chat").click({ button: "right" });
+  await item("Close tabs to the right").click();
+  await expect.poll(order).toEqual(["Plan", "Side chat"]);
+  await expect(tab("Plan")).toHaveAttribute("aria-selected", "true");
+  await tab("Side chat").click({ button: "right" });
+  await item("Close other tabs").click();
+  await expect(draft).toHaveValue("Remember this draft");
+  await addPanel(page, "Task details");
+  await tab("Side chat").click({ button: "right" });
+  await item("Close all tabs").click();
+  await expect(tabs(page)).toBeHidden();
+  await button(page, "Show side panel").click();
+  await expect(page.getByRole("menu", { name: "Panels" })).toBeVisible();
+});
+
 test("the resized side panel keeps its tabs and collapsed state per conversation", async ({ page }) => {
   await setLayout(page, "tabbed");
   await page.goto(freshThreadPath("panel-threads"));
@@ -480,6 +526,18 @@ test("Files compares two previews, adapts to the panel width and keeps pinned ta
     const tree = await filter.boundingBox();
     const text = await heading("Beta").boundingBox();
     expect(tree!.y).toBeGreaterThan(text!.y + text!.height);
+    await fileTab("Alpha").click({ button: "right" });
+    const menu = page.getByRole("menu", { name: "Tab actions" });
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await expect(menu.getByText(/^Open in/)).toHaveCount(0);
+    await expect(heading("Beta")).toBeVisible();
+    await menu.getByRole("menuitem", { name: "Close other tabs" }).click();
+    await expect(files.getByRole("tab")).toHaveCount(1);
+    await expect(heading("Alpha")).toBeVisible();
+    await fileTab("Alpha").click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Close tab", exact: true }).click();
+    await expect(files.getByRole("tab")).toHaveCount(0);
+    await expect(files).toBeVisible();
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

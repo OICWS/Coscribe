@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changePanel } from "./conversationPanels";
+import { changePanel, moveTab } from "./conversationPanels";
 import { sidePanelLayout } from "./sidePanelLayout";
 
 describe("tabbed panels", () => {
@@ -21,6 +21,17 @@ describe("tabbed panels", () => {
     const hidden = changePanel({ ...changePanel(empty, "files", true), collapsed: true }, "browser", true, false);
     expect(hidden).toMatchObject({ recent: ["files"], order: ["files", "browser"], collapsed: true });
     expect(changePanel(hidden, "browser", true)).toMatchObject({ recent: ["browser", "files"], collapsed: false });
+  });
+
+  it("moves only visible neighbours and keeps implicit selection and history intact", () => {
+    const state = changePanel(changePanel(changePanel(empty, "task", true, false), "files", true, false), "side", true, false);
+    const moved = moveTab(state, ["task", "side"], "side", -1);
+    expect(moved.order).toEqual(["side", "files", "task"]);
+    expect(moved.recent).toEqual(["task"]);
+    expect(moveTab(moved, ["side", "task"], "side", -1)).toBe(moved);
+    expect(moveTab(moved, ["side", "task"], "files", 1)).toBe(moved);
+    const selected = changePanel(moved, "side", true);
+    expect(moveTab(selected, ["side", "task"], "task", -1).recent).toEqual(["side", "task"]);
   });
 
   it("accounts for the rail, preserves chat space, and fills only the workspace", () => {

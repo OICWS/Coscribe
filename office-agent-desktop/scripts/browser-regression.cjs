@@ -11,6 +11,8 @@ const session = new EventEmitter();
 Object.assign(session, { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} });
 let onEvaluate = () => ({});
 const contents = [];
+const invokes = new Map();
+const external = [];
 class Contents extends EventEmitter {
   constructor() { super(); contents.push(this); }
   navigationHistory = { canGoBack: () => false, canGoForward: () => false };
@@ -59,9 +61,12 @@ const cdpMock = {
 const load = Module._load;
 Module._load = function(name, ...rest) {
   if (name === 'electron') return {
-    BrowserWindow: { getAllWindows: () => [] },
+    BrowserWindow: { getAllWindows: () => [], fromWebContents: wc => wc.window },
+    ipcMain: { handle: (channel, fn) => invokes.set(channel, fn), on() {} },
+    shell: { openExternal: async url => { external.push(url); } },
     webContents: { getAllWebContents: () => contents },
-    app: { getPath: () => scratch }, session: { fromPartition: () => session },
+    app: { getPath: () => scratch, getApplicationNameForProtocol: url => new URL(url).protocol === 'https:' ? 'Secure browser' : 'Web browser' },
+    session: { fromPartition: () => session },
     // Like Electron, the view drops its webContents before "destroyed" reaches other listeners.
     WebContentsView: class {
       constructor(options) {
@@ -69,6 +74,7 @@ Module._load = function(name, ...rest) {
         this.webContents.prependOnceListener('destroyed', () => { this.webContents = undefined; });
       }
       setBorderRadius() {}
+      setBounds(rect) { this.bounds = rect; }
     },
   };
   if (name === './browserCdp') return cdpMock;
@@ -81,6 +87,7 @@ Module._load = function(name, ...rest) {
 };
 const panel = require('../dist/main/browserPanel');
 const { startBrowserAgent } = require('../dist/main/browserAgent');
+const { commandTab } = require('../dist/main/browserAgentTabs');
 const steps = require('../dist/main/browserAgentSteps');
 // The real module (the agent above gets a stand-in): the workspace's site levels.
 const permissions = require('../dist/main/browserPermissions.js');
@@ -120,6 +127,89 @@ function download(wc, name, state = 'completed') {
   assert.ok(item.path, 'download must bypass the system save dialog');
   return item;
 }
+
+async function tabActions() {
+  const published = [];
+  const sender = Object.assign(new EventEmitter(), {
+    mainFrame: {},
+    send(channel, data) { if (channel === panel.BROWSER_PANEL_TABS_EVENT) published.push(data.activeId); },
+  });
+  const event = { sender, senderFrame: sender.mainFrame };
+  const host = sender.window = {
+    webContents: sender, isDestroyed: () => false,
+    contentView: {
+      children: [],
+      addChildView(view) { this.children.push(view); },
+      removeChildView(view) { this.children = this.children.filter(other => other !== view); },
+    },
+  };
+  panel.registerBrowserPanelHandlers(host);
+  panel.viewGroup('menu');
+  invokes.get(panel.BROWSER_PANEL_OPEN_CHANNEL)(event, { x: 32, y: 12, width: 320, height: 400 });
+  const action = (tab, command, from = event) => invokes.get('browser-panel:tab-action')(from, tab.id, command);
+  const name = tab => invokes.get('browser-panel:default-browser')(event, tab.id);
+  const order = () => panel.allTabs().map(tab => tab.id);
+  const first = panel.activeTab();
+  const other = panel.createTab('https://other.example/', 'unrelated');
+  const second = panel.createTab('https://two.example/path');
+  const third = panel.createTab('http://three.example/');
+  assert.equal(name(first), '');
+  assert.equal(name(second), 'Secure browser');
+  assert.equal(name(third), 'Web browser');
+  assert.equal(name(other), '');
+  action(second, 'openExternal');
+  action(first, 'openExternal');
+  action(other, 'openExternal');
+  await first.view.webContents.loadURL('file:///local.html');
+  action(first, 'openExternal');
+  await first.view.webContents.loadURL('data:text/html,<title>Document</title>');
+  action(first, 'openExternal');
+  assert.deepEqual(external, ['https://two.example/path']);
+  assert.equal(panel.activeTab(), first, 'opening a background tab externally must not focus it');
+  action(first, 'moveLeft');
+  action(third, 'moveRight');
+  action(first, 'closeAll', { ...event, senderFrame: {} });
+  action(first, 'closeAll', { ...event, sender: other.view.webContents });
+  action(other, 'closeAll');
+  action(second, 'unknown');
+  assert.deepEqual(order(), [first.id, second.id, third.id]);
+  action(second, 'moveLeft');
+  assert.deepEqual(order(), [second.id, first.id, third.id]);
+  action(first, 'moveRight');
+  assert.deepEqual(order(), [second.id, third.id, first.id]);
+  assert.equal(panel.activeTab(), first);
+  action(third, 'closeRight');
+  assert.deepEqual(order(), [second.id, third.id]);
+  assert.equal(panel.activeTab(), third);
+  action(first, 'closeAll');
+  assert.deepEqual(order(), [second.id, third.id], 'a stale menu must not close live tabs');
+  const last = panel.createTab();
+  published.length = 0;
+  action(last, 'closeOthers');
+  assert.deepEqual(order(), [last.id]);
+  assert.deepEqual(published, [last.id], 'batch close publishes only the surviving tab');
+  const extra = panel.createTab();
+  action(extra, 'close');
+  assert.equal(panel.activeTab(), last);
+  cdpMock.cdpFor(last.view.webContents).driving = true;
+  last.view.webContents.open({ url: 'https://first-child.example/' });
+  last.view.webContents.open({ url: 'https://second-child.example/' });
+  const newest = panel.allTabs().at(-1);
+  action(newest, 'moveLeft');
+  assert.equal(commandTab({ thread_id: 'menu', args: { tab_id: 'last_opened', source_tab: last.id } }), newest);
+  published.length = 0;
+  action(last, 'closeAll');
+  const replacement = panel.activeTab();
+  assert.ok(replacement.blank && replacement !== last);
+  assert.deepEqual(order(), [replacement.id]);
+  assert.deepEqual([...new Set(published)], [replacement.id]);
+  assert.equal(panel.activeTab('unrelated'), other);
+  assert.equal(other.view.webContents.isDestroyed(), false);
+  invokes.get(panel.BROWSER_PANEL_CLOSE_CHANNEL)(event);
+  action(replacement, 'close');
+  assert.equal(panel.activeTab(), replacement);
+}
+
 (async () => {
   startBrowserAgent(1, 'test', () => undefined);
   await new Promise(resolve => setImmediate(resolve));
@@ -315,7 +405,8 @@ function download(wc, name, state = 'completed') {
   permissions.checkSite('example.com', ['example.com'], levels);
   assert.equal(permissions.isAllowed('docs.example.com', 'a', levels), true);
   assert.equal(permissions.isAllowed('news.org', 'a', levels), false);
-  console.log('Browser regressions passed: reuse, popup feedback/select/close, closing several pages, download ownership/cleanup/isolation, cancellation, protocol timeout and site levels.');
+  await tabActions();
+  console.log('Browser regressions passed: reuse, popup feedback/select/close, closing several pages, desktop tab actions, download ownership/cleanup/isolation, cancellation, protocol timeout and site levels.');
 })().then(() => { rmSync(scratch, { recursive: true, force: true }); process.exit(0); }, error => {
   console.error(error); rmSync(scratch, { recursive: true, force: true }); process.exit(1);
 });

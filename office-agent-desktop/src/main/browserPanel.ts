@@ -40,6 +40,7 @@ import { browserOperation, runningSteps, tabHasWork } from "./browserAgentSteps"
 import { existingCdp } from "./browserCdp";
 import { CONTENT_SIGNED_IN_CHANNEL, LOGIN_OFFER_EVENT, loginOffer } from "./browserLoginOffer";
 import { browserSettings, desktopLayoutFor, normalizeSite, setDesktopLayout, updateBrowserSettings } from "./browserPermissions";
+import { openTabExternally, registerTabActions } from "./browserTabActions";
 
 // preload/index.ts repeats these strings: a sandboxed preload can only
 // require electron's own modules, never a project file.
@@ -469,10 +470,11 @@ export function selectTab(id: number): Tab | undefined {
 }
 
 export function closeTab(id: number): void {
-  const index = tabs.findIndex((t) => t.id === id);
-  if (index < 0) return;
-  const position = groupTabs(tabs[index].group).findIndex((t) => t.id === id);
-  const [tab] = tabs.splice(index, 1);
+  const tab = tabs.find((t) => t.id === id);
+  if (tab) closeTabs([tab]);
+}
+
+function disposeTab(tab: Tab): void {
   if (win && !win.isDestroyed() && win.contentView.children.includes(tab.view)) {
     win.contentView.removeChildView(tab.view);
   }
@@ -480,15 +482,28 @@ export function closeTab(id: number): void {
   // time Electron has already dropped the view's webContents.
   const contents = tab.view.webContents as WebContents | undefined;
   if (contents && !contents.isDestroyed()) contents.close();
-  favicons.delete(id);
-  if (activeIds.get(tab.group) === id) {
-    const rest = groupTabs(tab.group);
-    const next = rest.find((t) => t.id === tab.openerId) ?? rest[Math.min(position, rest.length - 1)];
-    if (next) activeIds.set(tab.group, next.id);
-    else activeIds.delete(tab.group);
+  favicons.delete(tab.id);
+  clearTimeout(activityIdleTimers.get(tab.id));
+  activityIdleTimers.delete(tab.id);
+}
+
+/** Remove a group's closing tabs together before any destroyed callbacks run,
+ * so no page about to close is ever selected or published as the new active tab. */
+function closeTabs(closing: Tab[], preferred?: Tab): void {
+  if (!closing.length) return;
+  const group = closing[0].group;
+  const active = activeTab(group);
+  const position = active ? groupTabs(group).indexOf(active) : -1;
+  for (const tab of closing) tabs.splice(tabs.indexOf(tab), 1);
+  const rest = groupTabs(group);
+  if (active && closing.includes(active)) {
+    const next = preferred ?? rest.find((t) => t.id === active.openerId) ?? rest[Math.min(position, rest.length - 1)];
+    if (next) activeIds.set(group, next.id);
+    else activeIds.delete(group);
   }
+  for (const tab of closing) disposeTab(tab);
   // The panel always has a tab to show, even after the last one closes.
-  if (tab.group === viewedGroup && !groupTabs(viewedGroup).length) createTab();
+  if (group === viewedGroup && !groupTabs(group).length) createTab();
   layout();
   sendTabs();
 }
@@ -615,6 +630,10 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
     if (details.isMainFrame && !details.isSameDocument && panelRect && win === window) closePanel();
   });
   registerContentMessages();
+  registerTabActions({
+    host: () => panelRect && win && !win.isDestroyed() ? win.webContents : undefined,
+    current: () => groupTabs(viewedGroup), tabs, close: closeTabs, send: sendTabs,
+  });
   ipcMain.handle("browser-panel:take-over", (_event, id: number, enabled: boolean) => userControl(id, enabled));
   ipcMain.handle(BROWSER_PANEL_OPEN_CHANNEL, (event, rect: PanelRect) => {
     const host = BrowserWindow.fromWebContents(event.sender);
@@ -658,7 +677,7 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
     if (tab) tab.userTouched = true;
   });
   ipcMain.handle(BROWSER_PANEL_CLOSE_TAB_CHANNEL, (_event, id: number) => closeTab(Number(id)));
-  ipcMain.handle(BROWSER_PANEL_OPEN_EXTERNAL_CHANNEL, () => openActiveExternally());
+  ipcMain.handle(BROWSER_PANEL_OPEN_EXTERNAL_CHANNEL, () => openTabExternally(activeTab()));
   ipcMain.handle("browser-panel:clear-data", (event) => clearBrowsingData(BrowserWindow.fromWebContents(event.sender) ?? window));
   ipcMain.handle(BROWSER_PANEL_CAPTURE_CHANNEL, async () => {
     const tab = activeTab();
@@ -680,7 +699,8 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
         label: "Close other tabs",
         enabled: groupTabs(viewedGroup).length > 1,
         click: () => {
-          for (const other of groupTabs(viewedGroup)) if (other.id !== activeIds.get(viewedGroup)) closeTab(other.id);
+          const group = groupTabs(viewedGroup);
+          if (tab && group.includes(tab)) closeTabs(group.filter((other) => other !== tab), tab);
         },
       },
       { type: "separator" },
@@ -756,12 +776,6 @@ export function openLinkFromApp(url: string): void {
   if (tabLimitReached()) void ensureActiveTab().view.webContents.loadURL(url).catch(() => undefined);
   else selectTab(createTab(url).id);
   win.webContents.send(BROWSER_AGENT_EVENT, { open: true });
-}
-
-function openActiveExternally(): void {
-  const tab = activeTab();
-  const url = tab && !tab.blank ? tab.view.webContents.getURL() : "";
-  if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
 }
 
 async function clearBrowsingData(window: BrowserWindow): Promise<boolean> {

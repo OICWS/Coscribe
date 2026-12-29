@@ -26,6 +26,9 @@ Opening several tools on a laptop can leave too little height for each one.
 - Files can show two previews at once. The previews stack below 640px of
   available preview space. In panels narrower than 544px the tree sits below
   the open file. Arrow keys switch file tabs.
+- Right-click or Shift+F10 opens a menu on tool, file and desktop browser
+  tabs. Close commands stay within the row. Reordering keeps the selected
+  tab and both file previews. Web pages can open in the system browser.
 
 ## Not verified
 - The Windows native browser and detached windows on physical displays.

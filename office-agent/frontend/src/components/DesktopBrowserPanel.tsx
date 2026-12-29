@@ -10,12 +10,15 @@ import {
 import { DEFAULT_ENVIRONMENT, EnvironmentDialog } from "./EnvironmentDialog";
 import { BrowserAnnotator, type PageCapture } from "./BrowserAnnotator";
 import { BrowserToolbar } from "./BrowserToolbar";
+import { useTabContextMenu } from "./TabContextMenu";
 import {
   browserPanelBack,
   browserPanelTakeOver,
   browserPanelCapture,
   browserPanelClose,
   browserPanelCloseTab,
+  browserPanelDefaultBrowserName,
+  browserPanelTabAction,
   browserPanelForward,
   browserPanelNavigate,
   browserPanelNewTab,
@@ -67,11 +70,15 @@ function displayUrl(url: string): string {
 
 function TabButton({
   tab,
+  position,
+  trigger,
   active,
   onSelect,
   onClose,
 }: {
   tab: BrowserTab;
+  position: number;
+  trigger: ReturnType<typeof useTabContextMenu<number>>["trigger"];
   active: boolean;
   onSelect: () => void;
   onClose: () => void;
@@ -82,17 +89,20 @@ function TabButton({
   const { hidden } = useDockPanel();
   useEffect(() => {
     if (active && !hidden) ref.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active, hidden]);
+  }, [active, hidden, position]);
   return (
     <div
+      {...trigger(tab.id)}
       role="tab"
+      tabIndex={active ? 0 : -1}
+      aria-label={tab.title || "New tab"}
       aria-selected={active}
       title={tab.url || tab.title}
       ref={ref}
       className={`@container group flex h-7 max-w-[180px] flex-1 basis-[180px] cursor-default items-center gap-1.5 rounded-lg border px-1.5 text-[13px] ${
         active
           ? "min-w-[56px] border-[var(--border-hover)] bg-[var(--bg)] text-[var(--fg)]"
-          : "min-w-[26px] border-transparent text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
+          : "min-w-[26px] border-transparent text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] data-[menu-open]:bg-[var(--card-bg)]"
       }`}
       onMouseDown={(e) => {
         // Middle-click closes, as in a browser.
@@ -102,6 +112,13 @@ function TabButton({
         }
       }}
       onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onSelect();
+        }
+      }}
     >
       {tab.loading ? (
         <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-[var(--muted)] border-t-transparent" />
@@ -122,6 +139,38 @@ function TabButton({
       >
         <CloseIcon className="h-3 w-3" />
       </button>
+    </div>
+  );
+}
+
+function PageTabs({ tabs, activeId }: { tabs: BrowserTab[]; activeId: number | null }) {
+  const { hidden } = useDockPanel();
+  const menu = useTabContextMenu({
+    ids: tabs.map((tab) => tab.id),
+    disabled: hidden,
+    onAction: browserPanelTabAction,
+    canOpenExternally: (id) => /^https?:\/\//i.test(tabs.find((tab) => tab.id === id)?.url ?? ""),
+    browserName: browserPanelDefaultBrowserName,
+  });
+  return (
+    <div role="tablist" aria-label="Tabs" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
+      onWheel={(e) => { if (e.deltaY) e.currentTarget.scrollLeft += e.deltaY; }}
+      onKeyDown={(event) => {
+        const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+        const position = items.indexOf(event.target as HTMLElement);
+        const next = { ArrowLeft: position - 1, ArrowRight: position + 1, Home: 0, End: -1 }[event.key];
+        if (position < 0 || next === undefined) return;
+        event.preventDefault();
+        const target = items.at(next % items.length);
+        target?.focus();
+        target?.click();
+      }}>
+      {tabs.map((tab, position) => (
+        <TabButton key={tab.id} tab={tab} position={position} trigger={menu.trigger} active={tab.id === activeId}
+          onSelect={() => void browserPanelSelectTab(tab.id)}
+          onClose={() => void browserPanelCloseTab(tab.id)} />
+      ))}
+      {menu.popup}
     </div>
   );
 }
@@ -318,25 +367,7 @@ export function DesktopBrowserPanel({
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <div className="flex h-11 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
-        <div
-          role="tablist"
-          aria-label="Tabs"
-          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
-          onWheel={(e) => {
-            // Only a narrow panel overflows, and a mouse wheel has no sideways axis.
-            if (e.deltaY) e.currentTarget.scrollLeft += e.deltaY;
-          }}
-        >
-          {tabs.map((tab) => (
-            <TabButton
-              key={tab.id}
-              tab={tab}
-              active={tab.id === activeId}
-              onSelect={() => void browserPanelSelectTab(tab.id)}
-              onClose={() => void browserPanelCloseTab(tab.id)}
-            />
-          ))}
-        </div>
+        <PageTabs key={threadId} tabs={tabs} activeId={activeId} />
         <button
           type="button"
           title={tabs.length >= MAX_TABS ? `Up to ${MAX_TABS} tabs can be open` : "New tab"}

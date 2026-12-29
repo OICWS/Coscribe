@@ -93,3 +93,6 @@ The same browser tests check unread replies, approval jumps and the web
 browser's viewport and selection coordinates. `src/components/BrowserPanel.test.tsx`
 covers compact toolbar actions in both hosts. `TaskPanel.test.tsx` and
 `BackgroundTasksPanel.test.tsx` cover activity changes and approval focus.
+`src/components/TabContextMenu.tsx` shares tab actions across tool, file and
+desktop browser tabs. `tabbed-panels.spec.ts`, `files/FilesPanel.test.tsx`
+and `BrowserPanel.test.tsx` cover menu targets, reordering and batch closes.

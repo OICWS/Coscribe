@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { NO_TABS, openTab } from "../../lib/workspaceFiles";
-import { closeFile, openFile, toggleComparison } from "./comparison";
+import { NO_TABS, openTab, refKey } from "../../lib/workspaceFiles";
+import { closeFile, closeFiles, moveFileTab, openFile, toggleComparison } from "./comparison";
 
 const a = { root: 0, path: "summary.md" };
 const b = { root: 1, path: "summary.md" };
@@ -54,5 +54,30 @@ describe("Files comparison", () => {
     expect(closeFile(three, b).active).toEqual(c);
     expect(closeFile(three, b).pair).toBeUndefined();
     expect(closeFile(toggleComparison(single), a)).toEqual(NO_TABS);
+  });
+});
+
+describe("File tab actions", () => {
+  const three = toggleComparison(openTab(openTab(openTab(NO_TABS, a, true), b, true), c));
+
+  it("moves an inactive file without moving either pane or changing which preview is replaceable", () => {
+    const moved = moveFileTab(three, refKey(b), 1);
+    expect(moved.open).toEqual([three.open[0], three.open[2], three.open[1]]);
+    expect(moved.pair).toBe(three.pair);
+    expect(moved.active).toBe(c);
+    expect(moveFileTab(moved, refKey(b), -1)).toEqual(three);
+    expect(moveFileTab(moved, refKey(b), 1)).toBe(moved);
+    expect(moveFileTab(three, "missing", 1)).toBe(three);
+    expect(openFile(moved, { root: 0, path: "notes.txt" }).open.map((tab) => tab.ref.path))
+      .toEqual([a.path, "notes.txt", b.path]);
+  });
+
+  it("distinguishes files in different roots and keeps the surviving comparison pane active", () => {
+    expect(closeFiles(three, [refKey(a)])).toEqual({ ...three, open: three.open.slice(1) });
+    expect(closeFiles(three, [refKey(c)]).active).toEqual(b);
+    expect(closeFiles(three, [refKey(c), refKey(b)])).toEqual(openTab(NO_TABS, a, true));
+    expect(closeFiles(three, [refKey(a), refKey(c)])).toEqual(openTab(NO_TABS, b, true));
+    expect(closeFiles(three, [a, b, c].map(refKey))).toEqual(NO_TABS);
+    expect(closeFiles(toggleComparison(single), [refKey(a)])).toEqual(NO_TABS);
   });
 });

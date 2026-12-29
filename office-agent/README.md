@@ -1418,6 +1418,13 @@ the same tabs, selection and width. Each conversation remembers these choices
 until the main window reloads. The × on a tab closes just that tool. Switching
 back to Flexible restores the arrangement of the panels that are still open.
 
+Right-click a tool tab, a file tab or a desktop browser tab, or focus it and
+press Shift+F10. **Reorder** moves that tab left or right without changing
+which tab you're viewing. You can close that tab, the others, the tabs to
+its right or all tabs in the same row. Closing a file tab keeps the file
+on disk. Closing all browser tabs leaves a blank page. For a web page, the
+menu also offers to open it in your system's default browser.
+
 A blue dot on **Side chat** marks a new reply. An amber number on
 **Background tasks** counts requests waiting for approval. Click the number
 to review the oldest request, or the tab name to resume where you left off.
