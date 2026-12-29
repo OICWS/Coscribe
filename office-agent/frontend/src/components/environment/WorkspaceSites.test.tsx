@@ -57,6 +57,13 @@ it.each([["any site", ANY], ["listed sites", LISTED]])("saves a new site at the 
   expect(network.current.browser).toEqual({ "mail.example.com": "ask", "example.com": "allow" });
 });
 
+it("saves a new site shown as its parent's Ask each time", async () => {
+  await open({ ...LISTED, domains: ["example.com"], browser: { "example.com": "ask" } });
+  await addSite("mail.example.com");
+  expect(shown("mail.example.com")).toBe("Ask each time");
+  expect(network.current.browser).toEqual({ "example.com": "ask", "mail.example.com": "ask" });
+});
+
 it.each([["allow", "Use without asking"], ["off", "Not in the browser"]] as const)("leaves a new site to its parent's %s", async (level, label) => {
   await open({ ...LISTED, domains: ["example.com"], browser: { "example.com": level } });
   await addSite("mail.example.com");

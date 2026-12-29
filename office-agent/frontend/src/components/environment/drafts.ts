@@ -55,7 +55,7 @@ export function useNetworkDraft(initial: NetworkAccess) {
     return "ask";
   };
   const setLevel = (site: string, level: BrowserLevel) => setLevels((all) => ({ ...all, [site]: level }));
-  // A new site is saved at the level the table shows for it, unless a parent sets that level.
+  // A new site shown as Ask each time is saved as that. One a parent allows or keeps out follows it.
   const add = (site: string) => {
     setSites((list) => (list.includes(site) ? list : [...list, site]));
     if (!levels[site] && levelOf(site) === "ask") setLevel(site, "ask");
