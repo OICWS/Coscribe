@@ -36,6 +36,13 @@ const PICK_FILE_CHANNEL = "dialog:pick-file";
 // Keep in sync with docPdf.ts.
 const DOC_PDF_CHANNEL = "doc:print-to-pdf";
 
+interface StartFailureWords {
+  title: string;
+  detail: string;
+  log: string;
+  report: string;
+}
+
 // Keep these in sync with browserPanel.ts's own exported channel/event
 // constants -- same "cannot be a shared import" constraint.
 const BROWSER_PANEL_OPEN_CHANNEL = "browser-panel:open";
@@ -192,10 +199,27 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
   },
 
   /** Fires once, only on a real startup failure (sidecar process
-   * exited, or a 180s timeout) -- mirrors the splash page's own
-   * "sidecar-status" Tauri-event listener, see mainWindow.ts. */
-  onSidecarStatus(callback: (reason: "exited" | "timeout") => void): void {
-    ipcRenderer.on("sidecar-status", (_event, reason: "exited" | "timeout") => callback(reason));
+   * exited, or a 180s timeout), with the words the splash page shows. */
+  onSidecarStatus(callback: (words: StartFailureWords) => void): void {
+    ipcRenderer.on("sidecar-status", (_event, words: StartFailureWords) => callback(words));
+  },
+
+  /** The report of a start that failed (startUpReportWindow.ts). The splash and recovery pages open
+   * it; only the window it opens in can read or save it. */
+  startUpReport: {
+    /** The button's words, for the recovery page, which the server writes. */
+    label(): Promise<string | null> {
+      return ipcRenderer.invoke("start-up-report:label");
+    },
+    open(): void {
+      ipcRenderer.send("start-up-report:open");
+    },
+    read(): Promise<Record<string, string> | null> {
+      return ipcRenderer.invoke("start-up-report:read");
+    },
+    save(): Promise<"saved" | "cancelled" | "failed"> {
+      return ipcRenderer.invoke("start-up-report:save");
+    },
   },
 
   /** Native OS folder picker -- mirrors `pickFolderNative()` in the

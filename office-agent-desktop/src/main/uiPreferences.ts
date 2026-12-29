@@ -19,7 +19,8 @@ const KEYS = new Set([
   "coscribe.deleteChatFiles",
   "coscribe.closedDraftBars",
   "coscribe-getting-started-hidden",
-  "coscribe-tour-done"
+  "coscribe-tour-done",
+  "coscribe.updateNotifiedVersions"
 ]);
 const MAX_VALUE = 128 * 1024;
 const PINS = "coscribe.pinnedArtifacts";

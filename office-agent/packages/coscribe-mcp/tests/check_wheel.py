@@ -99,6 +99,63 @@ async def _word_check(session: ClientSession, root: Path) -> None:
     assert [p["text"] for p in saved.structuredContent["paragraphs"]] == ["April", "May"]
 
 
+async def _excel_check(session: ClientSession, root: Path) -> None:
+    from openpyxl import Workbook, load_workbook
+
+    source = root / "budget.xlsx"
+    output = root / "new budget.xlsx"
+    book = Workbook()
+    sheet = book.create_sheet("Sales", 0)
+    sheet.append(["East", 10, "=B1*2"])
+    sheet.append(["West", 10, 20])
+    book.save(source)
+    original = source.read_bytes()
+    area = {"path": source.name, "sheet": "Sales", "range": "A1:C2"}
+    page = await session.call_tool("inspect_xlsx", area)
+    assert not page.isError and page.structuredContent, page
+    location = page.structuredContent
+    cell = location["cells"][1]
+    assert cell["address"] == "B1" and cell["value"] == 10 and not cell["reason"]
+    assert location["cells"][2]["reason"]
+    request = {
+        "path": source.name,
+        "output": output.name,
+        "revision": location["revision"],
+        "operations": [
+            {
+                "sheet": location["sheet"],
+                "cell": cell["address"],
+                "old_value": cell["value"],
+                "new_value": 11,
+            },
+        ],
+    }
+    result = await session.call_tool("edit_xlsx", request)
+    assert not result.isError and result.structuredContent, result
+    report = result.structuredContent
+    assert report["source_revision"] == sha256(original).hexdigest()
+    assert report["receipt"]["requested"] == ["cell Sales!B1"]
+    assert report["receipt"]["allowed_consequences"] == ["recalculated Sales!C1"]
+    assert not report["receipt"]["collateral"]
+    assert (await session.call_tool("edit_xlsx", request)).isError
+    assert source.read_bytes() == original
+    assert report["revision"] == sha256(output.read_bytes()).hexdigest()
+    saved = await session.call_tool("inspect_xlsx", {**area, "path": report["path"]})
+    assert not saved.isError and saved.structuredContent, saved
+    assert [c["value"] for c in saved.structuredContent["cells"]] == [
+        "East",
+        11,
+        None,
+        "West",
+        10,
+        20,
+    ]
+    assert list(load_workbook(output, data_only=True)["Sales"].values) == [
+        ("East", 11, 22),
+        ("West", 10, 20),
+    ]
+
+
 async def check() -> None:
     assert importlib.util.find_spec("coscribe") is None
     manifest = json.loads((PACKAGE / "server.json").read_text(encoding="utf-8"))
@@ -138,7 +195,7 @@ async def check() -> None:
             response.raise_for_status()
             http_tools = {t["name"] for t in response.json()["result"]["tools"]}
             assert "read_sheet" in http_tools
-            assert {"inspect_docx", "edit_docx"}.isdisjoint(http_tools)
+            assert {"inspect_docx", "edit_docx", "inspect_xlsx", "edit_xlsx"}.isdisjoint(http_tools)
         parameters = StdioServerParameters(command=command, args=["--root", directory])
         async with (
             stdio_client(parameters) as (reader, writer),
@@ -157,6 +214,8 @@ async def check() -> None:
                 "edit_deck",
                 "inspect_docx",
                 "edit_docx",
+                "inspect_xlsx",
+                "edit_xlsx",
                 "build_dashboard",
                 "check_dashboard",
             }, tools
@@ -182,6 +241,7 @@ async def check() -> None:
             }, page
             await _pdf_check(session, Path(directory))
             await _word_check(session, Path(directory))
+            await _excel_check(session, Path(directory))
             pages = Path(directory) / "slides"
             pages.mkdir()
             (pages / "01.svg").write_text(
@@ -207,7 +267,7 @@ async def check() -> None:
                 "path": "sales.html",
             }, built
             assert "window.coscribe=" in Path(directory, "sales.html").read_text(encoding="utf-8")
-    print("Read PDF page 2, edited Word and checked a presentation and a Dashboard over stdio.")
+    print("Read PDF, edited Word and Excel and checked a deck and a Dashboard over stdio.")
 
 
 if __name__ == "__main__":

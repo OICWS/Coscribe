@@ -12,7 +12,7 @@ hidden data label and a chart's own number format, renamed check boxes and clear
 ## Decision
 
 - `WriteCells` patches formulas, looks, new cells and new rows with the rules of 0091. A new look
-  is added to the end of the style table (`xlsx/cell_styles.py`), because every cell names its look
+  is added to the end of the style table (`coscribe_xlsx/cell_styles.py`), because every cell names its look
   by number. What the call does not name, such as protection, stays.
 - Notes, new sheets, table headings, merged cells, array formulas and formulas that the calculator
   cannot check still use the rebuild.

@@ -8,9 +8,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from coscribe_xlsx.parts import NAMESPACE
-
 from .affected import Area, Cell, Reached, References, Unsupported
+from .parts import NAMESPACE
 
 _C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 _CACHES = {_C + "numRef": "numCache", _C + "strRef": "strCache"}

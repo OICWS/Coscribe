@@ -60,7 +60,10 @@ keeps model requests on your PC. Web searches, browser actions, connectors and s
 network access can still [send data to other services](https://oicws.github.io/Coscribe/docs/en/help/privacy-and-safety/).
 
 The desktop app adds what a browser tab can't: the built-in browser panel, the taskbar flashing
-when a conversation needs you, and keeping the computer awake while a task runs. To build it
+when a conversation needs you, and keeping the computer awake while a task runs.
+**Settings › General › Desktop app** shows the running version and lets you turn
+off optional update checks. Only explicitly identified stable builds check public
+release information; there is no automatic download or installation. To build it
 yourself, see [`office-agent-desktop/`](office-agent-desktop/).
 
 ## Use Coscribe from another agent

@@ -15,8 +15,9 @@ from urllib.parse import quote, unquote
 
 from coscribe_xlsx import chart_places
 from coscribe_xlsx.parts import located_cells, rels_path, resolve_part, sheet_parts
+from coscribe_xlsx.references import _VML_FORMULA, _local, _vml_nodes, split_sheet_ref
+from coscribe_xlsx.references import vml_formulas as vml_formulas
 
-from .helpers import split_sheet_ref
 from .text_addresses import (
     PARTS,
     Address,
@@ -32,7 +33,6 @@ from .text_addresses import (
 # No sheet of a user has this in its name. It never reaches a saved file.
 _PRIVATE = "\ue000"
 _CELL = re.compile(r"\$?[A-Za-z]{1,3}\$?\d+")
-_VML_FORMULA = re.compile(r"(<(?:[^\s<>/:!?]+:)?Fmla(?!Macro)\w+(?:\s[^>]*)?>)([^<]*)(?=<)")
 _FORMULAS = {
     *("f", "formula", "formula1", "formula2", "definedName", "sqref"),
     *("calculatedColumnFormula", "totalsRowFormula"),
@@ -463,31 +463,6 @@ def _references(root: Any, part: str) -> Iterator[tuple[Any, str, _Put]]:
             yield node, node.get("Target"), _Put(_target, attribute("Target"))
         for name in _ATTRIBUTES & set(node.keys()):
             yield node, node.get(name), _Put(renamed, attribute(name))
-
-
-def _vml_nodes(data: bytes) -> tuple[Any, list[Any]] | None:
-    """The drawing and its elements that hold a reference. The prefix of their namespace can be
-    any. None where the drawing is no correct XML, which Excel reads all the same."""
-    from lxml import etree
-
-    try:
-        root = etree.fromstring(data)
-    except etree.XMLSyntaxError:
-        return None
-    nodes = [node for node in root.iter("{*}*") if re.match("Fmla(?!Macro)", _local(node))]
-    return root, nodes
-
-
-def _local(node: Any) -> str:
-    return str(node.tag).rpartition("}")[2]
-
-
-def vml_formulas(data: bytes) -> list[str]:
-    """The references that the controls in a VML drawing hold."""
-    if found := _vml_nodes(data):
-        return ["".join(node.itertext()) for node in found[1]]
-    text = data.decode("utf-8", "replace")
-    return [unescape(match[2]) for match in _VML_FORMULA.finditer(text)]
 
 
 def _vml(data: bytes, names: Mapping[str, str]) -> tuple[list[str], bytes]:

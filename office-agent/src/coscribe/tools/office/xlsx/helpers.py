@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from coscribe_xlsx import value_text
+from coscribe_xlsx.references import split_sheet_ref as split_sheet_ref
 
 from ..._table_row import table_row
 
@@ -130,13 +131,3 @@ def _render_sheet_table(
             return None
         lines.append(line)
     return "\n".join(lines)
-
-
-def split_sheet_ref(ref: str, default_sheet: str) -> tuple[str, str]:
-    """`'Sales data'!A1:C13` or `A1:C13` -> (sheet, range)."""
-    if "!" not in ref:
-        return default_sheet, ref
-    sheet, cells = ref.rsplit("!", 1)
-    if sheet.startswith("'") and sheet.endswith("'"):
-        sheet = sheet[1:-1].replace("''", "'")
-    return sheet, cells

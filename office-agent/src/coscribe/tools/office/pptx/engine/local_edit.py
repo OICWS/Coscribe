@@ -30,7 +30,7 @@ from lxml import etree
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
-from . import retained_png, svg_delete, svg_inline
+from . import retained_png, svg_delete, svg_inline, svg_size
 from .history import COMMENTS, HISTORY, read_log, record_state, state_digest
 from .panel_check import PanelCheck, Receipt, dependencies_of, links_of, pictures_of
 from .picture_inputs import check_pictures
@@ -275,6 +275,20 @@ def _shape_ids(slide: Any, changed: Changed, build: Callable[[str], Any]) -> dic
     return ids
 
 
+def _select_change(
+    args: tuple[Path, str, str, str, Path, float], removed: str | None
+) -> tuple[Changed | None, svg_inline.Selection | None]:
+    if removed is not None:
+        return svg_delete.project(*args, removed), None
+    changed = change_objects(*args)
+    if changed is not None:
+        return changed, None
+    selection = svg_inline.project(*args)
+    if selection is not None:
+        return selection.page, selection
+    return svg_size.project(*args), None
+
+
 def _objects(
     page: Path,
     index: int,
@@ -290,21 +304,25 @@ def _objects(
         return None
     width = page_width(page.read_text(encoding="utf-8"))
     args = (page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width)
-    selection = None
-    if removed is not None:
-        changed = svg_delete.project(*args, removed)
-    else:
-        changed = change_objects(*args)
-        if changed is None:
-            selection = svg_inline.project(*args)
-            if selection is not None:
-                changed = selection.page
+    changed, selection = _select_change(args, removed)
     if changed is None:
         return None
 
     ids = _shape_ids(slide, changed, lambda svg: _compile(page, svg, root))
     if ids is None:
         return None
+    return _apply_objects(check, index, changed, selection, ids, removed)
+
+
+def _apply_objects(
+    check: PanelCheck,
+    index: int,
+    changed: Changed,
+    selection: svg_inline.Selection | None,
+    ids: dict[str, str],
+    removed: str | None,
+) -> Edit:
+    slide = check.prs.slides[index]
     if removed is not None:
         number = ids[removed]
 
@@ -401,7 +419,9 @@ def _allow(check: PanelCheck, number: int, slide: Any, ident: str, change: Chang
         allowed.add(f"width {at}")
     if change.colour:
         check.scope.request(number, int(ident), "text_color" if change.is_text else "fill")
-    if change.resized:
+    if isinstance(change, svg_size.Sized):
+        check.scope.request(number, int(ident), "text_format")
+    elif change.resized:
         # Round corners and the visible part of a picture keep their size on the page.
         allowed.update((f"geometry {at}", f"crop {at}"))
         # A picture that keeps its proportions sits in the middle of its frame.
@@ -455,6 +475,8 @@ def _apply(saved: Any, built: Any, ident: str, change: Change, px: float, page_p
     shape.find(f"./*/{_P}cNvPr").set("name", name)
     old.getparent().replace(old, deepcopy(new))
     _apply_look(shape, projected, change)
+    if isinstance(change, svg_size.Sized):
+        svg_size.apply(shape, change, px)
     if change.resized:
         _replace(shape, projected, f"{_P}spPr/{_A}prstGeom/{_A}avLst")
         _replace(shape, projected, f"{_P}spPr/{_A}custGeom")

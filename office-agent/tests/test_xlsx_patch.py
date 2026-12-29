@@ -663,6 +663,23 @@ def test_a_total_leaves_out_the_totals_inside_it(
     assert load_workbook(path, data_only=True)["Sales"]["F1"].value == shown
 
 
+@pytest.mark.parametrize("look", [{"like_row": 1}, {"like": "B1"}])
+def test_app_keeps_notes_and_styles_when_assigning_literal_text(look: dict[str, Any]) -> None:
+    from coscribe.tools.office.xlsx.blocks import parse_blocks
+    from coscribe.tools.office.xlsx.engine_openpyxl import write_block
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet["B1"].number_format = "0.00%"
+    value = {"v": "=B1", "text": True, "note": "Example only"}
+    (block,) = parse_blocks([{"sheet": sheet.title, "at": "B2", "rows": [[value]], **look}])
+    [(saved, styled)] = write_block(workbook, block)
+    assert styled and saved is sheet["B2"] and saved.number_format == "0.00%"
+    assert saved.data_type == "s" and saved.value == "=B1"
+    assert saved.comment.text == "Example only" and saved.comment.author == "coscribe"
+    assert sheet["B1"].value is None and sheet["B1"].comment is None
+
+
 def _saved_patch(path: Path, formula: str) -> None:
     from coscribe.tools.office.xlsx.blocks import parse_blocks
     from coscribe.tools.office.xlsx.engine_openpyxl import write_block
