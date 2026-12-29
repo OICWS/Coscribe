@@ -17,7 +17,14 @@ from pathlib import Path
 from typing import Any
 
 from ..state_files import read_state, write_state
-from .network_access import BROWSER_LEVELS, MODES, clean_network, normalize_domain, reaches
+from .network_access import (
+    BROWSER_LEVELS,
+    MODES,
+    clean_network,
+    needs_site_level,
+    normalize_domain,
+    reaches,
+)
 from .secret_store import MAX_VARIABLE_VALUE, MAX_VARIABLES, NAME
 from .workspace_revision import restricted, revision
 
@@ -424,12 +431,12 @@ class Environments:
                 raise EnvironmentRefused(f"{site} is outside the sites {env['name']} may reach.")
             for target in targets:
                 network = target["network"]
-                levels = {**network.get("browser", {}), site: level}
-                # A pending revision can carry ask exceptions for unrelated sites.
-                if level == "ask":
-                    levels.pop(site)
-                network["browser"] = levels
-                if not network["browser"]:
+                levels = network.setdefault("browser", {})
+                if needs_site_level(levels, site, level):
+                    levels[site] = level
+                else:
+                    levels.pop(site, None)
+                if not levels:
                     del network["browser"]
             self._write(data)
         return site
