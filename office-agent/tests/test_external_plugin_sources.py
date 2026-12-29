@@ -238,3 +238,16 @@ def test_two_opens_share_the_same_pin_and_tree(tmp_path: Path) -> None:
     assert pending[0].result()["revision"] == pending[1].result()["revision"]
     assert calls.count(f"{API}/commits/HEAD") == 1
     assert calls.count(f"{API}/git/trees/{SHA}?recursive=1") == 1
+
+
+def test_unreadable_display_metadata_cannot_break_marketplace_search(tmp_path: Path):
+    spec = {"source": "url", "url": URL, "sha": SHA}
+    entry = {"name": "notes", "source": spec, "displayName": [], "description": {"en": "Notes"}}
+    files = _urls({MARKET: json.dumps({"plugins": [entry]}).encode()})
+    manifest = {"description": ["not a label"], "interface": {"displayName": 42}}
+    files.update(target({".claude-plugin/plugin.json": json.dumps(manifest).encode()}))
+    sources = PluginSources(tmp_path, fetch=files.__getitem__)
+    sources.add("acme/plugins")
+    for row in (sources.plugin(ID)[1], sources.resolve(ID)[1]):
+        assert row["title"] == "notes"
+        assert row["description"] == ""

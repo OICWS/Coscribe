@@ -8,6 +8,7 @@ export function PluginCard({ plugin, onOpen }: { plugin: SkillPlugin; onOpen: ()
   const supported = !plugin.status && (plugin.skills.length > 0 || hasConnector(plugin));
   const kinds = new Set(plugin.components?.map((item) => sk(`kind_${item.kind}`)));
   if (plugin.skills.length) kinds.add(sk("skills"));
+  const summary = supported ? [...kinds].join(" + ") : sk("notSupported");
   return (
     <button type="button" className="group flex min-w-0 gap-3 border-b border-[var(--border)] py-4 text-left hover:rounded-lg hover:bg-[var(--card-bg)]"
       onClick={onOpen}>
@@ -16,7 +17,7 @@ export function PluginCard({ plugin, onOpen }: { plugin: SkillPlugin; onOpen: ()
         <span className="block truncate text-[15px] font-medium">{plugin.title}</span>
         <span className="mt-0.5 block truncate text-sm text-[var(--muted)]">{plugin.description}</span>
         <span className={`mt-1 block text-[13px] text-[var(--muted)] ${plugin.status ? "[overflow-wrap:anywhere]" : "truncate"}`}>
-          {plugin.status ? sk(`unsupported_${plugin.status}`) : supported ? [...kinds].join(" + ") : sk("notSupported")} · {plugin.repo || plugin.author}
+          {plugin.status ? sk(`unsupported_${plugin.status}`) : summary} · {plugin.repo || plugin.author}
         </span>
         {plugin.update_available && <span className="text-xs text-[var(--accent)]">{sk("updateAvailable")}</span>}
       </span>

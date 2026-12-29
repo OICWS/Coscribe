@@ -86,6 +86,11 @@ def _local_path(entry: dict[str, Any], plugin_root: str) -> str | None:
 def _author(value: Any) -> str:
     if isinstance(value, dict):
         value = value.get("name")
+    return _text(value)
+
+
+def _text(value: object) -> str:
+    # A malformed label in one entry must not break search in the whole list.
     return value if isinstance(value, str) else ""
 
 
@@ -149,9 +154,9 @@ def _listing(entry: dict[str, Any], root: str, owner: str) -> dict[str, Any] | N
         selection = entry.get("skills") if not path else None
     return {
         "name": name,
-        "title": entry.get("displayName") or name,
-        "description": entry.get("description") or "",
-        "version": entry.get("version") or "",
+        "title": _text(entry.get("displayName")) or name,
+        "description": _text(entry.get("description")),
+        "version": _text(entry.get("version")),
         "author": _author(entry.get("author")) or ("" if "status" in location else owner),
         "selection": selection,
         "skills": [],
@@ -298,16 +303,15 @@ class PluginSources:
             fixed=portable(manifest_path, manifest),
             preview=True,
         )
-        plugin["license"] = str(manifest.get("license") or "")
+        plugin["license"] = _text(manifest.get("license"))
         interface = manifest.get("interface") or {}
         plugin["description"] = (
             plugin["description"]
-            or manifest.get("description")
-            or interface.get("shortDescription")
-            or ""
+            or _text(manifest.get("description"))
+            or _text(interface.get("shortDescription"))
         )
-        plugin["title"] = interface.get("displayName") or plugin["title"]
-        plugin["version"] = plugin["version"] or manifest.get("version") or ""
+        plugin["title"] = _text(interface.get("displayName")) or plugin["title"]
+        plugin["version"] = plugin["version"] or _text(manifest.get("version"))
         plugin["author"] = plugin["author"] or _author(manifest.get("author"))
         if not plugin["skills"] and not plugin["components"]:
             plugin["status"] = "no_skills"
@@ -513,7 +517,7 @@ class PluginSources:
                 # A package can fail after its manifest passed. Retain the pin
                 # and selection for Retry, but withdraw the unverified preview.
                 status = "unverified" if isinstance(exc, _ChangedBlob) else "unreadable"
-                failed = dict(
+                failed: dict[str, Any] = dict(
                     plugin, status=status, files=[], skills=[], skill_paths=[], components=[]
                 )
                 self._save_row(source, plugin, failed)
