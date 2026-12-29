@@ -238,8 +238,29 @@ Both outputs are unsigned (no code-signing secrets configured) --
 Windows SmartScreen will show its usual "unrecognized app" warning on
 first run. `.github/workflows/desktop-build.yml` runs both build steps
 in CI, `workflow_dispatch`-only (manual trigger from the Actions tab).
+Its optional `version` input stages the selected version in the desktop
+manifest, its lockfile and the bundled server before the build. Leave it blank
+for ordinary non-release builds (the checked-in version). The optional
+`update_channel` defaults to `unknown`; `stable` requires an explicit valid
+non-prerelease version, and does not publish anything. The build rejects
+version/channel discrepancies before staging. The packaged Windows startup
+test reads both the desktop and running server version and channel. The workflow still
+only produces short-lived artifacts; a release is a separate decision.
 It launches both the unpacked and silently installed builds with fresh,
 upgraded and damaged data before uploading them as separate artifacts.
+
+### Update notices
+
+Only a matching explicitly stable installed or unpacked Windows bundle checks
+public release metadata once at launch, unless the update check in Settings is
+off. Unknown, ordinary and preview builds remain quiet without changing the
+saved preference. The legacy unversioned beta tag and embedded numeric version
+do not establish a channel. It uses the running server's saved proxy, is silent
+when offline and offers only newer ordered published stable versions. A silent native notice
+is shown once per offered version unless notifications are off; clicking it
+opens the release page. It never downloads, installs or restarts the app.
+Synthetic packaged smoke profiles turn off the public lookup; separate stub
+tests cover the fresh default and the notice.
 
 ## Verification
 
