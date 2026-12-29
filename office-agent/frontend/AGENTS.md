@@ -122,7 +122,7 @@ after each test. The Windows job in `windows-more-checks.yml` runs `slides.spec.
 `slides-panels.spec.ts` and `slides-foreign.spec.ts`. `office-agent/tests/test_wire_ts.py` covers the generator.
 
 In `tests/e2e/slides.spec.ts`, check both the panel's page names and the files under
-`COSCRIBE_E2E_WORKSPACE` after New slide. The fixed Bullets layout adds an SVG between
+`COSCRIBE_E2E_WORKSPACE` after New slide. The fixed Title layout adds an SVG between
 an existing HTML page and an SVG page. Both neighbours keep their original formats.
 
 `tests/e2e/files-panel.spec.ts` checks original PowerPoint and Excel downloads after
