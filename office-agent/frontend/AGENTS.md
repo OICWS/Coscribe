@@ -121,6 +121,10 @@ one there. Taking one off `run` needs the maintainer's label (`scripts/loosened.
 after each test. The Windows job in `windows-more-checks.yml` runs `slides.spec.ts`,
 `slides-panels.spec.ts` and `slides-foreign.spec.ts`. `office-agent/tests/test_wire_ts.py` covers the generator.
 
+In `tests/e2e/slides.spec.ts`, check both the panel's page names and the files under
+`COSCRIBE_E2E_WORKSPACE` after New slide. The fixed Bullets layout adds an SVG between
+an existing HTML page and an SVG page. Both neighbours keep their original formats.
+
 `tests/e2e/files-panel.spec.ts` checks original PowerPoint and Excel downloads after
 replacement and deletion. Keep Chromium caching enabled for these tests. The shared
 `src/lib/threadFileUrl.ts` gives downloads their own cache key and leaves versioned
@@ -194,3 +198,6 @@ settings. After a conflict, the draft stays with its workspace and rule. Reopeni
 revision and the user must save again to apply the draft.
 2026-12-26 — Checked the language picker, its save path, both Settings catalogs and the per-file
 JSX guard against #1745. The browser registry schedules both `ui-language` and `workspace-memory`.
+2026-12-29 — Checked #2161 against the New slide dialog, the workspace file assertions and
+the Windows browser job. The launch token, reconnect handling, shared controls, both language
+catalogs and named tests still match the code.
