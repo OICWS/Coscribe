@@ -8,9 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from functools import partial
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from . import graph_runner as runner
@@ -43,15 +41,16 @@ class PersonRules(Protocol):
         ...
 
 
-# Puts a call a rule asks about to the person: returns when they say yes, raises when not.
-AskPerson = Callable[[str, dict[str, Any], Ruling], Awaitable[None]]
-
-
 class _Builder(Protocol):
     ctx: StepContext
     unattended: bool
+    # The question this run waits on, while its answer is still to be read.
+    asked: dict[str, Any] | None
 
     async def emit(self, record: StepRecord) -> None: ...
+
+
+CANT_ASK = "No one can be asked at this step, so it stopped."
 
 
 async def obey(
@@ -60,8 +59,10 @@ async def obey(
     """Raise StepFailed unless the person's rules let this call run."""
     from .step_work import StepFailed
 
-    ruling = await rules.check(tool, args) if rules is not None else None
-    if rules is None or ruling is None:
+    if rules is None:
+        return
+    ruling = await rules.check(tool, args) or (ask.waiting(tool, args) if ask else None)
+    if ruling is None:
         return
     if ruling.action == "deny":
         rules.record(tool, args, ruling, None)
@@ -69,51 +70,80 @@ async def obey(
     if ask is None:
         rules.record(tool, args, ruling, None)
         raise StepFailed(f"{ruling.message} {CANT_ASK}", blocked=True)
-    await ask(tool, args, ruling)
-
-
-CANT_ASK = "No one can be asked at this step, so it stopped."
+    await ask.put(tool, args, ruling)
 
 
 def asker(builder: _Builder, step: Step, started: str, it: list[int]) -> AskPerson | None:
     """How `step` puts a call to the person, or None where it can't wait for one."""
     if builder.unattended or not builder.ctx.can_wait_for_rules:
         return None
+    return AskPerson(builder, step, started, it)
+
+
+def rule_asked(asked: dict[str, Any] | None, call_id: str) -> str | None:
+    """What a rule said when it put an agent's call to the person: only such a question carries
+    no other reason."""
+    pending = asked.get("pending") if asked and asked.get("call_id") == call_id else None
+    if asked is None or pending is None or "asked_because" in pending:
+        return None
+    return str(asked["message"])
+
+
+@dataclass(frozen=True)
+class AskPerson:
+    """Puts a step's call that a rule asks about to the person, as an approval step waits."""
+
+    builder: _Builder
+    step: Step
+    started: str
+    it: list[int]
     # A step that also stops for a folder or a site runs again from its start; the yes to a call
     # still covers that same call.
-    return partial(_ask, builder, step, started, it, set())
+    allowed: set[str] = field(default_factory=set)
 
+    @staticmethod
+    def _id(tool: str, args: dict[str, Any]) -> str:
+        text = json.dumps([tool, args], sort_keys=True, ensure_ascii=False, default=str)
+        return f"rule-{hashlib.sha256(text.encode()).hexdigest()[:24]}"
 
-async def _ask(
-    builder: _Builder, step: Step, started: str, it: list[int], allowed: set[str],
-    tool: str, args: dict[str, Any], ruling: Ruling,
-) -> None:  # fmt: skip
-    """Pause the run on the call, as an approval step pauses it. The answer counts only for the
-    call it was given for: a resume replays the step's earlier answers in order."""
-    from .step_work import StepFailed, StepRecord, preview
+    def waiting(self, tool: str, args: dict[str, Any]) -> Ruling | None:
+        """The question the run already put about this call. Its answer decides, also when the
+        rule that asked was changed or removed since."""
+        asked = self.builder.asked
+        if asked is None or asked.get("step_id") != self.step.id:
+            return None
+        if asked.get("call_id") != self._id(tool, args):
+            return None
+        return Ruling("ask", "workspace_settings", str(asked.get("message") or ""))
 
-    rules = builder.ctx.rules
-    assert rules is not None
-    text = json.dumps([tool, args], sort_keys=True, ensure_ascii=False, default=str)
-    call_id = f"rule-{hashlib.sha256(text.encode()).hexdigest()[:24]}"
-    if call_id in allowed:
-        return
-    pending = {"pending": {"tool": tool, "args": preview(args)}}
-    request = {"step_id": step.id, "title": step.title, "message": ruling.message}
-    while True:
-        try:
-            answer = runner.pause({**request, "call_id": call_id, **pending})
-        except runner.Suspended:
-            await builder.emit(StepRecord(step.id, "waiting", started, output=ruling.message,
-                                          iteration=it, agent=pending))  # fmt: skip
-            raise
-        if isinstance(answer, dict) and answer.get("call_id") == call_id:
-            break
-    approved = answer.get("approved") is True
-    rules.record(tool, args, ruling, approved)
-    if not approved:
-        note = str(answer.get("note") or "")
-        raise StepFailed("Not approved" + (f": {note}" if note else ""), step_id=step.id,
-                         declined=True)  # fmt: skip
-    allowed.add(call_id)
-    await builder.emit(StepRecord(step.id, "running", started_at=started, iteration=it))
+    async def put(self, tool: str, args: dict[str, Any], ruling: Ruling) -> None:
+        """Pause the run on the call; return on a yes. The answer counts only for the call it was
+        given for: a resume replays the step's earlier answers in order."""
+        from .step_work import StepFailed, StepRecord, preview
+
+        rules = self.builder.ctx.rules
+        assert rules is not None
+        call_id = self._id(tool, args)
+        if call_id in self.allowed:
+            return
+        step, emit = self.step, self.builder.emit
+        pending = {"pending": {"tool": tool, "args": preview(args)}}
+        request = {"step_id": step.id, "title": step.title, "message": ruling.message}
+        while True:
+            try:
+                answer = runner.pause({**request, "call_id": call_id, **pending})
+            except runner.Suspended:
+                await emit(StepRecord(step.id, "waiting", self.started, output=ruling.message,
+                                      iteration=self.it, agent=pending))  # fmt: skip
+                raise
+            if isinstance(answer, dict) and answer.get("call_id") == call_id:
+                break
+        self.builder.asked = None
+        approved = answer.get("approved") is True
+        rules.record(tool, args, ruling, approved)
+        if not approved:
+            note = str(answer.get("note") or "")
+            raise StepFailed("Not approved" + (f": {note}" if note else ""), step_id=step.id,
+                             declined=True)  # fmt: skip
+        self.allowed.add(call_id)
+        await emit(StepRecord(step.id, "running", started_at=self.started, iteration=self.it))

@@ -113,6 +113,8 @@ class AgentRequest:
     decide: Callable[[AgentCall], Decision]
     # The person's answer to the call the agent is waiting on.
     answer: dict[str, Any] | None = None
+    # The call a resumed run was waiting on: its answer decides it, whatever changed since.
+    waits_on: str | None = None
     # The tokens the agent may use before it ends as "over_budget", and again after each time a
     # person lets it go on (decision 0043); None: no cap.
     max_tokens: int | None = None
@@ -147,6 +149,8 @@ class AgentRequest:
             return AgentDecision("reject", "human", str(answer.get("note") or "Declined."))
         if ruling is not None:
             return replace(call, rule=ruling.message)
+        if call.call_id == self.waits_on:
+            return call
         decision = self.decide(call)
         if decision == "approve":
             return AgentDecision("approve", None if is_read_only(call.risk) else "workflow_step")
@@ -414,6 +418,7 @@ async def run_agent_step(
     more_tokens: MoreTokens | None = None,
     allow_bypass: Callable[[], bool] = lambda: False,
     saved_write: SavedWrite | None = None,
+    waits_on: str | None = None,
 ) -> tuple[dict[str, Any], AgentReply]:
     """The step's result and the agent's last reply. `ask` puts a call to
     a person and returns their answer ({"approved", "note", "call_id"}); it pauses
@@ -445,6 +450,7 @@ async def run_agent_step(
         max_tokens=max_tokens,
         sub_agents=sub_agents_for(step),
         review_as=_review_as(step, approval_mode, guard),
+        waits_on=waits_on,
     )
     while True:
         reply = await runner(request)

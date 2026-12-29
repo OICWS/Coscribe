@@ -18,7 +18,8 @@ take them back.
   run adds no steps for it. What the person saved for a failure still applies, under the same check. An
   agent step is refused the call and goes on, as in a conversation.
 - **Ask waits for the person**, as an approval step does: the run becomes `needs_approval` and goes on
-  with the answer. The answer counts for that call only, and the rules are read again before it runs.
+  with the answer. The answer counts for that call only, and also when the rule that asked has changed
+  since. The rules are read again before the call runs.
   The task's setting, "Never ask" included, doesn't answer for them.
 - **Where no one can be asked, the step stops and says so**: the steps after a failed run, a step's
   sub-agent, and an approved PDF insertion, whose one answer belongs to that edit. A test stops before

@@ -67,7 +67,7 @@ from .loop_labels import supersteps as _supersteps
 from .parallel import ParallelSteps
 from .pause_steps import PAUSED, Pauses
 from .permissions import untrusted_agent_steps
-from .person_rules import ASKED_BY_RULE, AskPerson, asker
+from .person_rules import ASKED_BY_RULE, AskPerson, asker, rule_asked
 from .preflight import NO_STEPS as _NO_STEPS
 from .preflight import UNAVAILABLE_TOOLS as UNAVAILABLE_TOOLS
 from .preflight import WorkflowNotRunnable as WorkflowNotRunnable
@@ -126,6 +126,8 @@ class _GraphBuilder:
         self.parallel = ParallelSteps(self, WorkflowRun, workflow)
         self.added = AddedSteps(self, WorkflowRun, workflow)
         self.checkpointer: Any = None
+        # The question a resumed run was waiting on, until its answer is read (decision 0103).
+        self.asked: dict[str, Any] | None = None
 
     async def emit(self, record: StepRecord) -> None:
         result = self.on_step(record)
@@ -384,15 +386,18 @@ class _GraphBuilder:
         self, step: AgentStep, values: dict[str, Any], started: str, it: list[int],
         guard: CallGuard | None = None,
     ) -> tuple[Any, dict[str, Any]]:  # fmt: skip
+        asked = self.asked if self.asked and self.asked.get("step_id") == step.id else None
+
         async def ask(call: AgentCall) -> dict[str, Any]:
             if self.unattended:
                 note = "No one is there to answer: this step runs after the run failed."
                 return {"approved": False, "note": note, "call_id": call.call_id}
             message = f"{step.title}: the agent wants to use {call.tool}."
-            reason = ASKED_BY_RULE if call.rule else ask_reason(step, guard, call)
+            rule = call.rule or rule_asked(asked, call.call_id)
+            reason = ASKED_BY_RULE if rule else ask_reason(step, guard, call)
             shown: dict[str, Any] = {"tool": call.tool, "args": preview(call.args)}
-            if call.rule:
-                message = call.rule
+            if rule:
+                message = rule
             else:
                 shown["asked_because"] = reason
             pending = {"pending": shown}
@@ -404,6 +409,7 @@ class _GraphBuilder:
                 waiting = StepRecord(step.id, "waiting", started, output=message, iteration=it)
                 await self.emit(replace(waiting, agent=pending))
                 raise
+            self.asked = None
             await self.emit(StepRecord(step.id, "running", started_at=started, iteration=it))
             return {**answer_of(answer), "asked_because": reason}
 
@@ -419,6 +425,7 @@ class _GraphBuilder:
             approval_mode=self.ctx.approval_mode,
             allow_bypass=self.ctx.allow_bypass,
             saved_write=self.ctx.saved_write,
+            waits_on=(asked or {}).get("call_id"),
             workspace=str(self.ctx.workspace_root),
             make_model=self.ctx.make_model,
             ask=ask,
@@ -616,11 +623,8 @@ class WorkflowRun:
         self.ctx = ctx
         self.on_step = on_step
         self._placed: dict[str, Placed] = {p.step.id: p for p in walk(workflow.steps)}
-        self._runner = (
-            _GraphBuilder(workflow, ctx, on_step).build(checkpointer, thread_id)
-            if workflow.steps
-            else None
-        )
+        self._builder = _GraphBuilder(workflow, ctx, on_step)
+        self._runner = self._builder.build(checkpointer, thread_id) if workflow.steps else None
 
     @property
     def _executor(self) -> runner.Runner:
@@ -754,6 +758,8 @@ class WorkflowRun:
         executor = self._executor
         if payload is None or isinstance(payload, runner.Answer):
             state = await executor.position(point)
+            # Trying again from an earlier point asks again.
+            self._builder.asked = state.waiting if point is None else None
             for node in state.pending:
                 await self._mark_loops(node, "running", None, point)
         try:

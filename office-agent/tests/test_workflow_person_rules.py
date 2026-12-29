@@ -192,6 +192,40 @@ async def test_a_rule_added_while_the_step_waits_still_denies(tmp_path: Path) ->
     assert outcome.status == "failed" and outcome.error == DENY.message and not bench.written
 
 
+@pytest.mark.parametrize("step, tool", [(_note(), "note"), (CODE, "RunPython")])
+@pytest.mark.parametrize("approved", [True, False])
+async def test_an_answer_counts_when_its_rule_was_removed_meanwhile(
+    tmp_path: Path, step: dict[str, Any], tool: str, approved: bool
+) -> None:
+    rules = Rules(**{tool: ASK})
+    bench = Bench(tmp_path, rules)
+    await bench.run([step]).start({})
+    del rules.rulings[tool]
+
+    # Another run object, as after a restart.
+    outcome = await bench.run([step]).answer(approved)
+
+    assert len(bench.written) + len(bench.scripts) == int(approved)
+    assert outcome.status == ("completed" if approved else "failed")
+    assert outcome.declined is not approved
+    assert rules.recorded == [(tool, "workspace_settings", approved)]
+    if not approved:
+        # A no stays a no when the run is picked up again.
+        assert (await bench.run([step]).resume()).declined and not bench.written
+
+
+async def test_a_question_stays_open_when_its_rule_is_removed(tmp_path: Path) -> None:
+    rules = Rules(note=ASK)
+    bench = Bench(tmp_path, rules)
+    await bench.run([_note()]).start({})
+    del rules.rulings["note"]
+
+    outcome = await bench.run([_note()]).resume()
+
+    assert outcome.status == "waiting" and outcome.request is not None
+    assert outcome.request["message"] == ASK.message and not bench.written
+
+
 async def test_called_tasks_and_lanes_meet_the_same_rules(tmp_path: Path) -> None:
     bench = Bench(tmp_path, Rules(note=ASK, other=DENY))
     called = create_trigger(
@@ -293,6 +327,22 @@ async def test_an_agent_steps_call_waits_where_a_rule_asks(
     assert waiting.request["message"] == ASK.message and not env.ran
 
     assert (await run.answer(True)).status == "completed" and env.ran == ["write o"]
+    assert [(e["reason"], e["asked_because"]) for e in env.audit()] == [("human", "workspace_rule")]
+
+
+@pytest.mark.parametrize("approved", [True, False])
+async def test_an_answer_to_an_agents_call_counts_when_its_rule_was_removed(
+    tmp_path: Path, approved: bool
+) -> None:
+    env = Env(tmp_path, [_calls(("Write", {"path": "o", "content": "x"})), _says("Done.")])
+    rules = Rules(Write=ASK)
+    env.bypass, env.rules = True, rules
+    run = env.run([_agent(tools=["Write"])], mode="skip")
+    await run.start({})
+    del rules.rulings["Write"]
+
+    assert (await run.answer(approved)).status == "completed"
+    assert env.ran == (["write o"] if approved else [])
     assert [(e["reason"], e["asked_because"]) for e in env.audit()] == [("human", "workspace_rule")]
 
 
