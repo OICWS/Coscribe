@@ -23,7 +23,16 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
   Request parts with `include_selection=true` for the tree and revision. PUT path, version,
   revision, key, action and arguments to the slide's `icon` route. `save_slide` keeps the SVG
   via `edit_page_icon` or `engine/svg_text.py`. Reopen parts after edits. Never index a child.
-- `engine/local_edit.py` writes a proved change of a generated SVG page into that slide's XML only: the frames, words and colours of objects (`engine/svg_objects.py`). It builds the page as it is and must get the saved slide, then takes from the edited build only what the request names. Before it returns, it checks that the staged package, sources, manifest and undo copy describe the same revision. Other changes rebuild the deck. `engine/retained_png.py` reuses the built slide's copy of the deck's only linked PNG when the file is gone. `UnsafeRebuild` names the slide and cause for the panel.
+- `engine/local_edit.py` verifies a generated page against the saved slide before
+  applying object, word, text style or transition changes to its XML. Check that
+  the staged package, sources, manifest and undo copy describe the same revision.
+  Keep other slides and their picture and chart inputs intact. For a full rebuild,
+  `engine/retained_png.py` can recover the only linked PNG from the saved deck.
+- For a generated SVG, keep the transition name and duration in milliseconds on
+  its root. A panel edit may replace or remove the effect. The `SetTransition`
+  tool uses `engine/page_action.py` to compare the compiled result with the
+  requested native edit before publishing the page and file together. Refuse a
+  conversion that would drop an effect, animation or link.
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
 - For imported decks, `coscribe_pptx.inspect_deck` supplies the revision, IDs and actions. `engine/native_text.py` reads inherited styles for display only.
   Keep the preview, file lock, publication and conversation history in the app.
@@ -49,6 +58,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 - `WritePresentation` and `FillTemplate` bind destination and template before rendering. `WholeFileWrite` verifies the full replacement and reports the prior slide count.
 
 ## Tests
+Use `tests/test_svg_panel_transition.py` and `tests/test_svg_transition_tool.py` for transitions.
 `tests/test_verified_whole_file_writers.py`, `tests/test_office_revision_checks.py`, `tests/test_deck_native_edit.py`, `tests/test_local_slide_edit.py`, `tests/test_retained_slide_picture.py`, `tests/tools/office/pptx/` (the tool tests, one file per concern: layouts, charts, animation,
 templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 `tests/test_pptx_*.py`, `tests/test_office_golden.py` (XML goldens), `tests/test_evals_pptx.py`.
@@ -57,4 +67,5 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
+2026-12-29 (SVG editing, transition timing and publication, #2083).
 2026-12-24 (local moves, resizes, words and colours, #1786). 2026-12-22 (local title saves, staged revision check and retained pictures, #1786).
