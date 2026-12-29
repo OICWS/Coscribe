@@ -6,7 +6,9 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, ipcMain, type IpcMainEvent } from "electron";
+import { join } from "node:path";
+import { UiPreferences } from "./uiPreferences";
 import { freePort, keepElectronDataWithAppData } from "./paths";
 import { startSidecar, killSidecar } from "./sidecar";
 import { watchBackgroundEvents } from "./backgroundEvents";
@@ -53,6 +55,20 @@ if (!gotLock) {
         .catch(() => undefined);
     });
 
+    const prefs = new UiPreferences(join(app.getPath("userData"), "ui-preferences.json"));
+    const allowed = (event: IpcMainEvent) =>
+      event.senderFrame === event.sender.mainFrame &&
+      event.senderFrame?.url.startsWith(`http://127.0.0.1:${port}/`) &&
+      BrowserWindow.fromWebContents(event.sender) !== null;
+    ipcMain.on("ui-preference:read", (event, key: unknown) => {
+      event.returnValue = allowed(event) ? prefs.read(key) : undefined;
+    });
+    ipcMain.on("ui-preference:write", (event, key: unknown, value: unknown) => {
+      event.returnValue = allowed(event) ? prefs.write(key, value) : false;
+    });
+    ipcMain.on("ui-preference:pin", (event, id: unknown, pinned: unknown) => {
+      event.returnValue = allowed(event) ? prefs.setPin(id, pinned) : undefined;
+    });
     registerWindowChromeHandlers();
     registerSessionActivityHandlers();
     const win = createMainWindow(port, preloadPath());

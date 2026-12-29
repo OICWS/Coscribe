@@ -19,9 +19,13 @@ export interface TextFormat {
   align: Align;
 }
 
+type OpenPicker =
+  | { kind: "preset"; anchor: DOMRect }
+  | { kind: "colour"; anchor: DOMRect; apply: (colour: string) => void };
+
 interface FormatActions {
   preset: (preset: Preset) => void;
-  colour: (colour: string) => void;
+  colour: () => (colour: string) => void;
   toggle: (what: "bold" | "italic" | "underline" | "list") => void;
   align: (align: Align) => void;
   comment: () => void;
@@ -63,7 +67,7 @@ export function SlideFormatBar({
   objectTools?: ReactNode;
   actions: FormatActions;
 }) {
-  const [open, setOpen] = useState<{ kind: "preset" | "colour"; anchor: DOMRect } | null>(null);
+  const [open, setOpen] = useState<OpenPicker | null>(null);
   const [compact, setCompact] = useState(false);
   const [more, setMore] = useState<DOMRect | null>(null);
   const noList = text?.preset === "Title" || text?.preset === "Heading";
@@ -96,7 +100,7 @@ export function SlideFormatBar({
             type="button"
             aria-label="Text colour"
             className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--card-bg)]"
-            onClick={(e) => setOpen({ kind: "colour", anchor: e.currentTarget.getBoundingClientRect() })}
+            onClick={(e) => setOpen({ kind: "colour", apply: actions.colour(), anchor: e.currentTarget.getBoundingClientRect() })}
           >
             <span className="size-5 rounded-[5px] border border-black/15" style={{ background: text.colour }} />
           </button>
@@ -212,7 +216,7 @@ function BarPopup({
   actions,
   onClose,
 }: {
-  open: { kind: "preset" | "colour"; anchor: DOMRect };
+  open: OpenPicker;
   text: TextFormat;
   colours: string[];
   actions: FormatActions;
@@ -225,7 +229,7 @@ function BarPopup({
         current={text.colour}
         colours={colours}
         onPick={(colour) => {
-          actions.colour(colour);
+          open.apply(colour);
           onClose();
         }}
         onClose={onClose}

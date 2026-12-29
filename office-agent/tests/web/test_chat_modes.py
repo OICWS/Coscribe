@@ -859,3 +859,112 @@ def test_a_default_openai_model_without_credentials_still_sends_history(
             assert ws.receive_json()["model"] == ""
             assert ws.receive_json()["type"] == "history"
             assert client.get("/api/providers").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "command, field, allow_bypass, changed",
+    [
+        ("/plan", "plan_mode", False, True),
+        ("/accept-edits", "accept_edits", False, True),
+        ("/auto", "auto_mode", False, True),
+        ("/bypass", "bypass_mode", True, True),
+        ("/bypass", "bypass_mode", False, False),
+    ],
+)
+def test_explicit_mode_change_receipt_survives_rejoin_without_second_toggle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    field: str,
+    allow_bypass: bool,
+    changed: bool,
+) -> None:
+    """Only the existing authorized state change consumes the request."""
+    model = FakeToolCallingChatModel(responses=[])
+    settled = Event()
+    original = conversation_session.ChatSessionLG.finish_send_request
+
+    async def finishing(self, request_id, origin, *, completed):
+        await original(self, request_id, origin, completed=completed)
+        settled.set()
+
+    monkeypatch.setattr(conversation_session.ChatSessionLG, "finish_send_request", finishing)
+    path = "/ws/mode-receipt?identity=1"
+    frame = {"type": "user_message", "text": command, "request_id": "one"}
+    with _client_lg(tmp_path, monkeypatch, model, allow_bypass_mode=allow_bypass) as client:
+        # Simulate a send lost before the server saw it: no frame, no mode change.
+        with client.websocket_connect(path) as ws:
+            _receive_until(ws, "history")
+        with client.websocket_connect(path) as ws:
+            opening = _receive_until(ws, "state")[-1]
+            history = _receive_until(ws, "history")[-1]
+            assert opening[field] is False
+            assert "one" not in history["pending_requests"]
+            assert "one" not in history.get("handled_requests", [])
+            assert "one" not in history["saved_requests"]
+            # The person explicitly sends the returned draft. No tools/model run.
+            ws.send_json(frame)
+            state = _receive_until(ws, "state")[-1]
+            assert state[field] is changed
+            assert settled.wait(10)
+        with client.websocket_connect(path) as ws:
+            state = _receive_until(ws, "state")[-1]
+            history = _receive_until(ws, "history")[-1]
+            assert state[field] is changed
+            assert "one" not in history["pending_requests"]
+            assert "one" not in history["saved_requests"]
+            assert ("one" in history.get("handled_requests", [])) is changed
+            # A repeated frame is not another explicit decision.
+            ws.send_json(frame)
+            state = _receive_until(ws, "state")[-1]
+            repeated = _receive_until(ws, "history")[-1]
+            assert state[field] is changed
+            assert ("one" in repeated.get("handled_requests", [])) is changed
+            if changed:
+                # A genuinely new, explicit request retains existing toggle-off semantics.
+                settled.clear()
+                ws.send_json({**frame, "request_id": "two"})
+                state = _receive_until(ws, "state")[-1]
+                assert state[field] is False
+                assert settled.wait(10)
+                receipt = _receive_until(ws, "tasks_changed")[-1]
+                assert receipt["handled_request_id"] == "two"
+        assert model.received == []
+
+
+def test_mode_receipt_is_not_exposed_by_withheld_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = FakeToolCallingChatModel(responses=[])
+    settled, withheld = Event(), Event()
+    original_finish = conversation_session.ChatSessionLG.finish_send_request
+    original_scope = conversation_session.ChatSessionLG.history_scope
+
+    async def finishing(self, request_id, origin, *, completed):
+        await original_finish(self, request_id, origin, completed=completed)
+        settled.set()
+
+    def scope(self):
+        # Simulate the existing history visibility boundary, not a grant change.
+        return None if withheld.is_set() else original_scope(self)
+
+    monkeypatch.setattr(conversation_session.ChatSessionLG, "finish_send_request", finishing)
+    monkeypatch.setattr(conversation_session.ChatSessionLG, "history_scope", scope)
+    path = "/ws/mode-receipt-withheld?identity=1"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect(path) as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "/auto", "request_id": "one"})
+            assert _receive_until(ws, "state")[-1]["auto_mode"] is True
+            assert settled.wait(10)
+        withheld.set()
+        with client.websocket_connect(path) as ws:
+            hidden = _receive_until(ws, "history")[-1]
+            assert "handled_requests" not in hidden
+            assert "pending_requests" not in hidden
+            assert "saved_requests" not in hidden
+        withheld.clear()
+        with client.websocket_connect(path) as ws:
+            visible = _receive_until(ws, "history")[-1]
+            assert visible["handled_requests"] == ["one"]
+        assert model.received == []

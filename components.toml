@@ -121,6 +121,7 @@ protected_modules = [
     "coscribe.tools._page_check",
     "coscribe.tools._panel_commit",
     "coscribe.tools._pdfium",
+    "coscribe.tools._plugin_components",
     "coscribe.tools._pptx_shapes",
     "coscribe.tools._pptx_text",
     "coscribe.tools._presentation_record",
@@ -324,6 +325,12 @@ owner = ["@OICWS"]
 [[component]]
 name = "frontend.onboarding"
 path = "office-agent/frontend/src/components/onboarding"
+layer = "ui"
+owner = ["@OICWS"]
+
+[[component]]
+name = "frontend.problemReport"
+path = "office-agent/frontend/src/components/problemReport"
 layer = "ui"
 owner = ["@OICWS"]
 

@@ -75,7 +75,26 @@ export function useTextEditing(
     document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
   };
 
-  return { typing, start, stop, onKey, onPaste };
+  // A colour field can take focus before the command is applied. Keep the
+  // exact range from when the picker opened, bound to this editing session.
+  const selectedWords = () => {
+    const at = typingRef.current;
+    const edited = at === null ? null : textNode(nodes.current[at]);
+    if (!edited) return null;
+    const selection = selectionOf(edited);
+    if (!selection?.rangeCount || selection.isCollapsed) return null;
+    const range = selection.getRangeAt(0).cloneRange();
+    if (!edited.contains(range.commonAncestorContainer)) return null;
+    return (command: string, value?: string) => {
+      if (at !== typingRef.current || !edited.isConnected || range.collapsed ||
+          !edited.contains(range.commonAncestorContainer)) return;
+      edited.focus({ preventScroll: true });
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.execCommand(command, false, value);
+    };
+  };
+  return { typing, start, stop, onKey, onPaste, selectedWords };
 }
 
 export function useStopOnOutsidePress(typing: boolean, field: () => HTMLElement | null, stop: () => void) {
@@ -93,8 +112,15 @@ export function useStopOnOutsidePress(typing: boolean, field: () => HTMLElement 
   });
 }
 
+// Chromium can report a collapsed document selection for highlighted text
+// inside the slide's shadow tree. Read and restore it in that same tree.
+function selectionOf(edited: HTMLElement) {
+  const root = edited.getRootNode() as ShadowRoot & { getSelection?: () => Selection | null };
+  return root.getSelection?.() ?? window.getSelection();
+}
+
 function placeCaret(edited: HTMLElement, point?: { x: number; y: number }) {
-  const selection = (edited.getRootNode() as ShadowRoot & { getSelection?: () => Selection | null }).getSelection?.() ?? window.getSelection();
+  const selection = selectionOf(edited);
   if (!selection) return;
   const range = document.createRange();
   const caret = point && caretAt(edited, point);

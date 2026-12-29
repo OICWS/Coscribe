@@ -265,6 +265,9 @@ deck.save(str(path))
     const editing = await titleInk(field);
     expect(rendered.baseline).toBeGreaterThan(0);
     expect(editing.baseline, theme).toBe(rendered.baseline);
+    expect(rendered.widths).toHaveLength(1);
+    expect(editing.widths).toHaveLength(1);
+    expect(Math.abs(editing.widths[0] - rendered.widths[0]), theme).toBeLessThanOrEqual(8);
     await field.press("Escape");
     await page.getByLabel("PowerPoint objects").click({ position: { x: 4, y: 4 } });
     const before = await titleInk(wrap);

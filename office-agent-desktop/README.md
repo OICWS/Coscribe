@@ -90,6 +90,10 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
   The same content script reports a sign-in the person types by hand, which
   `browserLoginOffer.ts` turns into the offer to save that login (decision 0064).
 
+- **Opening links.** Settings → Browser and the panel menu share
+  `openLinksInBuiltIn`. The preload bridge reads or writes this boolean only.
+  Allowed sites are still managed in Workspaces.
+
 - **Tabs, shared with the AI.** `browserPanel.ts` keeps one
   `WebContentsView` per tab, with sixteen tabs per conversation and background views
   attached off-window, in its own

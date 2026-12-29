@@ -3,7 +3,7 @@ title: Find a setting
 description: Choose the model for new conversations, allow access to a folder, or keep scheduled tasks running when you close the window.
 ---
 
-Click the gear at the top right to open **Settings**. In the desktop app, you can also press <kbd>Ctrl</kbd> + <kbd>,</kbd>. If you know the setting’s name, use the search box at the top.
+Click the gear at the top right to open **Settings**. In the desktop app, you can also press <kbd>Ctrl</kbd> + <kbd>,</kbd>. Search at the top by the setting’s name. In the Simplified Chinese interface, you can search in Chinese or English.
 
 | I want to… | Where to go |
 |---|---|
@@ -17,6 +17,7 @@ Click the gear at the top right to open **Settings**. In the desktop app, you ca
 
 | Setting | What it does |
 |---|---|
+| **App language** | Change the interface language. Replies still follow the language you use. |
 | **Theme** | Light, dark, or the same as Windows. |
 | **Interface font** | Choose **Default** (Figtree with local fallback fonts) or **System** (the operating system’s UI fonts). Applies to menus, panels and conversations, not the fonts inside Office documents. |
 | **Motion** | **Reduced** cuts animation in streaming replies and elsewhere. |
@@ -33,6 +34,7 @@ Click the gear at the top right to open **Settings**. In the desktop app, you ca
 | **Draw attention when Coscribe needs you** | Flashes the taskbar button when a reply finishes or Coscribe waits for you, and the window isn't in front. |
 | **Keep computer awake while Coscribe works** | Stops the PC from sleeping during a reply, so long tasks can finish. The display can still turn off, and closing the lid still sleeps it. **Keep awake on battery power** does the same on battery. |
 | **Proxy** | Choose **System** or **No proxy**, or use **Manual** to enter the address, hosts to reach directly, username and password. |
+| **Problem report** | Saves a file for whoever helps you, after you read it. See [Report a problem](../help/troubleshooting.md#report-a-problem). |
 
 ## Workspaces · Folders and access {#workspaces}
 
@@ -63,6 +65,16 @@ Add a key or token once, give it to the workspaces that need it and specify whic
 > [!IMPORTANT]
 > The model cannot read the value through these records. A program running with your Windows permissions could still read the credential store directly. Check the source before running local programs.
 
+## Browser · Logins and browsing data {#browser}
+
+In the desktop app, **Open links in built-in browser** controls where links open. Manage allowed sites in **Workspaces**.
+
+Manage saved website logins under **Login information**. In the desktop app, **Clear browsing data** removes cookies and site data and signs you out of sites in Coscribe’s browser. Your saved logins and your own browser are unaffected.
+
+## Activity · Decisions and changes {#activity}
+
+Review tool approvals, rejections and settings changes recorded on this computer. Times are local.
+
 ## Storage · See and free space {#storage}
 
 **Storage** lists what Coscribe keeps on your computer, where it is and how much space it takes. Documents in your own folders aren't counted. The sizes are added up when you open the page, so a large folder can take a moment.
@@ -76,6 +88,6 @@ Add a key or token once, give it to the workspaces that need it and specify whic
 
 Nothing is cleared while Coscribe is working or waiting for your answer. Clearing can't be undone, except for files moved to the Recycle Bin.
 
-## Skills, Connectors, Design systems
+## Plugins and design systems {#skills-connectors-design-systems}
 
 See [Skills and plugins](../customize/skills.md), [Connectors](../customize/connectors.md) and [Design systems](../customize/design-systems.md).

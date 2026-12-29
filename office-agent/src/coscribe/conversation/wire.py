@@ -5,6 +5,8 @@ Use stdlib types supported by scripts/gen_wire_ts.py. tests/wire_check.py checks
 
 from typing import Any, Literal, NotRequired, TypedDict, get_args, get_type_hints
 
+from . import receipt_fields as _receipts
+
 # Server -> client
 
 # How hard the model thinks (runtime_lg/effort.py LEVELS; a test keeps the two equal).
@@ -121,9 +123,7 @@ class SystemEntry(TypedDict):
 HistoryEntry = UserEntry | SteerEntry | AgentEntry | ToolEntry | SystemEntry
 
 
-class HistoryEvent(TypedDict):
-    type: Literal["history"]
-    view_id: NotRequired[str]
+class HistoryEvent(_receipts.HistoryEnvelope):
     # Only active pages have a cursor. Older compacted epochs stay read-only.
     page_cursor: NotRequired[str]
     entries: list[HistoryEntry]
@@ -472,7 +472,7 @@ class UsageEvent(TypedDict):
     cache_hit_rate: NotRequired[float]
 
 
-class TasksChangedEvent(TypedDict):
+class TasksChangedEvent(_receipts.StoppedReceipt):
     type: Literal["tasks_changed"]
 
 

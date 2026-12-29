@@ -27,6 +27,7 @@ const SETTING_ENTRIES: SettingEntry[] = [
   { category: "general", label: "proxy", keywords: "proxyKeywords" },
   { category: "workspace", label: "workspaces", keywords: "workspacesKeywords" },
   { category: "workspace", label: "allowedFolders", keywords: "allowedFoldersKeywords" },
+  { category: "browser", label: "openLinksInBuiltIn" },
   { category: "browser", label: "browsing", keywords: "browsingKeywords" },
   { category: "browser", label: "logins", keywords: "loginsKeywords" },
   { category: "capabilities", label: "editFiles", keywords: "editFilesKeywords" },
@@ -48,6 +49,7 @@ const SETTING_ENTRIES: SettingEntry[] = [
   { category: "general", label: "attention", keywords: "attentionKeywords" },
   { category: "general", label: "awake", keywords: "awakeKeywords" },
   { category: "general", label: "battery" },
+  { category: "general", label: "problemReport", keywords: "problemReportKeywords" },
 ];
 
 /** Where `query` first occurs in `text`, ignoring case; null when it doesn't. */

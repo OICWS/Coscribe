@@ -26,7 +26,9 @@ You maintain `memory.md`, `settings.json` and `mcp.json`. Coscribe never writes 
 
 ## Set rules for actions that need approval {#permission-rules}
 
-Skip this section if you only need writing guidelines. To control which actions can proceed, edit `.coscribe/settings.json`. This example allows edits in `reports`, asks before background commands and blocks file deletion and reading matching `.env` files.
+Click the workspace name below the message box, then the gear beside the active workspace. Open **Rules › Add a rule**. Choose the file action, scope and when to ask. Check the exact rule and click **Save**. This writes to `.coscribe/settings.json` in the active folder. The next matching action in any conversation using that folder follows the rule. Safety checks still apply.
+
+You can also edit the file by hand. This example allows edits in `reports`, asks before background commands and blocks file deletion and reading matching `.env` files.
 
 ```json
 {

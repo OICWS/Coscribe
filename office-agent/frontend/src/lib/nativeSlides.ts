@@ -12,6 +12,7 @@ interface NativeObject {
     italic: boolean;
     wrap: boolean;
     previewLines?: string[];
+    previewWidth?: number;
     align: "left" | "center" | "right";
     anchor: "top" | "middle" | "bottom";
     insetsPt: [number, number, number, number];
