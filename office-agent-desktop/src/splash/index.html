@@ -82,6 +82,20 @@
         min-height: 1.2em;
         text-align: center;
         max-width: 320px;
+        overflow-wrap: anywhere;
+      }
+      button {
+        font: inherit;
+        font-size: 13px;
+        color: var(--fg);
+        background: transparent;
+        border: 1px solid color-mix(in srgb, var(--fg) 25%, transparent);
+        border-radius: 8px;
+        padding: 6px 14px;
+        app-region: no-drag;
+      }
+      button:hover {
+        background: color-mix(in srgb, var(--fg) 8%, transparent);
       }
     </style>
   </head>
@@ -90,23 +104,25 @@
       <div class="spinner" id="spinner"></div>
       <div class="title" id="title" hidden></div>
       <div class="status" id="status" hidden></div>
+      <div class="status" id="log" hidden></div>
+      <button type="button" id="report" hidden></button>
     </div>
     <script>
       const spinnerEl = document.getElementById("spinner");
       const titleEl = document.getElementById("title");
       const statusEl = document.getElementById("status");
-      const LOG_HINT = "%APPDATA%\\Coscribe\\logs\\coscribe-server.log";
+      const logEl = document.getElementById("log");
+      const reportEl = document.getElementById("report");
+      reportEl.addEventListener("click", () => window.coscribeDesktop.startUpReport.open());
 
-      window.coscribeDesktop.onSidecarStatus((reason) => {
+      window.coscribeDesktop.onSidecarStatus((words) => {
         spinnerEl.style.display = "none";
-        titleEl.hidden = false;
-        statusEl.hidden = false;
-        titleEl.textContent = "Coscribe couldn't start";
+        for (const el of [titleEl, statusEl, logEl, reportEl]) el.hidden = false;
+        titleEl.textContent = words.title;
         titleEl.style.color = "var(--danger)";
-        statusEl.textContent =
-          (reason === "timeout"
-            ? "The server is taking far longer than expected."
-            : "The server process exited unexpectedly.") + ` Check the log for details: ${LOG_HINT}`;
+        statusEl.textContent = words.detail;
+        logEl.textContent = words.log;
+        reportEl.textContent = words.report;
       });
     </script>
   </body>

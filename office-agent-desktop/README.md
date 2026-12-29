@@ -156,6 +156,17 @@ Windows desktop smoke job runs both separately from the Playwright UI smoke. The
 also opens the actual Context card beside a native page, checks overlap capture/restore,
 and verifies that Settings keeps precedence.
 
+`npm run test:browser` also covers the start-up report, and the UI smoke opens and saves one from
+three real failed starts.
+
+## When Coscribe doesn't open
+
+The splash page (`src/splash/index.html`) says so when the server can't be run, stops or doesn't
+answer within three minutes, in the saved app language. Its button, and the one on the server's
+own recovery page, opens the start-up report (`startUpReportWindow.ts`, decision 0102): the person
+reads the file, then saves those bytes. `startUpReport.ts` builds it without the server.
+`npm run build` writes the module and class names it may repeat to `dist/main/server-names.json`.
+
 ## Prerequisites
 
 - Node.js 22 or later: the tar that electron-builder uses is forced to 8.x (see the

@@ -6,10 +6,10 @@
   "description": "Electron shell for coscribe-web -- spawns the existing server as a supervised local sidecar and opens a window pointed at it. Replaced an earlier Tauri shell (since removed) at the Browser panel native-window migration's Phase 4 cutover -- see office-agent/ROADMAP.md for why.",
   "main": "dist/main/index.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/server-names.cjs",
     "start": "npm run build && electron .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:browser": "npm run build && node scripts/ui-language.cjs && node scripts/window-placement.cjs && node scripts/ui-preferences.cjs && node --test scripts/packaged-version.test.mjs && node scripts/update-notice.cjs && node scripts/browser-regression.cjs",
+    "test:browser": "npm run build && node scripts/ui-language.cjs && node scripts/window-placement.cjs && node scripts/ui-preferences.cjs && node scripts/start-up-report.cjs && node --test scripts/packaged-version.test.mjs && node scripts/update-notice.cjs && node scripts/browser-regression.cjs",
     "test:browser:native": "npm run build && node scripts/browser-native.cjs",
     "test:browser:secret": "npm run build && node scripts/browser-secret.cjs",
     "dist:portable": "npm run build && electron-builder --win dir",
