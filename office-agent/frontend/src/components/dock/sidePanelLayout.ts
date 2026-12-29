@@ -2,7 +2,7 @@ import { COLUMN_MIN } from "../../lib/dockArrangement";
 import { GAP, type Rect } from "../../lib/dockLayout";
 
 export const CHAT_MIN = 320;
-export const TAB_HEIGHT = 44;
+export const TAB_HEIGHT = 48;
 
 /** Clamp only what we draw. A temporarily smaller window must not replace
  * the width the person chose for this conversation. */

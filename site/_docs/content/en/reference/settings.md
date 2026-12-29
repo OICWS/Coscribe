@@ -10,7 +10,7 @@ Open settings with the gear at the top right, or <kbd>Ctrl</kbd> + <kbd>,</kbd> 
 | Setting | What it does |
 |---|---|
 | **Theme** | Light, dark, or the same as Windows. |
-| **Interface font** | The font for menus, panels and conversations: Figtree, the system's own font, or OpenDyslexic. |
+| **Interface font** | Menus, panels and conversations use Inter by default. You can also choose Figtree, Figtree + Simplified Chinese, System or OpenDyslexic. |
 | **Motion** | **Reduced** cuts animation in streaming replies and elsewhere. |
 | **Conversation view** | **Simple** shows each reply without the steps behind it, and one line saying what Coscribe is doing. **Detailed** shows every step. |
 | **What should Coscribe call you?** | The name in the greeting on the home screen. |

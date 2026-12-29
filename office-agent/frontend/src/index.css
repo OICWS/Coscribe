@@ -7,10 +7,11 @@
 /* Self-hosted via @fontsource (OFL-licensed, the woff2 files are bundled into
    this build's output): this app is local-first and works offline, and a CDN
    font would fall back to the system's the moment there is no network.
-   Figtree is the interface font, OpenDyslexic an accessibility choice for it
-   (Settings > General > Interface font), IBM Plex Mono the code face. 400-italic,
-   500, 600 and 700 cover markdown's italic, bold and headings; the mono face
-   only needs 400. */
+   Variable Inter covers the interface's regular through bold weights in
+   one file per script and style. Figtree and OpenDyslexic remain available
+   in Settings. Code keeps its own monospace face. */
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/inter/wght-italic.css";
 @import "@fontsource/figtree/400.css";
 @import "@fontsource/figtree/400-italic.css";
 @import "@fontsource/figtree/500.css";
@@ -28,11 +29,11 @@
      place these tokens can be overridden. body's own `font:` shorthand
      below is separate, plain CSS (not a Tailwind utility), so it needs
      the same font-family repeated by hand. */
-  --font-sans: "Figtree", system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Inter Variable", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", system-ui, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-/* Palette: an off-white canvas (--bg) under warm-gray chrome (--card-bg:
+/* Palette: an off-white canvas (--bg) under neutral chrome (--card-bg:
    session rows, setting rows, the workspace indicator) -- the canvas must
    read lighter than the rows on it. --accent is Claude's blue (#2a78d6);
    --accent-2, a lighter blue, exists only to pair with it in the gradient.
@@ -47,9 +48,8 @@
    of the one button whose whole job is drawing the eye first.
 
    --panel-bg (the nav rail's own background, dropdown/menu popovers) is
-   now the *same* value as --bg, not a third near-identical gray -- those
-   surfaces sit flush with the canvas, separated only by --border. --card-
-   bg is a *hover*-only surface for a list of many rows sitting on that
+   sits a step above the canvas in light mode. --card-bg is a
+   hover surface for a list of many rows sitting on that
    panel (a session in the nav rail, a workflow, a settings option) --
    explicit correction: an earlier pass gave the nav rail's session rows
    --card-bg at rest too (permanently gray, not just on hover), and that
@@ -61,10 +61,10 @@
    the same "what's under my cursor" signal. */
 :root {
   color-scheme: light;
-  --bg: #fcfcfb;
-  --panel-bg: var(--bg);
-  --fg: #201e1d;
-  --muted: #7d7979;
+  --bg: #fbfbfc;
+  --panel-bg: #ffffff;
+  --fg: #1c1d20;
+  --muted: #62666d;
   --flash-bg: #fdecc9;
   --flash-ink: #f0a020;
   --border: color-mix(in srgb, var(--fg) 14%, transparent);
@@ -111,7 +111,7 @@
   --kind-web: #0275b8;
   --kind-file: #6b7a1f;
   --accent-ink: #1d5fb0;
-  --card-bg: #f0f0ef;
+  --card-bg: #eeeef0;
   /* The grey a slide sits on in the Slides panel. */
   --stage-bg: #ebe9e5;
   --primary: #171614;
@@ -126,8 +126,9 @@
   --user-bubble: var(--card-bg);
   --user-bubble-fg: var(--fg);
   --agent-bubble: transparent;
-  --agent-bubble-fg: #1f1f1f;
-  --shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
+  --agent-bubble-fg: var(--fg);
+  --shadow: 0 4px 14px rgb(20 27 36 / 8.5%), 0 1px 3px rgb(20 27 36 / 5.5%);
+  --tab-shadow: 0 1px 3px #191f2b1c;
   /* A side panel's edge: a faint line with a soft shadow outside it, so
      the panel reads as raised instead of outlined. */
   --panel-edge: color-mix(in srgb, var(--fg) 8%, transparent);
@@ -152,7 +153,7 @@
   --bg: #232120;
   --panel-bg: var(--bg);
   --fg: #f7f5f3;
-  --muted: #a19d9b;
+  --muted: #adb0b6;
   --flash-bg: color-mix(in srgb, #e8a23c 24%, transparent);
   --flash-ink: #f0b040;
   --border: color-mix(in srgb, var(--fg) 14%, transparent);
@@ -210,7 +211,8 @@
   --user-bubble-fg: var(--fg);
   --agent-bubble: transparent;
   --agent-bubble-fg: #ece9e6;
-  --shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+  --shadow: 0 4px 16px rgb(0 0 0 / 32%), 0 1px 4px rgb(0 0 0 / 24%);
+  --tab-shadow: 0 1px 3px rgb(0 0 0 / 28%);
   --panel-edge: color-mix(in srgb, var(--fg) 10%, transparent);
   --panel-shadow: 0 0 1px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
   --code-bg: color-mix(in srgb, var(--fg) 12%, transparent);
@@ -419,6 +421,13 @@ body {
   --tw-prose-th-borders: var(--border);
   --tw-prose-td-borders: var(--border);
 }
+/* Keep both speakers on the same baseline while preserving the type
+   settings of Markdown previews in Files and the document editors. */
+.chat-text,
+.chat-text > .md-prose {
+  font-size: 15px;
+  line-height: 1.6;
+}
 .md-prose > :first-child {
   margin-top: 0;
 }
@@ -488,6 +497,10 @@ body {
 }
 
 /* Settings > General > Interface font: the whole interface follows --font-sans. */
+/* "default" is the persisted value for an explicit Figtree selection. */
+:root[data-interface-font="default"] {
+  --font-sans: "Figtree", system-ui, "Segoe UI", Roboto, sans-serif;
+}
 :root[data-interface-font="simplified-chinese"] {
   --font-sans: "Figtree", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", system-ui, "Segoe UI", sans-serif;
 }

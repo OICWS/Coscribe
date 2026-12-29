@@ -80,7 +80,7 @@ export function SteerView({ item }: { item: Extract<LogItem, { kind: "steer" }> 
       <div className={`flex flex-col items-end gap-1.5 ${pending ? "opacity-60" : ""}`}>
         <SentAttachments files={files} images={images} />
         {(item.text.trim() !== "" || (files.length === 0 && images.length === 0)) && (
-          <div className="rounded-2xl bg-[var(--user-bubble)] px-4 py-2 text-[var(--user-bubble-fg)] whitespace-pre-wrap">
+          <div className="chat-text rounded-2xl bg-[var(--user-bubble)] px-4 py-2 text-[var(--user-bubble-fg)] whitespace-pre-wrap">
             {item.text}
           </div>
         )}
@@ -191,7 +191,7 @@ export function UserMessageView({
     <div className="group/msg ml-auto flex max-w-[96%] flex-col items-end gap-1.5" onMouseEnter={() => setNow(Date.now())}>
       <SentAttachments files={files} images={item.images ?? []} />
       {(item.text.trim() !== "" || !hasAttachments) && (
-        <div className={`relative rounded-2xl bg-[var(--user-bubble)] px-4 py-2 text-[var(--user-bubble-fg)] whitespace-pre-wrap ${reaction ? "mb-3" : ""}`}>
+        <div className={`chat-text relative rounded-2xl bg-[var(--user-bubble)] px-4 py-2 text-[var(--user-bubble-fg)] whitespace-pre-wrap ${reaction ? "mb-3" : ""}`}>
           {shownText}
           {reaction && <ReactionBadge emoji={reaction} />}
         </div>

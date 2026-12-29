@@ -15,7 +15,7 @@ const fieldLabel = (fields: { key: string; label: string }[], key: string) => fi
 // lists them, and a row missing here is simply not searchable.
 const SETTING_ENTRIES: SettingEntry[] = [
   { category: "general", label: "Theme", keywords: "dark light mode appearance" },
-  { category: "general", label: "Interface font", keywords: "typeface appearance" },
+  { category: "general", label: "Interface font", keywords: "typeface appearance Inter Figtree Simplified Chinese OpenDyslexic" },
   { category: "general", label: "Motion", keywords: "animation reduce appearance" },
   { category: "general", label: "Conversation view", keywords: "simple detailed steps tool calls tokens appearance" },
   { category: "general", label: "Panel layout", keywords: "flexible tabbed tabs side panel sidebar dock appearance" },

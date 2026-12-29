@@ -38,7 +38,7 @@ describe("tabbed panels", () => {
     expect(sidePanelLayout(area, 440, false).chat.w).toBe(552);
     expect(sidePanelLayout(area, 800, false).chat.w).toBe(320);
     const full = sidePanelLayout(area, 440, true);
-    expect(full.panel).toMatchObject({ x: 280, w: 992 });
+    expect(full.panel).toEqual({ x: 280, y: 56, w: 992, h: 656 });
     expect(full.gutter).toBeNull();
   });
 

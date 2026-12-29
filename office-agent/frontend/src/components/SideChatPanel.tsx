@@ -77,7 +77,7 @@ export function SideChatPanel({ threadId, onUnreadChange }: {
         </span>
         {dock.controls}
       </div>
-      <p className="mx-3 mb-1 flex items-center gap-1.5 rounded-lg bg-[var(--card-bg)] px-3 py-2 text-[12.5px] text-[var(--muted)]">
+      <p className="mx-3 mb-1 flex items-center gap-1.5 rounded-lg bg-[var(--card-bg)] px-3 py-2 text-[13px] leading-5 text-[var(--muted)]">
         <EyeIcon className="h-3.5 w-3.5 shrink-0" />
         Coscribe sees this session. Nothing here is added to it.
       </p>
@@ -121,7 +121,7 @@ function SideLog({
           </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-3 text-[14.5px]">
+        <div className="chat-text flex flex-col gap-3 [overflow-wrap:anywhere]">
           {messages.map((m, i) =>
             m.role === "user" ? (
               <div
@@ -131,7 +131,7 @@ function SideLog({
                 {m.text}
               </div>
             ) : (
-              <div key={i} className="py-0.5 text-[var(--agent-bubble-fg)]">
+              <div key={i} className="chat-text py-0.5 text-[var(--agent-bubble-fg)]">
                 <Suspense
                   fallback={<p className="whitespace-pre-wrap">{m.text}</p>}
                 >
@@ -171,13 +171,13 @@ function SideComposer({
 }) {
   return (
     <div className="px-3 pb-3">
-      <div className="flex items-end gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg)] py-2 pl-3.5 pr-2 hover:border-[var(--border-hover)] focus-within:border-[var(--border-hover)]">
+      <div className="flex items-end gap-2 rounded-2xl border border-[var(--border)] bg-[var(--field-bg)] py-2 pl-3.5 pr-2 hover:border-[var(--border-hover)] focus-within:border-[var(--border-hover)]">
         <textarea
           ref={boxRef}
           rows={1}
           value={draft}
           aria-label="Side question"
-          className="field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none self-center bg-transparent py-1 text-[14.5px] leading-6 outline-none"
+          className="field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none self-center bg-transparent py-1 text-[15px] leading-6 outline-none placeholder:text-[var(--muted)]"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)

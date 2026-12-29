@@ -50,8 +50,8 @@ export function useTabContextMenu<T extends TabId>(options: Options<T>) {
   return { trigger, popup };
 }
 
-const box = "fixed z-[70] max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 text-[14px] text-[var(--fg)] shadow-[var(--shadow)]";
-const item = "flex min-h-8 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left leading-5 outline-none enabled:hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)] disabled:text-[var(--muted)] disabled:opacity-60";
+const box = "max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 text-[14px] text-[var(--fg)] shadow-[var(--shadow)]";
+const item = "flex min-h-[35px] w-full cursor-default items-center justify-between gap-2 rounded-lg px-[11px] py-1.5 text-left leading-5 outline-none enabled:hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)] disabled:text-[var(--muted)] disabled:opacity-60";
 const divider = <div role="separator" className="mx-2 my-1 border-t border-[var(--border)]" />;
 
 function position(menu: HTMLElement, x: number, y: number, parent?: DOMRect) {
@@ -128,8 +128,8 @@ function TabMenu<T extends TabId>({ target, count, index, browserName, act, clos
     const tab = target.node.getBoundingClientRect();
     position(main.current!, tab.left, tab.bottom);
     if (!sub.current) return;
-    const row = reorder.current!.getBoundingClientRect();
-    position(sub.current, row.right, row.top - 6, row);
+    const menu = main.current!.getBoundingClientRect();
+    position(sub.current, menu.right, reorder.current!.getBoundingClientRect().top - 6, menu);
     if (flyout === "keyboard") sub.current.querySelector<HTMLButtonElement>("button:enabled")?.focus();
   }, [target, flyout, right, others, name, index]);
   const dismiss = () => {
@@ -171,7 +171,7 @@ function TabMenu<T extends TabId>({ target, count, index, browserName, act, clos
   return createPortal(
     <div ref={root} onKeyDown={key} onContextMenu={(event) => event.preventDefault()}>
       <div ref={main} role="menu" tabIndex={-1} aria-label="Tab actions" data-native-overlay=""
-        className={`${box} w-56 outline-none`} onScroll={() => setFlyout(null)}>
+        className={`${box} fixed z-[70] w-56 outline-none`} onScroll={() => setFlyout(null)}>
         {browserName && <>{row(name ? `Open in ${name}` : "Open in default browser", "openExternal")}{divider}</>}
         {row("Close tab", "close")}
         {others && row("Close other tabs", "closeOthers")}
@@ -180,14 +180,17 @@ function TabMenu<T extends TabId>({ target, count, index, browserName, act, clos
         {divider}
         <button ref={reorder} type="button" tabIndex={-1} role="menuitem" aria-haspopup="menu" aria-expanded={!!flyout}
           disabled={!others} onPointerEnter={() => { if (others) setFlyout("pointer"); }}
-          onClick={() => setFlyout("keyboard")} className={`${item} aria-expanded:bg-[var(--card-bg)]`}>
-          Reorder <ChevronRightIcon className="size-4 text-[var(--muted)]" />
+          onClick={() => setFlyout("keyboard")} className={`${item} aria-expanded:bg-[color-mix(in_srgb,var(--fg)_2.5%,var(--card-bg))]`}>
+          Reorder <ChevronRightIcon className={`size-4 ${flyout ? "text-[color-mix(in_srgb,var(--fg)_40%,var(--muted))]" : "text-[var(--muted)]"}`} />
         </button>
       </div>
       {flyout && others && (
-        <div ref={sub} role="menu" aria-label="Reorder" data-native-overlay="" className={`${box} w-40`}>
-          {row("Move left", "moveLeft", index === 0)}
-          {row("Move right", "moveRight", !right)}
+        // Keep the visible gap inside the pointer target on either side of the menu.
+        <div ref={sub} className="fixed z-[70] w-max px-0.5">
+          <div role="menu" aria-label="Reorder" data-native-overlay="" className={`${box} w-40`}>
+            {row("Move left", "moveLeft", index === 0)}
+            {row("Move right", "moveRight", !right)}
+          </div>
         </div>
       )}
     </div>, document.body,

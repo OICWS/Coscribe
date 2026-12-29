@@ -135,7 +135,7 @@ def test_browser_host_is_closed_when_not_started_by_the_desktop_app(
         assert client.get("/internal/browser-host", headers=headers).status_code == 403
 
 
-@pytest.mark.parametrize("font", ["dyslexic", "simplified-chinese"])
+@pytest.mark.parametrize("font", ["inter", "default", "dyslexic", "simplified-chinese", "system"])
 @pytest.mark.parametrize("layout", ["flexible", "tabbed"])
 def test_appearance_settings_save_to_env_and_come_back_without_a_restart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, font: str, layout: str
@@ -151,10 +151,13 @@ def test_appearance_settings_save_to_env_and_come_back_without_a_restart(
         "COSCRIBE_PANEL_LAYOUT": layout,
     }
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        assert client.get("/api/config").json()["COSCRIBE_INTERFACE_FONT"] is None
+        assert "COSCRIBE_INTERFACE_FONT" not in dotenv_values(tmp_path / ".env")
         body = client.post("/api/config", json={"updates": updates}).json()
         config = client.get("/api/config").json()
 
     assert body == {"restart_required": False, "rejected": {}}
+    assert dotenv_values(tmp_path / ".env")["COSCRIBE_INTERFACE_FONT"] == font
     assert {key: config[key] for key in updates} == updates
 
 
@@ -165,7 +168,11 @@ def test_appearance_settings_refuse_values_the_app_does_not_know(
     (tmp_path / ".env").write_text("", encoding="utf-8")
     fake_model = FakeToolCallingChatModel(responses=[])
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
-        invalid = {"COSCRIBE_THEME": "purple", "COSCRIBE_PANEL_LAYOUT": "unknown"}
+        invalid = {
+            "COSCRIBE_THEME": "purple",
+            "COSCRIBE_PANEL_LAYOUT": "unknown",
+            "COSCRIBE_INTERFACE_FONT": "unknown",
+        }
         body = client.post("/api/config", json={"updates": invalid}).json()
 
     assert set(body["rejected"]) == set(invalid)

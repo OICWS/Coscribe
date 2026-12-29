@@ -685,8 +685,8 @@ Verify that a live model declares the required write tool when it delegates a fi
 - A callback helper so a script can use a secret (needs its own local
   authentication).
 - A terminal UI.
-- Appearance uses installed Simplified Chinese fonts with Figtree when selected
-  or when the browser's primary language uses Simplified Chinese.
+- Appearance defaults to [Inter](log/2026-12-29-inter.md) and retains saved
+  font preferences. Check mixed Chinese and English drafts on Windows at 125% scaling.
 - Settings in Claude's grouping (2026-10-22): the code module under Capabilities (#537), and a
   Sessions category. Sessions has Prompt suggestions, background agents and archiving inactive conversations. The
   bypass-permissions gate is built: Settings › General's "Allow bypass permissions mode" unlocks

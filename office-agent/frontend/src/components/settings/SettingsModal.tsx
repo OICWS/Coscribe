@@ -228,7 +228,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
         >
           <CloseIcon className="h-[18px] w-[18px]" />
         </button>
-        <nav className="flex w-[240px] shrink-0 flex-col border-r border-[var(--border)]">
+        <nav className="flex w-[240px] shrink-0 flex-col border-r max-lg:w-[212px] border-[var(--border)]">
           <div className="p-4 pb-3">
             <SettingsSearch
               categories={GROUPS.flatMap((g) => g.categories)}
@@ -244,13 +244,13 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
           <div className="mb-3 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-2 pt-2">
             {GROUPS.map((group) => (
               <div key={group.label} className="flex flex-col gap-0.5">
-                {group.label !== "Settings" && <div className="mb-1 px-3 text-[13px] text-[var(--muted)]">{group.label}</div>}
+                {group.label !== "Settings" && <div className="mb-1 px-3 text-[13px] font-medium text-[var(--muted)]">{group.label}</div>}
                 {group.categories.map((cat) => (
                   <button
                     key={cat.id}
                     type="button" data-tour={`settings-${cat.id}`}
                     aria-current={category === cat.id ? "page" : undefined}
-                    className={`flex h-9 items-center gap-3 rounded-lg px-3 text-left text-[15px] ${
+                    className={`flex min-h-9 items-center gap-2.5 rounded-lg px-3 py-1.5 text-left text-sm ${
                       category === cat.id ? "bg-[var(--card-bg)] font-medium text-[var(--fg)]" : "text-[var(--fg)]/80 hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
                     }`}
                     onClick={() => setCategory(cat.id)}
@@ -266,7 +266,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
         <div className="flex min-w-0 flex-1 flex-col">
           {/* The first heading sits level with the search box (both centred 34px down); the
            * right padding keeps rows clear of the close button as they scroll past it. */}
-          <div ref={content} className="mb-3 mr-1.5 mt-3 min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] pl-10 pr-16 pt-[9px]">
+          <div ref={content} className="@container/settings mb-3 mr-1.5 mt-3 min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] pl-10 pr-16 pt-[9px] max-lg:pl-5 max-lg:pr-12">
             <div className="pb-8">
               {category === "general" && <GeneralTab values={values} onChange={(k, v) => setValues({ ...values, [k]: v })} onStatus={setStatus} />}
               {category === "workspace" && <WorkspaceTab dirEntries={dirEntries} onDirEntriesChange={setDirEntries} />}

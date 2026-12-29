@@ -99,10 +99,10 @@ function TabButton({
       aria-selected={active}
       title={tab.url || tab.title}
       ref={ref}
-      className={`@container group flex h-7 max-w-[180px] flex-1 basis-[180px] cursor-default items-center gap-1.5 rounded-lg border px-1.5 text-[13px] ${
+      className={`@container group flex h-[34px] max-w-[180px] flex-1 basis-[180px] cursor-default items-center gap-2 rounded-[9px] border px-2.5 text-[14px] leading-5 @max-[280px]:gap-1 @max-[280px]:px-1.5 ${
         active
-          ? "min-w-[56px] border-[var(--border-hover)] bg-[var(--bg)] text-[var(--fg)]"
-          : "min-w-[26px] border-transparent text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] data-[menu-open]:bg-[var(--card-bg)]"
+          ? "min-w-[74px] border-[var(--border)] bg-[var(--field-bg)] text-[var(--fg)] shadow-[var(--tab-shadow)] @max-[280px]:min-w-[58px]"
+          : "min-w-[38px] border-transparent text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] data-[menu-open]:bg-[var(--card-bg)] @max-[280px]:min-w-[30px]"
       }`}
       onMouseDown={(e) => {
         // Middle-click closes, as in a browser.
@@ -121,11 +121,11 @@ function TabButton({
       }}
     >
       {tab.loading ? (
-        <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-[var(--muted)] border-t-transparent" />
+        <span className="size-4 shrink-0 animate-spin rounded-full border-[1.5px] border-[var(--muted)] border-t-transparent" />
       ) : tab.favicon && !faviconFailed ? (
-        <img src={tab.favicon} alt="" className="h-3.5 w-3.5 shrink-0" onError={() => setFaviconFailed(true)} />
+        <img src={tab.favicon} alt="" className="size-4 shrink-0" onError={() => setFaviconFailed(true)} />
       ) : (
-        <GlobeIcon className="h-3.5 w-3.5 shrink-0" />
+        <GlobeIcon className="size-4 shrink-0" strokeWidth={1.75} />
       )}
       <span className="min-w-0 flex-1 truncate">{tab.title || "New tab"}</span>
       <button
@@ -137,7 +137,7 @@ function TabButton({
           onClose();
         }}
       >
-        <CloseIcon className="h-3 w-3" />
+        <CloseIcon className="size-3.5" />
       </button>
     </div>
   );
@@ -153,7 +153,7 @@ function PageTabs({ tabs, activeId }: { tabs: BrowserTab[]; activeId: number | n
     browserName: browserPanelDefaultBrowserName,
   });
   return (
-    <div role="tablist" aria-label="Tabs" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
+    <div role="tablist" aria-label="Tabs" className="@container flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1 [scrollbar-width:none]"
       onWheel={(e) => { if (e.deltaY) e.currentTarget.scrollLeft += e.deltaY; }}
       onKeyDown={(event) => {
         const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
@@ -366,7 +366,7 @@ export function DesktopBrowserPanel({
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
+      <div className="flex h-12 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
         <PageTabs key={threadId} tabs={tabs} activeId={activeId} />
         <button
           type="button"
@@ -416,7 +416,7 @@ export function DesktopBrowserPanel({
         <input
           ref={addressRef}
           aria-label="Address"
-          className={`h-full min-w-0 flex-1 bg-transparent px-2.5 text-[13px] outline-none placeholder:text-[var(--muted)] ${editingAddress ? "text-left" : "text-center"}`}
+          className={`h-full min-w-0 flex-1 bg-transparent px-2.5 text-[14px] outline-none placeholder:text-[var(--muted)] ${editingAddress ? "text-left" : "text-center"}`}
           placeholder="Type a URL"
           spellCheck={false}
           value={editingAddress ? address : displayUrl(address)}

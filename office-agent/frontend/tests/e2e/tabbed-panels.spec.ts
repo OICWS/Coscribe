@@ -278,6 +278,29 @@ test("the web browser reflows in Tabbed and maps picks to the page through layou
   await expect(address).toHaveValue("https://example.org");
 });
 
+test("a narrow tab strip keeps icons and controls visible, then restores whole labels", async ({ page }) => {
+  await setLayout(page, "tabbed");
+  await page.goto(freshThreadPath("panel-labels"));
+  await sendMessage(page);
+  await button(page, "Side chat").click();
+  await addPanel(page, "Background tasks");
+  await addPanel(page, "Task details");
+  const strip = tabs(page);
+  const labels = ["Side chat", "Background tasks", "Task details"];
+  const fits = () => strip.evaluate((node) => node.scrollWidth === node.clientWidth);
+  await resizePanel(page, -580);
+  await expect(strip.getByText("Side chat", { exact: true })).toBeHidden();
+  await expect.poll(fits).toBe(true);
+  for (const name of labels) {
+    await expect(strip.getByRole("tab", { name, exact: true }).locator("svg")).toBeInViewport({ ratio: 1 });
+  }
+  await strip.getByRole("tab", { name: "Task details" }).press("ArrowLeft");
+  await expect(button(page, "Close Background tasks")).toBeInViewport({ ratio: 1 });
+  await resizePanel(page, 700);
+  for (const name of labels) await expect(strip.getByText(name, { exact: true })).toBeVisible();
+  await expect.poll(fits).toBe(true);
+});
+
 test("the tab menu targets the clicked tool, preserves drafts and respects the visible order", async ({ page }) => {
   await setLayout(page, "tabbed");
   await page.goto(freshThreadPath("panel-tab-menu"));

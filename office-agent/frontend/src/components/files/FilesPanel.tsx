@@ -23,7 +23,7 @@ import { CheckIcon, CloseIcon, CodeIcon, EyeIcon, LayoutColumnsIcon, MoreIcon, S
 import { itemClass, menuClass } from "../menuStyle";
 import { useTabContextMenu } from "../TabContextMenu";
 import { closeFile, closeFiles, moveFileTab, openFile, toggleComparison, type FileTabs } from "./comparison";
-import { CollapseAllIcon, TreeToggleIcon } from "./fileIcons";
+import { CollapseAllIcon, FileIcon, TreeToggleIcon } from "./fileIcons";
 import { ConversationFiles } from "./ConversationFiles";
 import { FilePreview } from "./FilePreview";
 import { FileTree } from "./FileTree";
@@ -167,8 +167,8 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
   return (
     <div className="@container/files flex h-full min-h-0 flex-col">
       <div hidden={dock.tabbed && tabs.open.length === 0} className="flex h-12 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
-        <div role="tablist" aria-label="Open files" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {tabs.open.length === 0 && <span className="px-2 text-[15px]">Files</span>}
+        <div role="tablist" aria-label="Open files" className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:thin]">
+          {tabs.open.length === 0 && <span className="px-2 text-sm">Files</span>}
           {tabs.open.map(({ ref, kept }, index) => (
             <FileTab
               key={refKey(ref)}
@@ -367,6 +367,9 @@ function TreePane({ findKey, scope, onScope, isRun, ...props }: Omit<Parameters<
   );
 }
 
+const fileTabButton =
+  "flex size-6 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]";
+
 function FileTab(props: {
   file: FileRef;
   index: number;
@@ -411,20 +414,25 @@ function FileTab(props: {
       aria-selected={selected}
       tabIndex={selected ? 0 : -1}
       title={file.path}
-      className={`group flex h-9 max-w-full shrink-0 cursor-default items-center gap-1 rounded-xl pl-3 pr-1 text-[15px] focus-visible:-outline-offset-2 data-[menu-open=true]:ring-1 data-[menu-open=true]:ring-inset data-[menu-open=true]:ring-[var(--border-hover)] ${selected ? "bg-[var(--card-bg)]" : "hover:bg-[var(--card-bg)]"}`}
+      className={`flex h-[34px] min-w-0 max-w-full shrink-0 cursor-default items-center gap-2 rounded-[9px] border pl-2.5 pr-1 text-sm leading-5 focus-visible:-outline-offset-2 ${selected
+        ? "border-[var(--border)] bg-[var(--field-bg)] text-[var(--fg)] shadow-[var(--tab-shadow)]"
+        : "border-transparent text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] data-[menu-open]:bg-[var(--card-bg)]"}`}
       onKeyDown={navigate}
       onClick={onSelect}
       onDoubleClick={onKeep}
     >
-      <span className={`max-w-[180px] truncate ${kept ? "" : "italic"}`}>{name}</span>
-      {selected && (
-        <button type="button" title={kept ? "Let the next file replace this tab" : "Keep this tab open"} aria-pressed={kept} className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--muted)] hover:text-[var(--fg)]" onClick={(e) => { e.stopPropagation(); onKeep(); }}>
-          <PinIcon className={`h-3.5 w-3.5 ${kept ? "fill-current" : ""}`} />
+      <FileIcon aria-hidden="true" strokeWidth={1.75} className="hidden size-4 shrink-0 @[22rem]/files:block" />
+      <span className={`min-w-0 max-w-[180px] truncate ${kept ? "" : "italic"}`}>{name}</span>
+      <span className="flex shrink-0">
+        {selected && (
+          <button type="button" title={kept ? "Let the next file replace this tab" : "Keep this tab open"} aria-pressed={kept} className={fileTabButton} onClick={(e) => { e.stopPropagation(); onKeep(); }}>
+            <PinIcon className={`size-3.5 ${kept ? "fill-current" : ""}`} />
+          </button>
+        )}
+        <button type="button" title="Close" className={fileTabButton} onClick={(e) => { e.stopPropagation(); onClose(); }}>
+          <CloseIcon className="size-3.5" />
         </button>
-      )}
-      <button type="button" title="Close" className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--muted)] hover:text-[var(--fg)]" onClick={(e) => { e.stopPropagation(); onClose(); }}>
-        <CloseIcon className="h-4 w-4" />
-      </button>
+      </span>
     </div>
   );
 }

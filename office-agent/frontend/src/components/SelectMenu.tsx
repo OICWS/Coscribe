@@ -12,7 +12,7 @@ export interface SelectOption<T extends string | number> {
 
 const TRIGGER = {
   plain:
-    "flex h-8 max-w-full items-center gap-2 rounded-lg px-3 text-sm text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--border)_50%,var(--card-bg))] aria-expanded:bg-[color-mix(in_srgb,var(--border)_50%,var(--card-bg))]",
+    "flex min-h-[34px] max-w-full items-center gap-2 rounded-lg px-3 text-sm text-[var(--fg)] hover:bg-[var(--card-bg)] aria-expanded:bg-[var(--card-bg)]",
   field:
     "flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-[var(--border)] bg-transparent px-2.5 py-1.5 text-left text-sm text-[var(--fg)] outline-none transition-colors hover:border-[var(--border-hover)] focus-visible:ring-2 focus-visible:ring-[var(--accent-soft)] aria-expanded:border-[var(--border-hover)] aria-[invalid=true]:border-[var(--danger)] disabled:cursor-not-allowed disabled:opacity-50",
 };
@@ -64,12 +64,12 @@ function OptionRow<T extends string | number>({
         role="menuitemradio"
         aria-checked={checked}
         disabled={option.disabled}
-        className={`flex w-full items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm outline-none hover:bg-[color-mix(in_srgb,var(--border)_50%,var(--card-bg))] focus-visible:bg-[color-mix(in_srgb,var(--border)_50%,var(--card-bg))] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${
-          checked ? "bg-[color-mix(in_srgb,var(--border)_50%,var(--card-bg))]" : ""
+        className={`flex min-h-[35px] w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm outline-none hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${
+          checked ? "bg-[var(--card-bg)]" : ""
         } ${option.group ? "pl-5" : ""}`}
         onClick={onPick}
       >
-        <span className="flex-1">{option.label}</span>
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{option.label}</span>
         {checked && <CheckIcon className="h-4 w-4 shrink-0 text-[var(--focus)]" />}
       </button>
     </div>
@@ -152,7 +152,7 @@ function MenuPopup<T extends string | number>({
       aria-label={label}
       aria-labelledby={label ? undefined : labelledBy}
       style={place}
-      className="fixed z-[70] min-w-[10rem] max-w-[min(32rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 text-[var(--fg)] shadow-[var(--shadow)]"
+      className="fixed z-[70] min-w-[10rem] max-w-[min(32rem,calc(100vw-1rem))] overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 text-[var(--fg)] shadow-[var(--shadow)]"
       onKeyDown={onKeyDown}
     >
       {options.map((option, index) => (

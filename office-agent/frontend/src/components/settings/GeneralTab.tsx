@@ -49,6 +49,7 @@ const THEMES = [
 ] as const;
 
 const INTERFACE_FONTS = [
+  { value: "inter", label: "Inter", title: "Inter" },
   { value: "default", label: "Figtree", title: "Figtree" },
   { value: "simplified-chinese", label: "Figtree + Simplified Chinese", title: "Figtree with Simplified Chinese fallback" },
   { value: "system", label: "System", title: "The system's own font" },
@@ -79,7 +80,7 @@ function AppearanceSection() {
         <SettingRow label="Theme" control={<SegmentedControl value={appearance.theme} options={THEMES} onChange={(v) => void setAppearance("theme", v)} />} />
         <SettingRow
           label="Interface font"
-          description="Font for the whole interface: menus, sidebars, panels and conversations. Figtree and OpenDyslexic are open-source (SIL Open Font License)."
+          description="Choose the font for menus, sidebars, panels and conversations. Inter is the default."
           control={<SelectMenu ariaLabel="Interface font" value={appearance.interfaceFont} options={INTERFACE_FONTS} onChange={(v) => void setAppearance("interfaceFont", v)} />}
         />
         <SettingRow

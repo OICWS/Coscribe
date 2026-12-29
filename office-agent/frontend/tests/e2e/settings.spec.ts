@@ -156,26 +156,60 @@ test("Plugins tab: a skill switched off from its menu shows Off, and back on", a
   await expect(row.getByText("Off", { exact: true })).toHaveCount(0);
 });
 
-test("General tab: the interface font changes the whole interface, not only the chat", async ({ page }) => {
+test("General tab: the interface font defaults to Inter and remembers the chosen family", async ({ page }) => {
+  // The shared server's .env can have no font entry. Keep this page's font choices local
+  // so the test can cover that state without replacing it with an explicit preference.
+  let stored: string | null = null;
+  await page.route("**/api/config", async (route) => {
+    const request = route.request();
+    if (request.method() === "GET") {
+      const response = await route.fetch();
+      return route.fulfill({ response, json: { ...await response.json(), COSCRIBE_INTERFACE_FONT: stored } });
+    }
+    if (request.method() === "POST") {
+      const { updates } = request.postDataJSON();
+      if (Object.keys(updates).length === 1 && "COSCRIBE_INTERFACE_FONT" in updates) {
+        stored = updates.COSCRIBE_INTERFACE_FONT;
+        return route.fulfill({ json: { restart_required: false, rejected: {} } });
+      }
+    }
+    return route.fallback();
+  });
+  const choose = async (label: string, value: string) => {
+    await page.getByRole("button", { name: "Interface font" }).click();
+    await page.getByRole("menuitemradio", { name: label, exact: true }).click();
+    await expect.poll(() => stored).toBe(value);
+  };
+  const checkFont = async (font: string) => {
+    for (const selector of ["body", "textarea"]) {
+      await expect(page.locator(selector).first()).toHaveCSS("font-family", new RegExp(`^["']?${font}`));
+    }
+  };
   await page.goto(freshThreadPath("interface-font"));
   await waitForConnected(page);
-  const fontOf = (selector: string) =>
-    page.evaluate((s) => getComputedStyle(document.querySelector(s) as Element).fontFamily, selector);
-  const original = await page.evaluate(() => document.documentElement.dataset.interfaceFont ?? "default");
-  const restore = { default: "Figtree", system: "The system's own font", dyslexic: "OpenDyslexic" }[original] ?? "Figtree";
-
+  await expect(page.locator("html")).toHaveAttribute("data-interface-font", "inter");
+  await checkFont("Inter");
+  // A correct CSS stack can still render fallback glyphs if a font asset is missing.
+  expect(await page.evaluate(async () => {
+    const faces = await document.fonts.load('400 14px "Inter Variable"', "New tab");
+    return faces.some((face) => face.status === "loaded");
+  })).toBe(true);
+  expect(stored).toBeNull();
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "Interface font" }).click();
-  await page.getByRole("menuitemradio", { name: "OpenDyslexic" }).click();
-  await page.getByRole("button", { name: "Close settings" }).click();
-  try {
-    expect(await fontOf("textarea")).toContain("OpenDyslexic");
-    expect(await fontOf("body")).toContain("OpenDyslexic");
-  } finally {
-    await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("button", { name: "Interface font" }).click();
-    await page.getByRole("menuitemradio", { name: restore, exact: true }).click();
-  }
+  await choose("OpenDyslexic", "dyslexic");
+  await checkFont("OpenDyslexic");
+  await choose("Figtree", "default");
+  await page.evaluate(() => localStorage.removeItem("coscribe-appearance"));
+  await page.reload();
+  await waitForConnected(page);
+  await checkFont("Figtree");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await choose("Figtree + Simplified Chinese", "simplified-chinese");
+  await expect(page.locator("html")).toHaveAttribute("data-interface-font", "simplified-chinese");
+  await choose("System", "system");
+  await checkFont("system-ui");
+  await choose("Inter", "inter");
+  await checkFont("Inter");
 });
 
 test("General tab: a manual proxy saves when focus leaves it, without sending its password back, and System restores", async ({ page }) => {

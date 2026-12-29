@@ -8,7 +8,8 @@ import { setThemeSource } from "./electron";
 import { getConfig, updateConfig } from "./rest";
 
 export type ThemeChoice = "system" | "light" | "dark";
-export type InterfaceFontChoice = "default" | "system" | "dyslexic" | "simplified-chinese";
+/** "default" is the saved value for an explicit Figtree choice. */
+export type InterfaceFontChoice = "inter" | "default" | "system" | "dyslexic" | "simplified-chinese";
 export type MotionChoice = "system" | "reduced";
 /** Simple draws a turn as its reply and, while it runs, one status line (simpleView.ts). */
 type ConversationViewChoice = "detailed" | "simple";
@@ -23,7 +24,7 @@ export interface Appearance {
 
 const OPTIONS: { [K in keyof Appearance]: readonly Appearance[K][] } = {
   theme: ["system", "light", "dark"],
-  interfaceFont: ["default", "system", "dyslexic", "simplified-chinese"],
+  interfaceFont: ["inter", "default", "system", "dyslexic", "simplified-chinese"],
   motion: ["system", "reduced"],
   conversationView: ["detailed", "simple"],
   panelLayout: ["flexible", "tabbed"],
@@ -39,7 +40,7 @@ const CONFIG_KEYS: { [K in keyof Appearance]: keyof ConfigResponse } = {
 
 const DEFAULTS: Appearance = {
   theme: "system",
-  interfaceFont: "default",
+  interfaceFont: "inter",
   motion: "system",
   conversationView: "detailed",
   panelLayout: "flexible",

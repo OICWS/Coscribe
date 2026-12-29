@@ -198,7 +198,7 @@ export function LogItemView({
          * verified via screenshot, not just reasoned about. Copy used to
          * live here too (hover-revealed, per message) -- now one copy
          * button per turn instead, see TurnView's own footer. */}
-        <div className="py-1 text-[var(--agent-bubble-fg)]">
+        <div className="chat-text py-1 text-[var(--agent-bubble-fg)]">
           <Suspense fallback={<div className="whitespace-pre-wrap">{text}</div>}>
             <Markdown text={text} />
           </Suspense>

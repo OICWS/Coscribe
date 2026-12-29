@@ -126,8 +126,10 @@ By hand:
 Scripted already: the nightly job measures the Windows fonts and the committed table must equal
 them.
 By hand:
-1. Settings > General: set the interface font to Figtree, then to OpenDyslexic; at the smallest and the
-   largest size open the denser panels (Outputs, Context, Background). Expected: no text cut off.
+1. In Settings → General, check Inter with a mixed Chinese and English draft.
+   Switch to Figtree and OpenDyslexic and back to Inter. The draft should
+   reflow and the last line should remain visible. Check the tab strip and
+   menus at 100% and 125% scaling, then restart with a saved font choice.
 2. Make the approval panel 460 px wide and open an approval card; narrow the window and open the
    messaging dialog. Expected: buttons and text wrap, nothing overlaps.
 3. Look at the composer's plus button at 90 % and 125 % font size. Expected: aligned with the

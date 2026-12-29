@@ -95,7 +95,7 @@ function PageActions({ actions }: { actions: Action[] }) {
           className={`${menuClass} fixed w-[216px] max-w-[calc(100vw-16px)] overflow-y-auto`} onKeyDown={navigate}>
           {actions.map(({ name, icon: Icon, pressed, disabled, run }) => (
             <button key={name} type="button" role={pressed === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={pressed}
-              disabled={disabled} tabIndex={-1} className={`${itemClass} focus-visible:bg-[var(--card-bg)] disabled:opacity-40`}
+              disabled={disabled} tabIndex={-1} className={`${itemClass} min-h-[35px] focus-visible:bg-[var(--card-bg)] disabled:opacity-40`}
               onClick={() => { dismiss(); run(); }}>
               <Icon className="size-4 shrink-0" />{name}
               {pressed && <CheckIcon className="ml-auto size-4" />}
@@ -148,10 +148,10 @@ export function BrowserToolbar({ children, back, forward, reload, go, picking, s
   tools.push({ name: "Select element", hint: "Select an element to send to the chat", icon: CursorClickIcon, run: select, pressed: picking, disabled });
   return (
     <div ref={bar} role="group" aria-label="Browser navigation"
-      className={`flex shrink-0 items-center gap-0.5 px-1.5 ${native ? "pb-1.5" : "border-b border-[var(--border)] py-1.5"}`}>
+      className={`flex shrink-0 items-center gap-0.5 border-b border-[var(--border)] px-1.5 ${native ? "pb-1.5" : "py-1.5"}`}>
       <Tool action={{ name: "Back", icon: ArrowLeftIcon, run: back, disabled: native && !native.canGoBack }} />
       {!compact && history.map((action) => <Tool key={action.name} action={action} />)}
-      <div className="mx-0.5 flex h-8 min-w-0 flex-1 items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] focus-within:border-[var(--accent)]">
+      <div className="mx-0.5 flex h-8 min-w-0 flex-1 items-center rounded-lg border border-[var(--border)] bg-[var(--field-bg)] focus-within:border-[var(--accent)]">
         {children}
         {go && <button type="button" className={`${button} mr-0.5 text-xs font-medium`} onClick={go}>Go</button>}
         {!compact && external && <Tool action={external} />}

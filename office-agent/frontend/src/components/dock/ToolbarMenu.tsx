@@ -21,17 +21,18 @@ export interface ToolbarEntry {
   badge?: ReactNode;
 }
 
-const row = "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm hover:bg-[var(--card-bg)]";
+export const toolbarMenuRow =
+  "flex min-h-[35px] w-full items-center gap-2.5 rounded-lg px-[11px] py-1.5 text-left text-sm leading-5 hover:bg-[var(--card-bg)]";
 
 export function ToolbarOptions({ toolbar, dismiss }: { toolbar: Toolbar; dismiss: () => void }) {
   return (
     <>
-      <button type="button" role="menuitem" className={row} onClick={() => { dismiss(); toolbar.setEditing(true); }}>
+      <button type="button" role="menuitem" className={toolbarMenuRow} onClick={() => { dismiss(); toolbar.setEditing(true); }}>
         <PencilIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
         Edit toolbar
       </button>
       {!DRAWS_TITLE_BAR && (
-        <button type="button" role="menuitem" className={row} onClick={() => { dismiss(); toolbar.showShortcuts(); }}>
+        <button type="button" role="menuitem" className={toolbarMenuRow} onClick={() => { dismiss(); toolbar.showShortcuts(); }}>
           <svg aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
             <rect x="2" y="5" width="20" height="14" rx="3" />
             <path d="M6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15.5h8" />
@@ -64,24 +65,24 @@ export function ToolbarMenu({ entries, toolbar }: { entries: ToolbarEntry[]; too
         <ChevronDownIcon {...icon} />
       </button>
       {open && (
-        <div role="menu" data-native-overlay="" className="absolute right-0 top-full z-40 mt-1 w-56 rounded-[10px] border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]">
+        <div role="menu" data-native-overlay="" className="absolute right-0 top-full z-40 mt-1 w-56 rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 shadow-[var(--shadow)]">
           {entries.map(({ id, label, menuLabel, Icon, active, onSelect, badge }) => (
             <button
               key={id}
               type="button"
               role="menuitem"
-              className={`${row} ${active ? "font-medium" : ""}`}
+              className={`${toolbarMenuRow} ${active ? "font-medium" : ""}`}
               onClick={() => {
                 setOpen(false);
                 onSelect();
               }}
             >
-              <Icon className="h-[18px] w-[18px] shrink-0 text-[var(--muted)]" />
+              <Icon className="size-4 shrink-0 text-[var(--muted)]" strokeWidth={1.75} />
               <span className="min-w-0 flex-1 truncate">{menuLabel ?? label}</span>
               {badge}
             </button>
           ))}
-          {entries.length > 0 && <div className="my-1 border-t border-[var(--border)]" />}
+          {entries.length > 0 && <div className="mx-2 my-1 border-t border-[var(--border)]" />}
           <ToolbarOptions toolbar={toolbar} dismiss={() => setOpen(false)} />
         </div>
       )}

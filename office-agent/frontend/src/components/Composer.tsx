@@ -1,6 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { PAGE_KINDS, type PageKind } from "../lib/artifacts";
 import { withAnnotatedCopy } from "../lib/annotation";
+import { useAppearance } from "../lib/appearance";
 import { useComposerAction } from "../lib/menuCommands";
 import { isCommand, useCommandMenu } from "../lib/useCommandMenu";
 import { CommandMenu, CommandsAfterReply } from "./CommandMenu";
@@ -96,9 +97,10 @@ const PASTE_CARD_MIN_LINES = 12;
 // attachments, unlike a pasted-text card, which isn't).
 const MAX_ATTACHED_FILES = 5;
 
-// Resizing the side panel reflows an existing draft without a keystroke.
-// Only width changes should trigger a new measurement of the text height.
+// A draft can wrap differently after a panel resize or font switch. A
+// bundled font can finish loading after the preference has been applied.
 function useDraftBox(value: string) {
+  const { interfaceFont } = useAppearance();
   const box = useRef<HTMLTextAreaElement>(null);
   const fit = () => {
     const el = box.current;
@@ -106,7 +108,7 @@ function useDraftBox(value: string) {
     el.style.height = "auto";
     if (el.value) el.style.height = `${el.scrollHeight}px`;
   };
-  useLayoutEffect(fit, [value]);
+  useLayoutEffect(fit, [value, interfaceFont]);
   useLayoutEffect(() => {
     if (!box.current || typeof ResizeObserver === "undefined") return;
     let width = 0;
@@ -117,15 +119,17 @@ function useDraftBox(value: string) {
       fit();
     });
     observer.observe(box.current);
-    return () => observer.disconnect();
+    document.fonts?.addEventListener("loadingdone", fit);
+    return () => {
+      observer.disconnect();
+      document.fonts?.removeEventListener("loadingdone", fit);
+    };
   }, []);
   return box;
 }
 
-// The Send/Stop button's middle on the middle of the last text line: the box's 0.75rem padding
-// less half of what the h-7 button is taller than a 0.9rem line at leading-normal (1.35rem).
-// bottom-3 alone left it 3px above the text.
-const besideLastLine = "bottom-[calc(0.75rem-(1.75rem-1.35rem)/2)]";
+// Center the h-7 buttons on the last leading-6 line inside the p-3 frame.
+const besideLastLine = "bottom-2.5";
 
 interface ComposerProps {
   turnInFlight: boolean;
@@ -502,14 +506,14 @@ export function Composer({
           e.preventDefault(); textareaRef.current.focus();
           textareaRef.current.setSelectionRange(textareaRef.current.value.length, textareaRef.current.value.length);
         }}
-        className={`relative rounded-2xl p-3 shadow-sm transition-colors @max-[400px]:pb-11 ${
+        className={`relative rounded-2xl p-3 shadow-[var(--tab-shadow)] transition-colors @max-[400px]:pb-11 ${
           turnInFlight
             ? // Running-turn indicator: a rose->sage wave sweeping around
               // the composer's *entire* outline, not just the top edge --
               // explicit correction, see index.css's .running-wave-ring
               // for the animated-gradient-border technique itself.
               "running-wave-ring bg-[var(--bg)]"
-            : "border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-hover)] focus-within:border-[var(--border-hover)]"
+            : "border border-[var(--border)] bg-[var(--field-bg)] hover:border-[var(--border-hover)] focus-within:border-[var(--border-hover)]"
         }`}
       >
         {autocompleteOpen && <CommandMenu menu={menu} onPick={selectAutocomplete} />}
@@ -591,7 +595,7 @@ export function Composer({
           {artifact && <ArtifactChip kind={artifact} designSystem={designSystem} onDesignSystem={onDesignSystem} onManageDesignSystems={onManageDesignSystems} onRemove={onArtifactRemoved} />}
           <textarea
             ref={textareaRef}
-            className={`max-h-40 min-w-0 flex-1 resize-none bg-transparent px-0.5 @[400px]:pr-9 @max-[560px]:w-full @max-[560px]:flex-none text-[0.9rem] leading-normal outline-none ${artifact ? "mt-[3px]" : ""}`}
+            className={`max-h-40 min-w-0 flex-1 resize-none bg-transparent px-0.5 @[400px]:pr-9 @max-[560px]:w-full @max-[560px]:flex-none text-[15px] leading-6 outline-none placeholder:text-[var(--muted)] ${artifact ? "mt-[3px]" : ""}`}
             rows={1}
             disabled={isCompacting}
             value={value}

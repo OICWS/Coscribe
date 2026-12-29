@@ -1541,12 +1541,13 @@ commands. Settings also provides connector and provider options.
   which read and write the `providers.json` file the
   `COSCRIBE_PROVIDERS_CONFIG_PATH` setting points at (see
   [Custom LLM providers](#custom-llm-providers) above).
-- **Appearance** (top of Settings → General) -- Theme (match the system,
-  light or dark), Interface font for the whole interface (Figtree, the
-  default; Figtree with an installed Simplified Chinese fallback; the
-  system's own UI font; or OpenDyslexic). Default Figtree also prefers the
-  Simplified Chinese fallback when the browser's primary language uses
-  Simplified Chinese. Figtree and OpenDyslexic are bundled under the OFL. Motion (follow
+- **Appearance** in Settings → General includes Theme (match the system,
+  light or dark) and Interface font for menus, panels and conversations.
+  Inter is the default when no font is saved. An existing selection of Figtree,
+  Figtree + Simplified Chinese, System or OpenDyslexic still applies.
+  Inter uses installed fonts for Chinese. Figtree prefers Simplified Chinese
+  fonts when selected explicitly or when the browser uses Simplified Chinese.
+  Inter, Figtree and OpenDyslexic are bundled under the OFL. Motion (follow
   the system, or reduced) and Conversation view (Detailed, every step of a
   turn; or Simple, the reply and, while it works, one status line). Panel
   layout selects Flexible or Tabbed. Applied

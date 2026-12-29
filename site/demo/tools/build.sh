@@ -8,6 +8,7 @@ repo="$here/../../.."
 static="$repo/office-agent/src/coscribe/web/static"
 mkdir -p "$demo/fonts"
 sed 's#url(/static/assets/#url(fonts/#g' "$static/style.css" > "$demo/app.css"
+cp "$static"/assets/inter-*-wght-*.woff2 "$static/Inter-LICENSE.txt" "$demo/fonts/"
 for f in figtree-latin-400-normal figtree-latin-500-normal figtree-latin-600-normal figtree-latin-700-normal \
          figtree-latin-400-italic figtree-latin-ext-400-normal figtree-latin-ext-500-normal \
          figtree-latin-ext-600-normal ibm-plex-mono-latin-400-normal ibm-plex-mono-latin-ext-400-normal; do

@@ -421,7 +421,7 @@ function ScreencastBrowserPanel({
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <div hidden={dock.tabbed} className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border)] pl-3.5 pr-2" {...dock.headerProps}>
+      <div hidden={dock.tabbed} className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border)] pl-3.5 pr-2" {...dock.headerProps}>
         <span className="text-sm font-medium">Browser</span>
         <div className="ml-auto flex items-center gap-0.5">{dock.controls}</div>
       </div>
@@ -437,7 +437,7 @@ function ScreencastBrowserPanel({
           >
             <input
               aria-label="Address"
-              className="h-full min-w-0 flex-1 bg-transparent px-2 text-[13px] outline-none placeholder:text-[var(--muted)]"
+              className="h-full min-w-0 flex-1 bg-transparent px-2 text-[14px] outline-none placeholder:text-[var(--muted)]"
               placeholder="Enter a URL..."
               spellCheck={false}
               value={addressValue}
