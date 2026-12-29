@@ -83,13 +83,66 @@ saved text and run formatting back, compares the package against the plan
 and validates the Word XML. It checks the source again before exclusive
 publication. A stale revision requires a new inspection. A protected file,
 pending revision in the target, field, control or ambiguous formatting
-can prevent an edit. The destination must be a fresh `.docx` name. A
-refusal never authorizes replacing the source.
+can prevent an edit. Use a fresh `.docx` name in an existing directory.
+A refusal never authorizes replacing the source.
 
 `edit_document` performs the same checks on bytes and returns the candidate
 in `result.data`. A path-based caller should use `edit_copy` for the source
 recheck and exclusive write. The app supplies its own file reservations and
 publisher under the current grants.
+
+## Fill a native form
+
+Inspect fields in the main document body, including tables. Each field
+has a place such as `f1`, its name, paragraph and location, the current
+value, and any reason the copy writer cannot fill it. A check box uses a
+boolean. Text includes the displayed prompt and any spaces. A list shows
+the choices it offers.
+
+```python
+from pathlib import Path
+from coscribe_docx import FormAnswer, fill_copy, inspect_form_file
+
+path = Path("registration.docx")
+page = inspect_form_file(path)
+contact = page.fields[0]
+if page.reason or contact.reason or contact.name != "Contact" or contact.value is not False:
+    raise ValueError("Check the original Contact box.")
+op = FormAnswer(contact.name, contact.value, True, contact.place)
+target = Path("contact-yes.docx")
+result = fill_copy(path, target, page.revision, [op])
+saved = inspect_form_file(target)
+assert saved.revision == result.revision and saved.fields[0].value is True
+```
+
+- Use `next_offset` to read further pages at the same revision. A page
+  holds at most 100 fields and 32,000 characters of names, choices and
+  values. A field with an oversized anchor cannot be filled.
+- Prefer the inspected name and place together. A name alone has to be
+  unique. Pass the empty name and inspected place for an unnamed field.
+  Include the exact original answer for every operation. Supply up to
+  100 distinct answers and 32,000 characters across the request.
+- Use true or false for a check box, the exact displayed choice for a list,
+  a YYYY-MM-DD date for a date control or text for a text field. A field's
+  format may affect its displayed answer. Check the result after filling.
+- A legacy date field keeps only the displayed text. Its format must
+  identify the complete date, including a four-digit year. For example,
+  `d/M/yyyy` works. A year alone or a date like `2027113` in the format
+  `yyyyMd` cannot identify a single day.
+- For a legacy number use digits 0–9 and a decimal point, with optional
+  thousands commas. Include `%` only for a percent format, where it is
+  required. A result that needs rounding or exceeds the field's length
+  after formatting stops the batch.
+- The copy writer supports simple content controls with a single answer
+  run and legacy form fields. A locked, disabled or data-bound field is
+  refused by name. Complex formatting, calculated fields, pending revisions
+  at the target and alternate representations can also stop the batch.
+  Headers, notes, ordinary blank lines and unmarked cells are outside
+  the form copy API. Registered app fills keep their existing behavior.
+- `inspect_form` and `fill_form` take bytes. The writer checks both the
+  displayed and stored answers, including check marks, list selections and
+  dates. It checks the rest of the XML and all other parts for collateral
+  changes before publication under the paragraph copy rules.
 
 ## Shared Word code
 

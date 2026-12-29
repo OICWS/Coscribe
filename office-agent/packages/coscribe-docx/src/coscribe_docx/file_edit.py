@@ -9,6 +9,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory, mkstemp
 
 from .editing import EditResult, ParagraphReplacement, StaleRevision, edit_document
+from .form_edit import FormAnswer, fill_form
+from .form_inspection import MAX_FIELDS, FormSnapshot, inspect_form
 from .inspection import MAX_DOCX_BYTES, MAX_PARAGRAPHS, DocumentSnapshot, inspect_document
 
 Publisher = Callable[[Path, Path, Path, str, str], None]
@@ -27,6 +29,13 @@ def inspect_file(source: Path, *, offset: int = 0, limit: int = MAX_PARAGRAPHS) 
     if source.suffix.lower() != ".docx":
         raise ValueError("Choose a .docx document.")
     return inspect_document(_read(source), offset=offset, limit=limit)
+
+
+def inspect_form_file(source: Path, *, offset: int = 0, limit: int = MAX_FIELDS) -> FormSnapshot:
+    """Inspect body controls and legacy fields in a bounded Word package."""
+    if source.suffix.lower() != ".docx":
+        raise ValueError("Choose a .docx document.")
+    return inspect_form(_read(source), offset=offset, limit=limit)
 
 
 def _check_source(source: Path, revision: str) -> None:
@@ -87,13 +96,39 @@ def edit_copy(
     publish: Publisher = _publish,
 ) -> EditResult:
     """Edit an existing .docx. The app supplies its own reserved-path publication."""
+    return _copy(
+        source, output, revision, lambda data: edit_document(data, revision, operations), publish
+    )
+
+
+def fill_copy(
+    source: Path,
+    output: Path,
+    revision: str,
+    operations: Sequence[FormAnswer],
+    *,
+    publish: Publisher = _publish,
+) -> EditResult:
+    """Publish a checked Word form under the same rules as a paragraph copy."""
+    return _copy(
+        source, output, revision, lambda data: fill_form(data, revision, operations), publish
+    )
+
+
+def _copy(
+    source: Path,
+    output: Path,
+    revision: str,
+    edit: Callable[[bytes], EditResult],
+    publish: Publisher,
+) -> EditResult:
     if source.suffix.lower() != ".docx" or output.suffix.lower() != ".docx":
         raise ValueError("Choose a .docx source and a new .docx output.")
     if output.exists() or output.is_symlink():
         raise FileExistsError(f"Choose a new file. {output.name} already exists.")
     if not output.parent.is_dir():
         raise ValueError("The output directory does not exist.")
-    result = edit_document(_read(source), revision, operations)
+    result = edit(_read(source))
     with TemporaryDirectory(dir=output.parent) as folder:
         stage = Path(folder) / "copy.docx"
         stage.write_bytes(result.data)
