@@ -288,6 +288,8 @@ def _transition(
     index: int,
 ) -> Edit | None:
     """The Properties panel can change the effect. It has no duration control."""
+    if "data-transition" not in original and "data-transition" not in source:
+        return None
     before, after = parse(original), parse(source)
     old = before.attrib.pop("data-transition", None)
     name = after.attrib.pop("data-transition", None)
@@ -346,12 +348,11 @@ def _objects(
     slide = check.prs.slides[index]
     if any(rel.is_external or rel.reltype not in _NEIGHBOURS for rel in slide.part.rels.values()):
         return None
-    if "data-transition" in original or "data-transition" in source:
-        motion = _transition(
-            page, manifest["slide_ids"][page.stem], original, source, root, check, index
-        )
-        if motion is not None:
-            return motion
+    motion = _transition(
+        page, manifest["slide_ids"][page.stem], original, source, root, check, index
+    )
+    if motion is not None:
+        return motion
     width = page_width(page.read_text(encoding="utf-8"))
     changed = change_objects(
         page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width
