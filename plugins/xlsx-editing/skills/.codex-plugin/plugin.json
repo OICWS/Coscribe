@@ -1,0 +1,8 @@
+{
+  "name": "xlsx-editing",
+  "author": {"name": "Coscribe"},
+  "license": "MIT",
+  "version": "0.1.0",
+  "description": "Locate Excel inputs by sheet and cell, then change their values and verify a new workbook copy using Coscribe MCP.",
+  "skills": "./xlsx-editing"
+}

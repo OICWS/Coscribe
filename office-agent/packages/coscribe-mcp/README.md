@@ -148,7 +148,7 @@ PDF reading needs only the server.
 To test an unreleased guide locally, add the checkout as the marketplace in
 each client. Use `claude plugin marketplace add /path/to/Coscribe` or
 `codex plugin marketplace add /path/to/Coscribe`, then install the chosen
-guide, for example `codex plugin add docx-editing@coscribe`.
+guide, for example `codex plugin add xlsx-editing@coscribe`.
 
 ## Connect over Streamable HTTP
 

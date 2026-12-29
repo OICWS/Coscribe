@@ -34,3 +34,10 @@ new workbook. A workbook it cannot verify stays untouched.
 The guide grants no access. The [engine](../../office-agent/packages/coscribe-xlsx/README.md)
 edits existing input values only. A stale file, protected sheet, ambiguous
 target or unsupported formula stops the whole change. Keep the original.
+
+## Marketplace layout
+
+Claude Code and Agent Plugins 1.1.0 clients use this folder. Codex CLI
+0.180.0 rejects the 1.1.0 root manifest before reading its client manifest.
+Use the Codex marketplace command above. Its entry starts in `skills/` and
+selects `./xlsx-editing`. Both clients install the same [guide](skills/xlsx-editing/SKILL.md).

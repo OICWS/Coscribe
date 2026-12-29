@@ -14,6 +14,10 @@ binds the source revision and typed inputs, checks formula results and
 chart caches, then writes a new copy. HTTP and the app's registered tools
 stay unchanged.
 
+The plugin keeps the Agent Plugins 1.1.0 root manifest. The Codex
+marketplace starts at the skill directory because Codex CLI 0.180.0 rejects
+that manifest. Its client manifest points at the same guide Claude Code uses.
+
 An installed wheel test changes one of two matching numbers and checks
 the new formula result. The app and a local stdio client also produce
 identical copies of a workbook with a chart and cross-sheet calculations.
@@ -22,8 +26,9 @@ omits a changed input, it names that cell as collateral.
 
 ## Not verified
 
-Opening and saving the copies in Microsoft Excel on Windows.
-A real model choosing the tools. The local tools need checkout builds.
+Office — Opening and saving the copies in Microsoft Excel on Windows.
+
+Real model — Choosing the tools in a live request. The tools need checkout builds.
 
 ## Follow-ups
 
