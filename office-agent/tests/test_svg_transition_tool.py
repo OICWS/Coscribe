@@ -248,5 +248,7 @@ def test_edit_keeps_the_link_on_copied_template_artwork(tmp_path: Path) -> None:
     saved = Presentation(deck).slides[0]
     assert saved.shapes[-1].text == "Edited"
     assert [r.target_ref for r in saved.part.rels.values() if r.is_external] == [url]
-    step_history(deck, -1, resource_root=tmp_path)
+    # Rebuilding later writes different ZIP timestamps, even for identical artwork.
+    with patch("zipfile.time.localtime", return_value=(2007, 10, 10, 8, 9, 10, 2, 283, 0)):
+        step_history(deck, -1, resource_root=tmp_path)
     assert deck.read_bytes() == before

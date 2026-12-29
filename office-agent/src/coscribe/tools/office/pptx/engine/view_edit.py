@@ -295,7 +295,9 @@ def _stage_page(
     # recorded since they were written.
     record_state(work, page_files(work, (".svg", ".html")), "coscribe")
     page = work / page.name
-    if svg is not None:
+    # A template can carry linked artwork into a section. Undo still restores
+    # the original generated SVG and its exact PowerPoint archive.
+    if svg is not None or (page.suffix.lower() == ".svg" and check.template_shapes):
         remember_archive(work, deck)
     target = page if svg is not None else page.with_suffix(".html")
     write_atomically(target, lambda tmp: tmp.write_text(svg or source, encoding="utf-8"))
