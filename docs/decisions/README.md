@@ -109,3 +109,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0101](0101-rules-name-roles-and-a-coordinator-assigns-tasks.md) | Rules name roles, and a coordinator assigns every task by ID (accepted; changes 0071 and 0089, builds on 0100) |
 | [0102](0102-a-problem-report-copies-no-text.md) | A problem report copies no text, only names the program itself defines (proposed; builds on 0045 and 0052) |
 | [0103](0103-a-persons-rules-hold-in-workflows.md) | A person's own rules hold for a workflow's steps as they hold in a conversation (proposed; narrows 0028, applies 0048 and 0062) |
+| [0104](0104-a-site-level-holds-wherever-a-steps-page-goes.md) | A site's level holds wherever a step's page goes, and a chosen level is kept (proposed; extends 0050) |

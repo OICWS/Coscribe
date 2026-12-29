@@ -83,7 +83,8 @@ def site_level(rules: dict[str, str], site: str) -> str:
 
 
 def needs_site_level(rules: dict[str, str], site: str, level: str) -> bool:
-    # Omitting Ask would restore the closest parent's allow or off rule.
+    """Whether a level worked out from others, which nobody chose for this site, has to be
+    written down. A level someone chose is always kept, Ask included (decision 0104)."""
     return level != ASK or site_level(rules, site.partition(".")[2]) != ASK
 
 
@@ -100,15 +101,9 @@ def _clean_levels(browser: Any) -> dict[str, str]:
         if level not in BROWSER_LEVELS:
             raise NetworkError(f"{site} needs a browser level of allow, ask or off.")
         normalized[site] = level
-    # A child can come before its parent in the editor.
-    levels = {
-        site: level
-        for site, level in normalized.items()
-        if needs_site_level(normalized, site, level)
-    }
-    if len(levels) > MAX_DOMAINS:
+    if len(normalized) > MAX_DOMAINS:
         raise NetworkError(f"At most {MAX_DOMAINS} sites with a browser level.")
-    return levels
+    return normalized
 
 
 def reaches(network: dict[str, Any], host: str) -> bool:

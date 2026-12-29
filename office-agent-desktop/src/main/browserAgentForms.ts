@@ -21,6 +21,8 @@ export interface PageActions {
   click(wc: WebContents, cdp: TabCdp, point: { x: number; y: number }, clickCount: number): Promise<void>;
   pressKey(cdp: TabCdp, combo: string): Promise<void>;
   checkStop(): void;
+  /** Fails the step when its page is on a site the AI may not use. */
+  checkLanding(wc: WebContents): Promise<void>;
   describeDialog(dialog: PageDialog): string;
   snapshot(cdp: TabCdp): Promise<{ lines: string[] }>;
 }
@@ -117,6 +119,7 @@ export async function runSteps(page: PageActions, command: Command, tab: Tab, wc
   const done: string[] = [];
   for (const [index, step] of steps.entries()) {
     page.checkStop();
+    if (index) await page.checkLanding(wc);
     const [kind] = Object.keys(step).filter((k) => ["click", "type", "select", "press_key", "wait_for", "fill"].includes(k));
     try {
       if (kind === "fill") {

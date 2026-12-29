@@ -27,7 +27,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
-from ...needs_permission import SIGN_IN_MARK, SITE_MARK, NeedsPermission
+from ...needs_permission import SIGN_IN_MARK, SITE_MARK, STOPPED_AT_SITE_MARK, NeedsPermission
 from ...runtime import NetworkGuard, SecretError, placeholders_in, tool_metadata
 from .._document_commit import publish_new
 from .._workspace import WorkspaceScope
@@ -190,6 +190,17 @@ class BrowserHost:
                     host,
                     f"{host} isn't a site this workflow is allowed to use. "
                     "Allow it for the workflow, or name it in a step.",
+                )
+            if error.startswith(STOPPED_AT_SITE_MARK):
+                host = error[len(STOPPED_AT_SITE_MARK) :].strip()
+                raise NeedsPermission(
+                    "site",
+                    host,
+                    f"The page was about to open {host}, which isn't a site this workflow is "
+                    "allowed to use, so the step stopped there. What it did before that stays "
+                    "done. Allow the site for the workflow, or name it in a step, before the "
+                    "next run.",
+                    acted=True,
                 )
             if error.startswith(SIGN_IN_MARK):
                 raise _sign_in(error[len(SIGN_IN_MARK) :])
