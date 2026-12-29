@@ -118,22 +118,30 @@ def _render(path: Path, page: int = 0) -> Image.Image:
 
 
 @pytest.mark.parametrize("pixels", [False, True])
-def test_nonfillable_text_is_visible_inside_the_entry_box(tmp_path: Path, pixels: bool) -> None:
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_nonfillable_text_is_visible_inside_the_entry_box(
+    tmp_path: Path, pixels: bool, rotation: int
+) -> None:
     source, output = tmp_path / "blank.pdf", tmp_path / "filled.pdf"
     pdf = PdfWriter()
-    pdf.add_blank_page(width=300, height=200)
+    width, height = (200, 300) if rotation in (90, 270) else (300, 200)
+    pdf.add_blank_page(width=width, height=height).rotate(rotation)
     pdf.write(source)
     text = "Lee (B) \\ West"
     result = _annotate(source, output, text, pixels=pixels)
     assert result.returncode == 0, result.stdout + result.stderr
     filled = _render(output)
+    assert filled.size == (300, 200)
     change = ImageChops.difference(_render(source), filled).getbbox()
     assert change
     left, top, right, bottom = change
     assert 40 <= left < right <= 240 and 20 <= top < bottom <= 45
+    assert right - left > 3 * (bottom - top)
     red, green, blue = filled.crop(change).getextrema()
     assert red[0] == 255 and green[0] == blue[0] == 0
-    note = PdfReader(output).pages[0]["/Annots"][0].get_object()
+    page = PdfReader(output).pages[0]
+    assert page.rotation == rotation
+    note = page["/Annots"][0].get_object()
     assert note["/Contents"] == text
     assert note["/AP"]["/N"].get_data()
 

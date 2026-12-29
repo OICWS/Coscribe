@@ -1,6 +1,7 @@
 # Modified by Coscribe from anthropics/skills@719bc4d7 (Apache-2.0).
 # PDFium needs a saved normal appearance to display a FreeText annotation.
 # Unsupported text must not be saved as question marks.
+# Preview coordinates include page rotation, but annotation rectangles do not.
 
 import json
 import sys
@@ -40,6 +41,15 @@ def transform_from_pdf_coords(bbox, pdf_height):
     return left, pypdf_bottom, right, pypdf_top
 
 
+def unrotate_box(box, width, height, rotation):
+    # Undo each clockwise quarter-turn without moving existing page content or links.
+    left, bottom, right, top = box
+    for _ in range(rotation // 90):
+        left, bottom, right, top = height - top, left, height - bottom, right
+        width, height = height, width
+    return left, bottom, right, top
+
+
 def fill_pdf_form(input_pdf_path, fields_json_path, output_pdf_path):
     
     with open(fields_json_path, encoding="utf-8") as f:
@@ -64,6 +74,9 @@ def fill_pdf_form(input_pdf_path, fields_json_path, output_pdf_path):
 
         page_info = next(p for p in fields_data["pages"] if p["page_number"] == page_num)
         pdf_width, pdf_height = pdf_dimensions[page_num]
+        rotation = reader.pages[page_num - 1].rotation % 360
+        if rotation in (90, 270):
+            pdf_width, pdf_height = pdf_height, pdf_width
 
         if "pdf_width" in page_info:
             transformed_entry_box = transform_from_pdf_coords(
@@ -93,7 +106,7 @@ def fill_pdf_form(input_pdf_path, fields_json_path, output_pdf_path):
 
         annotation = FreeText(
             text=text,
-            rect=transformed_entry_box,
+            rect=unrotate_box(transformed_entry_box, pdf_width, pdf_height, rotation),
             font=font_name,
             font_size=font_size,
             font_color=font_color,
@@ -110,7 +123,9 @@ def fill_pdf_form(input_pdf_path, fields_json_path, output_pdf_path):
             font = Font.from_core_font_name()
         appearance = TextStreamAppearance(
             layout=BaseStreamConfig(
-                rectangle=RectangleObject((0, 0, right - left, top - bottom)), border_width=0
+                rectangle=RectangleObject((0, 0, right - left, top - bottom)),
+                border_width=0,
+                rotation=rotation,
             ),
             text=text,
             font=font,
