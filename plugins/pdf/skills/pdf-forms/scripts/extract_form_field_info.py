@@ -1,3 +1,6 @@
+# Modified by Coscribe from anthropics/skills@719bc4d7 (Apache-2.0).
+# A single /Opt string is both the export value and the display text.
+
 import json
 import sys
 
@@ -35,10 +38,11 @@ def make_field_dict(field, field_id):
     elif ft == "/Ch":
         field_dict["type"] = "choice"
         states = field.get("/_States_", [])
-        field_dict["choice_options"] = [{
-            "value": state[0],
-            "text": state[1],
-        } for state in states]
+        field_dict["choice_options"] = [
+            {"value": state, "text": state} if isinstance(state, str)
+            else {"value": state[0], "text": state[1]}
+            for state in states
+        ]
     else:
         field_dict["type"] = f"unknown ({ft})"
     return field_dict
