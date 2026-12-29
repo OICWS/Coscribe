@@ -22,6 +22,7 @@ import { startBrowserAgent } from "./browserAgent";
 import { registerBrowserPermissionHandlers } from "./browserPermissions";
 import { registerPanelWindowHandlers } from "./panelWindows";
 import { registerSessionActivityHandlers } from "./sessionActivity";
+import { registerStartUpReportHandlers } from "./startUpReportWindow";
 
 // MUST run before anything else touches the window: a second launch
 // fires the 'second-instance' handler below in the ALREADY-running
@@ -72,6 +73,7 @@ if (!gotLock) {
     registerWindowChromeHandlers();
     registerSessionActivityHandlers();
     const win = createMainWindow(port, preloadPath());
+    registerStartUpReportHandlers(win, preloadPath());
     registerDialogHandlers(win);
     registerDocPdfHandlers();
     registerBrowserPanelHandlers(win);

@@ -5,12 +5,31 @@
  * logic).
  */
 
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { parse as parseDotenv } from "dotenv";
 import { appDataDir, appDataSubpath, sandboxDir, serverBin, serverLogFd } from "./paths";
 
 let child: ChildProcess | undefined;
+let spawnError: string | null = null;
+
+function failedToSpawn(err: NodeJS.ErrnoException): void {
+  // eslint-disable-next-line no-console
+  console.error(`[coscribe] failed to start server sidecar: ${err.message}`);
+  spawnError = err.code ?? "other";
+  child = undefined;
+}
+
+/** Node throws, instead of the "error" event, for a program the system refuses or can't read.
+ * Uncaught, that would leave no window to say so. */
+function spawnServer(bin: string, args: string[], options: SpawnOptions): ChildProcess | undefined {
+  try {
+    return spawn(bin, args, options);
+  } catch (err) {
+    failedToSpawn(err as NodeJS.ErrnoException);
+    return undefined;
+  }
+}
 
 /** Starts coscribe-web as a managed sidecar on `port`, pointed at
  * per-user app-data directories rather than coscribe's own cwd-relative
@@ -22,7 +41,7 @@ export function startSidecar(port: number, browserHostToken: string): void {
   const logFd = serverLogFd();
   const sandbox = sandboxDir();
 
-  child = spawn(
+  child = spawnServer(
     serverBin(),
     ["--host", "127.0.0.1", "--port", String(port)],
     {
@@ -53,11 +72,7 @@ export function startSidecar(port: number, browserHostToken: string): void {
     },
   );
 
-  child.on("error", (err) => {
-    // eslint-disable-next-line no-console
-    console.error(`[coscribe] failed to start server sidecar: ${err.message}`);
-    child = undefined;
-  });
+  child?.on("error", failedToSpawn);
 }
 
 /** `undefined` distinguishes "spawn() itself failed, there is no child
@@ -68,6 +83,11 @@ export function startSidecar(port: number, browserHostToken: string): void {
  * expected" message instead of an immediate, accurate failure. */
 export function sidecarProcess(): ChildProcess | undefined {
   return child;
+}
+
+/** How the server ended, for the start-up report: all null while it runs. */
+export function sidecarEnd(): { exitCode: number | null; signal: string | null; spawnError: string | null } {
+  return { exitCode: child?.exitCode ?? null, signal: child?.signalCode ?? null, spawnError };
 }
 
 /** Killed on exit -- an orphaned server left running after the app quits
