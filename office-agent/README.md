@@ -931,11 +931,11 @@ lists installed plugins and includes filters for **All**, **Connectors** and **S
   [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins)
   (legal, finance, marketing and other office work). Nothing is bundled: **Add** downloads that one skill's
   files, pinned to one upstream commit, and checks each against a SHA-256
-  in `src/coscribe/skill_catalog.json` before it lands (regenerate the
-  catalog with `scripts/build_skill_catalog.py <clone>`). Anthropic's
-  docx/pdf/pptx/xlsx skills aren't offered: their license forbids
-  redistribution, and Coscribe's built-in skills cover those formats.
-  A removed skill can be installed again in the marketplace.
+  in `src/coscribe/skill_catalog.json` before it lands (see
+  `scripts/build_skill_catalog.py` to regenerate the catalog). Anthropic's
+  [document skills](https://github.com/anthropics/skills/tree/719bc4d770751e89b8937629f83a2f87bcdef070/skills)
+  are Apache-2.0. **PDF** adds just the original PDF skill. You can switch it
+  off, remove it, or install it again in the marketplace.
 - **From your sources**: The marketplace's **Add a source** takes a GitHub repository with a
   `marketplace.json` in the Claude form (in `.claude-plugin/`) or the Codex form (in
   `.agents/plugins/`), such as a company's own or `openai/plugins`. Coscribe
