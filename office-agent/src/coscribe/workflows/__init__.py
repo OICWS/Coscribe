@@ -29,11 +29,10 @@ from .permissions import (
     allowed_to_run,
     brings_outside_content,
     called_permissions,
-    granted_by,
     sites_in,
     summarize,
-    untrusted_agent_steps,
 )
+from .person_rules import PersonRules, Ruling
 from .preflight import WorkflowNotRunnable
 from .report import run_report
 from .run_state import RunState
@@ -69,6 +68,8 @@ __all__ = [
     "ChoiceStep",
     "DraftFailed",
     "LoopStep",
+    "PersonRules",
+    "Ruling",
     "RunOutcome",
     "RunState",
     "SUB_AGENT_TOOL",
@@ -87,7 +88,6 @@ __all__ = [
     "ask_connector",
     "describe_params",
     "draft_workflow",
-    "granted_by",
     "added_fix",
     "heal_fixes",
     "heals_to_revise",
@@ -101,7 +101,6 @@ __all__ = [
     "sites_in",
     "summarize",
     "tool_description",
-    "untrusted_agent_steps",
     "uses_browser",
     "wake_due",
     "walk",

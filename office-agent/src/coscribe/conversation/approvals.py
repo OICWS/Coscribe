@@ -365,12 +365,12 @@ class ApprovalDecider:
         exec_policy_decision, exec_policy_detail = "prompt", None
         if name in EXEC_POLICY_TOOL_NAMES:
             exec_policy = self._host._load_exec_policy()
-            exec_policy_decision, exec_policy_detail = exec_policy.decide(args.get("script", ""))
+            exec_policy_decision, exec_policy_detail = exec_policy.decide_call(name, args)
         if exec_policy_decision == "forbidden":
             message = exec_policy_detail or "Forbidden by exec policy."
             self._audit(audit_log, name, args, "reject", "exec_policy", message)
             return self._denied(name, message)
-        folder_rule = self._folder_rule(name, args)
+        folder_rule = self.folder_rule(name, args)
         if folder_rule is not None and folder_rule[0] == "deny":
             message = f"The workspace's settings deny this ({folder_rule[1]})."
             self._audit(audit_log, name, args, "reject", "workspace_settings", message)
@@ -445,7 +445,7 @@ class ApprovalDecider:
             because = "auto_review_blocked" if self._host._auto_paused else "auto_review_no_answer"
         return await self._ask_person_only(audit_log, name, args, websocket, because, reviewer_note)
 
-    def _folder_rule(self, name: str, args: dict[str, Any]) -> tuple[FolderVerdict, str] | None:
+    def folder_rule(self, name: str, args: dict[str, Any]) -> tuple[FolderVerdict, str] | None:
         root = Path(self._host.workspace_root)
         settings = self._host._assembly.workspace_folders.accepted_settings(root)
         if not settings:

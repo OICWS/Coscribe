@@ -72,8 +72,8 @@ PLANNER_INSTRUCTIONS = (
 
 
 def eligible(workflow: Workflow, step: Step, ctx: StepContext) -> bool:
-    """Whether a failure of `step` that would stop the run may add steps instead; a person's no
-    and a folder or site the run may not use are never worked around."""
+    """Whether a failure of `step` that would stop the run may add steps instead; a person's no,
+    a call their rules stop and a folder or site the run may not use are never worked around."""
     return (
         ctx.adds_steps
         and workflow.effective_autonomy() in _LEVELS
@@ -229,7 +229,9 @@ class AddedSteps:
         self.caller = caller
 
     def eligible(self, step: Step, exc: Exception | None = None) -> bool:
-        if isinstance(exc, NeedsPermission) or (isinstance(exc, StepFailed) and exc.declined):
+        if isinstance(exc, NeedsPermission) or (
+            isinstance(exc, StepFailed) and (exc.declined or exc.blocked)
+        ):
             return False
         return eligible(self.caller, step, self.builder.ctx)
 
@@ -303,7 +305,8 @@ class AddedSteps:
                 outcome = await _alone(run.answer(approved, note, answer.get("values")))
         if outcome.status == "failed":
             failed = StepFailed(f"{held['error']} -- the steps added for it didn't work either: "
-                                f"{outcome.error}", declined=outcome.declined)  # fmt: skip
+                                f"{outcome.error}", declined=outcome.declined,
+                                blocked=outcome.blocked)  # fmt: skip
             failed.step_id = step.id
             raise failed
         name = step_output(step)

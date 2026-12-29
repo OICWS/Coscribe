@@ -28,7 +28,7 @@ To start from scratch, choose **Scheduled › New task › Build a workflow**. G
 - **Overview** shows the schedule, inputs, access and where the workflow waits for you. Click **Show the flowchart** to see the sequence.
 - **Steps** lets you add, edit and reorder steps. Switch to **Flowchart** to follow each path.
 - **Runs** lists past runs and their reports.
-- **Settings** holds the schedule, workspace and permissions. Allowed steps run without asking each time. Insert an **Approval** step wherever you want to review the work.
+- **Settings** holds the schedule, workspace and permissions. Allowed steps run without asking each time, unless a [workspace rule](../workspaces/folder-settings.md#permission-rules) blocks the action or asks you first. Insert an **Approval** step wherever you want to review the work.
 
 ## Choose where AI helps {#kinds-of-steps}
 

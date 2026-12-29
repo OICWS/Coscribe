@@ -92,6 +92,7 @@ class Env:
         self.checkpointer = InMemorySaver()
         self.records: list[StepRecord] = []
         self.review: Any = None
+        self.rules: Any = None
         self.executor = "langgraph"
         self.bypass = False
 
@@ -140,6 +141,7 @@ class Env:
             resolve_model=lambda _m: ("fake:model", self.model),
             record_run=run_recorder(self.tmp_path / "state", "run-thread"),
             review=self.review,
+            rules=self.rules,
             executor=self.executor,
         )
 
@@ -810,11 +812,15 @@ async def test_read_batch_survives_cancellation_during_authorization(
     plan = _read_plan(decide=lambda _: "approve", summary=summary)
     runner = env.runner()
 
-    async def cancel_second(name: str, args: dict[str, Any]) -> None:
-        if args["path"] == "b":
-            raise asyncio.CancelledError
+    class CancelSecond:
+        async def check(self, tool: str, args: dict[str, Any]) -> None:
+            if args["path"] == "b":
+                raise asyncio.CancelledError
 
-    runner.pre_tool_use = cancel_second
+        def record(self, *_: Any) -> None:
+            raise AssertionError("an agent's calls are audited by its runner")
+
+    runner.rules = CancelSecond()
     with pytest.raises(asyncio.CancelledError):
         await runner(plan)
     assert not env.ran

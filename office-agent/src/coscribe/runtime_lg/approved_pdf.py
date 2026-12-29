@@ -148,5 +148,7 @@ async def approved_insert(
         await asyncio.to_thread(edit.capture)
     # A different recovery plan would need a new approval and operation identity.
     ctx.adds_steps = False
+    # Nor can the run wait a second time: its one answer belongs to the approval of this edit.
+    ctx.can_wait_for_rules = False
     ctx.tools = {**ctx.tools, "EditPdf": edit.wrap(ctx.tools["EditPdf"])}
     return edit

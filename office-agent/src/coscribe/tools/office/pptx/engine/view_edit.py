@@ -295,7 +295,9 @@ def _stage_page(
     # recorded since they were written.
     record_state(work, page_files(work, (".svg", ".html")), "coscribe")
     page = work / page.name
-    if svg is not None:
+    # A template can carry linked artwork into a section. Undo still restores
+    # the original generated SVG and its exact PowerPoint archive.
+    if svg is not None or (page.suffix.lower() == ".svg" and check.template_shapes):
         remember_archive(work, deck)
     target = page if svg is not None else page.with_suffix(".html")
     write_atomically(target, lambda tmp: tmp.write_text(svg or source, encoding="utf-8"))
@@ -349,6 +351,10 @@ def _bind_projection(
             else None
         ),
     )
+    if page.suffix.lower() == ".svg" and not check.section_keeps_actions(index):
+        raise SectionError(
+            "This edit would remove a transition, animation or link. Try one change at a time."
+        )
     return None, None
 
 
