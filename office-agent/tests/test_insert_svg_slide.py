@@ -182,3 +182,69 @@ def test_do_not_bind_an_unbuilt_source_to_the_old_archive(tmp_path: Path) -> Non
     assert "zip_digest" not in log["states"][log["at"] - 1]
     step_history(deck, -1, resource_root=tmp_path)
     assert page.read_text(encoding="utf-8") == unbuilt
+
+
+def _group_inserted_page(root: Path, body: str) -> Path:
+    deck = _deck(root)
+    insert_slide(deck, 0, _layout(body), resource_root=root)
+    page = root / "pages/02-slide.svg"
+    tree = etree.parse(page)
+    outer = etree.SubElement(
+        tree.getroot(),
+        "{http://www.w3.org/2000/svg}g",
+        id="message",
+        transform="translate(40,20)",
+    )
+    inner = etree.SubElement(outer, outer.tag, transform="translate(20,40)")
+    for text in tree.findall("./{*}text"):
+        inner.append(text)
+    tree.write(page, encoding="utf-8")
+    assert build_deck(page.parent, deck, resource_root=root).ok
+    return deck
+
+
+def test_group_transform_moves_wrapping_text_and_sets_the_group_bounds(tmp_path: Path) -> None:
+    # A title placeholder must leave its group. Use a normal named member here.
+    deck = _group_inserted_page(tmp_path, _QUOTE.replace('id="title"', 'id="quote"'))
+    group = Presentation(deck).slides[1].shapes[0]
+    # Translation of (60, 60) SVG pixels or (90, 90) section pixels.
+    # The centred heading starts at (260, 340) in the 1920 by 1080 section.
+    assert group.name == "message"
+    for shape in (group, group.shapes[0]):
+        assert (shape.left, shape.top, shape.width) == (350 * 6350, 430 * 6350, 1400 * 6350)
+    assert group.height == group.shapes[0].height > 0
+    text = group.shapes[0].text_frame
+    assert text.paragraphs[0].runs[0].font.size.pt == 36
+    assert text.word_wrap
+    source = slide_parts(deck, 1, tmp_path)["source"]
+    assert "left:350px" in source and "top:430px" in source
+    assert "text-align:center" in source and "font-size:72px" in source
+    assert "height:260px" in source and "nowrap" not in source
+
+
+def test_grouped_list_keeps_its_bullets_in_the_picture_and_editor(tmp_path: Path) -> None:
+    deck = _group_inserted_page(tmp_path, _TITLE + _BULLETS)
+    title = Presentation(deck).slides[1].shapes.title
+    assert (title.left, title.top) == (250 * 6350, 200 * 6350)
+    assert slide_svg(deck, 1, resource_root=tmp_path).count("•") == 3
+    source = slide_parts(deck, 1, tmp_path)["source"]
+    assert "<ul" in source and source.count("<li>") == 3
+    assert "width:1600px" in source and "height:520px" in source
+
+
+def test_box_converter_uses_each_axis_of_its_context(tmp_path: Path) -> None:
+    from xml.etree import ElementTree as ET
+
+    from coscribe_pptx._native_svg.svg_to_pptx.drawingml.context import ConvertContext
+    from coscribe_pptx.compiler import NSDECL, PageReport, convert_element
+
+    deck = _deck(tmp_path)
+    insert_slide(deck, 0, _layout(_QUOTE), resource_root=tmp_path)
+    node = ET.parse(tmp_path / "pages/02-slide.svg").find("./{*}text")
+    # The converter can receive scale even though page preflight rejects scaled text groups.
+    ctx = ConvertContext(defs={}).child(dx=50, dy=40, sx=0.75, sy=0.5)
+    result = convert_element(node, ctx, PageReport("box"))
+    shape = etree.fromstring(f"<w {NSDECL}>{result.xml}</w>")
+    assert shape.find(".//{*}off").attrib == {"x": str(270 * 6350), "y": str(230 * 6350)}
+    assert shape.find(".//{*}ext").get("cx") == str(1050 * 6350)
+    assert shape.find(".//{*}rPr").get("sz") == "1800"

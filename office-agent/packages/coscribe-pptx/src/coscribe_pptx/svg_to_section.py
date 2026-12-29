@@ -228,8 +228,6 @@ class _Writer:
 
     def _editable(self, elem: ET.Element, tag: str, ctx: ConvertContext) -> str:
         if tag == "text":
-            if svg_box.EXTENT in elem.attrib:
-                return svg_box.paragraph(elem, self.scale)
             return _text(elem, ctx, self.scale)
         if tag == "image":
             return _image(elem, self.scale)
@@ -300,6 +298,8 @@ class _Writer:
 
 
 def _text(elem: ET.Element, ctx: ConvertContext, scale: float) -> str:
+    if svg_box.EXTENT in elem.attrib:
+        return svg_box.paragraph(elem, scale, ctx)
     result = convert_element(elem, ctx, PageReport("convert"))
     if result is None:
         raise _Unsupported("the compiler draws nothing for it")

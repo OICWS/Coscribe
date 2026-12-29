@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
-from ._native_svg.svg_to_pptx.drawingml.context import ShapeResult
+from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
 from .section_format import Section, Style, parse_section, text_element
-from .text_box import TextBox, text_box_xml
+from .text_box import EMU_PER_PX, TextBox, text_box_xml
 
 if TYPE_CHECKING:
     from .compiler import PageReport
@@ -91,7 +91,7 @@ def from_paragraph(
     return node
 
 
-def paragraph(node: ET.Element, scale: float, *, native: bool = False) -> str:
+def paragraph(node: ET.Element, scale: float, ctx: ConvertContext, *, native: bool = False) -> str:
     """Expose the actual user-sized box, including space below its first line."""
     role = node.get("data-text-role", "p")
     if role not in _KINDS or (len(node) and role != "ul"):
@@ -102,15 +102,17 @@ def paragraph(node: ET.Element, scale: float, *, native: bool = False) -> str:
         anchor
     ]
 
-    def px(value: str | float) -> str:
-        return f"{float(value) * scale:.12g}px"
+    def px(value: str | float, factor: float, offset: float = 0.0) -> str:
+        return f"{(float(value) * factor + offset) * scale:.12g}px"
 
     style = {
-        "left": px(float(node.attrib["x"]) - float(width) * offset),
-        "top": px(float(node.attrib["y"]) - float(node.attrib["font-size"])),
-        "width": px(width),
-        "height": px(height),
-        "font-size": px(node.attrib["font-size"]),
+        "left": px(float(node.attrib["x"]) - float(width) * offset, ctx.scale_x, ctx.translate_x),
+        "top": px(
+            float(node.attrib["y"]) - float(node.attrib["font-size"]), ctx.scale_y, ctx.translate_y
+        ),
+        "width": px(width, ctx.scale_x),
+        "height": px(height, ctx.scale_y),
+        "font-size": px(node.attrib["font-size"], ctx.scale_y),
         "font-family": node.attrib["font-family"],
         "color": node.attrib["fill"],
         "text-align": align,
@@ -119,7 +121,7 @@ def paragraph(node: ET.Element, scale: float, *, native: bool = False) -> str:
     if node.get("font-weight"):
         style["font-weight"] = node.attrib["font-weight"]
     if node.get("letter-spacing"):
-        style["letter-spacing"] = px(node.attrib["letter-spacing"])
+        style["letter-spacing"] = px(node.attrib["letter-spacing"], ctx.scale_x)
     # Section headings have distinct default native names. The editor edits
     # all SVG text as paragraphs with resolved font and spacing.
     tag = role if native or role == "ul" else "p"
@@ -136,12 +138,14 @@ def paragraph(node: ET.Element, scale: float, *, native: bool = False) -> str:
     return ET.tostring(elem, encoding="unicode")
 
 
-def plan_box(node: ET.Element, report: PageReport) -> TextBox:
+def plan_box(node: ET.Element, report: PageReport, ctx: ConvertContext | None = None) -> TextBox:
     # Sections also use the SVG compiler for drawings. Load their text planner only here.
     from .sections import plan_element
 
     # Physical page pixels are 96 dpi, section pixels 144 dpi.
-    section = parse_section(f"<section>{paragraph(node, 1.5, native=True)}</section>")
+    # Browser previews retain their containing groups and already apply their transforms.
+    markup = paragraph(node, 1.5, ctx or ConvertContext(defs={}), native=True)
+    section = parse_section(f"<section>{markup}</section>")
     ((elem, style),) = section.elements
     _, box = plan_element(elem, style, section, ET.Element("svg"), report)
     if not isinstance(box, TextBox):
@@ -149,7 +153,8 @@ def plan_box(node: ET.Element, report: PageReport) -> TextBox:
     return box
 
 
-def convert(node: ET.Element, ident: int, report: PageReport) -> ShapeResult:
-    box = plan_box(node, report)
-    box.shape_id = ident
-    return ShapeResult(text_box_xml(box))
+def convert(node: ET.Element, ctx: ConvertContext, report: PageReport) -> ShapeResult:
+    box = plan_box(node, report, ctx)
+    box.shape_id = ctx.next_id()
+    x, y, w, h = (round(v * EMU_PER_PX) for v in box.box)
+    return ShapeResult(text_box_xml(box), bounds_emu=(x, y, x + w, y + h))

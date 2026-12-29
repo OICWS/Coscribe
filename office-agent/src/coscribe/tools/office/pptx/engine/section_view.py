@@ -126,6 +126,8 @@ def _outline(image: ET.Element, root: ET.Element) -> ET.Element:
 def draw_text_boxes(root: ET.Element) -> None:
     """Use the section's existing wrapping and list markers in the slide picture."""
     for index, node in enumerate(root):
+        if node.tag == _S + "g":
+            draw_text_boxes(node)
         if node.tag != _S + "text" or svg_box.EXTENT not in node.attrib:
             continue
         try:

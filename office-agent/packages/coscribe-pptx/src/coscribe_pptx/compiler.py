@@ -467,7 +467,7 @@ def convert_element(
         return _convert_group(elem, ctx, report)
     if tag == "text" and svg_box.EXTENT in elem.attrib:
         try:
-            return svg_box.convert(elem, ctx.next_id(), report)
+            return svg_box.convert(elem, ctx, report)
         except (KeyError, ValueError) as exc:
             report.errors.append(f"{label}: {exc}")
             return None
