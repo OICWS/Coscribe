@@ -21,5 +21,10 @@
     "source": {"source": "local", "path": "./plugins/docx-editing"},
     "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
     "category": "Productivity"
+  }, {
+    "name": "pdf",
+    "source": {"source": "local", "path": "./plugins/pdf"},
+    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+    "category": "Productivity"
   }]
 }
