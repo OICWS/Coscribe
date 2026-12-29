@@ -384,6 +384,7 @@ def test_builtin_skills_are_enabled_by_default(
         "Docs",
         "Skill Creator",
         "Design",
+        "pdf-forms",
     }
 
 

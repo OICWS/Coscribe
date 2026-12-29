@@ -1,3 +1,6 @@
+# Modified by Coscribe from anthropics/skills@719bc4d7 (Apache-2.0).
+# Form descriptions can contain UTF-8 text outside the Windows code page.
+
 import json
 import sys
 
@@ -7,7 +10,7 @@ from PIL import Image, ImageDraw
 
 
 def create_validation_image(page_number, fields_json_path, input_path, output_path):
-    with open(fields_json_path, 'r') as f:
+    with open(fields_json_path, encoding="utf-8") as f:
         data = json.load(f)
 
         img = Image.open(input_path)
