@@ -3,12 +3,16 @@ import { expect, test } from "@playwright/test";
 test("Discover lists hosted connectors with their icons, and a page shows tools and who makes it", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
   await page.getByText("Connectors", { exact: true }).first().click();
 
   // Yours holds only what was added.
   await expect(page.getByRole("button", { name: "Open Canva" })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Discover", exact: true }).first().click();
+  await page.getByRole("button", { name: "Find and add more plugins" }).click();
+  await page.getByRole("button", { name: "Connectors", exact: true }).click();
+  const market = page.locator("section").filter({ has: page.getByRole("heading", { name: "Popular plugins" }) });
+  await market.getByRole("button", { name: "Show all" }).click();
   for (const name of ["Canva", "Notion", "Atlassian", "ClickUp", "Miro", "monday.com", "Zapier", "Microsoft Learn"]) {
     const card = page.getByRole("button", { name: `Open ${name}` });
     await expect(card).toBeVisible();
@@ -17,7 +21,7 @@ test("Discover lists hosted connectors with their icons, and a page shows tools 
   }
 
   // Every connector has its own icon, none a letter.
-  const cards = page.getByRole("button", { name: /^Open / });
+  const cards = market.getByRole("button", { name: /^Open / });
   expect(await cards.count()).toBeGreaterThan(20);
   expect(await cards.locator("img").count()).toBe(await cards.count());
 

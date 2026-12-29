@@ -1,6 +1,7 @@
+import { itemClass, menuClass } from "../../menuStyle";
 import { sk } from "../../../lib/skillsCopy";
 import { useRef, useState } from "react";
-import { exportSkill } from "../../../lib/rest";
+import { exportSkill } from "../../../lib/pluginRest";
 import { saveBlob } from "../../../lib/slides";
 import { useClickOutside } from "../../../lib/useClickOutside";
 import { MoreIcon } from "../../icons";
@@ -8,24 +9,27 @@ import { MoreIcon } from "../../icons";
 /** "Off"/"On" for a skill or a plugin, Export as a .zip and, unless it ships with coscribe, Remove. */
 export function SkillMenu({
   label,
+  identity,
   enabled,
   removable,
   plugin = false,
+  sourceId,
   onToggle,
   onRemove,
 }: {
   label: string;
+  identity?: string;
   enabled: boolean;
   removable: boolean;
   /** `label` names a plugin, and Export takes its whole folder. */
   plugin?: boolean;
-  onToggle: () => void;
+  sourceId?: string;
+  onToggle?: () => void;
   onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useClickOutside(ref, () => setOpen(false), open);
-  const item = "flex w-full px-3 py-1.5 text-left text-sm hover:bg-[var(--card-bg)]";
   return (
     <div className="relative" ref={ref} onClick={(e) => e.stopPropagation()}>
       <button
@@ -41,26 +45,26 @@ export function SkillMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-20 mt-1 min-w-36 rounded-[10px] border border-[var(--border)] bg-[var(--panel-bg)] py-1 shadow-[var(--shadow)]"
+          className={`${menuClass} absolute right-0 top-full mt-1 min-w-36`}
         >
-          <button
+          {onToggle && <button
             type="button"
             role="menuitem"
-            className={item}
+            className={itemClass}
             onClick={() => {
               setOpen(false);
               onToggle();
             }}
           >
             {enabled ? sk("disable") : sk("enable")}
-          </button>
+          </button>}
           <button
             type="button"
             role="menuitem"
-            className={item}
+            className={itemClass}
             onClick={() => {
               setOpen(false);
-              exportSkill(label, plugin)
+              exportSkill(identity ?? label, plugin, sourceId)
                 .then(({ blob, name }) => saveBlob(blob, name))
                 .catch((error: unknown) => console.error(sk("exportError"), error));
             }}
@@ -71,7 +75,7 @@ export function SkillMenu({
             <button
               type="button"
               role="menuitem"
-              className={`${item} text-[var(--danger)]`}
+              className={`${itemClass} text-[var(--danger)]`}
               onClick={() => {
                 setOpen(false);
                 onRemove();

@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { copy } from "../lib/onboardingCopy";
+import { ProblemReportButton } from "./problemReport";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -9,14 +10,8 @@ interface ErrorBoundaryState {
   error: Error | null;
 }
 
-/** Root-level safety net -- without this, an uncaught render error anywhere
- * in the tree (a malformed history entry from an old thread, an unexpected
- * field shape from a REST response, ...) unmounts the whole app and leaves
- * a blank white page with nothing but a console.error the average user
- * never opens (see the session-switching bug report: "一切换其他session看
- * 不到" / "settings里所有设置消失"). This turns that into a visible message
- * plus a reload button, so at minimum the failure is diagnosable instead of
- * indistinguishable from "nothing happened". */
+/** Root-level safety net: without it an uncaught render error anywhere in the tree unmounts the whole
+ * app and leaves a blank page, with nothing but a console line to say why. */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = { error: null };
 
@@ -42,6 +37,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         >
           {copy("reload")}
         </button>
+        <ProblemReportButton check crash={{ name: String(error.name), stack: String(error.stack ?? "") }} />
       </div>
     );
   }

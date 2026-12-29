@@ -10,7 +10,7 @@ const toolButtonOn = "flex h-8 w-8 items-center justify-center rounded-lg bg-[va
 /** Always reachable, including when the thumbnail strip is hidden. */
 export function SlideHistoryButtons({ history, step }: ReturnType<typeof useSlideHistory>) {
   return (
-    <div role="group" aria-label={copy("slideHistory")} className="flex shrink-0 items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
+    <div role="group" aria-label={copy("slideHistory")} className="flex shrink-0 items-center gap-1 before:mr-1 before:h-4 before:w-px before:bg-[var(--border)]" onPointerDown={(e) => e.stopPropagation()}>
       {(["undo", "redo"] as const).map((action) => {
         const Icon = action === "undo" ? UndoIcon : RedoIcon;
         const verb = action === "undo" ? copy("undo") : copy("redo");

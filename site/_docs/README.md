@@ -33,7 +33,9 @@ the same pull request. Search `content/` for the label the UI shows.
 - Front matter: `title` and a one-line `description` (it is the lead under the title and the
   search snippet).
 - Name the UI exactly as it reads in the app, in bold (**Settings › Providers**).
-  In Chinese guides, keep each label in English until that part of the UI is translated.
+  In Chinese guides, use the labels shown in Simplified Chinese (**设置 › AI 服务商**).
+  Check `office-agent/frontend/src/locales/zh-CN/` and the screen in context. Keep English
+  only where the app still shows it, for example in the output of `/doctor`.
 - Link another page by its file, relative to this one (`../get-started/providers.md#anchor`), so
   the link works on GitHub too. A `## Heading {#id}` sets an anchor by hand.
 - Use a plain blockquote for a reusable example request. The page adds a copy button.

@@ -64,30 +64,47 @@ async def _message(
         await websocket.send_json({"type": "error", "message": _unverified_message()})
         await history.send_history(websocket)
         return
-    if data["type"] != "rewind_message":
-        if not await _model_ready(session, websocket, state.settings.default_model):
+    request_id = data.get("request_id") if fresh else None
+    if fresh:
+        if not history.accept_request(data):
+            await websocket.send_json({"type": "error", "message": "Invalid message request."})
+            await history.send_history(websocket)
             return
-        await state.wait_for_session_start(session.thread_id)
-        await state.prepare_workspace_connectors(session)
-    if not fresh:
-        # The rerun may need an approval only the receive loop can deliver.
-        asyncio.create_task(history.change_message(target, data, websocket))
-        return
-    if not history.accept_request(data):
-        await websocket.send_json({"type": "error", "message": "Invalid message request."})
-        await history.send_history(websocket)
-        return
-    asyncio.create_task(
-        session.handle_user_message(
-            data["text"],
-            session.via(websocket),
-            images=data.get("images"),
-            artifact=data.get("artifact"),
-            design_system=data.get("design_system"),
-            open_file=data.get("open_file"),
-            saved=history.receipt(websocket, data.get("request_id")),
+        # Register the received frame before any preparation await. A new tab
+        # must see pending even while model/session/connectors are being prepared.
+        if not session.send_receipts.accept(request_id):
+            await session.send_state(websocket, with_turn=True)
+            await history.send_history(websocket)
+            return
+    handed_off = False
+    try:
+        if data["type"] != "rewind_message":
+            if not await _model_ready(session, websocket, state.settings.default_model):
+                return
+            await state.wait_for_session_start(session.thread_id)
+            await state.prepare_workspace_connectors(session)
+        if not fresh:
+            # The rerun may need an approval only the receive loop can deliver.
+            asyncio.create_task(history.change_message(target, data, websocket))
+            return
+        asyncio.create_task(
+            session.handle_user_message(
+                data["text"],
+                session.via(websocket),
+                images=data.get("images"),
+                artifact=data.get("artifact"),
+                design_system=data.get("design_system"),
+                open_file=data.get("open_file"),
+                saved=history.receipt(websocket, request_id),
+                request_id=request_id,
+            )
         )
-    )
+        handed_off = True
+    finally:
+        # The turn owns the reservation only after task creation. A rejected,
+        # failed or cancelled preparation must settle its own reservation.
+        if fresh and not handed_off:
+            await session.finish_send_request(request_id, websocket, completed=False)
 
 
 async def _resume_session(session: ChatSessionLG, websocket: WebSocket, state: AppState) -> None:

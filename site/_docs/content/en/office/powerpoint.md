@@ -9,7 +9,15 @@ Attach a report or spreadsheet. Tell Coscribe who will see the presentation, how
 
 ## Review a new presentation {#make-a-new-deck}
 
-Coscribe previews the slides to check their layout. In the **Slides** panel, review the figures and wording page by page. The `.pptx` file opens in PowerPoint or WPS. You can ask for editable text, shapes, tables and native charts, as well as pictures and icons.
+In the **Slides** panel, check the layout, figures and wording page by page. If the reviewer reports “Layout not checked”, inspect the rendered slides yourself. The `.pptx` file opens in PowerPoint or WPS. You can ask for editable text, shapes, tables and native charts, as well as pictures and icons.
+
+## Edit on the slide {#edit-on-the-slide}
+
+Open a presentation Coscribe made and click **Expand Viewer**. On slides that support editing, drag a selectable object to move it or drag a corner handle to resize it. Drag from empty space around several objects to select them together. Use **Undo** to reverse the last edit.
+
+After a change, click **Saved** to open **Save details**. Check what changed and anything marked **Not verified**.
+
+If you reopen the presentation and see an unsaved draft, review it before choosing **Apply draft**. If the presentation has changed, you may only be able to download the draft content as text for comparison or choose **Discard draft**.
 
 ## Use your team’s template or colors {#use-your-own-look}
 

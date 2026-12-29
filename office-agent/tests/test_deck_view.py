@@ -352,6 +352,7 @@ def test_native_wrap_uses_only_the_matching_rendered_box(
 ) -> None:
     from pptx import Presentation
     from pptx.util import Inches
+    from reportlab.pdfbase.pdfmetrics import stringWidth
     from reportlab.pdfgen.canvas import Canvas
 
     from coscribe.tools.office.pptx.engine import view_foreign
@@ -375,6 +376,12 @@ def test_native_wrap_uses_only_the_matching_rendered_box(
     assert styles[0]["previewLines"] == ["Quarterly results and", "annual forecasts"]
     assert styles[1]["previewLines"] == ["Quarterly results and annual", "forecasts"]
     assert "previewLines" not in styles[2]
+    # At 25% zoom a wider local substitute can wrap at the right word
+    # but still be over 20 screen pixels wider than the preview.
+    for style in styles[:2]:
+        longest = max(stringWidth(line, "Helvetica", 12) for line in style["previewLines"])
+        assert style["previewWidth"] * 432 == pytest.approx(longest, abs=3)
+    assert "previewWidth" not in styles[2]
 
 
 _CHART_BOX = "left:100px;top:100px;width:1500px;height:900px"

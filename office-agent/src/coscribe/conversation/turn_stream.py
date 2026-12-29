@@ -14,10 +14,10 @@ from ..runtime_lg import chat_turn
 from ..tool_titles import current_tool_name
 from ..tools import QUESTION_TOOL_NAMES, TASK_DRAFT_TOOL_NAMES, WorkspaceScope
 from .doc_drafts import DocDrafts
-from .events import EventSink
+from .events import EventSink, SendReceipts, TurnSocket
 from .stopped_turn import keep_stopped_turn
 from .turn_record import TurnRecorder
-from .turn_text import format_reply, usage_event
+from .turn_text import failed_turn_event, format_reply, usage_event
 
 
 class TurnStreamHost(Protocol):
@@ -28,6 +28,8 @@ class TurnStreamHost(Protocol):
     thread_id: str
     settings: Any
     _turn_websocket: Any
+    _live_websocket: Any
+    send_receipts: SendReceipts
     plan_mode: bool
     _stop_requested: bool
     _gated_tool_risks: dict[str, str]
@@ -84,6 +86,43 @@ class TurnStreamer:
         if self.record and text.strip():
             self.record.reply()
         return "" if self.ended_at_tool and not text.strip() else format_reply(text)
+
+    async def publish_failure(
+        self,
+        socket: EventSink,
+        message_id: str | None,
+        error: BaseException,
+        confirm: Callable[[], Awaitable[None]],
+    ) -> None:
+        await confirm()
+        host = self._host
+        if (
+            isinstance(socket, TurnSocket)
+            and host._live_websocket is None
+            and not host._stop_requested
+        ):
+            host.send_receipts.note_offline_failure(message_id)
+        with contextlib.suppress(Exception):  # The tab may have closed mid-turn.
+            await socket.send_json(failed_turn_event(error))
+
+    async def publish_final(
+        self, socket: EventSink, shown: str, confirm: Callable[[], Awaitable[None]]
+    ) -> None:
+        """The joining tab gets a canonical replay, not a rival terminal reply."""
+        host = self._host
+        displaced = (
+            isinstance(socket, TurnSocket)
+            and socket.reconcile_on_rejoin
+            and host._live_websocket is not socket.origin
+        )
+        if not displaced:
+            await socket.send_json({"type": "agent_message", "text": shown})
+        await confirm()
+        # Do not invent usage for a provider which did not supply it.
+        if host._last_usage_metadata is not None:
+            await socket.send_json(usage_event(host._last_usage_metadata))
+        if not displaced:
+            await socket.send_json({"type": "tasks_changed"})
 
     async def stopped(self, text: str | None = None) -> str:
         """What the page shows for a turn that ended on a stop, after keeping its work in the

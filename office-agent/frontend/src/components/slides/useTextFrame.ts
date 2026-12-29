@@ -71,6 +71,15 @@ export function cornerSpread(span: number) {
   return Math.max(0, (20 - span) / 2);
 }
 
+/** The saved hit area of SVG text includes extra height around the glyphs.
+ * Keep the next click clear without enlarging the visible selection. */
+export function textBarBox(target: Box, lines: Box | undefined, noWrap: boolean): Box {
+  if (!lines || !noWrap) return lines ?? target;
+  const [x, y, w, h] = lines;
+  const top = Math.min(y, target[1]);
+  return [x, top, w, Math.max(y + h, target[1] + target[3]) - top];
+}
+
 /** Coordinates relative to the slide, in screen pixels. */
 export function textBarPosition(
   selection: Box, neighbours: Box[], visible: Box, width: number, height: number, locked?: boolean,

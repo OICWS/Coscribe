@@ -885,3 +885,29 @@ test("picture corner drag respects Shift and image fit uses the same picture", a
   expect(source()).toContain("assets/tile.png");
   expect(readFileSync(join(WORKSPACE!, name + "-pages", "assets", "tile.png"))).toEqual(Buffer.from(png, "base64"));
 });
+
+for (const [control, tag] of [["Bold", "b"], ["Italic", "i"], ["Underline", "u"], ["Text colour", "span"]]) {
+  test(`only the highlighted words receive ${control} in the slide editor`, async ({ page }) => {
+    const name = freshDeckName();
+    const source = `<section>
+  <p id="heading" style="left:120px;top:260px;width:900px;height:120px;font-size:54px">Check 2026</p>
+  <p id="other" style="left:120px;top:560px;width:900px;height:120px;font-size:44px">Dec 28</p>
+</section>`;
+    await openSectionDeck(page, name, source);
+    const saved = () => pageSource(name, "01.html");
+    const before = saved();
+    await clickSlide(page, 255, 300, { dbl: true });
+    const editor = page.locator('[contenteditable="true"]');
+    await expect(editor).toBeFocused();
+    await editor.press("Home");
+    for (let i = 0; i < 5; i++) await page.keyboard.press("Shift+ArrowRight");
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("Check");
+    const bar = page.locator("[data-format-bar]");
+    if (tag === "span") await pickColour(page, bar, control, "#1744A7");
+    else await bar.getByLabel(control, { exact: true }).click();
+    await page.keyboard.press("Escape");
+    await settled(page);
+    const marked = tag === "span" ? '<span style="color:#1744A7">Check</span>' : `<${tag}>Check</${tag}>`;
+    await expect.poll(saved).toBe(before.replace("Check 2026", `${marked} 2026`));
+  });
+}

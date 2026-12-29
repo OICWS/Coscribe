@@ -22,7 +22,7 @@ def _operations(path: Path) -> list[EditOperation]:
         fields = {"slide_id", "action"}
         if action == "picture":
             fields.add("image")
-        elif action in ("text", "fill", "delete", "format"):
+        elif action in ("text", "fill", "delete", "move", "resize", "format"):
             fields.add("shape_id")
             if action != "delete":
                 fields.add("value")

@@ -45,6 +45,7 @@ split the reading or explain the size, and keep all relevant tests and the CI se
 | `frontend.environment` | `office-agent/frontend/src/components/environment` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
 | `frontend.files` | `office-agent/frontend/src/components/files` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
 | `frontend.onboarding` | `office-agent/frontend/src/components/onboarding` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `frontend.problemReport` | `office-agent/frontend/src/components/problemReport` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
 | `frontend.sessions` | `office-agent/frontend/src/components/sessions` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
 | `frontend.settings` | `office-agent/frontend/src/components/settings` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
 | `frontend.slides` | `office-agent/frontend/src/components/slides` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |

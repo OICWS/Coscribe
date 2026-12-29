@@ -2,6 +2,7 @@ import { cx } from "../../../lib/connectionsCopy";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getSecrets } from "../../../lib/rest";
+import type { ConnectorDraft } from "../../../types/plugins";
 import type { SecretInfo } from "../../../types/settings";
 import { CloseIcon } from "../../icons";
 import { fieldClass, primaryButtonClass, secondaryButtonClass } from "../SettingRow";
@@ -10,33 +11,53 @@ import { SecretPicker } from "./SecretPicker";
 import type { LocalServerArgs, RemoteServerArgs } from "./types";
 import { DIALOG_INSET_CLASS } from "../../../lib/titleBar";
 
-/** Name plus an MCP server URL, or a local command for a server that runs
- * on this computer. */
-export function AddCustomConnectorDialog({
-  existing,
-  onClose,
-  onAdd,
-}: {
-  existing: string[];
-  onClose: () => void;
-  onAdd: (name: string, server: LocalServerArgs | RemoteServerArgs) => void;
-}) {
-  const [local, setLocal] = useState(false);
-  const [name, setName] = useState("");
-  const [serverUrl, setServerUrl] = useState("");
-  const [command, setCommand] = useState("");
-  const [args, setArgs] = useState("");
-  const [env, setEnv] = useState("");
-  const [headers, setHeaders] = useState("");
-  const [secrets, setSecrets] = useState<SecretInfo[]>([]);
-  const envRef = useRef<HTMLTextAreaElement>(null);
-  const headersRef = useRef<HTMLTextAreaElement>(null);
+// Preserve arguments containing spaces or empty strings without interpreting shell syntax.
+function argumentList(text: string, asJson: boolean): string[] | null {
+  if (!asJson) return text.split(/\s+/).filter(Boolean);
+  try {
+    const values: unknown = JSON.parse(text);
+    if (Array.isArray(values) && values.every((v) => typeof v === "string")) return values;
+  } catch {
+    // Keep the form editable while a list is incomplete.
+  }
+  return null;
+}
 
+function useConnectorSecrets() {
+  const [secrets, setSecrets] = useState<SecretInfo[]>([]);
   useEffect(() => {
     getSecrets()
       .then((res) => setSecrets(res.secrets))
       .catch(() => {});
   }, []);
+  return secrets;
+}
+
+/** Name plus an MCP server URL, or a local command for a server that runs
+ * on this computer. */
+export function AddCustomConnectorDialog({
+  existing,
+  initial,
+  onClose,
+  onAdd,
+}: {
+  existing: string[];
+  initial?: ConnectorDraft;
+  onClose: () => void;
+  onAdd: (name: string, server: LocalServerArgs | RemoteServerArgs) => void;
+}) {
+  const [local, setLocal] = useState(!!initial?.command);
+  const [name, setName] = useState(initial?.name ?? "");
+  const [serverUrl, setServerUrl] = useState(initial?.server_url ?? "");
+  const [command, setCommand] = useState(initial?.command ?? "");
+  const asJson = initial?.args?.some((arg) => !arg || /\s/.test(arg)) ?? false;
+  const [args, setArgs] = useState(() => asJson ? JSON.stringify(initial?.args) : initial?.args?.join(" ") ?? "");
+  const parsed = argumentList(args, asJson);
+  const [env, setEnv] = useState("");
+  const [headers, setHeaders] = useState("");
+  const secrets = useConnectorSecrets();
+  const envRef = useRef<HTMLTextAreaElement>(null);
+  const headersRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -47,7 +68,7 @@ export function AddCustomConnectorDialog({
   const trimmedName = name.trim();
   const nameTaken = existing.includes(trimmedName);
   const urlOk = /^https?:\/\/\S+$/i.test(serverUrl.trim());
-  const ready = trimmedName !== "" && !nameTaken && (local ? command.trim() !== "" : urlOk);
+  const ready = trimmedName !== "" && !nameTaken && (local ? command.trim() !== "" && parsed !== null : urlOk);
   let serverHost: string | null = null;
   try {
     serverHost = urlOk ? new URL(serverUrl.trim()).hostname : null;
@@ -63,7 +84,7 @@ export function AddCustomConnectorDialog({
     onAdd(
       trimmedName,
       local
-        ? { command: command.trim(), args: args.split(/\s+/).filter(Boolean), env: parseEnvLines(env) }
+        ? { command: command.trim(), args: parsed ?? [], env: parseEnvLines(env) }
         : { server_url: serverUrl.trim(), ...(headers.trim() ? { headers: parseHeaderLines(headers) } : {}) },
     );
   };
@@ -118,11 +139,13 @@ export function AddCustomConnectorDialog({
             />
             <input
               aria-label={cx("args")}
+              aria-invalid={parsed === null}
               className={`${fieldClass} h-10 w-full font-mono text-[13px]`}
-              placeholder={cx("argsHint")}
+              placeholder={cx(asJson ? "argsJson" : "argsHint")}
               value={args}
               onChange={(e) => setArgs(e.target.value)}
             />
+            {parsed === null && <p role="alert" className="text-sm text-[var(--danger)]">{cx("argsJson")}</p>}
             <textarea
               ref={envRef}
               aria-label={cx("env")}

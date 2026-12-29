@@ -1,6 +1,10 @@
+import { copy } from "./copy";
+import { RedoIcon } from "../icons";
+import { RestoreEditsIcon, SlideDeckIcon } from "./slideIcons";
+import { COLLAPSED_CLUSTER_WIDTH, DRAWS_TITLE_BAR } from "../../lib/titleBar";
 import { pictureInput } from "./slidePictures";
 import { PreviewHover } from "./SlideGuides";
-import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Building, NotBuilt } from "./Building";
 import {
   saveBlob,
@@ -425,9 +429,24 @@ function PanelTop({
 }) {
   const { commenting, toggleCommenting: onToggleComments } = ui;
   const dock = useDockPanel();
+  const header = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Only the web app overlays its navigation button on a panel that
+    // occupies the top-left corner. Desktop has a separate title bar.
+    const node = header.current;
+    if (!node || !dock.id || DRAWS_TITLE_BAR) return;
+    const { left, top } = node.getBoundingClientRect();
+    const inset = top < 48 ? COLLAPSED_CLUSTER_WIDTH + 4 - left : 0;
+    node.style.paddingInlineStart = inset > 12 ? `${inset}px` : "";
+  }, [dock.id, dock.boundsKey]);
   return (
-    <div className="@container flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
-      <PanelTitleButton title={title} path={path} onMenu={(anchor) => onMenu("title", anchor)} />
+    <div ref={header} className="@container flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
+      <PanelTitleButton
+        title={title}
+        path={path}
+        icon={<SlideDeckIcon className="mr-1 size-[18px] shrink-0 text-[var(--accent-ink)]" />}
+        onMenu={(anchor) => onMenu("title", anchor)}
+      />
       {paused && <span role="status" className="shrink-0 text-xs text-[var(--muted)]">AI is working</span>}
       {history && <SlideHistoryButtons {...history} />}
       <div className="flex-1" />
@@ -689,9 +708,16 @@ function SlidesOverlays({
       )}
       {discardFor && discardFor === actions.history.version && (
         <ConfirmDialog
-          title="Discard my edits?"
-          description="Every change you made since Coscribe's last version of this presentation is taken back."
-          confirmLabel="Discard"
+          title={copy("undoMyEditsTitle")}
+          description={copy("undoMyEditsDescription")}
+          cancelLabel={copy("cancelUndoMyEdits")}
+          confirmLabel={copy("discardMyEdits")}
+          tone="neutral"
+          details={{
+            icon: <RestoreEditsIcon className="size-5" />,
+            closeLabel: copy("close"),
+            hint: <><RedoIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{copy("redoMyEditsHint")}</>,
+          }}
           onCancel={() => setDiscardFor(null)}
           onConfirm={() => {
             setDiscardFor(null);
