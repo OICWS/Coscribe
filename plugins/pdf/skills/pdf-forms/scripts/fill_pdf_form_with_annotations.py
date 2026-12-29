@@ -1,8 +1,15 @@
+# Modified by Coscribe from anthropics/skills@719bc4d7 (Apache-2.0).
+# PDFium needs a saved normal appearance to display a FreeText annotation.
+
 import json
 import sys
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.annotations import FreeText
+from pypdf.generic import DictionaryObject, NameObject, RectangleObject
+from pypdf.generic._appearance_stream import BaseStreamConfig, TextStreamAppearance
+from pypdf.generic._color import Color
+from pypdf.generic._font import Font
 
 
 
@@ -87,7 +94,29 @@ def fill_pdf_form(input_pdf_path, fields_json_path, output_pdf_path):
             background_color=None,
         )
         annotations.append(annotation)
-        writer.add_annotation(page_number=page_num - 1, annotation=annotation)
+        saved = writer.add_annotation(page_number=page_num - 1, annotation=annotation)
+        left, bottom, right, top = transformed_entry_box
+        try:
+            font = Font.from_core_font_name(font_name)
+        except KeyError:
+            # Arial and other system fonts aren't part of the PDF core fonts.
+            font = Font.from_core_font_name()
+        appearance = TextStreamAppearance(
+            layout=BaseStreamConfig(
+                rectangle=RectangleObject((0, 0, right - left, top - bottom)), border_width=0
+            ),
+            text=text,
+            font=font,
+            font_resource=font.as_font_resource(),
+            font_size=float(entry_text.get("font_size", 14)),
+            font_color=Color.from_normalized_values(
+                [c / 255 for c in bytes.fromhex(font_color.lstrip("#"))]
+            ),
+            is_multiline="\n" in text,
+        )
+        saved[NameObject("/AP")] = DictionaryObject({
+            NameObject("/N"): writer._add_object(appearance)
+        })
         
     with open(output_pdf_path, "wb") as output:
         writer.write(output)
