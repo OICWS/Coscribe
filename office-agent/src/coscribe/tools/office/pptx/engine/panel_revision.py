@@ -9,7 +9,10 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .file_revision import CurrentFile
 
 from coscribe_pptx import VerificationError
 from coscribe_pptx.manifest import claim_pages
@@ -48,13 +51,18 @@ class UnexpectedChange(SectionError):
 
 @contextmanager
 def revision(
-    deck: Path, folder: Path, version: str | None = None, *, template_pages: bool = False
+    deck: Path,
+    folder: Path,
+    version: str | None = None,
+    *,
+    template_pages: bool = False,
+    current: CurrentFile | None = None,
 ) -> Iterator[tuple[Path, Path]]:
     """The caller holds the deck lock. Only page sources and edit metadata are mutable.
     Assets stay in their original location so even references outside the folder still work."""
     with (
         claim_pages(folder, DeckChangedError),
-        _candidate(deck, folder, version, template_pages) as candidate,
+        _candidate(deck, folder, version, template_pages, current) as candidate,
     ):
         try:
             yield candidate
@@ -64,12 +72,31 @@ def revision(
             raise UnexpectedChange(str(exc)) from exc
 
 
+def _check_base(
+    deck: Path,
+    folder: Path,
+    manifest: dict[str, Any],
+    version: str | None,
+    current_file: CurrentFile | None,
+) -> None:
+    if current_file is not None:
+        if not version:
+            raise DeckChangedError("Missing external file revision")
+        current_file.check(deck, folder, manifest)
+    else:
+        _refuse_if_changed(deck, manifest, folder)
+
+
 @contextmanager
 def _candidate(
-    deck: Path, folder: Path, version: str | None, template_pages: bool
+    deck: Path,
+    folder: Path,
+    version: str | None,
+    template_pages: bool,
+    current_file: CurrentFile | None = None,
 ) -> Iterator[tuple[Path, Path]]:
     manifest = read_manifest(folder / MANIFEST)
-    _refuse_if_changed(deck, manifest, folder)
+    _check_base(deck, folder, manifest, version, current_file)
     _check_template(manifest, template_pages)
     with (
         file_lock(folder / COMMENTS),
@@ -109,7 +136,9 @@ def _candidate(
 
         built = read_manifest(work / MANIFEST)
         write_manifest(work, {**built, "deck": str(deck.resolve())}, destination=folder)
-        _refuse_if_changed(deck, manifest, folder)
+        _check_base(deck, folder, manifest, version, current_file)
+        if current_file is not None:
+            current_file.verify(work, candidate)
         if page_files(folder, (".svg", ".html")) != before or originals != {
             p: p.read_bytes() for p in [*before, *metadata] if p.exists()
         }:

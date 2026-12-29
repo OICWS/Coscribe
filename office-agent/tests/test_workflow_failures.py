@@ -11,13 +11,14 @@ from pydantic import ValidationError
 
 from coscribe.needs_permission import NeedsPermission
 from coscribe.workflow_spec import parse_workflow, workflow_error
-from coscribe.workflows import run_report, run_test, untrusted_agent_steps
+from coscribe.workflows import run_report, run_test
 from coscribe.workflows.engine import (
     StepContext,
     StepRecord,
     WorkflowNotRunnable,
     WorkflowRun,
 )
+from coscribe.workflows.permissions import untrusted_agent_steps
 
 
 class Flaky:

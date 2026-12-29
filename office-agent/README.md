@@ -420,8 +420,10 @@ conversation, the run ends as `needs_approval`, and the approval is
 offered the next time you open that run (or right away, if you're
 already watching it). Resolving it finishes the run under the same
 permissions and updates its record. Under every tier, your own blocking
-rules still win: a PreToolUse hook veto or an exec-policy `forbidden`
-rule rejects the call. Every automatic approval is recorded in the audit
+rules still win: a PreToolUse hook veto, an exec-policy `forbidden`
+rule or a workspace `deny` rule rejects the call, and a workspace `ask`
+rule waits for you. A workflow's steps meet the same rules, though saving
+one lets its steps run without asking (decision 0103). Every automatic approval is recorded in the audit
 log (`approval_mode_auto` / `approval_mode_skip`, `auto_review` / `auto_review_block`). If Coscribe exits
 mid-run, that run is marked `failed` on the next start.
 
@@ -920,8 +922,10 @@ lists installed plugins and includes filters for **All**, **Connectors** and **S
 **Find and add more plugins** opens the marketplace. Skills can come from these sources.
 
 - **Built into Coscribe**: *PPTX Pages*, *PPTX Slides*, *PPTX Editing*, *Excel
-  Spreadsheets*, *Word Documents*, *Docs*, *Design*, *Dashboard*, *markdown* and *Skill
-  Creator* (`src/coscribe/builtin_skills/`). They can be switched off but not removed. *PPTX Pages* is a plugin in the Claude form that also brings one of Coscribe's own
+  Spreadsheets*, *Word Documents*, *Docs*, *Design*, *Dashboard*, *markdown*, *Skill
+  Creator* and *pdf-forms* (`src/coscribe/builtin_skills/`). They can be switched off but not
+  removed. Use `/pdf-forms` to fill in fields or place answers on a blank form. Other PDF
+  work stays with Coscribe's own tools. *PPTX Pages* is a plugin in the Claude form that also brings one of Coscribe's own
   tools, `BuildPresentation` (its manifest's `coscribe.tools`); only a plugin built into
   Coscribe can bring a tool. Switched off, its skill is not offered and its tool is neither
   found by the model nor run: the model is told the plugin is off and does the work another
@@ -935,8 +939,8 @@ lists installed plugins and includes filters for **All**, **Connectors** and **S
   in `src/coscribe/skill_catalog.json` before it lands (see
   `scripts/build_skill_catalog.py` to regenerate the catalog). Anthropic's
   [document skills](https://github.com/anthropics/skills/tree/719bc4d770751e89b8937629f83a2f87bcdef070/skills)
-  are Apache-2.0. **PDF** adds just the original PDF skill. You can switch it
-  off, remove it, or install it again in the marketplace.
+  are Apache-2.0. **PDF** adds the original `/pdf` skill. You can switch it
+  off, remove it, or install it again independently of the built-in `/pdf-forms`.
 - **From your sources**: The marketplace's **Add a source** takes a GitHub repository with a
   `marketplace.json` in the Claude form (in `.claude-plugin/`) or the Codex form (in
   `.agents/plugins/`), such as a company's own or `openai/plugins`. Coscribe

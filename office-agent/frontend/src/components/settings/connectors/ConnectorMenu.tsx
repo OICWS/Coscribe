@@ -1,9 +1,8 @@
 import { itemClass, menuClass } from "../../menuStyle";
 import { sk } from "../../../lib/skillsCopy";
 import { cx } from "../../../lib/connectionsCopy";
-import { useRef, useState } from "react";
 import { MoreIcon } from "../../icons";
-import { useClickOutside } from "../../../lib/useClickOutside";
+import { usePluginMenu } from "../usePluginMenu";
 
 export function ConnectorMenu({
   pinned, label, connected, onDisconnect,
@@ -17,18 +16,14 @@ export function ConnectorMenu({
   onReconnect: () => void;
   onCheckUpdate?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useClickOutside(ref, () => setOpen(false), open);
+  const { open, close, trigger, container } = usePluginMenu();
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative" {...container}>
       <button
         type="button"
         aria-label={label ? sk("options", { name: label }) : cx("more")}
-        aria-haspopup="menu"
-        aria-expanded={open}
+        {...trigger}
         className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
-        onClick={() => setOpen((v) => !v)}
       >
         <MoreIcon className="h-4 w-4" />
       </button>
@@ -42,14 +37,14 @@ export function ConnectorMenu({
             role="menuitem"
             className={itemClass}
             onClick={() => {
-              setOpen(false);
+              close();
               onReconnect();
             }}
           >
             {connected ? sk("refreshTools") : cx("reconnect")}
           </button>
           {onDisconnect && (
-            <button type="button" role="menuitem" className={itemClass} onClick={() => { setOpen(false); onDisconnect(); }}>
+            <button type="button" role="menuitem" className={itemClass} onClick={() => { close(); onDisconnect(); }}>
               {cx("disconnect")}
             </button>
           )}
@@ -59,7 +54,7 @@ export function ConnectorMenu({
               role="menuitem"
               className={itemClass}
               onClick={() => {
-                setOpen(false);
+                close();
                 onCheckUpdate();
               }}
             >

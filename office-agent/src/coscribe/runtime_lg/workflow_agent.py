@@ -34,6 +34,7 @@ from ..workflows import (
     AgentOutput,
     AgentReply,
     AgentRequest,
+    PersonRules,
 )
 from .agent import build_langgraph_agent, tool_name
 from .agent_stream import MODEL_STALL_SECONDS, ModelStalled, RunRecord, no_record, stream_turn
@@ -96,8 +97,8 @@ class WorkflowAgentRunner:
     core_tool_names: frozenset[str] = frozenset()
     fixed_tool_names: frozenset[str] = frozenset()
     keeps_tool_list_fixed: Callable[[str], bool] = lambda _model: False
-    # The person's PreToolUse hooks: a reason to refuse the call, or None.
-    pre_tool_use: Callable[[str, dict[str, Any]], Awaitable[str | None]] | None = None
+    # The person's hooks, script policy and workspace rules (decision 0103).
+    rules: PersonRules | None = None
     model_stall_seconds: float = MODEL_STALL_SECONDS
     # A record of how each pass of a step went, from what the pass is (its step and model).
     record_run: Callable[[dict[str, Any]], RunRecord] = no_record
@@ -235,9 +236,10 @@ class WorkflowAgentRunner:
 
     def _sub_agents(self, request: AgentRequest, model_string: str, chat_model: Any) -> SubAgents:
         async def decide(call: AgentCall) -> dict[str, Any]:
-            outcome = await request.authorize(call, None, 0, self.pre_tool_use, self._reviewed)
-            if outcome is None:
-                outcome = AgentDecision("reject", "workflow_step", NEEDS_A_PERSON)
+            outcome = await request.authorize(call, None, 0, self.rules, self._reviewed)
+            if isinstance(outcome, AgentCall):
+                asked = f"{outcome.rule} " if outcome.rule else ""
+                outcome = AgentDecision("reject", "workflow_step", asked + NEEDS_A_PERSON)
             if outcome.reason is not None:
                 self._audit(call, outcome)
             return _wire(outcome)
@@ -293,14 +295,14 @@ class WorkflowAgentRunner:
                         call,
                         given.get(call.call_id),
                         sub_agents_left,
-                        self.pre_tool_use,
+                        self.rules,
                         self._reviewed,
                     )
-                    if starts and outcome is not None and outcome.action == "approve":
-                        sub_agents_left -= 1
-                    if outcome is None:
-                        waiting = waiting or call
+                    if isinstance(outcome, AgentCall):
+                        waiting = waiting or outcome
                         continue
+                    if starts and outcome.action == "approve":
+                        sub_agents_left -= 1
                     decided.append((call, outcome))
                     decisions.append(_wire(outcome))
                 resume[pending.id] = {"decisions": decisions}

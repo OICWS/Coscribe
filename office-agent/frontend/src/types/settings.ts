@@ -640,7 +640,7 @@ export interface NetworkAccess {
   mode: "none" | "limited" | "full";
   /** For limited: a domain covers its subdomains; "*" is every site. */
   domains: string[];
-  /** The built-in browser's level for a site the workspace reaches; a site not named asks. */
+  /** The most specific matching browser rule applies. With no match, the browser asks. */
   browser?: Record<string, BrowserLevel>;
 }
 
