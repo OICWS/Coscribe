@@ -535,7 +535,7 @@ def stage(
     write_manifest(work, record)
     record_state(work, files, "you")
     receipt = check.verify(candidate)
-    _verify_revision(work, candidate, record, files)
+    verify_revision(work, candidate, record, files)
     pictures = live_inputs(files, folder, root, check.original, manifest, index)
     if pictures is None:
         raise UnsafeRebuild("unavailable picture")
@@ -543,7 +543,7 @@ def stage(
     return report, receipt
 
 
-def _verify_revision(
+def verify_revision(
     work: Path, candidate: Path, record: dict[str, Any], files: list[Path]
 ) -> None:
     """Bind the final staging directory to the exact package and authorized sources."""
