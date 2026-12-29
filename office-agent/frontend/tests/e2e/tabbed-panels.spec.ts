@@ -247,10 +247,20 @@ test("the web browser reflows in Tabbed and maps picks to the page through layou
   await sendMessage(page);
   await button(page, "Browser").click();
   const canvas = panel(page, "browser").locator("canvas");
-  const display = () => canvas.evaluate((el) => ({ width: el.clientWidth, height: el.clientHeight }));
+  // The last pointer move can precede ResizeObserver by one frame. Compare
+  // all three live sizes instead of freezing an intermediate canvas width.
+  const expectViewport = () => expect(async () => {
+    const { display, available } = await canvas.evaluate((el) => ({
+      display: { width: el.clientWidth, height: el.clientHeight },
+      available: { width: el.parentElement!.clientWidth, height: el.parentElement!.clientHeight },
+    }));
+    expect(display).toEqual(available);
+    expect(sizes.at(-1)).toEqual(display);
+  }).toPass({ timeout: 15_000 });
   await expect(canvas).toBeVisible();
   await resizePanel(page, -200);
-  await expect.poll(() => sizes.at(-1)).toEqual(await display());
+  await expect(button(page, "More page actions")).toBeVisible();
+  await expectViewport();
   const address = page.getByRole("textbox", { name: "Address" });
   await address.fill("https://example.org");
   await button(page, "More page actions").click();
@@ -260,7 +270,7 @@ test("the web browser reflows in Tabbed and maps picks to the page through layou
   await resizePanel(page, 270);
   await expect(button(page, "More page actions")).toBeHidden();
   await expect(address).toHaveValue("https://example.org");
-  await expect.poll(() => sizes.at(-1)).toEqual(await display());
+  await expectViewport();
   await button(page, "Select element").click();
   await changeLayout(page, "Tabbed", "Flexible");
   const screen = await page.evaluate(() => ({ width: window.screen.width, height: window.screen.height }));
