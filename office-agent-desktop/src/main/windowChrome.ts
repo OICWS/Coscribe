@@ -7,6 +7,7 @@
  */
 
 import { BrowserWindow, Menu, ipcMain, nativeTheme, shell, type BrowserWindowConstructorOptions } from "electron";
+import { changeInterfaceZoom, registerInterfaceZoom } from "./interfaceZoom";
 
 /** Matches the frontend's title bar (h-10) so the OS buttons sit centered in it. */
 export const TITLE_BAR_HEIGHT = 40;
@@ -71,7 +72,14 @@ export function titleBarWindowOptions(height = TITLE_BAR_HEIGHT): BrowserWindowC
 
 function applyOverlay(win: BrowserWindow): void {
   const colors = overlayColors.get(win) ?? defaultColors();
-  win.setTitleBarOverlay({ ...colors, height: overlayHeights.get(win) ?? TITLE_BAR_HEIGHT });
+  const height = Math.round((overlayHeights.get(win) ?? TITLE_BAR_HEIGHT) * win.webContents.getZoomFactor());
+  win.setTitleBarOverlay({ ...colors, height });
+}
+
+function zoomCommand(request: "in" | "out" | 100) {
+  return (_item: unknown, win: unknown) => {
+    if (win instanceof BrowserWindow) changeInterfaceZoom(win, request, applyOverlay);
+  };
 }
 
 function goBy(win: BrowserWindow | undefined, offset: 1 | -1): void {
@@ -114,7 +122,20 @@ function buildAppMenu(): Menu {
         { label: "Find Previous", accelerator: "Shift+F3", click: pageCommand("find-previous") },
       ],
     },
-    { role: "viewMenu" },
+    {
+      label: "View",
+      submenu: [
+        { role: "reload" },
+        { role: "forceReload" },
+        { role: "toggleDevTools" },
+        { type: "separator" },
+        { label: "Actual Size", accelerator: "Ctrl+0", click: zoomCommand(100) },
+        { label: "Zoom In", accelerator: "Ctrl+Plus", click: zoomCommand("in") },
+        { label: "Zoom Out", accelerator: "Ctrl+-", click: zoomCommand("out") },
+        { type: "separator" },
+        { role: "togglefullscreen" },
+      ],
+    },
     {
       label: "Go",
       submenu: [
@@ -153,15 +174,17 @@ function isColor(value: unknown): value is string {
 }
 
 export function registerWindowChromeHandlers(): void {
+  registerInterfaceZoom(applyOverlay);
   Menu.setApplicationMenu(buildAppMenu());
 
   ipcMain.on(SHOW_APP_MENU_CHANNEL, (event, position: { x: number; y: number }) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win) return;
+    const zoom = win.webContents.getZoomFactor();
     Menu.getApplicationMenu()?.popup({
       window: win,
-      x: Math.round(Number(position?.x) || 0),
-      y: Math.round(Number(position?.y) || 0),
+      x: Math.round((Number(position?.x) || 0) * zoom),
+      y: Math.round((Number(position?.y) || 0) * zoom),
     });
   });
 

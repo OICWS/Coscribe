@@ -4,6 +4,57 @@ const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const electron = require('electron');
+
+async function checkPanelZoom(panel, window, view, invoke) {
+  const host = window.webContents;
+  const page = view.webContents;
+  const rect = { x: 12, y: 42, width: 302, height: 152 };
+  host.setZoomFactor(1.2);
+  await invoke(panel.BROWSER_PANEL_OPEN_CHANNEL, rect);
+  const enlarged = { x: 14, y: 50, width: 363, height: 183 };
+  assert.deepEqual(view.getBounds(), enlarged, 'round the two edges, not the width and height');
+  assert.deepEqual(panel.hiddenTabSize(), { width: 363, height: 183 });
+
+  const popup = electron.Menu.prototype.popup;
+  let anchor;
+  try {
+    electron.Menu.prototype.popup = ({ x, y }) => { anchor = { x, y }; };
+    await host.executeJavaScript("require('electron').ipcRenderer.send('browser-panel:show-menu', { x: 70.4, y: 49.5 })");
+    await invoke(panel.BROWSER_PANEL_REPOSITION_CHANNEL, rect);
+    assert.deepEqual(anchor, { x: 84, y: 59 }, 'menu coordinates use the same host zoom as the panel');
+  } finally {
+    electron.Menu.prototype.popup = popup;
+  }
+
+  // A hidden test window has no keyboard focus. Deliver the input at the
+  // same WebContents boundary as Electron, including its menu cancellation.
+  const controlKey = key => {
+    let prevented = false;
+    page.emit('before-input-event', { preventDefault() { prevented = true; } }, { type: 'keyDown', key, control: true });
+    return prevented;
+  };
+  assert.ok(!controlKey('a'));
+  for (const key of ['=', '+', '-', '0']) assert.ok(controlKey(key), `Ctrl+${key} must not reach the app menu`);
+  assert.equal(page.getZoomFactor(), 1);
+  controlKey('=');
+  assert.ok(page.getZoomFactor() > 1);
+  assert.deepEqual(view.getBounds(), enlarged, 'page zoom leaves the host viewport unchanged');
+
+  host.setZoomFactor(0.8);
+  panel.refreshBrowserPanelBounds();
+  assert.deepEqual(view.getBounds(), { x: 10, y: 34, width: 241, height: 121 }, 'host zoom alone can change the bounds');
+  assert.ok(page.getZoomFactor() > 1, 'host zoom preserves the page zoom');
+  controlKey('0');
+  await invoke(panel.BROWSER_PANEL_SET_VIEW_HIDDEN_CHANNEL, true);
+  const hidden = view.getBounds();
+  assert.ok(hidden.x < 0);
+  host.setZoomFactor(1);
+  panel.refreshBrowserPanelBounds();
+  assert.deepEqual(view.getBounds(), hidden, 'keep the background viewport stable while covered');
+  await invoke(panel.BROWSER_PANEL_SET_VIEW_HIDDEN_CHANNEL, false);
+  assert.deepEqual(view.getBounds(), rect, 'restore from CSS coordinates without accumulating rounding');
+}
+
 if (!process.versions.electron) {
   const scratch = mkdtempSync(join(tmpdir(), 'coscribe-native-'));
   try {
@@ -69,6 +120,7 @@ if (!process.versions.electron) {
     assert.ok(!panel.allTabs(group).includes(selfClosing), 'a page that closed itself leaves no tab');
     assert.equal(panel.activeTab(group).id, source.id);
     panel.viewGroup(group);
+    await checkPanelZoom(panel, window, source.view, invoke);
     const rect = { x: 10, y: 50, width: 700, height: 400 };
     await invoke(panel.BROWSER_PANEL_OPEN_CHANNEL, rect);
     const spare = panel.createTab(undefined, group);
@@ -354,6 +406,7 @@ if (!process.versions.electron) {
     await invoke('browser-panel:permission-answer', prompts[1].requestId, 'once');
     await secondPermission;
     panel.destroyBrowserPanel();
+    await require('./interface-zoom.cjs')();
     clearTimeout(timeout);
     console.log('Native browser checks passed: popups, bounds, overlays, background input, form events, every field kind, page steps, waiting for one of several texts, drag and drop, file drop, the AI clipboard, tables across pages and scrolling, page PDF, sign-in handover, a picture and clicks by position, text by a label, layout width by context and site, takeover and permission queue.');
     app.exit(0);

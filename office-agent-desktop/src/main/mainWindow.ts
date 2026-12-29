@@ -27,6 +27,7 @@ import { join } from "node:path";
 import { splashPagePath } from "./paths";
 import { openLinkFromApp } from "./browserPanel";
 import { titleBarWindowOptions } from "./windowChrome";
+import { interfaceZoomFactor } from "./interfaceZoom";
 import { sidecarProcess, shouldKeepRunningInBackground } from "./sidecar";
 
 const STARTUP_TIMEOUT_MS = 180_000;
@@ -144,6 +145,7 @@ export function createMainWindow(port: number, preloadPath: string): BrowserWind
     minHeight: 620,
     ...titleBarWindowOptions(),
     webPreferences: {
+      zoomFactor: interfaceZoomFactor(),
       preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,

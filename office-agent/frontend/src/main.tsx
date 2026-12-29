@@ -10,6 +10,7 @@ import { moveOldAllowedSites } from './lib/oldAllowedSites.ts'
 import { PanelWindow } from './components/dock'
 import { FirstWorkspaceDialog } from './components/FirstWorkspaceDialog.tsx'
 import { Tour } from './components/onboarding'
+import { InterfaceZoomNotice } from './components/InterfaceZoomNotice'
 
 startAppearance()
 sendTokenWithWrites()
@@ -19,6 +20,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
       {PANEL_WINDOW ? <PanelWindow panel={PANEL_WINDOW} /> : <><App /><FirstWorkspaceDialog /><Tour /></>}
+      <InterfaceZoomNotice />
     </ErrorBoundary>
   </StrictMode>,
 )

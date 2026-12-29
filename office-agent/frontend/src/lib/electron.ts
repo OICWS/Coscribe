@@ -273,6 +273,8 @@ declare global {
   interface Window {
     coscribeDesktop: {
       platform?: string;
+      changeInterfaceZoom?(request: "sync" | "in" | "out" | number): void;
+      onInterfaceZoom?(callback: (state: { percent: number; notify: boolean }) => void): () => void;
       showAppMenu?(x: number, y: number): void;
       setTitleBarColors?(color: string, symbolColor: string): void;
       setThemeSource?(theme: string): void;

@@ -154,7 +154,7 @@ function PageTabs({ tabs, activeId }: { tabs: BrowserTab[]; activeId: number | n
   });
   return (
     <div role="tablist" aria-label="Tabs" className="@container flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1 [scrollbar-width:none]"
-      onWheel={(e) => { if (e.deltaY) e.currentTarget.scrollLeft += e.deltaY; }}
+      onWheel={(e) => { if (!e.ctrlKey && e.deltaY) e.currentTarget.scrollLeft += e.deltaY; }}
       onKeyDown={(event) => {
         const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
         const position = items.indexOf(event.target as HTMLElement);
@@ -206,7 +206,8 @@ async function answerAlways(permission: BrowserPermissionRequest): Promise<void>
 function pageBounds(container: HTMLElement | null): BrowserPanelRect | null {
   const box = container?.getBoundingClientRect();
   if (!box || Math.round(box.width) < 1 || Math.round(box.height) < 1) return null;
-  return { x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) };
+  // Electron rounds the edges after applying the host's interface zoom.
+  return { x: box.left, y: box.top, width: box.width, height: box.height };
 }
 
 function useNativePage(container: RefObject<HTMLDivElement | null>, boundsKey: string, covered: boolean) {
@@ -500,7 +501,7 @@ export function DesktopBrowserPanel({
       )}
       <SaveLoginOffer key={threadId} threadId={threadId} />
       <div className="flex min-h-0 flex-1 flex-col px-1.5 pb-1.5">
-        <div ref={containerRef} data-testid="browser-page-area" className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-[var(--bg)]">
+        <div ref={containerRef} data-native-browser={!viewHidden && active?.url ? "" : undefined} data-testid="browser-page-area" className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-[var(--bg)]">
           {snapshot && <img src={snapshot} alt="" className="absolute inset-0 h-full w-full object-cover" />}
           {annotation && (
             <Activity mode={dock.hidden ? "hidden" : "visible"}>

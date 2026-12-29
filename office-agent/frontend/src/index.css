@@ -591,6 +591,20 @@ body {
   width: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
 }
 
+/* Electron paints the live Browser page above React. Anchor the notice to
+   its left edge, or just above the page in a full-width Browser panel. */
+[data-native-browser] {
+  anchor-name: --browser-page;
+}
+.interface-zoom-notice {
+  right: calc(anchor(--browser-page left, 0px) + 12px);
+  position-try-fallbacks: --above-browser;
+}
+@position-try --above-browser {
+  right: 12px;
+  bottom: calc(anchor(--browser-page top) + 4px);
+}
+
 /* Find in page (FindInPage.tsx). */
 ::highlight(coscribe-find) {
   background-color: var(--find-bg);

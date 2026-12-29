@@ -132,6 +132,7 @@ async function tabActions() {
   const published = [];
   const sender = Object.assign(new EventEmitter(), {
     mainFrame: {},
+    getZoomFactor: () => 1,
     send(channel, data) { if (channel === panel.BROWSER_PANEL_TABS_EVENT) published.push(data.activeId); },
   });
   const event = { sender, senderFrame: sender.mainFrame };

@@ -96,6 +96,16 @@ it("keeps an inactive native browser open, surfaces site requests and moves the 
   expect(host.browserPanelClose).toHaveBeenCalledTimes(1);
 });
 
+it("scrolls the tab strip only for a plain wheel gesture", () => {
+  desktop();
+  render(false);
+  const strip = container.querySelector<HTMLElement>('[role="tablist"][aria-label="Tabs"]')!;
+  strip.dispatchEvent(new WheelEvent("wheel", { deltaY: 80, bubbles: true }));
+  expect(strip.scrollLeft).toBe(80);
+  strip.dispatchEvent(new WheelEvent("wheel", { deltaY: 80, ctrlKey: true, bubbles: true }));
+  expect(strip.scrollLeft).toBe(80);
+});
+
 it("keeps annotations without intercepting shortcuts while another panel is selected", async () => {
   const host = desktop();
   const scrollIntoView = HTMLElement.prototype.scrollIntoView;

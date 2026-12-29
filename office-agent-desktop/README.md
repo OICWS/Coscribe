@@ -45,6 +45,13 @@ once the app loads, so Back never returns to it. Only the desktop
 shell's preload exposes `platform`, so a browser tab keeps its plain
 layout.
 
+The main window and detached panels share **Settings → General → Appearance → Zoom**.
+Ctrl+wheel and the View menu use half a Chromium zoom level per step. Ctrl+0
+resets the interface to 100%. The shell keeps the factor in
+`interface-zoom.json` under Electron's user data directory across port changes.
+It converts page coordinates to window units once, using the host zoom factor.
+The Browser panel's web content keeps its independent zoom.
+
 Windows computes the drag area in page order -- each no-drag element
 subtracts from the drag regions before it -- so the sidebar (whose
 buttons sit over the title bar) is rendered last in the page. A test

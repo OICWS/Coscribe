@@ -187,8 +187,8 @@ export function usePanelWindows({
         panel,
         title: titles[panel],
         threadId,
-        x: window.screenX + rect.x,
-        y: window.screenY + rect.y,
+        x: rect.x,
+        y: rect.y,
         width: rect.w,
         height: rect.h,
       });

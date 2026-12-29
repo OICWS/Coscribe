@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
+import { supportsInterfaceZoom } from "../lib/interfaceZoom";
 import { DRAWS_TITLE_BAR, DIALOG_INSET_CLASS } from "../lib/titleBar";
 import { CloseIcon } from "./icons";
 
@@ -20,6 +21,13 @@ const GENERAL_SHORTCUTS: Shortcut[] = [
   { keys: ["Esc"], description: "Close a dialog, or cancel editing a message" },
 ];
 
+const ZOOM_SHORTCUTS: Shortcut[] = [
+  { keys: ["Ctrl", "+"], description: "Zoom in" },
+  { keys: ["Ctrl", "-"], description: "Zoom out" },
+  { keys: ["Ctrl", "Mouse wheel"], description: "Zoom in or out" },
+  { keys: ["Ctrl", "0"], description: "Reset zoom to 100%" },
+];
+
 const COMPOSER_SHORTCUTS: Shortcut[] = [
   { keys: ["Enter"], description: "Send the message" },
   { keys: ["Shift", "Enter"], description: "Insert a new line" },
@@ -36,12 +44,6 @@ interface ShortcutGroup {
   shortcuts: Shortcut[];
 }
 
-const GROUPS: ShortcutGroup[] = [
-  { label: "General", shortcuts: GENERAL_SHORTCUTS },
-  { label: "Composer", shortcuts: COMPOSER_SHORTCUTS },
-  { label: "Model picker", shortcuts: MODEL_PICKER_SHORTCUTS },
-];
-
 interface ShortcutsDialogProps {
   onClose: () => void;
 }
@@ -53,6 +55,12 @@ interface ShortcutsDialogProps {
  * to number keys short of reading the source. This dialog doesn't change
  * any of that existing key-handling code, it just documents it. */
 export function ShortcutsDialog({ onClose }: ShortcutsDialogProps) {
+  const groups: ShortcutGroup[] = [
+    { label: "General", shortcuts: GENERAL_SHORTCUTS },
+    ...(supportsInterfaceZoom() ? [{ label: "Interface zoom", shortcuts: ZOOM_SHORTCUTS }] : []),
+    { label: "Composer", shortcuts: COMPOSER_SHORTCUTS },
+    { label: "Model picker", shortcuts: MODEL_PICKER_SHORTCUTS },
+  ];
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -66,10 +74,10 @@ export function ShortcutsDialog({ onClose }: ShortcutsDialogProps) {
   return createPortal(
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/60 ${DIALOG_INSET_CLASS}`} onClick={onClose}>
       <div
-        className="w-[min(420px,100vw-2rem)] rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-4 shadow-[var(--shadow)]"
+        className="flex max-h-full w-[min(420px,100vw-2rem)] flex-col rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-4 shadow-[var(--shadow)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex shrink-0 items-center justify-between">
           <div className="text-sm font-medium">Keyboard shortcuts</div>
           <button
             type="button"
@@ -80,8 +88,8 @@ export function ShortcutsDialog({ onClose }: ShortcutsDialogProps) {
             <CloseIcon className="h-3.5 w-3.5" />
           </button>
         </div>
-        <div className="flex flex-col gap-4">
-          {GROUPS.map((group) => (
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+          {groups.map((group) => (
             <div key={group.label}>
               <div className="mb-1.5 text-xs font-medium tracking-wide text-[var(--muted)]">{group.label.toUpperCase()}</div>
               <div className="flex flex-col gap-1.5">

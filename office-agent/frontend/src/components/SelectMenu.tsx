@@ -31,17 +31,17 @@ interface Place {
 
 /** Where the menu goes: under the trigger, or above it when there is more room there. It is
  * fixed to the viewport in a portal, so a dialog or a scrolling side panel can't clip it. */
-function placeFor(trigger: HTMLElement, alignEnd: boolean): Place {
+function placeFor(trigger: HTMLElement, alignEnd: boolean, menuSize?: { width: number; height: number }): Place {
   const rect = trigger.getBoundingClientRect();
   const below = window.innerHeight - rect.bottom - GAP * 2;
   const above = rect.top - GAP * 2;
-  const up = below < Math.min(MENU_MAX_HEIGHT, 160) && above > below;
+  const up = below < (menuSize?.height ?? 160) && above > below;
   const horizontal = alignEnd ? { right: Math.max(GAP, window.innerWidth - rect.right) } : { left: Math.max(GAP, rect.left) };
   return {
     ...horizontal,
     ...(up ? { bottom: window.innerHeight - rect.top + GAP } : { top: rect.bottom + GAP }),
-    minWidth: rect.width,
-    maxHeight: Math.max(120, Math.min(MENU_MAX_HEIGHT, up ? above : below)),
+    minWidth: menuSize ? Math.min(menuSize.width, rect.right - GAP) : rect.width,
+    maxHeight: Math.max(120, Math.min(menuSize?.height ?? MENU_MAX_HEIGHT, up ? above : below)),
   };
 }
 
@@ -186,6 +186,7 @@ export function SelectMenu<T extends string | number>({
   variant = "plain",
   className = "",
   triggerClassName = "",
+  menuSize,
   disabled = false,
   invalid = false,
 }: {
@@ -201,6 +202,8 @@ export function SelectMenu<T extends string | number>({
   className?: string;
   /** On the button itself: a smaller padding or font beside compact inputs. */
   triggerClassName?: string;
+  /** Preferred size for short values whose menu can fit in the viewport. */
+  menuSize?: { width: number; height: number };
   disabled?: boolean;
   invalid?: boolean;
 }) {
@@ -215,7 +218,7 @@ export function SelectMenu<T extends string | number>({
     if (refocus) triggerRef.current?.focus();
   }, []);
   const show = () => {
-    if (triggerRef.current && !disabled) setPlace(placeFor(triggerRef.current, alignEnd));
+    if (triggerRef.current && !disabled) setPlace(placeFor(triggerRef.current, alignEnd, menuSize));
   };
 
   return (

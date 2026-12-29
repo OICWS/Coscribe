@@ -216,20 +216,20 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
   // remote-page view included) can end up compositing above a dialog
   // that isn't a descendant of it in the first place.
   return createPortal(
-    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/60 ${DIALOG_INSET_CLASS}`} onClick={(e) => e.target === e.currentTarget && close()}>
+    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/60 ${DIALOG_INSET_CLASS} max-sm:px-2 max-sm:pb-2`} onClick={(e) => e.target === e.currentTarget && close()}>
       <div
         className="relative flex h-[min(840px,100%)] w-[min(1100px,100%)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] shadow-[var(--shadow)]"
       >
         <button
           type="button"
           aria-label="Close settings"
-          className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
+          className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] max-sm:right-2 max-sm:top-2"
           onClick={close}
         >
           <CloseIcon className="h-[18px] w-[18px]" />
         </button>
-        <nav className="flex w-[240px] shrink-0 flex-col border-r max-lg:w-[212px] border-[var(--border)]">
-          <div className="p-4 pb-3">
+        <nav className="flex w-[240px] shrink-0 flex-col border-r border-[var(--border)] max-lg:w-[212px] max-sm:w-[164px]">
+          <div className="p-4 pb-3 max-sm:p-2">
             <SettingsSearch
               categories={GROUPS.flatMap((g) => g.categories)}
               onPickCategory={setCategory}
@@ -241,7 +241,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
           </div>
           {/* Scrolls on its own, below the search box, so its scrollbar
            * never runs up beside it. */}
-          <div className="mb-3 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-2 pt-2">
+          <div className="mb-3 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-2 pt-2 max-sm:px-2">
             {GROUPS.map((group) => (
               <div key={group.label} className="flex flex-col gap-0.5">
                 {group.label !== "Settings" && <div className="mb-1 px-3 text-[13px] font-medium text-[var(--muted)]">{group.label}</div>}
@@ -250,7 +250,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
                     key={cat.id}
                     type="button" data-tour={`settings-${cat.id}`}
                     aria-current={category === cat.id ? "page" : undefined}
-                    className={`flex min-h-9 items-center gap-2.5 rounded-lg px-3 py-1.5 text-left text-sm ${
+                    className={`flex min-h-9 items-center gap-2.5 rounded-lg px-3 py-1.5 text-left text-sm max-sm:gap-1.5 max-sm:px-2 ${
                       category === cat.id ? "bg-[var(--card-bg)] font-medium text-[var(--fg)]" : "text-[var(--fg)]/80 hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
                     }`}
                     onClick={() => setCategory(cat.id)}
@@ -266,7 +266,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
         <div className="flex min-w-0 flex-1 flex-col">
           {/* The first heading sits level with the search box (both centred 34px down); the
            * right padding keeps rows clear of the close button as they scroll past it. */}
-          <div ref={content} className="@container/settings mb-3 mr-1.5 mt-3 min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] pl-10 pr-16 pt-[9px] max-lg:pl-5 max-lg:pr-12">
+          <div ref={content} className="@container/settings mb-3 mr-1.5 mt-3 min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] pl-10 pr-16 pt-[9px] max-lg:pl-5 max-lg:pr-12 max-sm:pl-3 max-sm:pr-10">
             <div className="pb-8">
               {category === "general" && <GeneralTab values={values} onChange={(k, v) => setValues({ ...values, [k]: v })} onStatus={setStatus} />}
               {category === "workspace" && <WorkspaceTab dirEntries={dirEntries} onDirEntriesChange={setDirEntries} />}

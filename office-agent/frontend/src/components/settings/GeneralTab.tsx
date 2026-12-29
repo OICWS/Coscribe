@@ -1,4 +1,5 @@
 import { setAppearance, useAppearance } from "../../lib/appearance";
+import { setInterfaceZoom, supportsInterfaceZoom, useInterfaceZoom, ZOOM_PRESETS } from "../../lib/interfaceZoom";
 import { useConfiguredModels } from "../../lib/useConfiguredModels";
 import { MonitorIcon, MoonIcon, SunIcon } from "../icons";
 import { ToggleSwitch } from "../ToggleSwitch";
@@ -71,6 +72,20 @@ const PANEL_LAYOUTS = [
   { value: "tabbed", label: "Tabbed" },
 ] as const;
 
+function ZoomSetting() {
+  const zoom = useInterfaceZoom();
+  // Keyboard zoom steps can land between the menu's presets.
+  const levels = ZOOM_PRESETS.includes(zoom) ? ZOOM_PRESETS : [...ZOOM_PRESETS, zoom].sort((a, b) => a - b);
+  return (
+    <SettingRow
+      label="Zoom"
+      description="Hold Ctrl and scroll to zoom. Press Ctrl+0 to return to 100%."
+      control={<SelectMenu ariaLabel="Zoom" value={zoom} menuSize={{ width: 200, height: 440 }}
+        options={levels.map((value) => ({ value, label: `${value}%` }))} onChange={setInterfaceZoom} />}
+    />
+  );
+}
+
 /** Applied the moment it's picked, not with Save. */
 function AppearanceSection() {
   const appearance = useAppearance();
@@ -83,6 +98,7 @@ function AppearanceSection() {
           description="Choose the font for menus, sidebars, panels and conversations. Inter is the default."
           control={<SelectMenu ariaLabel="Interface font" value={appearance.interfaceFont} options={INTERFACE_FONTS} onChange={(v) => void setAppearance("interfaceFont", v)} />}
         />
+        {supportsInterfaceZoom() && <ZoomSetting />}
         <SettingRow
           label="Motion"
           description="Reduce animation in streaming responses and other parts of the interface."

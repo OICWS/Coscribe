@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { supportsInterfaceZoom } from "../../lib/interfaceZoom";
 import { GENERAL_FIELDS } from "./fields";
 import { findSettings } from "./searchIndex";
+
+vi.mock("../../lib/interfaceZoom", () => ({ supportsInterfaceZoom: vi.fn(() => true) }));
 
 // Settings tabs mount only while open, so search lists its rows by hand; this reads every
 // SettingRow in the tabs' source and fails on one the list does not find.
@@ -55,6 +58,12 @@ describe("settings search index", () => {
 
   it.each(["flexible", "tabbed", "side panel"])("finds Panel layout by %s", (query) => {
     expect(finds(query, "Panel layout")).toBe(true);
+  });
+
+  it.each(["zoom", "scale", "interface size", "Ctrl+0"])("only offers %s for Zoom on supported desktops", (query) => {
+    expect(finds(query, "Zoom")).toBe(true);
+    vi.mocked(supportsInterfaceZoom).mockReturnValueOnce(false);
+    expect(finds(query, "Zoom")).toBe(false);
   });
 
   it("knows every computed label, and finds what each one shows", () => {

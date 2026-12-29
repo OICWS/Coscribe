@@ -116,6 +116,13 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
   /** The page draws the window's top bar (see main/windowChrome.ts). */
   platform: process.platform,
 
+  changeInterfaceZoom(request: "sync" | "in" | "out" | number): void {
+    ipcRenderer.send("window:interface-zoom", request);
+  },
+  onInterfaceZoom(callback: (state: { percent: number; notify: boolean }) => void): () => void {
+    return subscribe("window:interface-zoom-changed", callback);
+  },
+
   /** Opens the application menu at a point in the window, in CSS pixels. */
   showAppMenu(x: number, y: number): void {
     ipcRenderer.send(SHOW_APP_MENU_CHANNEL, { x, y });

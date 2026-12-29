@@ -1557,6 +1557,12 @@ commands. Settings also provides connector and provider options.
   the desktop app serves the page from a new port each launch, so browser
   storage wouldn't keep it. Claude's own Anthropic Serif isn't offered: it
   is Anthropic's proprietary typeface and can't be redistributed.
+- **Zoom** in the desktop app's Appearance section changes the interface from
+  50% to 200%. Hold Ctrl and scroll, or press Ctrl with + or −. Click Reset
+  in the temporary zoom indicator or press Ctrl+0 to return to 100%. The app
+  remembers the size for the next launch. Browser tabs, the design canvas
+  and slide previews keep their own zoom gestures. In the web app, use the
+  browser's page zoom.
 - **Tools settings tab** -- a read-only list of the built-in tools the
   Coordinator always has access to (file/document/spreadsheet/task/
   memory/subagent, plus Skill-loading tools if any Skills are configured),

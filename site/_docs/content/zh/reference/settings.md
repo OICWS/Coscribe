@@ -11,6 +11,7 @@ description: Coscribe 设置里的每一页，以及每个设置的作用。
 |---|---|
 | **Theme** | 浅色、深色，或跟随 Windows。 |
 | **Interface font** | 菜单、面板和对话默认使用 Inter，Windows 上的中文依次优先使用 Microsoft YaHei UI 和微软雅黑。也可选 Figtree、Figtree + Simplified Chinese、系统字体或 OpenDyslexic。 |
+| **Zoom** | 桌面端可在 50% 到 200% 之间缩放整个界面，重启后保留。按住 Ctrl 滚动鼠标滚轮，或按 Ctrl 配合加号、减号调整。按 Ctrl+0 或点击浮动提示中的 Reset 恢复 100%。内嵌网页、设计画布和幻灯片保留各自的缩放操作。网页版可用浏览器自身的缩放功能。 |
 | **Motion** | **Reduced** 减少回答流式输出和其他地方的动画。 |
 | **Conversation view** | **Simple** 只显示回答，不显示背后的步骤，加一行说明 Coscribe 正在做什么。**Detailed** 显示每一步。 |
 | **What should Coscribe call you?** | 首页问候语里用的名字。 |

@@ -1,20 +1,14 @@
 /**
- * The Browser panel: real browser tabs, each a `WebContentsView` child of
- * the main window, with the active tab over the panel's content area
- * and background views kept off-window. The React panel draws the tab strip and
- * address bar and reports where the content area is; this file owns the
- * tabs. Both the user and coscribe's AI (browserAgent.ts) drive the same
- * tabs.
+ * The user and the AI drive the same native tabs. React reports the
+ * content area for the visible WebContentsView. Background views stay
+ * attached off-window so they can still receive input.
  *
  * Tabs share one persistent session ("persist:coscribe-browser"), apart
  * from the app's own pages, so sign-ins survive restarts and stay out of
  * coscribe's UI.
  *
- * Element picking draws inside the page (browserPanelContent.ts, each
- * tab's preload): the page is a separately composited native surface the
- * React DOM can't paint over. This side forwards pick mode and turns a
- * picked element's rect into a screenshot with `capturePage`, which works
- * in the same CSS-pixel space getBoundingClientRect returns.
+ * The React DOM can't paint over a native view, so the tab's preload
+ * (browserPanelContent.ts) draws the element picker inside the page.
  */
 
 import {
@@ -79,12 +73,7 @@ const MIN_ZOOM_FACTOR = 0.25;
 const MAX_ZOOM_FACTOR = 5;
 const ZOOM_STEP_FACTOR = 1.1;
 
-export interface PanelRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+export type PanelRect = Rectangle;
 
 interface PickedElementInfo {
   tag: string;
@@ -304,8 +293,21 @@ export function setViewHidden(hidden: boolean): void {
   layout();
 }
 
-/** Attaches the active tab's view over the panel (if it has a page to
- * show) and detaches every other tab's. */
+// The host reports CSS pixels. Round the scaled edges independently so the
+// native page ends on the same pixel as the rest of the UI at fractional zoom.
+function nativeBounds(rect: PanelRect, zoom: number): Rectangle {
+  const x = Math.round(rect.x * zoom);
+  const y = Math.round(rect.y * zoom);
+  const width = Math.max(1, Math.round((rect.x + rect.width) * zoom) - x);
+  const height = Math.max(1, Math.round((rect.y + rect.height) * zoom) - y);
+  return { x, y, width, height };
+}
+
+// A host zoom change can leave the CSS rectangle unchanged.
+export function refreshBrowserPanelBounds(): void {
+  if (panelRect && !viewHidden) layout();
+}
+
 function layout(): void {
   if (!win || win.isDestroyed()) return;
   const children = win.contentView.children;
@@ -315,8 +317,9 @@ function layout(): void {
     const attached = children.includes(tab.view);
     if (show) {
       if (!attached) { appliedBounds.delete(tab.view); win.contentView.addChildView(tab.view); }
-      setBoundsReliably(tab.view, panelRect!);
-      lastPanelSize = { width: panelRect!.width, height: panelRect!.height };
+      const bounds = nativeBounds(panelRect!, win.webContents.getZoomFactor());
+      setBoundsReliably(tab.view, bounds);
+      lastPanelSize = { width: bounds.width, height: bounds.height };
       void existingCdp(tab.view.webContents)
         ?.fit(false, lastPanelSize)
         .catch(() => undefined);
@@ -441,11 +444,13 @@ export function createTab(url?: string, group: string = viewedGroup, popup?: Web
       return opened.view.webContents;
     } };
   });
-  wc.on("before-input-event", (_event, input) => {
+  wc.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown" || (!input.control && !input.meta)) return;
     if (input.key === "+" || input.key === "=") wc.setZoomFactor(clampZoomFactor(wc.getZoomFactor() * ZOOM_STEP_FACTOR));
     else if (input.key === "-") wc.setZoomFactor(clampZoomFactor(wc.getZoomFactor() / ZOOM_STEP_FACTOR));
     else if (input.key === "0") wc.setZoomFactor(1);
+    else return;
+    event.preventDefault(); // Keep the application menu from also zooming the host.
   });
   tabs.push(tab);
   if (!activeIds.has(group)) activeIds.set(group, tab.id);
@@ -691,6 +696,7 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
   });
   ipcMain.on(BROWSER_PANEL_SHOW_MENU_CHANNEL, (event, position: { x: number; y: number }) => {
     const menuWindow = BrowserWindow.fromWebContents(event.sender) ?? window;
+    const zoom = menuWindow.webContents.getZoomFactor();
     const tab = activeTab();
     Menu.buildFromTemplate([
       { label: "Save screenshot…", enabled: Boolean(tab && !tab.blank), click: () => void saveScreenshot(menuWindow) },
@@ -716,7 +722,7 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
       },
       { type: "separator" },
       { label: "Clear browsing data…", click: () => void clearBrowsingData(menuWindow) },
-    ]).popup({ window: menuWindow, x: Math.round(Number(position?.x) || 0), y: Math.round(Number(position?.y) || 0) });
+    ]).popup({ window: menuWindow, x: Math.round((Number(position?.x) || 0) * zoom), y: Math.round((Number(position?.y) || 0) * zoom) });
   });
 }
 

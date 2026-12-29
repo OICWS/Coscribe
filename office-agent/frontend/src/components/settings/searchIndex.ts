@@ -1,3 +1,4 @@
+import { supportsInterfaceZoom } from "../../lib/interfaceZoom";
 import { GENERAL_FIELDS } from "./fields";
 import type { SettingsCategory } from "./SettingsModal";
 
@@ -7,6 +8,7 @@ export interface SettingEntry {
   label: string;
   /** Other words a person might type for it. */
   keywords?: string;
+  available?: () => boolean;
 }
 
 const fieldLabel = (fields: { key: string; label: string }[], key: string) => fields.find((f) => f.key === key)?.label ?? key;
@@ -16,6 +18,7 @@ const fieldLabel = (fields: { key: string; label: string }[], key: string) => fi
 const SETTING_ENTRIES: SettingEntry[] = [
   { category: "general", label: "Theme", keywords: "dark light mode appearance" },
   { category: "general", label: "Interface font", keywords: "typeface appearance Inter Figtree Simplified Chinese OpenDyslexic" },
+  { category: "general", label: "Zoom", keywords: "desktop interface zoom interface size scale appearance Ctrl+0", available: supportsInterfaceZoom },
   { category: "general", label: "Motion", keywords: "animation reduce appearance" },
   { category: "general", label: "Conversation view", keywords: "simple detailed steps tool calls tokens appearance" },
   { category: "general", label: "Panel layout", keywords: "flexible tabbed tabs side panel sidebar dock appearance" },
@@ -63,5 +66,5 @@ export function matchRange(text: string, query: string): [number, number] | null
 export function findSettings(query: string, limit = 30): SettingEntry[] {
   const q = query.trim();
   if (!q) return [];
-  return SETTING_ENTRIES.filter((e) => matchRange(e.label, q) || matchRange(e.keywords ?? "", q)).slice(0, limit);
+  return SETTING_ENTRIES.filter((e) => e.available?.() !== false && (matchRange(e.label, q) || matchRange(e.keywords ?? "", q))).slice(0, limit);
 }
