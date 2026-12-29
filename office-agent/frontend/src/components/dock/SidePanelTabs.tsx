@@ -68,7 +68,7 @@ function AddPanel({ tabs }: { tabs: SidePanel }) {
         <PlusIcon className="h-4 w-4" />
       </button>
       {open && (
-        <div data-native-overlay="" className="absolute right-2 top-full z-10 max-h-[calc(100dvh-8rem)] w-52 max-w-full overflow-auto rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]">
+        <div data-native-overlay="" className="absolute right-2 top-full z-10 max-h-[calc(100dvh-8rem)] w-60 max-w-[calc(100%-1rem)] overflow-auto rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]">
           <Tools tabs={tabs} dismiss={() => setOpen(false)} />
         </div>
       )}
@@ -156,7 +156,7 @@ export function SidePanelTabs({ tabs, actions }: { tabs: SidePanel; actions: Doc
           <LayoutRightIcon className="h-4 w-4" />
         </button>
       </div>
-      {!id && <div className="m-auto w-52 max-w-full overflow-auto"><Tools tabs={tabs} dismiss={() => {}} /></div>}
+      {!id && <div className="m-auto w-60 max-w-full overflow-auto"><Tools tabs={tabs} dismiss={() => {}} /></div>}
     </>
   );
 }

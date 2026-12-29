@@ -108,7 +108,7 @@ export function PanelToggles({
             onClick={onSelect}
           >
             <Icon {...icon} />
-            {badge && <span className={`absolute right-0 top-0 flex ${tabs ? "" : "motion-safe:animate-pulse"}`}>{badge}</span>}
+            {badge && <span className={`absolute flex ${id === "side" ? "right-1.5 top-1.5" : "right-0 top-0"} ${tabs ? "" : "motion-safe:animate-pulse"}`}>{badge}</span>}
           </button>
         ))}
       {/* Tabbed conversations put these actions in the panel picker, even before the first tab. */}
