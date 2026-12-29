@@ -304,6 +304,12 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
   requestPendingBrowserPermission(): Promise<void> {
     return ipcRenderer.invoke(PENDING_PERMISSION_CHANNEL);
   },
+  getChatSiteGrants(): Promise<{ threadId: string; host: string }[]> {
+    return ipcRenderer.invoke("browser-panel:chat-site-grants");
+  },
+  revokeChatSiteGrant(threadId: string, host: string): Promise<void> {
+    return ipcRenderer.invoke("browser-panel:revoke-chat-site-grant", threadId, host);
+  },
   getAllowedSites(): Promise<string[]> {
     return ipcRenderer.invoke(GET_ALLOWED_SITES_CHANNEL);
   },

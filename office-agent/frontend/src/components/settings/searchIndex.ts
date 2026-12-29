@@ -32,6 +32,7 @@ const SETTING_ENTRIES: SettingEntry[] = [
   { category: "workspace", label: "workspaces", keywords: "workspacesKeywords" },
   { category: "workspace", label: "allowedFolders", keywords: "allowedFoldersKeywords" },
   { category: "browser", label: "openLinksInBuiltIn" },
+  { category: "browser", label: "workspaceSites", keywords: "workspaceSitesKeywords" },
   { category: "browser", label: "browsing", keywords: "browsingKeywords" },
   { category: "browser", label: "logins", keywords: "loginsKeywords" },
   { category: "capabilities", label: "editFiles", keywords: "editFilesKeywords" },
