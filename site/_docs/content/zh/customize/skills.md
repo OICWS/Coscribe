@@ -36,6 +36,8 @@ description: 保存写周报的方法，下次换一份数据也能沿用。还�
 
 要删除已安装的插件，请打开它的菜单。**删除插件会一并删除其中的所有技能。**
 
+如果想保留插件和技能，可以[只移除连接器](connectors.md#remove-a-connector)。以后技能需要使用该服务时，再重新添加连接器。
+
 ## 只在一个文件夹里用的技能 {#skills-for-one-folder}
 
 把项目专用的技能放进项目文件夹里的 `.coscribe/skills/`。接受文件夹设置后，这些技能只在该项目的对话里生效。见[文件夹自己的说明和规则](../workspaces/folder-settings.md)。

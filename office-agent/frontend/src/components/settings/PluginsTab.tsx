@@ -236,7 +236,7 @@ function PluginList({ plugins, onCreateSkill }: { plugins: ReturnType<typeof use
       )}
       {(!market || !scope) && <YoursSections sorted={sorted} allConnectors={connections.rows}
         foldIncluded={!search.trim() && (filter !== "skills" || visible.some((entry) => !isBuiltin(entry)))}
-        onReconnect={connections.reconnect} onDisconnect={connections.disconnect}
+        onReconnect={connections.reconnect} onRemoveConnector={connections.requestRemoval}
         onShowAll={market ? yours : undefined} entries={visible} builtins={tools} connectors={connectors}
         onConnector={connections.openRow} onBuiltin={(id) => setView({ kind: "builtin", id })}
         onOpen={(e) => setView({ kind: e.kind === "plugin" ? "installed" : "detail", key: entryKey(e) })}

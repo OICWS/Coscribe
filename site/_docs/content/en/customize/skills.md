@@ -36,6 +36,8 @@ In **Settings › Plugins**, choose **Skills** and open a skill to switch it off
 
 To remove an installed plugin, use its menu. **Removing a plugin removes all its skills.**
 
+To keep the plugin and its skills, you can [remove just the connector](connectors.md#remove-a-connector). To use that service in a skill again, add the connector back.
+
 ## Skills for one folder
 
 A folder can bring its own skills in `.coscribe/skills/`. They apply only in conversations that use that folder, once you've accepted its settings. See [A folder's own notes and rules](../workspaces/folder-settings.md).

@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from "react";
+import { cx } from "../../../lib/connectionsCopy";
 import { sk } from "../../../lib/skillsCopy";
 import type { BuiltinPlugin } from "../../../types/plugins";
 import { ArrowRightIcon, ChevronRightIcon } from "../../icons";
 import { ConnectorIcon } from "../ConnectorIcon";
 import { ConnectorMenu } from "../connectors/ConnectorMenu";
-import { pendingConnectorAdds } from "../connectors/pending";
+import { pendingConnectorAdds, pendingConnectorRemovals } from "../connectors/pending";
 import { StatusCell } from "../connectors/StatusCell";
 import type { ConnectorRow } from "../connectors/types";
 import { entryKey, isBuiltin, type ListEntry } from "./helpers";
@@ -21,7 +22,7 @@ interface InstalledRow {
 
 /** The marketplace shows a preview of this same list, including the same actions. */
 export function YoursSections({ entries, builtins, connectors, allConnectors, onConnector, onBuiltin, onOpen, onToggle, onRemove,
-  onReconnect, onDisconnect, foldIncluded, sorted, onShowAll }: {
+  onReconnect, onRemoveConnector, foldIncluded, sorted, onShowAll }: {
   entries: ListEntry[];
   builtins: BuiltinPlugin[];
   connectors: ConnectorRow[];
@@ -31,7 +32,7 @@ export function YoursSections({ entries, builtins, connectors, allConnectors, on
   onOpen: (entry: ListEntry) => void;
   onToggle: (entry: ListEntry) => void;
   onRemove: (entry: ListEntry) => void;
-  onDisconnect: (name: string) => void;
+  onRemoveConnector: (row: ConnectorRow) => void;
   onReconnect: (name: string) => void;
   foldIncluded: boolean;
   sorted: boolean;
@@ -49,13 +50,15 @@ export function YoursSections({ entries, builtins, connectors, allConnectors, on
     const server = row.serverInfo!;
     const origin = row.catalogEntry ? sk("origin_official") : sk(server.server_url ? "origin_custom" : "origin_local");
     const host = server.server_url ? URL.parse(server.server_url)?.host : null;
+    const removing = pendingConnectorRemovals.has(row.name);
     const pending = pendingConnectorAdds.has(row.name);
     rows.push({ title: row.title, active: server.connected, included: false, element:
       <PluginRow key={`connector:${row.name}`} title={row.title} icon={<ConnectorIcon name={row.name} title={row.title} />}
         metadata={[origin, sk(server.server_url ? "connector" : "kind_mcp"), host].filter(Boolean).join(" · ")}
-        status={(!server.connected || pending) && <StatusCell row={row} pending={pending} />} onOpen={() => onConnector(row.name)}
-        actions={!pending && <ConnectorMenu onReconnect={() => onReconnect(row.name)}
-          onDisconnect={() => onDisconnect(row.name)} connected={server.connected} label={row.title} />} /> });
+        status={removing ? <span role="status">{cx("removing")}</span> : (!server.connected || pending) && <StatusCell row={row} pending={pending} />}
+        onOpen={() => onConnector(row.name)}
+        actions={!pending && !removing && <ConnectorMenu onReconnect={() => onReconnect(row.name)}
+          onRemove={() => onRemoveConnector(row)} connected={server.connected} label={row.title} />} /> });
   }
   for (const entry of entries) {
     const plugin = entry.kind === "plugin";

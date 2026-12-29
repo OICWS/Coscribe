@@ -27,6 +27,12 @@ Open the connector in **Settings › Plugins** and select **Tool permissions**. 
 
 When a connector returns a direct file link in chat, ask Coscribe to save the original. The file appears above the message box and in the workspace’s `downloads` folder. Downloads follow the workspace’s network settings. If a link expires, ask Coscribe to export the file again.
 
+## Remove a connector {#remove-a-connector}
+
+In **Settings › Plugins**, open the connector’s **…** menu and choose **Remove connector**. You can also open the connector and choose **Remove connector** there. Check the name before you select **Remove**. Choose **Cancel** to keep the connection as it is.
+
+Removal clears the connection settings, saved tool permissions and local sign-in data for that connector. Your plugins stay installed. To use the tools again, add the connector and sign in if prompted. To revoke access at the service itself, use the service’s account settings.
+
 ## Use a connector in a workflow
 
 A connector's tools can be steps of a [workflow](../workflows/workflows.md), and a workflow can start when something new shows up in a connector. See [Start a workflow on an event](../workflows/workflows.md#start-on-an-event).

@@ -38,14 +38,14 @@ function ConnectorOverview({ row }: { row: ConnectorRow }) {
   );
 }
 
-/** An added connector: its tools and what each may do, and Disconnect. */
+/** Manage an added connector and its tool permissions. */
 export function ConnectorDetail({
   row,
   pending,
   notice,
   onBack,
   backLabel,
-  onDisconnect,
+  onRemove,
   onReconnect,
   onSignIn,
   onCheckUpdate,
@@ -57,7 +57,7 @@ export function ConnectorDetail({
   notice: Notice | null;
   onBack: () => void;
   backLabel: string;
-  onDisconnect: () => void;
+  onRemove: () => void;
   onReconnect: () => void;
   onSignIn: () => void;
   onCheckUpdate: (pkg: string) => void;
@@ -74,8 +74,8 @@ export function ConnectorDetail({
     <div className="flex flex-col gap-5">
       <PluginHeader name={row.title} source={[source, sk("connector"), address].filter(Boolean).join(" · ")}
         onBack={onBack} backLabel={backLabel} icon={<ConnectorIcon name={row.name} title={row.title} size="md" />}>
-        <button type="button" className={secondaryButtonClass} onClick={onDisconnect}>
-          {cx("disconnect")}
+        <button type="button" className={secondaryButtonClass} disabled={pending} onClick={onRemove}>
+          {cx("removeConnector")}
         </button>
         <ConnectorMenu
           pinned={pinned !== null}

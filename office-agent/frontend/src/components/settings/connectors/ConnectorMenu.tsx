@@ -5,14 +5,14 @@ import { MoreIcon } from "../../icons";
 import { usePluginMenu } from "../usePluginMenu";
 
 export function ConnectorMenu({
-  pinned, label, connected, onDisconnect,
+  pinned, label, connected, onRemove,
   onReconnect,
   onCheckUpdate,
 }: {
   pinned?: boolean;
   label?: string;
   connected?: boolean;
-  onDisconnect?: () => void;
+  onRemove?: () => void;
   onReconnect: () => void;
   onCheckUpdate?: () => void;
 }) {
@@ -43,11 +43,6 @@ export function ConnectorMenu({
           >
             {connected ? sk("refreshTools") : cx("reconnect")}
           </button>
-          {onDisconnect && (
-            <button type="button" role="menuitem" className={itemClass} onClick={() => { close(); onDisconnect(); }}>
-              {cx("disconnect")}
-            </button>
-          )}
           {pinned && onCheckUpdate && (
             <button
               type="button"
@@ -60,6 +55,24 @@ export function ConnectorMenu({
             >
               {cx("check")}
             </button>
+          )}
+          {onRemove && (
+            <>
+              <div role="separator" className="mx-3 my-1 border-t border-[var(--border)]" />
+              <button
+                type="button"
+                role="menuitem"
+                className={`${itemClass} text-[var(--danger)]`}
+                onClick={() => {
+                  // The menu item unmounts. Give the dialog a stable focus target for Cancel.
+                  trigger.ref.current?.focus();
+                  close();
+                  onRemove();
+                }}
+              >
+                {cx("removeConnector")}
+              </button>
+            </>
           )}
         </div>
       )}

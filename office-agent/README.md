@@ -1213,10 +1213,16 @@ instead" -- a command, arguments and environment variables (one
 the browser after saving, only masked.
 
 Click a connector for its page. A catalog one not added yet shows what it
-is, who makes it and its package, with **Connect**. An added one has
-**Disconnect**, a ⋮ menu (Reconnect; Check for updates when its args pin a
-`package@version` -- it looks the version up on npm and updates that one
-arg in place), and **Tool permissions**: its tools in "Read-only tools" and
+is, who makes it and its package, with **Connect**. For an added connector,
+choose **Remove connector** on its page or in the row menu. Confirming
+**Remove** clears its saved configuration, tool permissions and local
+sign-in data. Installed plugins stay in place. **Cancel** keeps the connection.
+
+The page's ⋮ menu offers **Reconnect** and, when the arguments pin a
+`package@version`, **Check for updates**. Coscribe looks up the version
+on npm and updates that one argument in place.
+
+**Tool permissions** groups the connector's tools into "Read-only tools" and
 "Write/delete tools" (the server's own `readOnlyHint`; a tool without one
 counts as write/delete), each set to **Always allow** (runs without asking,
 not even Auto mode's reviewer), **Needs approval** (the default: the
