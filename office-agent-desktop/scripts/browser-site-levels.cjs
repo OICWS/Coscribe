@@ -18,6 +18,7 @@ module.exports = async (window, permissions, command) => {
       tab: `<a href="${to}" target="_blank">Go on</a>`,
       form: `<form method="post" action="${form}"><button>Go on</button></form>`,
       script,
+      later: `<script>setTimeout(() => { location.href = '${to}' }, 1500)</script>`,
     }[kind] ?? ''}`);
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
@@ -77,6 +78,10 @@ module.exports = async (window, permissions, command) => {
     await open('yes', 'good.test/link/new.test/b');
     reply = await goOn('yes', 'link');
     assert.deepEqual([reply.ok, prompts, reached('new.test')], [true, ['new.test'], true], reply.text);
+    thinks = 4000;
+    await open('wait', 'good.test/later/new.test/b');
+    reply = await step('wait', 'wait_for', { text: 'words of new.test', timeout: 3 });
+    assert.deepEqual([reply.ok, prompts], [true, ['new.test']], reply.text);
     thinks = 0;
     reply = await step('yes', 'snapshot', {});
     assert.match(reply.text, /words of new\.test/);
@@ -115,6 +120,8 @@ module.exports = async (window, permissions, command) => {
       reply = await goOn('flow', 'button', workflow);
       assert.equal(reply.error, 'STOPPED_AT_SITE:new.test', kind);
       assert.deepEqual([sent.filter(line => line.startsWith('POST')).length, reached('new.test')], [1, false], kind);
+      await open('flow', `good.test/${kind}/off.test/f`, workflow);
+      assert.match((await goOn('flow', 'button', workflow)).error, /^STOPPED_AT_SITE:off\.test off\.test isn't used/, kind);
     }
   } finally {
     window.webContents.send = send;

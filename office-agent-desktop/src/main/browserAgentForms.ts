@@ -8,6 +8,7 @@ import type { WebContents } from "electron";
 import type { Command } from "./browserAgent";
 import { fillBatch } from "./browserAgentBatch";
 import { locate, splitRef } from "./browserAgentLocate";
+import { waitLimit } from "./browserAgentSteps";
 import type { PageDialog, TabCdp } from "./browserCdp";
 import type { Tab } from "./browserPanel";
 
@@ -145,7 +146,7 @@ export async function runSteps(page: PageActions, command: Command, tab: Tab, wc
 
 /** Until one of the texts is on the page; which one comes back. */
 export async function waitForAny(page: PageActions, cdp: TabCdp, texts: string[], waitS: number): Promise<Record<string, unknown>> {
-  const deadline = Date.now() + waitS * 1000;
+  const late = waitLimit(waitS * 1000);
   for (;;) {
     page.checkStop();
     const { found } = await cdp
@@ -153,7 +154,7 @@ export async function waitForAny(page: PageActions, cdp: TabCdp, texts: string[]
       .catch(() => ({ found: null }));
     if (found !== null) return { found_text: found };
     if (cdp.dialog) throw new Error(page.describeDialog(cdp.dialog));
-    if (Date.now() >= deadline) throw new Error(`None of ${texts.map((t) => `"${t}"`).join(", ")} appeared after ${waitS}s.`);
+    if (late()) throw new Error(`None of ${texts.map((t) => `"${t}"`).join(", ")} appeared after ${waitS}s.`);
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }

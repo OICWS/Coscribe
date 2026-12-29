@@ -382,6 +382,13 @@ function download(wc, name, state = 'completed') {
   await call('tabs', { op: 'list' });
   await assert.rejects(steps.browserOperation(new Promise(() => {}), 1), /stopped responding/);
   const step = { threadId: 'a', requestId: 'cancel', stop: false };
+  // A wait doesn't run out while the person is asked about a site.
+  const asks = { threadId: 'a', requestId: 'asks', stop: false, asking: Promise.resolve() };
+  const over = steps.stepContext.run(asks, () => steps.waitLimit(30));
+  for (let n = 0; n < 5; n++, await new Promise(resolve => setTimeout(resolve, 20))) assert.equal(over(), false);
+  asks.asking = undefined;
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(over(), true);
   const cancelled = steps.stepContext.run(step, () => steps.browserOperation(new Promise(() => {})));
   step.stop = true;
   await assert.rejects(cancelled, /Stopped/);

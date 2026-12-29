@@ -319,9 +319,16 @@ def test_a_path_outside_the_scope_asks_for_its_nearest_folder(tmp_path: Path) ->
     assert "outside any allowed directory" in str(raised.value)
 
 
-@pytest.mark.parametrize("acted", [False, True])
+@pytest.mark.parametrize(
+    ("acted", "reason", "said"),
+    [
+        (False, "", "Allow it for the workflow"),
+        (True, "", "stays done. Allow it for the workflow"),
+        (True, " It isn't used in the browser.", "stays done. It isn't used in the browser."),
+    ],
+)
 def test_the_browser_host_turns_the_desktop_apps_site_refusal_into_a_permission_ask(
-    acted: bool,
+    acted: bool, reason: str, said: str
 ) -> None:
     import asyncio
 
@@ -336,7 +343,7 @@ def test_the_browser_host_turns_the_desktop_apps_site_refusal_into_a_permission_
 
         async def desktop() -> None:
             sent = await outbox.get()
-            host.resolve(sent["id"], {"ok": False, "error": f"{mark}evil.example.com"})
+            host.resolve(sent["id"], {"ok": False, "error": f"{mark}evil.example.com{reason}"})
 
         asyncio.create_task(desktop())
         try:
@@ -347,7 +354,7 @@ def test_the_browser_host_turns_the_desktop_apps_site_refusal_into_a_permission_
 
     asked = asyncio.run(scenario())
     assert (asked.kind, asked.target, asked.acted) == ("site", "evil.example.com", acted)
-    assert ("stays done" in asked.message) is acted
+    assert said in asked.message
 
 
 def test_sites_in_reads_the_hosts_a_runs_outputs_show() -> None:

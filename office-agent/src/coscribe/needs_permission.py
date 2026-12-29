@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 SITE_MARK = "NEEDS_SITE_PERMISSION:"
-# The same, of a step that had already done something on a page before it was stopped.
+# A step kept from a site after it had done something on a page: the site, then any other reason.
 STOPPED_AT_SITE_MARK = "STOPPED_AT_SITE:"
 # The desktop app's mark on a step that failed on a sign-in form, a code or a captcha.
 SIGN_IN_MARK = "NEEDS_SIGN_IN:"

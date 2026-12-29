@@ -55,6 +55,20 @@ export function cancelFrameOff(threadId: string): void {
   clearTimeout(frameOffTimers.get(threadId));
 }
 
+/** Whether a wait of `timeoutMs` in this step is over. Ask at each look: the time the person takes
+ * to answer about a site the page has come to isn't counted. */
+export function waitLimit(timeoutMs: number): () => boolean {
+  const step = stepContext.getStore();
+  let last = Date.now();
+  let until = last + timeoutMs;
+  return () => {
+    const now = Date.now();
+    if (step?.asking) until += now - last;
+    last = now;
+    return now >= until;
+  };
+}
+
 /** A renderer can stop answering without emitting a navigation or dialog event.
  * Bound each protocol operation so it cannot hold the conversation's queue forever. */
 export async function browserOperation<T>(work: Promise<T>, timeoutMs = 20_000): Promise<T> {

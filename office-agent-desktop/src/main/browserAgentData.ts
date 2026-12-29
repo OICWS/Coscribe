@@ -11,6 +11,7 @@ import type { PageActions } from "./browserAgentForms";
 import { locate } from "./browserAgentLocate";
 import { look, readText } from "./browserAgentLook";
 import type { TabCdp } from "./browserCdp";
+import { waitLimit } from "./browserAgentSteps";
 
 interface Rows { kind: string; header: string[] | null; rows: string[][] }
 
@@ -130,13 +131,13 @@ async function lasting(page: PageActions, cdp: TabCdp, target: string, waitS: nu
 }
 
 async function changedRows(page: PageActions, read: () => Promise<Rows>, before: string, waitS: number): Promise<Rows | null> {
-  const deadline = Date.now() + waitS * 1000;
+  const late = waitLimit(waitS * 1000);
   for (;;) {
     page.checkStop();
     // Mid-load the table may be gone for a moment.
     const rows = await read().catch(() => null);
     if (rows && JSON.stringify(rows.rows) !== before) return rows;
-    if (Date.now() >= deadline) return null;
+    if (late()) return null;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }

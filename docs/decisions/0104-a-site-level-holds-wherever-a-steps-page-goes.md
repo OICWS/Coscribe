@@ -19,7 +19,7 @@ has to hold for each site a step's page goes to, and a level the person chose ha
 - **A saved workflow isn't asked on the page** (0028, 0050). At a site its steps don't name the run
   waits for the person and then runs the step again. When the step had already sent something or done
   an earlier action, running it again would repeat that: the step fails, names the site, and is not
-  tried again or healed.
+  tried again or healed. That holds for a refused site too.
 - **Where a page ended up is checked too**, between the actions of a step and at its end, because a
   page brought back from memory sends no request.
 - **A level someone chose is written down, Ask each time included**, in the workspace editor and

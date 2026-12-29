@@ -22,7 +22,7 @@ import { runData } from "./browserAgentData";
 import { signInNeeded } from "./browserAgentSignIn";
 import { pageAgent } from "./browserAgentPage";
 import { locate, scrollArea, splitRef } from "./browserAgentLocate";
-import { type Step, browserOperation, handleBrowserControl, cancelFrameOff, enqueue, running, runningSteps, scheduleFrameOff, stepContext } from "./browserAgentSteps";
+import { type Step, browserOperation, handleBrowserControl, cancelFrameOff, enqueue, running, runningSteps, scheduleFrameOff, stepContext, waitLimit } from "./browserAgentSteps";
 import { type AgentFrame, type Download, type PageDialog, type TabCdp, cdpFor, existingCdp } from "./browserCdp";
 import { stepDesktopLayout } from "./browserPermissions";
 import { type SiteRules, checkLanding, guardSites, siteOf, stepError, useSite } from "./browserSiteGate";
@@ -139,13 +139,12 @@ async function inPage<T>(wc: WebContents, action: string, args: Record<string, u
  * never started. */
 async function settle(wc: WebContents, timeoutMs = SETTLE_TIMEOUT_MS): Promise<void> {
   await sleep(250);
-  let deadline = Date.now() + timeoutMs;
+  const late = waitLimit(timeoutMs);
   const step = stepContext.getStore();
   if (wc.isLoading() && step?.tabId) setTabActivity(step.tabId, "waiting");
-  while (step?.asking || (wc.isLoading() && Date.now() < deadline)) {
+  // The page may wait for the person's answer about where it is going.
+  while ((!late() && wc.isLoading()) || step?.asking) {
     checkStop();
-    // The page waits for the person's answer about where it is going.
-    if (step?.asking) deadline = Date.now() + timeoutMs;
     await sleep(100);
   }
   checkStop();
@@ -339,7 +338,7 @@ async function resolveTarget(cdp: TabCdp, target: string, waitS = DEFAULT_WAIT_S
   const [, role, name, nth] = match;
   const prefix = name === undefined ? `- ${role.toLowerCase()} [ref=` : `- ${role.toLowerCase()} "${name}" `;
   const index = Math.max(Number(nth ?? 1), 1) - 1;
-  const deadline = Date.now() + waitS * 1000;
+  const late = waitLimit(waitS * 1000);
   // Mid-redraw a page can briefly hold an extra copy of a field, so "the
   // fourth 'to' box" lands on the wrong one: act only once two looks agree
   // and nothing has been added or removed for a moment -- two looks alone
@@ -368,7 +367,7 @@ async function resolveTarget(cdp: TabCdp, target: string, waitS = DEFAULT_WAIT_S
     }
     previous = seen;
     if (cdp.dialog) throw new Error(describeDialog(cdp.dialog));
-    if (Date.now() >= deadline) {
+    if (late()) {
       throw new Error(
         seen
           ? `${text} kept changing on the page for ${waitS}s -- call ReadPage to see what's there.`
@@ -464,8 +463,8 @@ type DownloadReport = { path: string; name: string; state: string };
 async function newDownloads(threadId: string, waitMs: number, tabId?: number): Promise<DownloadReport[]> {
   const inbox = downloadsFor(threadId);
   const belongs = (d: Download) => belongsToTab(threadId, tabId, d);
-  const deadline = Date.now() + waitMs;
-  while (inbox.some((d) => belongs(d) && d.state === "progressing") && Date.now() < deadline && !running.stop) await sleep(200);
+  const late = waitLimit(waitMs);
+  while (inbox.some((d) => belongs(d) && d.state === "progressing") && !late() && !running.stop) await sleep(200);
   const news: DownloadReport[] = [];
   for (const d of inbox) {
     if (!belongs(d)) continue;
@@ -501,7 +500,7 @@ function endActivity(threadId: string): void {
  * done, under way, or starting while waiting -- and none is still going;
  * then takes them. */
 async function waitForDownload(threadId: string, waitS: number, tabId?: number): Promise<DownloadReport[]> {
-  const deadline = Date.now() + waitS * 1000;
+  const late = waitLimit(waitS * 1000);
   for (;;) {
     checkStop();
     const open = downloadsFor(threadId).filter((d) => !d.claimed && belongsToTab(threadId, tabId, d));
@@ -519,7 +518,7 @@ async function waitForDownload(threadId: string, waitS: number, tabId?: number):
     const current = tabId ? allTabs(threadId).find(tab => tab.id === tabId) : activeTab(threadId);
     const dialog = current && existingCdp(current.view.webContents)?.dialog;
     if (dialog) throw new Error(describeDialog(dialog));
-    if (Date.now() >= deadline) {
+    if (late()) {
       throw new Error(
         going.length
           ? `Still downloading ${going.map((d) => d.path).join(", ")} after ${waitS}s.`
@@ -732,7 +731,7 @@ async function act(
         return withTab(tab);
       }
       const wantGone = !args.text;
-      const deadline = Date.now() + waitS * 1000;
+      const late = waitLimit(waitS * 1000);
       for (;;) {
         checkStop();
         const { found } = await cdp
@@ -740,7 +739,7 @@ async function act(
           .catch(() => ({ found: false }));
         if (found !== wantGone) return withTab(tab, { found });
         if (cdp.dialog) throw new Error(describeDialog(cdp.dialog));
-        if (Date.now() >= deadline) {
+        if (late()) {
           throw new Error(`"${text}" ${wantGone ? "was still on the page" : "didn't appear"} after ${waitS}s.`);
         }
         await sleep(500);

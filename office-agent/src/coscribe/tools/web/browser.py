@@ -49,6 +49,7 @@ from .http_request import SecretAccess
 # The desktop app may first ask the user whether the AI can use the site
 # (it gives up after three minutes), so every call waits that much longer.
 _PERMISSION_WAIT = 190.0
+_ALLOW_SITE = "Allow it for the workflow, or name it in a step."
 _DOWNLOADS_FOLDER = "downloads"
 _EVALUATE_CHARS = 5_000
 _WHOLE_PLACEHOLDER = re.compile(r"\{\{secret:([A-Za-z_][A-Za-z0-9_]{0,63})\}\}")
@@ -198,17 +199,15 @@ class BrowserHost:
                 raise NeedsPermission(
                     "site",
                     host,
-                    f"{host} isn't a site this workflow is allowed to use. "
-                    "Allow it for the workflow, or name it in a step.",
+                    f"{host} isn't a site this workflow is allowed to use. {_ALLOW_SITE}",
                 )
             if error.startswith(STOPPED_AT_SITE_MARK):
-                host = error[len(STOPPED_AT_SITE_MARK) :].strip()
+                host, _, why = error[len(STOPPED_AT_SITE_MARK) :].strip().partition(" ")
                 raise NeedsPermission(
                     "site",
                     host,
-                    f"The page was about to open {host}, which this workflow isn't allowed to "
-                    "use, so the step stopped there. What it did before that stays done. Allow "
-                    "the site for the workflow, or name it in a step, before the next run.",
+                    f"The step stopped before its page opened {host}. What it did until then "
+                    f"stays done. {why or _ALLOW_SITE}",
                     acted=True,
                 )
             if error.startswith(SIGN_IN_MARK):

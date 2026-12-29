@@ -13,7 +13,8 @@ import { checkSite, inSites, isAllowed, normalizeSite, requestPermission } from 
 /** Marks a site a saved workflow needs the person's yes for, before its step runs again. The
  * server reads both marks. */
 const NEEDS_SITE = "NEEDS_SITE_PERMISSION:";
-/** The same, of a step that had already done something: running it again would do that twice. */
+/** Marks a workflow step kept from a site after it had done something, so that it isn't run again
+ * and doesn't do that twice: the site, then the reason when it isn't only that no step names it. */
 const STOPPED_AT_SITE = "STOPPED_AT_SITE:";
 
 /** What the server sends with each step about the sites it may use. */
@@ -61,12 +62,13 @@ export async function useSite(site: string, threadId: string, rules: SiteRules, 
   }
 }
 
-function refuse(step: Step, error: unknown): Error {
-  const refusal = error instanceof Error ? error : new Error(String(error));
-  if (step.acted && step.action !== "navigate" && refusal.message.startsWith(NEEDS_SITE)) {
-    refusal.message = STOPPED_AT_SITE + refusal.message.slice(NEEDS_SITE.length);
+function refuse(step: Step, site: string, error: unknown): Error {
+  if (step.blocked) return step.blocked;
+  let reason = error instanceof Error ? error.message : String(error);
+  if (step.sites?.saved_workflow === true && step.acted && step.action !== "navigate") {
+    reason = `${STOPPED_AT_SITE}${normalizeSite(site) ?? site} ${reason.startsWith(NEEDS_SITE) ? "" : reason}`.trimEnd();
   }
-  return (step.blocked ??= refusal);
+  return (step.blocked = new Error(reason));
 }
 
 /** The step whose page this is: the tab it works in, or one opened from there. */
@@ -106,7 +108,7 @@ async function decideMove(step: Step, wc: WebContents, site: string): Promise<bo
     }
     return true;
   } catch (error) {
-    refuse(step, error);
+    refuse(step, site, error);
     // Stopped first, so that the page stays instead of giving way to Chromium's error page.
     if (!wc.isDestroyed()) wc.stop();
     return false;
@@ -147,7 +149,7 @@ export async function checkLanding(page: WebContents | undefined): Promise<void>
     await useSite(site, step.threadId, step.sites, step.onAsk);
   } catch (error) {
     if (!tabFor(page)?.userControlled) void page.loadURL("about:blank").catch(() => undefined);
-    throw refuse(step, error);
+    throw refuse(step, site, error);
   }
 }
 
