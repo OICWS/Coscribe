@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import { app, BrowserWindow, ipcMain, type IpcMainEvent } from "electron";
 import { join } from "node:path";
 import { UiPreferences } from "./uiPreferences";
+import { checkForDesktopUpdate, stableBundleVersion } from "./updates";
 import { freePort, keepElectronDataWithAppData } from "./paths";
 import { startSidecar, killSidecar } from "./sidecar";
 import { watchBackgroundEvents } from "./backgroundEvents";
@@ -38,12 +39,15 @@ if (!gotLock) {
     showMainWindow();
   });
 
+  const packagedUpdates = app.isPackaged && process.platform === "win32";
+  const stableVersion = packagedUpdates ? stableBundleVersion() : undefined;
+
   // The server takes seconds to answer and needs nothing from Electron, so it starts now and
   // runs alongside Electron's own initialization instead of after it.
   const sidecarStarted = (async () => {
     const port = await freePort();
     const browserHostToken = randomBytes(32).toString("hex");
-    startSidecar(port, browserHostToken);
+    startSidecar(port, browserHostToken, packagedUpdates, stableVersion);
     return { port, browserHostToken };
   })();
 
@@ -74,6 +78,15 @@ if (!gotLock) {
     registerSessionActivityHandlers();
     const win = createMainWindow(port, preloadPath());
     registerStartUpReportHandlers(win, preloadPath());
+    if (stableVersion) {
+      const check = () => {
+        if (win.isDestroyed() || !win.webContents.getURL().startsWith(`http://127.0.0.1:${port}/`)) return;
+        win.webContents.off("did-finish-load", check);
+        void checkForDesktopUpdate(port, prefs);
+      };
+      win.webContents.on("did-finish-load", check);
+      check();
+    }
     registerDialogHandlers(win);
     registerDocPdfHandlers();
     registerBrowserPanelHandlers(win);

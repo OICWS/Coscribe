@@ -2571,6 +2571,48 @@
         "summary": "Index"
       }
     },
+    "/api/app-update": {
+      "get": {
+        "operationId": "app_update_api_app_update_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response App Update Api App Update Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "App Update"
+      }
+    },
+    "/api/app-version": {
+      "get": {
+        "operationId": "app_version_api_app_version_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response App Version Api App Version Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "App Version"
+      }
+    },
     "/api/artifacts": {
       "get": {
         "operationId": "list_artifacts_api_artifacts_get",

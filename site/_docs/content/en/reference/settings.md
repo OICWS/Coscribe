@@ -29,8 +29,10 @@ Click the gear at the top right to open **Settings**. In the desktop app, you ca
 | **Prompt suggestions** | See a suggested message after each reply. Press <kbd>Enter</kbd> to send it or <kbd>Tab</kbd> to edit it. Suggestions use a few extra tokens. |
 | **Background agents** | Let other assistants work in the background while you chat. This can increase model usage considerably. |
 | **Archive inactive conversations** | Archives conversations after 7, 30 or 90 days without activity, or never. A conversation that is open or has work running is never archived. |
+| **Version** (desktop app) | Shows the running app version. |
+| **Check for updates** (desktop app) | On by default. Explicitly identified stable builds check public release information at launch; beta and unknown builds do not check. Turn it off to stop these checks. No automatic download or installation. |
 | **Keep running in the background** | Closing the window keeps Coscribe in the tray, so scheduled tasks still run. Off, closing the window quits. |
-| **Notifications** | **All** task runs, **Problems only** (a run failed or is waiting for you), or **Off**. |
+| **Notifications** | **All** task runs, **Problems only** (a run failed or is waiting for you), or **Off**. **Off** also silences update notices. |
 | **Draw attention when Coscribe needs you** | Flashes the taskbar button when a reply finishes or Coscribe waits for you, and the window isn't in front. |
 | **Keep computer awake while Coscribe works** | Stops the PC from sleeping during a reply, so long tasks can finish. The display can still turn off, and closing the lid still sleeps it. **Keep awake on battery power** does the same on battery. |
 | **Proxy** | Choose **System** or **No proxy**, or use **Manual** to enter the address, hosts to reach directly, username and password. |

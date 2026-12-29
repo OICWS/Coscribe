@@ -6,7 +6,7 @@
  */
 
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { parse as parseDotenv } from "dotenv";
 import { appDataDir, appDataSubpath, sandboxDir, serverBin, serverLogFd } from "./paths";
 
@@ -36,7 +36,7 @@ function spawnServer(bin: string, args: string[], options: SpawnOptions): ChildP
  * defaults -- mirrors the Rust `Command` block exactly: same args, same
  * env vars, same log-file redirection, same self-exit-on-orphan
  * belt-and-suspenders. */
-export function startSidecar(port: number, browserHostToken: string): void {
+export function startSidecar(port: number, browserHostToken: string, packagedUpdates = false, stableVersion?: string): void {
   const dataDir = appDataDir();
   const logFd = serverLogFd();
   const sandbox = sandboxDir();
@@ -62,6 +62,8 @@ export function startSidecar(port: number, browserHostToken: string): void {
         // Lets this app's Browser panel take the AI's browser commands
         // (browserAgent.ts); nothing else on the machine knows it.
         COSCRIBE_BROWSER_HOST_TOKEN: browserHostToken,
+        COSCRIBE_DESKTOP_UPDATES: packagedUpdates ? "1" : "0",
+        COSCRIBE_DESKTOP_UPDATE_VERSION: stableVersion ?? "",
         ...(sandbox ? { COSCRIBE_SANDBOX_DIR: sandbox } : {}),
       },
       stdio: ["ignore", logFd ?? "ignore", logFd ?? "ignore"],
@@ -150,4 +152,51 @@ export type NotificationLevel = "all" | "problems" | "off";
 export function notificationLevel(): NotificationLevel {
   const value = readEnvFile().COSCRIBE_NOTIFICATIONS?.trim().toLowerCase();
   return value === "problems" || value === "off" ? value : "all";
+}
+
+/** Unlike the other desktop preferences, do not treat a damaged config as
+ * consent to an optional online check. dotenv.parse silently skips malformed
+ * records; consume complete assignments/comments, including quoted multiline
+ * values written by Settings, and reject ambiguous/valueless update flags. */
+function validUpdateFlag(text: string): boolean {
+  text = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  if (text.includes("\0")) return false;
+  const blank = /[ \t]*(?:#[^\n]*)?(?:\n|$)/y;
+  const assignment = /[ \t]*(?:export[ \t]+)?(?:'([^'\n]+)'|([^#=\s'"]+))[ \t]*=[ \t]*(?:'((?:\\[\s\S]|[^'\\])*)'|"((?:\\[\s\S]|[^"\\])*)"|([^\s'"][^\n]*|))[ \t]*(?:#[^\n]*)?(?:\n|$)/y;
+  let position = 0, seen = false, enabled = true;
+  while (position < text.length) {
+    blank.lastIndex = position;
+    if (blank.exec(text) && blank.lastIndex > position) {
+      position = blank.lastIndex;
+      continue;
+    }
+    assignment.lastIndex = position;
+    const match = assignment.exec(text);
+    if (!match || assignment.lastIndex <= position) return false;
+    position = assignment.lastIndex;
+    if ((match[1] ?? match[2]) === "COSCRIBE_UPDATE_CHECK") {
+      if (seen) return false;
+      seen = true;
+      const value = match[3] ?? match[4] ?? match[5]?.replace(/\s+#.*$/, "").trim();
+      enabled = value === "true";
+    }
+  }
+  return enabled;
+}
+
+/** The update switch is separate from the notification level and read live. */
+export function updateCheckEnabled(): boolean {
+  try {
+    const file = appDataSubpath(".env");
+    try {
+      if (!lstatSync(file).isFile()) return false;
+    } catch (error) {
+      // A missing file is fresh-install default on; any other file error
+      // (including a missing file after lstat) stays off.
+      return (error as NodeJS.ErrnoException).code === "ENOENT";
+    }
+    return validUpdateFlag(new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(file)));
+  } catch {
+    return false;
+  }
 }

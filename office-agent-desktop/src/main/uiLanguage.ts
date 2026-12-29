@@ -33,6 +33,8 @@ const messages = {
   shortcuts: ["Keyboard Shortcuts", "键盘快捷键"],
   github: ["Coscribe on GitHub", "在 GitHub 上查看 Coscribe"],
   openCoscribe: ["Open Coscribe", "打开 Coscribe"],
+  updateAvailable: ["Coscribe update available:", "Coscribe 有新版本："],
+  updateDetails: ["Open the release page for details.", "打开发布页面查看详情。"],
   quit: ["Quit", "退出"],
   saveScreenshot: ["Save screenshot…", "保存截图…"],
   screenshot: ["screenshot", "截图"],

@@ -1,10 +1,12 @@
 import { t, type MessageKey } from "../../lib/i18n";
+import { isDesktop } from "../../lib/desktop";
 import type { SettingsCategory } from "./SettingsModal";
 
 interface SettingEntry {
   category: SettingsCategory;
   label: MessageKey;
   keywords?: MessageKey;
+  desktopOnly?: boolean;
 }
 
 // Tabs mount only while open, so their rows can't be read from the page: this
@@ -22,6 +24,8 @@ const SETTING_ENTRIES: SettingEntry[] = [
   { category: "general", label: "instructions", keywords: "instructionsKeywords" },
   { category: "general", label: "background", keywords: "backgroundKeywords" },
   { category: "general", label: "notifications" },
+  { category: "general", label: "appVersion", desktopOnly: true },
+  { category: "general", label: "updateCheck", desktopOnly: true },
   // Its address, bypass list, user name and password show only once a manual proxy is chosen, so
   // they are found through this row.
   { category: "general", label: "proxy", keywords: "proxyKeywords" },
@@ -66,7 +70,7 @@ export function findSettings(query: string, limit = 30) {
   const q = query.trim();
   if (!q) return [];
   return SETTING_ENTRIES
-    .filter((e) => matchesSetting(e.label, q) || (e.keywords && matchesSetting(e.keywords, q)))
+    .filter((e) => (!e.desktopOnly || isDesktop()) && (matchesSetting(e.label, q) || (e.keywords && matchesSetting(e.keywords, q))))
     .slice(0, limit)
     .map(({ category, label }) => ({ category, label: t(label) }));
 }
