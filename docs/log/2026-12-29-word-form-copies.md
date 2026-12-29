@@ -13,6 +13,10 @@ field stops the batch and the refusal names it. The writer checks each
 saved value, its display and formatting, and the rest of the package.
 Legacy number fields keep only the displayed amount. The writer checks
 its value and unit and refuses a change that needs rounding.
+It also reads a legacy date back from its display and refuses a format
+that loses the month, day or century. Two check states must have distinct
+marks even when a symbol font's name uses different capitalization.
+
 The app and [local MCP tools](../../office-agent/packages/coscribe-mcp/src/coscribe_mcp/word.py)
 use the same copy path. Both paragraph and form copies require a fresh
 name in an existing directory. The [Claude Code and Codex guide](../../plugins/docx-editing/skills/docx-editing/SKILL.md)

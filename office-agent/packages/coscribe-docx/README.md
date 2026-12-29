@@ -125,6 +125,10 @@ assert saved.revision == result.revision and saved.fields[0].value is True
 - Use true or false for a check box, the exact displayed choice for a list,
   a YYYY-MM-DD date for a date control or text for a text field. A field's
   format may affect its displayed answer. Check the result after filling.
+- A legacy date field keeps only the displayed text. Its format must
+  identify the complete date, including a four-digit year. For example,
+  `d/M/yyyy` works. A year alone or a date like `2027113` in the format
+  `yyyyMd` cannot identify a single day.
 - For a legacy number use digits 0–9 and a decimal point, with optional
   thousands commas. Include `%` only for a percent format, where it is
   required. A result that needs rounding or exceeds the field's length

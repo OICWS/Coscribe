@@ -106,7 +106,9 @@ def _box_reason(field: Field, box: Any, parent: Any) -> str | None:
     current, other = _mark(field, field.checked), _mark(field, not field.checked)
     if current is None or other is None:
         return "Unsupported check box symbol."
-    if current == other:
+    # Word's symbol font names are case insensitive. Both 00xx and F0xx
+    # can refer to the same slot in the same font.
+    if current[0] == other[0] and current[1].casefold() == other[1].casefold():
         return "Both check box states use the same symbol."
     marks = [n for run in parent.iterfind(W + "r") for n in run if n.tag != W + "rPr"]
     if len(marks) != 1:
@@ -137,6 +139,23 @@ def _date_format(picture: str, language: str) -> str | None:
     ):
         return "Unsupported Word date format or language."
     return None
+
+
+def legacy_date_pattern(picture: str) -> str | None:
+    # A legacy text field has no fullDate. Recover the whole day from its
+    # display alone. In a pattern like yyyyMd, 2027113 has two readings.
+    if _date_format(picture, ""):
+        return None
+    formats = {"yyyy": "%Y", "MM": "%m", "M": "%m", "dd": "%d", "d": "%d"}
+    parts = re.split(r"('[^']*'|y+|M+|d+)", picture or "yyyy-MM-dd")
+    fields = [p for p in parts[1::2] if not p.startswith("'")]
+    if len(fields) != 3 or {formats.get(p) for p in fields} != {"%Y", "%m", "%d"}:
+        return None
+    if "M" in fields and "d" in fields:
+        plain = re.sub(r"'[^']*'|[0-9]", "", picture)
+        if "Md" in plain or "dM" in plain:
+            return None
+    return "".join(formats.get(p, p.strip("'").replace("%", "%%")) for p in parts)
 
 
 def _control_reason(field: Field) -> str | None:
@@ -210,8 +229,8 @@ def _legacy_reason(field: Field) -> str | None:
         if kind is not None and kind.get(W + "val") not in ("regular", "date", "number"):
             return "Unsupported legacy text type."
         if kind is not None and kind.get(W + "val") == "date" and picture is not None:
-            if reason := _date_format(picture.get(W + "val", ""), ""):
-                return reason
+            if legacy_date_pattern(picture.get(W + "val", "")) is None:
+                return "Unsupported legacy date format. A complete numeric date is required."
     parts = field_parts(field.element)
     if parts.end is None or len({n.getparent() for n in parts.result}) > 1:
         return "The field result spans multiple runs or paragraphs."

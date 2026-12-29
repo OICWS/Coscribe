@@ -234,6 +234,22 @@ def test_symbol_font_round_trip_checks_the_private_character_and_font() -> None:
     assert next(Package(unchecked).document.iter(W + "sym"), None) is None
 
 
+def test_the_same_symbol_slot_cannot_distinguish_states_by_font_name_case() -> None:
+    box = (
+        '<w14:checkbox><w14:checked w14:val="0"/>'
+        '<w14:checkedState w14:font="wingdings" w14:val="00FE"/>'
+        '<w14:uncheckedState w14:font="Wingdings" w14:val="F0FE"/></w14:checkbox>'
+    )
+    data = _form(
+        _control("Consent", box, "!").replace(
+            '<w:t xml:space="preserve">!</w:t>', '<w:sym w:font="Wingdings" w:char="F0FE"/>'
+        )
+    )
+    assert "same symbol" in str(inspect_form(data).fields[0].reason)
+    with pytest.raises(EditRefused, match="Consent.*same symbol"):
+        _fill(data, _ON)
+
+
 def test_malformed_legacy_index_does_not_hide_the_other_fields() -> None:
     invalid = _ENTRY.replace("<w:ddList>", '<w:ddList><w:result w:val="bad"/>')
     data = _form(_legacy("Total", "FORMDROPDOWN", invalid) + _control("Name"))
@@ -382,6 +398,35 @@ def test_legacy_format_and_a_missing_result_are_handled(
     expected = "One" if code == "FORMDROPDOWN" else (old or "")
     result = _fill(data, FormAnswer("Answer", expected, new))
     assert inspect_form(result).fields[0].value == value
+
+
+def _arrival(picture: str) -> bytes:
+    spec = f'<w:textInput><w:type w:val="date"/><w:format w:val="{picture}"/></w:textInput>'
+    return _form(_legacy("Arrival", "FORMTEXT", spec))
+
+
+@pytest.mark.parametrize("picture", ["yyyy", "MM-dd", "yy-MM-dd", "yyyyMd", "yyyy-d-d"])
+def test_the_only_stored_date_must_identify_the_whole_day(picture: str) -> None:
+    data = _arrival(picture)
+    assert "date" in str(inspect_form(data).fields[0].reason)
+    with pytest.raises(EditRefused, match="Arrival.*date"):
+        _fill(data, FormAnswer("Arrival", "", "2027-11-03"))
+
+
+@pytest.mark.parametrize(
+    ("picture", "shown"),
+    [("yyyyMMdd", "20271103"), ("d/M/yyyy", "3/11/2027"), ("yyyy年M月d日", "2027年11月3日")],
+)
+def test_legacy_date_preserves_the_exact_day(picture: str, shown: str) -> None:
+    data = _arrival(picture)
+    result = _fill(data, FormAnswer("Arrival", "", "2027-11-03"))
+    assert inspect_form(result).fields[0].value == shown
+
+
+def test_a_legacy_date_formatter_cannot_change_the_month(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(filling, "_formatted", lambda *_: "2027-12-03")
+    with pytest.raises(EditRefused, match="Arrival.*date"):
+        _fill(_arrival("yyyy-MM-dd"), FormAnswer("Arrival", "", "2027-11-03"))
 
 
 def test_moving_an_answer_to_a_different_run_is_not_a_valid_fill(

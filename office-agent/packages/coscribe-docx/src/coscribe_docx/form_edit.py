@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 
@@ -12,7 +12,14 @@ from . import editing
 from .editing import EditRefused, EditResult, StaleRevision
 from .fields import body_fields, compare_fields
 from .filling import _NUMBER, _PICTURE, Form, _day, _pictured
-from .form_inspection import MAX_FIELDS, FormField, FormValue, form_fields, holder
+from .form_inspection import (
+    MAX_FIELDS,
+    FormField,
+    FormValue,
+    form_fields,
+    holder,
+    legacy_date_pattern,
+)
 from .form_proof import Answer, check_answers
 from .forms import CHECK, DATE, LIST, Field
 from .inspection import MAX_TEXT, inspect_package
@@ -104,15 +111,15 @@ def _expected(field: Field, item: FormField, value: FormValue) -> Answer:
         shown, _ = _day(field, value, field.said)
         return Answer(shown, f"{value}T00:00:00Z")
     if not field.control:
-        kind = field.element.find(f"{W}ffData/{W}textInput/{W}type")
-        if (
-            kind is not None
-            and kind.get(W + "val") == "date"
-            and date.fromisoformat(value).isoformat() != value
-        ):
-            raise EditRefused(f"{field.said} requires a YYYY-MM-DD date.")
+        text = field.element.find(f"{W}ffData/{W}textInput")
+        kind = text.find(W + "type") if text is not None else None
         shown = _pictured(field.element, value, field.said)
-        if kind is not None and kind.get(W + "val") == "number":
+        if kind is not None and kind.get(W + "val") == "date":
+            picture = text.find(W + "format")
+            pattern = legacy_date_pattern(picture.get(W + "val", "") if picture is not None else "")
+            if not pattern or datetime.strptime(shown, pattern).date().isoformat() != value:
+                raise EditRefused(f"{field.said} requires an exact YYYY-MM-DD date.")
+        elif kind is not None and kind.get(W + "val") == "number":
             _check_number(field, value, shown)
         # Word only has room for maxLength characters, including any grouping
         # separators or currency signs that the display format adds.
