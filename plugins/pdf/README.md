@@ -26,8 +26,9 @@ codex plugin add pdf@coscribe
 Ask the client to fill a form, give the answers and name a fresh output file.
 Check the result before sharing it.
 
-The scripts refuse encrypted PDFs because rewriting them would lose protection.
-The scripts stop before writing answers outside the Windows-1252 (WinAnsi)
+The scripts refuse encrypted and signed PDFs because rewriting them could
+remove protection or invalidate a signature. An empty signature box is fine.
+They stop before writing answers outside the Windows-1252 (WinAnsi)
 character set, including Chinese. They cannot embed the additional glyphs
 needed for a reliable appearance in another viewer.
 

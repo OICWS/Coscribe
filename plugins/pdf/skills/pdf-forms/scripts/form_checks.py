@@ -2,11 +2,25 @@
 
 import sys
 
+from pypdf.generic import is_null_or_none
+
 
 def check_input_pdf(reader):
     # Even a document that opens with an empty password can be encrypted.
     if reader.is_encrypted:
-        sys.exit("ERROR: This PDF is encrypted. Cannot preserve its protection. No PDF written.")
+        sys.exit(
+            "ERROR: This PDF is encrypted. Cannot preserve its protection. No PDF written."
+        )
+    # A blank signature field or Reader usage rights (/UR3 on IRS forms)
+    # do not mean the person has signed the document.
+    permissions = reader.root_object.get("/Perms", {})
+    if permissions.get("/DocMDP") or any(
+        field.get_inherited("/FT") == "/Sig" and not is_null_or_none(field.get("/V"))
+        for field in (reader.get_fields() or {}).values()
+    ):
+        sys.exit(
+            "ERROR: This PDF is signed. Filling it could invalidate the signature. No PDF written."
+        )
 
 
 def check_text_appearance(text, location):

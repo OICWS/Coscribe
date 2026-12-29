@@ -9,7 +9,14 @@ import pypdfium2 as pdfium
 import pytest
 from PIL import Image, ImageChops
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import ArrayObject, DictionaryObject, NameObject, NumberObject
+from pypdf.generic import (
+    ArrayObject,
+    ByteStringObject,
+    DictionaryObject,
+    NameObject,
+    NumberObject,
+    TextStringObject,
+)
 from reportlab.pdfgen.canvas import Canvas
 
 from coscribe.tools import load_skills
@@ -281,3 +288,51 @@ def test_neither_writer_drops_encryption_even_when_the_input_opens_freely(
     assert result.returncode != 0 and not output.exists()
     assert "encrypted" in result.stderr.lower() and "Traceback" not in result.stderr
     assert source.read_bytes() == original
+
+
+def _signature_form(source: Path, kind: str) -> None:
+    _text_form(source)
+    writer = PdfWriter(clone_from=source)
+    form = writer.root_object["/AcroForm"]
+    signature = writer._add_object(
+        DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Sig"),
+                NameObject("/ByteRange"): ArrayObject(map(NumberObject, [0, 10, 20, 30])),
+                NameObject("/Contents"): ByteStringObject(b"test signature"),
+            }
+        )
+    )
+    field = DictionaryObject(
+        {
+            NameObject("/FT"): NameObject("/Sig"),
+            NameObject("/T"): TextStringObject("Approval"),
+        }
+    )
+    if kind == "approval":
+        field[NameObject("/V")] = signature
+    else:
+        writer.root_object[NameObject("/Perms")] = DictionaryObject({NameObject(kind): signature})
+    form[NameObject("/SigFlags")] = NumberObject(2)
+    form["/Fields"].append(writer._add_object(field))
+    writer.write(source)
+
+
+@pytest.mark.parametrize("annotate", [False, True])
+@pytest.mark.parametrize("kind", ["approval", "/DocMDP"])
+def test_neither_writer_invalidates_a_signature(tmp_path: Path, annotate: bool, kind: str) -> None:
+    source, output = tmp_path / "signed.pdf", tmp_path / "filled.pdf"
+    _signature_form(source, kind)
+    original = source.read_bytes()
+    result = _write_answer(source, output, annotate)
+    assert result.returncode != 0 and not output.exists()
+    assert "signed" in result.stderr.lower() and "Traceback" not in result.stderr
+    assert source.read_bytes() == original
+
+
+def test_empty_signature_box_and_reader_usage_rights_still_allow_filling(tmp_path: Path) -> None:
+    source, output = tmp_path / "unsigned.pdf", tmp_path / "filled.pdf"
+    _signature_form(source, "/UR3")
+    result = _write_answer(source, output, False, "River")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert PdfReader(output).get_fields()["name"]["/V"] == "River"
