@@ -16,6 +16,7 @@ from pypdf.generic import (
     DictionaryObject,
     NameObject,
     NumberObject,
+    RectangleObject,
     TextStringObject,
 )
 from reportlab.pdfgen.canvas import Canvas
@@ -117,15 +118,19 @@ def _render(path: Path, page: int = 0) -> Image.Image:
         return document[page].render(draw_annots=True).to_pil().copy()
 
 
-@pytest.mark.parametrize("pixels", [False, True])
+@pytest.mark.parametrize(("pixels", "cropped"), [(False, False), (True, False), (True, True)])
 @pytest.mark.parametrize("rotation", [0, 90, 180, 270])
 def test_nonfillable_text_is_visible_inside_the_entry_box(
-    tmp_path: Path, pixels: bool, rotation: int
+    tmp_path: Path, pixels: bool, cropped: bool, rotation: int
 ) -> None:
     source, output = tmp_path / "blank.pdf", tmp_path / "filled.pdf"
     pdf = PdfWriter()
     width, height = (200, 300) if rotation in (90, 270) else (300, 200)
-    pdf.add_blank_page(width=width, height=height).rotate(rotation)
+    if cropped:
+        page = pdf.add_blank_page(width=612, height=792).rotate(rotation)
+        page.cropbox = RectangleObject((100, 200, 100 + width, 200 + height))
+    else:
+        pdf.add_blank_page(width=width, height=height).rotate(rotation)
     pdf.write(source)
     text = "Lee (B) \\ West"
     result = _annotate(source, output, text, pixels=pixels)

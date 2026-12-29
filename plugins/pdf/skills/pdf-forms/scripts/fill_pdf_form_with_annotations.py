@@ -41,13 +41,14 @@ def transform_from_pdf_coords(bbox, pdf_height):
     return left, pypdf_bottom, right, pypdf_top
 
 
-def unrotate_box(box, width, height, rotation):
+def page_rect(box, width, height, rotation, origin):
     # Undo each clockwise quarter-turn without moving existing page content or links.
     left, bottom, right, top = box
     for _ in range(rotation // 90):
         left, bottom, right, top = height - top, left, height - bottom, right
         width, height = height, width
-    return left, bottom, right, top
+    x, y = origin
+    return left + x, bottom + y, right + x, top + y
 
 
 def fill_pdf_form(input_pdf_path, fields_json_path, output_pdf_path):
@@ -63,22 +64,24 @@ def fill_pdf_form(input_pdf_path, fields_json_path, output_pdf_path):
         writer = PdfWriter()
         writer.append(reader)
     
-    pdf_dimensions = {}
-    for i, page in enumerate(reader.pages):
-        mediabox = page.mediabox
-        pdf_dimensions[i + 1] = [mediabox.width, mediabox.height]
+    pages = dict(enumerate(reader.pages, start=1))
     
     annotations = []
     for field in fields_data["form_fields"]:
         page_num = field["page_number"]
 
         page_info = next(p for p in fields_data["pages"] if p["page_number"] == page_num)
-        pdf_width, pdf_height = pdf_dimensions[page_num]
-        rotation = reader.pages[page_num - 1].rotation % 360
+        page = pages[page_num]
+        # PDFium previews start at the crop box. pdfplumber coordinates include the offset.
+        pdf_coords = "pdf_width" in page_info
+        frame = page.mediabox if pdf_coords else page.cropbox
+        origin = (0, 0) if pdf_coords else frame.lower_left
+        pdf_width, pdf_height = frame.width, frame.height
+        rotation = page.rotation % 360
         if rotation in (90, 270):
             pdf_width, pdf_height = pdf_height, pdf_width
 
-        if "pdf_width" in page_info:
+        if pdf_coords:
             transformed_entry_box = transform_from_pdf_coords(
                 field["entry_bounding_box"],
                 float(pdf_height)
@@ -106,7 +109,7 @@ def fill_pdf_form(input_pdf_path, fields_json_path, output_pdf_path):
 
         annotation = FreeText(
             text=text,
-            rect=unrotate_box(transformed_entry_box, pdf_width, pdf_height, rotation),
+            rect=page_rect(transformed_entry_box, pdf_width, pdf_height, rotation, origin),
             font=font_name,
             font_size=font_size,
             font_color=font_color,
