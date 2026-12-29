@@ -12,6 +12,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
     ByteStringObject,
+    DecodedStreamObject,
     DictionaryObject,
     NameObject,
     NumberObject,
@@ -315,6 +316,12 @@ def _signature_form(source: Path, kind: str) -> None:
         writer.root_object[NameObject("/Perms")] = DictionaryObject({NameObject(kind): signature})
     form[NameObject("/SigFlags")] = NumberObject(2)
     form["/Fields"].append(writer._add_object(field))
+    if kind == "/UR3":
+        template = DecodedStreamObject()
+        template.set_data(b'<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"/>')
+        form[NameObject("/XFA")] = ArrayObject(
+            [TextStringObject("template"), writer._add_object(template)]
+        )
     writer.write(source)
 
 
@@ -330,9 +337,21 @@ def test_neither_writer_invalidates_a_signature(tmp_path: Path, annotate: bool, 
     assert source.read_bytes() == original
 
 
-def test_empty_signature_box_and_reader_usage_rights_still_allow_filling(tmp_path: Path) -> None:
+@pytest.mark.parametrize("annotate", [False, True])
+def test_empty_signature_box_and_reader_usage_rights_still_allow_filling(
+    tmp_path: Path, annotate: bool
+) -> None:
     source, output = tmp_path / "unsigned.pdf", tmp_path / "filled.pdf"
     _signature_form(source, "/UR3")
-    result = _write_answer(source, output, False, "River")
+    original = source.read_bytes()
+    result = _write_answer(source, output, annotate, "River")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert PdfReader(output).get_fields()["name"]["/V"] == "River"
+    assert source.read_bytes() == original
+    assert output.read_bytes().startswith(original)  # /UR3 authenticates the original byte ranges.
+    saved = PdfReader(output)
+    assert "/UR3" in saved.root_object["/Perms"]
+    assert saved.root_object["/AcroForm"]["/XFA"][1].get_object().get_data().startswith(b"<template")
+    if annotate:
+        assert saved.pages[0]["/Annots"][-1].get_object()["/Contents"] == "River"
+    else:
+        assert saved.get_fields()["name"]["/V"] == "River"

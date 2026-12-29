@@ -9,7 +9,7 @@ import sys
 from pypdf import PdfReader, PdfWriter
 
 from extract_form_field_info import get_field_info
-from form_checks import check_input_pdf, check_text_appearance
+from form_checks import check_input_pdf, check_text_appearance, has_usage_rights
 
 
 
@@ -51,7 +51,7 @@ def fill_pdf_fields(input_pdf_path: str, fields_json_path: str, output_pdf_path:
     for field_id, page in locations:
         if field_id in values:
             fields_by_page.setdefault(page, {})[field_id] = values[field_id]
-    writer = PdfWriter(clone_from=reader)
+    writer = PdfWriter(reader, incremental=has_usage_rights(reader))
     for page, field_values in fields_by_page.items():
         writer.update_page_form_field_values(writer.pages[page - 1], field_values, auto_regenerate=False)
 

@@ -12,7 +12,7 @@ from pypdf.generic._appearance_stream import BaseStreamConfig, TextStreamAppeara
 from pypdf.generic._color import Color
 from pypdf.generic._font import Font
 
-from form_checks import check_input_pdf, check_text_appearance
+from form_checks import check_input_pdf, check_text_appearance, has_usage_rights
 
 
 
@@ -47,9 +47,11 @@ def fill_pdf_form(input_pdf_path, fields_json_path, output_pdf_path):
     
     reader = PdfReader(input_pdf_path)
     check_input_pdf(reader)
-    writer = PdfWriter()
-    
-    writer.append(reader)
+    if has_usage_rights(reader):
+        writer = PdfWriter(reader, incremental=True)
+    else:
+        writer = PdfWriter()
+        writer.append(reader)
     
     pdf_dimensions = {}
     for i, page in enumerate(reader.pages):

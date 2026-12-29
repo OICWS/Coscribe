@@ -23,6 +23,11 @@ def check_input_pdf(reader):
         )
 
 
+def has_usage_rights(reader):
+    # Append changes so Reader's usage-rights signature still covers the original bytes.
+    return "/UR3" in reader.root_object.get("/Perms", {})
+
+
 def check_text_appearance(text, location):
     # The default PDF fonts use WinAnsi. A Unicode /V or /Contents alone
     # cannot make missing glyphs appear when the viewer draws /AP.
