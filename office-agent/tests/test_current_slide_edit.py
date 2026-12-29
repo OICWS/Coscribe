@@ -15,7 +15,7 @@ from coscribe.tools.office.pptx import (
     slide_parts,
     step_history,
 )
-from coscribe.tools.office.pptx.engine import build_deck, file_edit, local_edit
+from coscribe.tools.office.pptx.engine import build_deck, local_edit
 from coscribe.tools.office.pptx.engine.build import matches_build
 
 from .test_deck_edit_safety import _snapshot
@@ -177,7 +177,48 @@ def test_sequential_saves_cannot_lose_the_powerpoint_baseline(tmp_path: Path) ->
     assert deck.read_bytes() == current
 
 
+def test_a_drawing_match_only_covers_a_verified_svg(tmp_path: Path) -> None:
+    from coscribe_pptx.manifest import MANIFEST, read_manifest
+
+    from coscribe.tools.office.pptx.engine import file_edit
+
+    slide = Presentation(_file(tmp_path)).slides[0]
+    entry = read_manifest(tmp_path / "pages" / MANIFEST)["pages"][0]
+    legacy = {k: v for k, v in entry.items() if k != "drawing"}
+    assert file_edit.matches(legacy, slide)
+    assert not file_edit.matches({**entry, "assets": "incorrect"}, slide)
+    assert not file_edit.matches({**entry, "drawing": "incorrect"}, slide)
+    slide.notes_slide.notes_text_frame.text = "Updated in PowerPoint"
+    assert file_edit.matches(entry, slide)
+    assert not file_edit.matches(legacy, slide)
+    assert not file_edit.matches({**entry, "page": "01.html"}, slide)
+    slide.shapes.title.text = "PowerPoint title"
+    assert not file_edit.matches(entry, slide)
+
+
+def test_unsafe_page_blocks_save_even_when_build_hashes_match(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx.engine import file_edit
+
+    deck = _file(tmp_path)
+    edit = _change(deck)
+    original = _snapshot(tmp_path)
+    compile_pages = file_edit.compile_sources
+
+    def unsafe(*args, **kwargs):
+        report = compile_pages(*args, **kwargs)
+        report.pages[1].unsafe_to_publish = True
+        return report
+
+    with (
+        patch.object(file_edit, "compile_sources", unsafe),
+        pytest.raises(DeckChangedError, match="reproduce the recorded build"),
+    ):
+        save_slide(deck, 0, **edit)
+    assert _snapshot(tmp_path) == original
+
+
 def test_live_writer_cannot_touch_the_powerpoint_slide(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx.engine import file_edit
     from coscribe.tools.office.pptx.engine.panel_revision import UnexpectedChange
 
     deck = _file(tmp_path)
