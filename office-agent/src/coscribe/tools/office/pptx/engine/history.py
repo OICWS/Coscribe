@@ -63,7 +63,7 @@ def assign_slide_ids(
 def actions(log: dict[str, Any]) -> dict[str, Any]:
     states, at = log["states"], log["at"]
     return {
-        "undo": states[at].get("by") if at > 0 else None,
+        "undo": states[at].get("by") if at > 0 and states[at].get("by") != "powerpoint" else None,
         "redo": states[at + 1].get("by") if 0 <= at < len(states) - 1 else None,
     }
 
@@ -90,7 +90,9 @@ def build_records(folder: Path) -> list[Path]:
     ]
 
 
-def record_state(folder: Path, pages: list[Path], by: str) -> None:
+def record_state(
+    folder: Path, pages: list[Path], by: str, *, replacement: bytes | None = None
+) -> None:
     root = folder / HISTORY
     log = read_log(folder, changing=True)
     inputs = _build_inputs(folder)
@@ -104,16 +106,28 @@ def record_state(folder: Path, pages: list[Path], by: str) -> None:
     for page in [*pages, folder / COMMENTS]:
         if page.is_file():
             shutil.copy2(page, target / page.name)
-    states.append({"dir": str(number), "by": by, "digest": digest, **inputs})
+    state = {"dir": str(number), "by": by, "digest": digest, **inputs}
+    if replacement is not None and states and "file" in states[-1]:
+        from .file_revision import archive
+
+        state["replacement"] = archive(
+            target, replacement, read_manifest(folder / MANIFEST), states[-1]["file"]["epoch"]
+        )
+    states.append(state)
     # A long run of panel edits must not evict the build they started from.
     # A new branch also ends any pending redo of that run.
     if len(states) > 1:
         states[-2].pop("redo_through", None)
     last_build = next((s for s in reversed(states) if s.get("by") == "coscribe"), None)
-    states = states[-_KEEP:]
-    if last_build and last_build not in states:
-        states[0] = last_build
-    kept = {s["dir"] for s in states}
+    boundary = next((s for s in reversed(states) if s.get("by") == "powerpoint"), None)
+    # Reserve both starting points before filling the remaining slots.
+    # Keeping an older build must never push out the first Office revision.
+    kept = {s["dir"] for s in (last_build, boundary) if s is not None}
+    for state in reversed(states):
+        if len(kept) == _KEEP:
+            break
+        kept.add(state["dir"])
+    states = [s for s in states if s["dir"] in kept]
     for dropped in log["states"]:
         if dropped["dir"] not in kept:
             shutil.rmtree(root / dropped["dir"], ignore_errors=True)
@@ -295,11 +309,20 @@ def _write_log(folder: Path, log: dict[str, Any]) -> None:
 
 def _build_inputs(folder: Path) -> dict[str, Any]:
     manifest = read_manifest(folder / MANIFEST)
-    return {key: manifest[key] for key in ("pictures", "template", "slide_ids") if key in manifest}
+    return {
+        key: manifest[key]
+        for key in ("pictures", "template", "slide_ids", "file")
+        if key in manifest
+    }
 
 
 def state_digest(folder: Path, pages: list[Path], *, comments: bool = True) -> str:
     return _digest(folder, pages, _build_inputs(folder), comments=comments)
+
+
+def snapshot_digest(snapshot: Path, folder: Path, pages: list[Path]) -> str:
+    """Verify the saved discussion with the pages and inputs being restored."""
+    return _digest(snapshot, pages, _build_inputs(folder))
 
 
 def _digest(

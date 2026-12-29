@@ -1,6 +1,8 @@
-"""Undo and redo in the Slides panel (design §9): the deck's pages put back as an earlier or later
-build left them (`history`), and the deck built from them, under the deck's lock and refused
-when the .pptx was changed outside coscribe, as every other change from the panel is."""
+"""Undo or redo a Slides edit under the deck lock (design §9).
+
+Restore a generated revision from its pages. For an externally saved deck, restore
+the verified package with its pages and stop at the latest PowerPoint save.
+"""
 
 from __future__ import annotations
 
@@ -48,7 +50,7 @@ def _target(log: dict[str, Any], direction: int, discard: bool) -> int:
         target = at
         while target > 0 and states[target].get("by") == "you":
             target -= 1
-        if states[target].get("by") != "coscribe":
+        if states[target].get("by") not in ("coscribe", "powerpoint"):
             raise IncompleteHistory("no recorded Coscribe version")
         if target == at:
             raise ValueError("you have not changed anything since Coscribe's last version")
@@ -88,9 +90,40 @@ def step_history(
     version: str | None = None,
 ) -> dict[str, Any]:
     """Undo (`direction` -1) or redo (+1) one change, or with `discard` take back every change
-    the user made since coscribe's last (a redo brings them back). Raises ValueError when there
-    is none."""
+    the user made since the last generation or PowerPoint save. Redo brings those edits back.
+    Raises ValueError when there is no such change."""
     folder = _folder(deck)
+    with file_lock(deck):
+        log = read_log(folder)
+        target = _target(log, direction, discard)
+        state = log["states"][target]
+        if (
+            read_manifest(folder / MANIFEST).get("file")
+            or "file" in state
+            or "replacement" in state
+        ):
+            from .file_revision import CurrentFile
+            from .panel_revision import deck_version
+
+            current = CurrentFile.for_history(deck, folder, resource_root, log, target)
+            pages = page_files(folder, (".svg", ".html"))
+            if version is None:
+                version = deck_version(deck, folder, pages, log)
+            with revision(deck, folder, version, current=current) as (work, candidate):
+                if log != read_log(work):
+                    raise DeckChangedError("History changed")
+                if "replacement" in state and not current.original.get("file"):
+                    _remember_for_redo(work, deck, pages, log)
+                current.restore(work, target, candidate, discard=discard)
+            return {
+                **deck_history(deck),
+                "receipt": {
+                    "requested": ["restore slide history"],
+                    "allowed_consequences": [],
+                    "collateral": [],
+                    "unverified": [],
+                },
+            }
     with file_lock(deck), revision(deck, folder, version, template_pages=True) as (work, candidate):
         log = read_log(work)
         target = _target(log, direction, discard)
