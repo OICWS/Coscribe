@@ -38,7 +38,7 @@ A folder can bring its own skills in `.coscribe/skills/`. They apply only in con
 
 ## Write a skill by hand
 
-A skill is a folder with a `SKILL.md` file. The file starts with a `name` and a `description`, followed by the instructions in Markdown.
+A skill is a folder with a `SKILL.md` file. Start with a `description` and an optional `name`, then write the instructions in Markdown. If you omit `name`, Coscribe uses the folder name. Include `name` when uploading a file by itself.
 
 ```markdown
 ---
