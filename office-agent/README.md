@@ -1545,7 +1545,8 @@ commands. Settings also provides connector and provider options.
   light or dark) and Interface font for menus, panels and conversations.
   Inter is the default when no font is saved. An existing selection of Figtree,
   Figtree + Simplified Chinese, System or OpenDyslexic still applies.
-  Inter uses installed fonts for Chinese. Figtree prefers Simplified Chinese
+  For Chinese text on Windows, Inter uses Microsoft YaHei UI when installed,
+  followed by Microsoft YaHei. Figtree prefers Simplified Chinese
   fonts when selected explicitly or when the browser uses Simplified Chinese.
   Inter, Figtree and OpenDyslexic are bundled under the OFL. Motion (follow
   the system, or reduced) and Conversation view (Detailed, every step of a

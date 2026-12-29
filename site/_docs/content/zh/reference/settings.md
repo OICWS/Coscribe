@@ -10,7 +10,7 @@ description: Coscribe 设置里的每一页，以及每个设置的作用。
 | 设置 | 作用 |
 |---|---|
 | **Theme** | 浅色、深色，或跟随 Windows。 |
-| **Interface font** | 菜单、面板和对话默认使用 Inter，中文使用已安装的字体。也可选 Figtree、Figtree + Simplified Chinese、系统字体或 OpenDyslexic。 |
+| **Interface font** | 菜单、面板和对话默认使用 Inter，Windows 上的中文依次优先使用 Microsoft YaHei UI 和微软雅黑。也可选 Figtree、Figtree + Simplified Chinese、系统字体或 OpenDyslexic。 |
 | **Motion** | **Reduced** 减少回答流式输出和其他地方的动画。 |
 | **Conversation view** | **Simple** 只显示回答，不显示背后的步骤，加一行说明 Coscribe 正在做什么。**Detailed** 显示每一步。 |
 | **What should Coscribe call you?** | 首页问候语里用的名字。 |

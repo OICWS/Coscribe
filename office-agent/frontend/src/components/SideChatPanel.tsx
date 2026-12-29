@@ -177,7 +177,7 @@ function SideComposer({
           rows={1}
           value={draft}
           aria-label="Side question"
-          className="field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none self-center bg-transparent py-1 text-[15px] leading-6 outline-none placeholder:text-[var(--muted)]"
+          className="chat-text field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none self-center bg-transparent py-1 outline-none placeholder:text-[var(--muted)]"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)

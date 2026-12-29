@@ -152,6 +152,30 @@ test("selecting a remembered Task details tab keeps its place and leaves the fle
   expect(await page.evaluate(() => localStorage.getItem("coscribe.taskDetailsOpen"))).toBe("true");
 });
 
+test("mixed Chinese and English messages keep one line between list items in narrow chats", async ({ page }) => {
+  await setLayout(page, "tabbed");
+  const text = "检查 Review.md\n\n- 核对 Map\n- 检查 2 张图\n\n1. 准备\n\n2. 发布\n   - 存档\n\n```txt\n  a = 1\n```";
+  await page.route("**/api/threads/*/side-chat", (route) => route.fulfill({ json: { text } }));
+  await page.goto(freshThreadPath("panel-typography"));
+  await sendMessage(page);
+  await button(page, "Side chat").click();
+  await resizePanel(page, -520);
+  const question = page.getByLabel("Side question");
+  await question.fill("还有哪些步骤？");
+  await question.press("Enter");
+  const message = panel(page, "side").locator(".md-prose");
+  await expect(message.getByText("检查 Review.md")).toBeVisible();
+  for (const node of [question, message, page.getByTestId("composer").locator("textarea"), page.getByTestId("chat-log").locator(".md-prose").first()]) {
+    await expect(node).toHaveCSS("font-size", "15px");
+    await expect(node).toHaveCSS("line-height", "25px");
+  }
+  await page.evaluate(() => document.fonts.ready);
+  const positions = await message.locator("li").evaluateAll((items) => items.map((li) => li.getBoundingClientRect().top));
+  expect(positions.map((top, i) => top - (positions[i - 1] ?? top))).toEqual([0, 25, 38, 25, 25]);
+  await expect(message.locator("pre code")).toHaveCSS("font-family", /mono/i);
+  await expect(message.locator("pre code")).toContainText("a = 1");
+});
+
 test("an unread side reply is marked until opened, even with the toolbar shortcut unpinned", async ({ page }) => {
   await setLayout(page, "tabbed");
   await page.addInitScript(() => localStorage.setItem("coscribe.toolbar.pinned", '["files"]'));

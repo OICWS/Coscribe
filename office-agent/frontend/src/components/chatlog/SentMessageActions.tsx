@@ -86,7 +86,7 @@ export function EditBox({
       <textarea
         autoFocus
         aria-label="Edit message"
-        className="w-full max-w-[640px] resize-none rounded-2xl border border-[var(--accent)] bg-[var(--bg)] px-4 py-2 text-[var(--fg)] outline-none"
+        className="chat-text w-full max-w-[640px] resize-none rounded-2xl border border-[var(--accent)] bg-[var(--bg)] px-4 py-2 text-[var(--fg)] outline-none"
         rows={Math.min(10, Math.max(1, draft.split("\n").length))}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}

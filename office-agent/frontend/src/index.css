@@ -29,7 +29,7 @@
      place these tokens can be overridden. body's own `font:` shorthand
      below is separate, plain CSS (not a Tailwind utility), so it needs
      the same font-family repeated by hand. */
-  --font-sans: "Inter Variable", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", system-ui, "Segoe UI", sans-serif;
+  --font-sans: "Inter Variable", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", system-ui, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -61,6 +61,7 @@
    the same "what's under my cursor" signal. */
 :root {
   color-scheme: light;
+  --chat-line-height: 25px;
   --bg: #fbfbfc;
   --panel-bg: #ffffff;
   --fg: #1c1d20;
@@ -426,7 +427,29 @@ body {
 .chat-text,
 .chat-text > .md-prose {
   font-size: 15px;
-  line-height: 1.6;
+  line-height: var(--chat-line-height);
+}
+.chat-text > .md-prose {
+  --tw-prose-bullets: var(--fg);
+  --tw-prose-counters: var(--fg);
+}
+.chat-text > .md-prose > :where(p, ul, ol) {
+  margin-block: 13px;
+}
+.chat-text > .md-prose :where(ul, ol) {
+  padding-inline-start: 1.65em;
+}
+/* A list item should sit one line below the previous one, even when
+   Markdown wraps the text in a paragraph or starts a nested list. */
+.chat-text > .md-prose :where(li) {
+  margin-block: 0;
+  padding-inline-start: 5px;
+}
+.chat-text > .md-prose :where(li > p, li > ul, li > ol) {
+  margin-block: 0;
+}
+.chat-text > .md-prose :where(li > p + p) {
+  margin-top: 13px;
 }
 .md-prose > :first-child {
   margin-top: 0;

@@ -128,8 +128,8 @@ function useDraftBox(value: string) {
   return box;
 }
 
-// Center the h-7 buttons on the last leading-6 line inside the p-3 frame.
-const besideLastLine = "bottom-2.5";
+// Center the h-7 buttons on the last text line inside the p-3 frame.
+const besideLastLine = "bottom-[calc(0.75rem+(var(--chat-line-height)-1.75rem)/2)]";
 
 interface ComposerProps {
   turnInFlight: boolean;
@@ -595,7 +595,7 @@ export function Composer({
           {artifact && <ArtifactChip kind={artifact} designSystem={designSystem} onDesignSystem={onDesignSystem} onManageDesignSystems={onManageDesignSystems} onRemove={onArtifactRemoved} />}
           <textarea
             ref={textareaRef}
-            className={`max-h-40 min-w-0 flex-1 resize-none bg-transparent px-0.5 @[400px]:pr-9 @max-[560px]:w-full @max-[560px]:flex-none text-[15px] leading-6 outline-none placeholder:text-[var(--muted)] ${artifact ? "mt-[3px]" : ""}`}
+            className={`chat-text max-h-40 min-w-0 flex-1 resize-none bg-transparent px-0.5 @[400px]:pr-9 @max-[560px]:w-full @max-[560px]:flex-none outline-none placeholder:text-[var(--muted)] ${artifact ? "mt-[3px]" : ""}`}
             rows={1}
             disabled={isCompacting}
             value={value}
