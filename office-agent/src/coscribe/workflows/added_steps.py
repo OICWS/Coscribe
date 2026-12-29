@@ -305,7 +305,8 @@ class AddedSteps:
                 outcome = await _alone(run.answer(approved, note, answer.get("values")))
         if outcome.status == "failed":
             failed = StepFailed(f"{held['error']} -- the steps added for it didn't work either: "
-                                f"{outcome.error}", declined=outcome.declined)  # fmt: skip
+                                f"{outcome.error}", declined=outcome.declined,
+                                blocked=outcome.blocked)  # fmt: skip
             failed.step_id = step.id
             raise failed
         name = step_output(step)

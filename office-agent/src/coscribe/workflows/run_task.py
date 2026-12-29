@@ -195,7 +195,7 @@ class TaskSteps:
                 outcome = await _alone(run.answer(approved, note, answer.get("values")))
         if outcome.status == "failed":
             raise StepFailed(f"“{task.name}” stopped: {outcome.error}",
-                             declined=outcome.declined)  # fmt: skip
+                             declined=outcome.declined, blocked=outcome.blocked)  # fmt: skip
         ctx.tasks.keep(task.task_id, outcome.remembered)
         results: dict[str, Any] = outcome.results
         return results

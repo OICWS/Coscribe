@@ -212,6 +212,30 @@ async def test_called_tasks_and_lanes_meet_the_same_rules(tmp_path: Path) -> Non
     assert DENY.message in str(outcome.error) and bench.written == ["x"]
 
 
+@pytest.mark.parametrize("around", ["run_task", "parallel"])
+async def test_a_denied_step_inside_another_is_not_tried_again(tmp_path: Path, around: str) -> None:
+    bench = Bench(tmp_path, Rules(note=DENY))
+    step: dict[str, Any] = {"id": "p", "title": "p", "kind": around}
+    if around == "run_task":
+        called = create_trigger(
+            bench.store, name="Other", kind="manual", at="", prompt="",
+            workflow={"version": 2, "steps": [_note("inner")],
+                      "after_failure": [_note("clean", "other")]},
+        )  # fmt: skip
+        step["task"] = called.trigger_id
+    else:
+        step["lanes"] = [{"label": "A", "steps": [_note("a")]},
+                         {"label": "B", "steps": [_note("b", "other")]}]  # fmt: skip
+    tries = {"on_failure": {"retries": 2, "wait_seconds": 0}}
+
+    outcome = await bench.run([{**step, **tries}]).start({})
+
+    assert outcome.status == "failed" and DENY.message in str(outcome.error)
+    assert bench.rules.recorded == [("note", "workspace_settings", None)]
+    # The called task's own steps for a failure, or the other lane, ran once.
+    assert bench.written == ["x"]
+
+
 async def test_the_steps_after_a_failed_run_stop_where_a_rule_asks(tmp_path: Path) -> None:
     bench = Bench(tmp_path, Rules(note=ASK, other=DENY))
 

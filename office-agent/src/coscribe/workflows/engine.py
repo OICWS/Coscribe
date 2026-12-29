@@ -99,9 +99,10 @@ class RunOutcome:
     remembered: dict[str, Any] = field(default_factory=dict)
     ended: bool = False
     # For "completed", what it gives a task that ran it (decision 0035); for "failed", whether a
-    # person said no.
+    # person said no or a rule of theirs stopped it, which the step around it then keeps.
     results: dict[str, Any] = field(default_factory=dict)
     declined: bool = False
+    blocked: bool = False
 
 
 OnStep = Callable[[StepRecord], Awaitable[None] | None]
@@ -763,7 +764,7 @@ class WorkflowRun:
             values = state.data.get("values", {})
             await self._after_failure(values, exc)
             return RunOutcome("failed", step_id=exc.step_id, error=str(exc), values=values,
-                              declined=exc.declined)  # fmt: skip
+                              declined=exc.declined, blocked=exc.blocked)  # fmt: skip
         return await self._outcome(await executor.position())
 
     async def _outcome(self, state: runner.Position) -> RunOutcome:
