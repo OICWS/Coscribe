@@ -569,7 +569,9 @@ async def observed(stream: Any, recorder: RunRecord | None) -> AsyncIterator[Any
     """A run's events, unchanged, counted into `recorder` as they pass."""
     try:
         async for mode, chunk in stream:
-            if recorder is not None and mode != "custom":
+            if recorder is not None and (
+                mode != "custom" or isinstance(chunk, ModelAttempt) and chunk.reset
+            ):
                 recorder.count(mode, chunk)
             yield mode, chunk
     except (Exception, asyncio.CancelledError) as error:
@@ -579,7 +581,11 @@ async def observed(stream: Any, recorder: RunRecord | None) -> AsyncIterator[Any
 
 
 def count_event(recorder: Any, mode: str, chunk: Any) -> None:
-    """Count one event of a run streamed with `stream_mode=["updates", "messages"]`."""
+    """Count one event of a run, including the reset of an interrupted model attempt."""
+    if mode == "custom":
+        if isinstance(chunk, ModelAttempt) and chunk.reset:
+            recorder.discard_model_call()
+        return
     if mode == "updates":
         # Non-streaming models may supply usage only on the finished message.
         update = chunk.get("model") if isinstance(chunk, dict) else None

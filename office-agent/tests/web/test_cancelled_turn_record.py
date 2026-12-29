@@ -181,6 +181,9 @@ def _check_reopen(root: Path, patch: pytest.MonkeyPatch, row: dict[str, Any]) ->
         ("eof", "error"),
         ("cut-tool", "error"),
         ("break", "error"),
+        ("recover-unknown", "completed"),
+        ("recover-known", "completed"),
+        ("recover-tool", "completed"),
         ("stop-before", "stopped"),
         ("stop-after", "stopped"),
         ("done", "completed"),
@@ -211,15 +214,30 @@ def test_custom_chat_stream_at_the_socket(
             started.set()
             if ending == "stop-before":
                 await asyncio.Event().wait()
-            tool = ending in {"tool", "cut-tool"} and len(responses) == 1
+            tool = ending in {"tool", "cut-tool", "recover-tool"} and len(responses) == 1
             call = {
                 "index": 0,
                 "id": "c1",
                 "type": "function",
                 "function": {"name": "Read", "arguments": '{"path":"receipt.txt"}'},
             }
-            delta = {"tool_calls": [call]} if tool else {"content": "fragment"}
+            recover = ending.startswith("recover-")
+            cut = recover and len(responses) == (2 if ending == "recover-tool" else 1)
+            text = "discarded fragment" if cut else "fragment"
+            delta = {"tool_calls": [call]} if tool else {"content": text}
             yield frame(choices=[{"index": 0, "delta": delta}])
+            if cut:
+                if ending == "recover-known":
+                    yield frame(
+                        choices=[],
+                        usage={
+                            "prompt_tokens": 7,
+                            "completion_tokens": 2,
+                            "total_tokens": 9,
+                            "prompt_tokens_details": {"cached_tokens": 1},
+                        },
+                    )
+                return  # No terminal signal: the first invocation must be discarded.
             if ending == "stop-after":
                 await asyncio.Event().wait()
             if ending == "break":
@@ -227,7 +245,7 @@ def test_custom_chat_stream_at_the_socket(
             if ending == "done":
                 yield b"data: [DO"
                 yield b"NE]\r\n\r\n"
-            if ending in {"finish", "tool"}:
+            if ending in {"finish", "tool"} or recover:
                 reason = "tool_calls" if tool else "stop"
                 yield frame(choices=[{"index": 0, "delta": {}, "finish_reason": reason}])
                 yield frame(
@@ -276,13 +294,20 @@ def test_custom_chat_stream_at_the_socket(
             client.portal.call(_settle)
 
     row = json.loads(turns_path(tmp_path / "state").read_text(encoding="utf-8"))
-    count = 2 if ending in {"tool", "eof", "cut-tool", "break"} else 1
+    recovered = ending.startswith("recover-")
+    count = 2 if recovered or ending in {"tool", "eof", "cut-tool", "break"} else 1
+    if ending == "recover-tool":
+        count = 3
     assert row["outcome"] == outcome
     assert row["model_calls"] == len(responses) == count
     assert all(response.is_closed for response in responses)
-    assert row["tools"] == ({"Read": {"calls": 1, "errors": 0}} if ending == "tool" else {})
+    assert row["tools"] == (
+        {"Read": {"calls": 1, "errors": 0}} if ending in {"tool", "recover-tool"} else {}
+    )
     assert sample.read_bytes() == b"private content"
     expected = (11 * count, 3 * count, 4 * count) if ending in {"finish", "tool"} else (None,) * 3
+    if ending == "recover-known":
+        expected = (18, 4, 6)  # Both invocations reported usage, not just the replacement.
     assert tuple(row[key] for key in _FIELDS) == expected
     replies = [e["text"] for e in events if e["type"] == "agent_message"]
     if outcome == "error":
@@ -310,6 +335,24 @@ def test_custom_chat_stream_at_the_socket(
         assert "[stopped]" in replies[0] and row["error"] is None
     else:
         assert replies == ["fragment"]
+        assert row["error"] is None
+    if recovered:
+        assert requests[-2] == requests[-1]
+        assert not any(e["type"] == "error" for e in events)
+        if ending == "recover-tool":
+            [result] = [e for e in events if e["type"] == "tool_result"]
+            assert result["tool_name"] == "Read" and result["is_error"] is False
+            assert any(m["role"] == "tool" for m in requests[-1]["messages"])
+        else:
+            assert not any(e["type"] in {"tool_started", "tool_result"} for e in events)
+        failed, reset, replacement = [e for e in events if e["type"] == "agent_delta"]
+        assert [failed["text"], reset["text"], replacement["text"]] == [
+            "discarded fragment",
+            "",
+            "fragment",
+        ]
+        assert reset["reset"] is True and reset["attempt_id"] == failed["attempt_id"]
+        assert replacement["attempt_id"] != failed["attempt_id"]
     if ending in {"eof", "break", "done", "finish"}:
         assert any(e["type"] == "agent_delta" and e["text"] == "fragment" for e in events)
     if outcome != "completed":
