@@ -207,6 +207,13 @@ def _prepare_module(work: Path, module: str, pytest_args: list[str]) -> None:
     if tag.is_file():
         (work / tag.parent.name).mkdir(parents=True, exist_ok=True)
         shutil.copy(tag, work / tag.parent.name / tag.name)
+    # The desktop version tests execute the real cross-package build script.
+    version_script = Path("office-agent-desktop/scripts/build_version.py")
+    source = ROOT.parent / version_script
+    if source.is_file():
+        destination = work / version_script
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(source, destination)
     # test_install_from_repository reads the two marketplace indexes and the
     # plugin folders one level above the mutated checkout.
     for relative in ("plugins", ".agents/plugins", ".claude-plugin"):

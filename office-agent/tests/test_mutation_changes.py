@@ -194,6 +194,19 @@ def test_a_mutant_can_read_the_command_sandboxs_codex_tag(
     ).read_text(encoding="utf-8")
 
 
+def test_a_mutant_can_read_the_desktop_version_build_script(
+    mutation: ModuleType, tmp_path: Path
+) -> None:
+    mutation._prepare_module(
+        tmp_path, "web/routes/settings/version.py", ["tests/test_desktop_version.py"]
+    )
+    copied = tmp_path / "mutants" / "tests" / "test_desktop_version.py"
+    relative = Path("office-agent-desktop/scripts/build_version.py")
+    assert (copied.parents[2] / relative).read_bytes() == (
+        mutation.ROOT.parent / relative
+    ).read_bytes()
+
+
 def test_a_mutmut_table_already_in_the_project_is_replaced(
     mutation: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
