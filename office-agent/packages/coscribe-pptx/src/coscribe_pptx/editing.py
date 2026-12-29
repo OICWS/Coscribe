@@ -23,7 +23,7 @@ from . import native_format, native_frame
 from .appearance import set_fill
 from .inspection import MAX_DECK_BYTES, inspect_deck
 from .references import Removed, remove_shape
-from .verification import EditScope
+from .verification import EditScope, VerificationError
 
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
 MAX_ASSET_BYTES = 15 * 1024 * 1024
@@ -210,6 +210,7 @@ def edit_deck(
     allowed = {(page.id, obj.id): obj.actions for page in snapshot.slides for obj in page.objects}
     changes: dict[str, bytes] = {}
     affected: dict[tuple[int, int], None] = {}
+    split_runs: dict[tuple[int, int], list[list[str]]] = {}
     pictures: dict[tuple[int, int], bytes] = {}
     last_id: dict[int, int] = {}
     out = io.BytesIO()
@@ -247,8 +248,9 @@ def edit_deck(
                     if shape is None:
                         raise ValueError("object already deleted")
                     if native_format.apply(shape, op.value):
-                        # Only run boundaries changed. The writer compared every
-                        # paragraph's content before and after the split.
+                        # The writer checked each paragraph before allowing a split.
+                        # Bind that exception to the exact runs in the saved file.
+                        split_runs[sid, target] = native_format.segments(shape)
                         scope.consequences.add(f"words slide {number} shape {target}")
                     scope.request(number, target, "text_format")
                     affected[sid, target] = None
@@ -272,6 +274,11 @@ def edit_deck(
         raise ValueError("presentation too large")
     receipt = scope.verify(data, candidate, changes)
     reopened: Any = Presentation(io.BytesIO(candidate))
+    for (sid, target), expected in split_runs.items():
+        page = reopened.slides.get(sid)
+        saved = next((s for s in page.shapes if s.shape_id == target), None)
+        if saved is None or native_format.segments(saved) != expected:
+            raise VerificationError("Formatting changed the saved words or run boundaries")
     for (sid, target), image in pictures.items():
         page = reopened.slides.get(sid)
         pic = next(s for s in page.shapes if s.shape_id == target)

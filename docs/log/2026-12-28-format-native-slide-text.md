@@ -10,7 +10,9 @@ counts as one newline, including an empty paragraph.
 On the Q3 model deck, selecting words across two title lines used to fail.
 The writer now splits just the affected runs, checks every paragraph's words
 and carries each link and the surrounding run properties across the split.
-The package check still compares the exact planned output on publication.
+The package check compares the exact planned output on publication. After a
+split, the editor also reopens the file to check the words covered by each
+run. It refuses to publish a late change to the words or selection.
 
 Combining a partial format and a whole-title replacement on the same shape
 could leave a suffix of the original text behind. Both orders are refused

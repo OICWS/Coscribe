@@ -84,6 +84,14 @@ def _words(paragraph: Any) -> str:
     return "".join(node.text or "" for node in paragraph.iter(_A + "t"))
 
 
+def segments(shape: Any) -> list[list[str]]:
+    """Retain each boundary as well as the words covered by the selection."""
+    return [
+        [node.text or "" for node in paragraph.findall(f"{_A}r/{_A}t")]
+        for paragraph in shape._element.findall(f"{_P}txBody/{_A}p")
+    ]
+
+
 def _split(run: Any, left: int, right: int) -> Any:
     paragraph = run.getparent()
     node = run.find(_A + "t")

@@ -178,3 +178,18 @@ def test_a_paragraph_boundary_alone_has_no_run_to_format(tmp_path: Path) -> None
     with pytest.raises(ValueError, match="Invalid text selection"):
         _edit(deck, "format", '{"selection":[2,3],"bold":true}')
     assert deck.read_bytes() == original
+
+
+def test_a_split_cannot_authorise_different_serialised_words(tmp_path: Path) -> None:
+    deck = _sample(tmp_path)
+    before = deck.read_bytes()
+    serialise = editing._xml
+
+    def changed_words(node):
+        content = serialise(node)
+        assert b"Q3" in content
+        return content.replace(b"Q3", b"Q4")
+
+    with patch.object(editing, "_xml", changed_words), pytest.raises(VerificationError):
+        _edit(deck, "format", '{"bold":true,"selection":[3,6]}')
+    assert deck.read_bytes() == before
