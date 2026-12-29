@@ -107,3 +107,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0099](0099-workspace-memory.md) | Keep project references separate from permissions (proposed, extends 0044) |
 | [0100](0100-standing-issues-and-what-the-maintainer-decides.md) | A few standing issues, and agents decide technical questions (accepted; builds on 0071) |
 | [0101](0101-rules-name-roles-and-a-coordinator-assigns-tasks.md) | Rules name roles, and a coordinator assigns every task by ID (accepted; changes 0071 and 0089, builds on 0100) |
+| [0102](0102-a-problem-report-copies-no-text.md) | A problem report copies no text, only names the program itself defines (proposed; builds on 0045 and 0052) |

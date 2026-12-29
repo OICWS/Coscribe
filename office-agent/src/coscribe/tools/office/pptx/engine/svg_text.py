@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from coscribe_pptx import convert_page, inspect_page
+from coscribe_pptx.compiler import join_stacked_lines
 from coscribe_pptx.section_format import SectionError
 from lxml import etree
 
@@ -49,6 +50,9 @@ def find_owners(
     grouped_icon: bool = False,
 ) -> dict[str, etree._Element] | None:
     """The source element behind each top-level section object that one of `tags` wrote."""
+    # A line with an ID starts a separate box. Group the lines as the compiler
+    # does before a temporary ID can turn a continuation into a different object.
+    join_stacked_lines(svg)
     # Label anonymous leaves in a throwaway projection. The converter may split a
     # group, flatten lines or retain a drawing. Never match by text or paint order.
     leaves = {}

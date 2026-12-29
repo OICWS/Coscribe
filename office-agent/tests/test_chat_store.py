@@ -8,6 +8,8 @@ import multiprocessing
 import os
 import sqlite3
 import sys
+import threading
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -654,6 +656,167 @@ async def test_two_processes(tmp_path):
                 async for r in s.alist(config(thread, "child"))
             ]
             assert sorted(texts) == [f"{p}{i}" for p in prefixes for i in range(6)]
+
+
+def _slow_checkpoint(tmp_path, held, release, committed):
+    async def run():
+        async with open_chat_store(tmp_path) as s:
+            sync = os.fsync
+
+            def slow_sync(fd):
+                held.set()
+                assert release.wait(30)
+                sync(fd)
+
+            with patch.object(os, "fsync", slow_sync):
+                await put(s, [HumanMessage("other")], config("other", "child"))
+        committed.set()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("mode", ["recover", "still_locked", "cancel"])
+async def test_checkpoint_busy_before_append(tmp_path, mode):
+    ctx = multiprocessing.get_context("spawn")
+    held, release, committed = ctx.Event(), ctx.Event(), ctx.Event()
+    started, proceed = threading.Event(), threading.Event()
+    a, b = map(HumanMessage, ["before", "after"])
+    async with open_chat_store(tmp_path) as s:
+        await put(s, [a])
+        path = next((tmp_path / "chats").glob("*.jsonl"))
+        before = path.read_bytes()
+        proc = child(_slow_checkpoint, tmp_path, held, release, committed)
+        try:
+            assert held.wait(30)
+            original_write = s._write
+            connect = sqlite3.connect
+            attempts = 0
+
+            def observe(*args):
+                nonlocal attempts
+                attempts += 1
+                started.set()
+                if mode == "cancel":
+                    assert proceed.wait(30)
+                try:
+                    return original_write(*args)
+                finally:
+                    if attempts == 1 and mode == "recover":
+                        # Release the other real writer only once the first
+                        # acquisition has failed, before the retry can begin.
+                        assert path.read_bytes() == before
+                        release.set()
+                        assert committed.wait(30)
+
+            # Shorten only this synthetic connection's busy wait, so testing
+            # the exhausted wait does not cost five seconds in every CI run.
+            with (
+                patch.object(sqlite3, "connect", lambda p: connect(p, timeout=0.05)),
+                patch.object(s, "_write", side_effect=observe),
+                patch.object(s.log, "store", wraps=s.log.store) as store,
+            ):
+                if mode == "recover":
+                    await put(s, [a, b])
+                    assert attempts == 2 and store.call_count == 1
+                elif mode == "still_locked":
+                    with pytest.raises(sqlite3.OperationalError) as err:
+                        await put(s, [a, b])
+                    assert err.value.sqlite_errorcode == sqlite3.SQLITE_BUSY
+                    assert attempts == 2 and store.call_count == 0
+                else:
+                    task = asyncio.create_task(put(s, [a, b]))
+                    assert await asyncio.to_thread(started.wait, 30)
+                    task.cancel()
+                    proceed.set()
+                    with pytest.raises(asyncio.CancelledError):
+                        await task
+                    assert attempts == 1 and store.call_count == 0
+            if mode != "recover":
+                assert path.read_bytes() == before
+            assert await messages(s) == ([a, b] if mode == "recover" else [a])
+        finally:
+            proceed.set()
+            release.set()
+            finished(proc)
+        assert await messages(s, config("other", "child")) == [HumanMessage("other")]
+        # A failed/cancelled acquisition leaves the saver usable. The physical
+        # log and the committed references agree after the next successful save.
+        if mode != "recover":
+            await put(s, [a, b])
+        assert await messages(s) == [a, b]
+        records = [json.loads(line) for line in path.read_bytes().splitlines()]
+        assert [r["n"] for r in records if "n" in r] == [1, 2]
+        assert len([r async for r in s.alist(config())]) == 2
+
+
+async def test_cancel_checkpoint_during_busy_backoff(tmp_path):
+    a, b = map(HumanMessage, ["before", "after"])
+    async with open_chat_store(tmp_path) as s:
+        await put(s, [a])
+        path = next((tmp_path / "chats").glob("*.jsonl"))
+        before = path.read_bytes()
+        waiting = asyncio.Event()
+
+        async def pause(_delay):
+            waiting.set()
+            await asyncio.Future()
+
+        connect = sqlite3.connect
+        with closing(connect(s.database)) as holder:
+            holder.execute("BEGIN IMMEDIATE")
+            with (
+                patch.object(sqlite3, "connect", lambda p: connect(p, timeout=0.05)),
+                patch.object(s, "_write", wraps=s._write) as attempts,
+                patch.object(s.log, "store", wraps=s.log.store) as store,
+                patch.object(chat_store.asyncio, "sleep", side_effect=pause),
+            ):
+                save = asyncio.create_task(put(s, [a, b]))
+                entered = asyncio.create_task(waiting.wait())
+                try:
+                    done, _ = await asyncio.wait(
+                        {save, entered}, timeout=30, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    if save in done:
+                        await save  # A failed first acquisition is not a completed retry.
+                    assert entered in done
+                    save.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await save
+                    assert attempts.call_count == 1 and store.call_count == 0
+                finally:
+                    entered.cancel()
+                    save.cancel()
+                    await asyncio.gather(entered, save, return_exceptions=True)
+            holder.rollback()
+        assert path.read_bytes() == before and await messages(s) == [a]
+        await put(s, [a, b])
+        assert await messages(s) == [a, b]
+
+
+async def test_checkpoint_busy_after_append_is_not_retried(tmp_path):
+    a, b = map(HumanMessage, ["before", "after"])
+    async with open_chat_store(tmp_path) as s:
+        await put(s, [a])
+        original_store = s.log.store
+
+        def fail_after_append(*args):
+            original_store(*args)
+            error = sqlite3.OperationalError("database is locked")
+            error.sqlite_errorcode = sqlite3.SQLITE_BUSY
+            raise error
+
+        with (
+            patch.object(s.log, "store", side_effect=fail_after_append) as store,
+            pytest.raises(sqlite3.OperationalError) as err,
+        ):
+            await put(s, [a, b])
+        assert err.value.sqlite_errorcode == sqlite3.SQLITE_BUSY
+        assert store.call_count == 1
+        assert await messages(s) == [a]
+        assert len([r async for r in s.alist(config())]) == 1
+        await put(s, [a, b])
+        assert await messages(s) == [a, b]
+        assert len([r async for r in s.alist(config())]) == 2
 
 
 def _lock(path, ready, done):

@@ -24,11 +24,12 @@ from .manifest import (
     package_digest,
     picture_inputs,
     read_manifest,
-    slide_hashes,
+    slide_digest,
     source_hash,
     write_manifest,
 )
 from .sections import check_sections, compile_sections
+from .slide_drawing import drawing_digest
 from .theme import set_deck_fonts
 
 # A picture a page places: an SVG page's <image href>, a section's <img src>.
@@ -199,7 +200,7 @@ def build_manifest(
         name for (name, _), h in zip(texts, hashes, strict=True) if before.get(name) != h
     ]
     failing = previous.get("failing_builds", 0) + 1 if not report.ok else 0
-    slides = slide_hashes(candidate)
+    slides = Presentation(str(candidate)).slides
     package = package_digest(candidate)
     return {
         "deck": str(report.path.resolve()),
@@ -208,7 +209,12 @@ def build_manifest(
         **({"template": True} if template is not None else {}),
         **({"fonts": fonts} if fonts else {}),
         "pages": [
-            {"page": name, "source": source, "slide": slide}
+            {
+                "page": name,
+                "source": source,
+                "slide": slide_digest(slide),
+                "drawing": drawing_digest(slide),
+            }
             | ({"picture_inputs": picture_inputs([page])} if page.image_inputs else {})
             | ({"template_shapes": page.template_shapes} if page.template_shapes else {})
             for (name, _), source, slide, page in zip(

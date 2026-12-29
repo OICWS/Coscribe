@@ -1,7 +1,9 @@
 import { pv } from "../../lib/privacyCopy";
 import { t } from "../../lib/i18n";
-import { useState } from "react";
-import { canClearBrowsingData, clearBrowsingData } from "../../lib/electron";
+import { useEffect, useState } from "react";
+import { ToggleSwitch } from "../ToggleSwitch";
+import { sk } from "../../lib/skillsCopy";
+import { linkPreference, canClearBrowsingData, clearBrowsingData } from "../../lib/electron";
 import { deleteSecret, getSecrets, saveSecret } from "../../lib/rest";
 import { useFetchOnActive } from "../../lib/useFetchOnActive";
 import type { SecretInfo, SecretsResponse } from "../../types/settings";
@@ -9,7 +11,7 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { AlertCircleIcon, ArrowRightIcon, LockIcon, PlusIcon, ShieldCheckIcon } from "../icons";
 import { FetchRetry } from "./FetchRetry";
 import { loginName } from "./loginName";
-import { fieldClass, primaryButtonClass, secondaryButtonClass } from "./SettingRow";
+import { SettingRow, fieldClass, primaryButtonClass, secondaryButtonClass } from "./SettingRow";
 
 const EMPTY: SecretsResponse = { keychain: true, secrets: [] };
 const cardClass = "rounded-xl border border-[var(--border)] bg-[var(--field-bg)] p-4 @lg:p-5";
@@ -117,6 +119,36 @@ function ClearBrowsingData() {
   );
 }
 
+function OpenLinksRow() {
+  const preference = linkPreference();
+  const [enabled, setEnabled] = useState<boolean>();
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    preference?.().then((value) => { if (active) setEnabled(value); }, () => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [preference]);
+  const toggle = async () => {
+    if (!preference || enabled === undefined || saving) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      setEnabled(await preference(!enabled));
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return <SettingRow label={t("openLinksInBuiltIn")}
+    description={<>{sk(preference ? "linksHint" : "linksDesktop")}
+      {failed && <span role="alert" className="block text-[var(--danger)]">{sk("linksError")}</span>}
+    </>}
+    control={preference && <ToggleSwitch label={t("openLinksInBuiltIn")} on={!!enabled} disabled={enabled === undefined || saving} onClick={toggle} />}
+  />;
+}
+
 /** Settings > Browser: the logins the assistant may sign in with, and the browser's own data. */
 export function BrowserTab({ active, onOpenWorkspaces }: { active: boolean; onOpenWorkspaces: () => void }) {
   const { data, status, error, retry } = useFetchOnActive(active, getSecrets, EMPTY);
@@ -147,6 +179,7 @@ export function BrowserTab({ active, onOpenWorkspaces }: { active: boolean; onOp
         <h2 className="text-[22px] font-semibold">{pv("browser")}</h2>
         <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">{pv("browserDescription")}</p>
       </header>
+      <OpenLinksRow />
       <section data-setting-label={t("logins")} className={`${cardClass} flex flex-col gap-4`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 basis-full @lg:basis-0">

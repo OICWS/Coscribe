@@ -107,7 +107,7 @@ unless Collins decides otherwise. Other benchmark reruns stay under their existi
   (text/frame/pen/shapes/pages) needs a format decision before an issue/implementation.
 - User docs Help entry and settings Learn more links; English site polish before other languages;
   office-agent README's browser/MCP/hooks/web/desktop sections should link sources, not copy schemas.
-- Settings ideas: port collision handling/listener wording, diagnostic export, Packages Add after chat install,
+- Settings ideas: port collision handling/listener wording, Packages Add after chat install,
   code/side model picker without row; proxy hot-change and Artifacts-off home options need checks.
   First-run Word/Excel samples; test plan steps/time in agentic evaluation; AI-powered artifacts switch.
 - Slash/CLI: /doctor CLI is not there; /changes remains deferred until deletion/rename/before-after

@@ -120,7 +120,7 @@ def native_tree(slide: Any, actions: dict[int, tuple[str, ...]]) -> tuple[Select
             )
             box, local = _geometry(shape, group)
             world = compose(outer, local)
-            grouped = group or parent is not None
+            grouped = parent is not None
             allowed = () if grouped else actions[number]
             reason = "group_patch_unsupported" if grouped else None if allowed else "read_only"
             nodes.append(

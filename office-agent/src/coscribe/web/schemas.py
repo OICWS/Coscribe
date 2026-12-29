@@ -340,6 +340,23 @@ class FailedTurnExport(BaseModel):
     went_wrong: str = ""
 
 
+class WindowCrash(BaseModel):
+    """What the crash screen caught. Only its type and places in Coscribe's own code are kept."""
+
+    name: str
+    stack: str = ""
+
+
+class ProblemReport(BaseModel):
+    """A report on the app itself, for the person to read and save (decision 0102)."""
+
+    # The person's own words about what happened.
+    words: str = ""
+    # Look at this computer again rather than repeat the last answers of `/doctor`.
+    check: bool = False
+    crash: WindowCrash | None = None
+
+
 class WorkflowCheck(BaseModel):
     workflow: dict[str, Any]
 
