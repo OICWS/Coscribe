@@ -9,6 +9,7 @@ import pypdfium2 as pdfium
 import pytest
 from PIL import Image, ImageChops
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import ArrayObject, DictionaryObject, NameObject
 from reportlab.pdfgen.canvas import Canvas
 
 from coscribe.tools import load_skills
@@ -149,3 +150,53 @@ def test_conversion_needs_no_poppler_and_draws_both_kinds_of_answer(
         assert page.height == 1000 and abs(page.width - 1000 * 612 / 792) < 1
         red, green, blue = page.convert("RGB").getextrema()
         assert red[0] == 255 and green[0] == blue[0] < 100
+
+
+def _repeated_form(source: Path) -> None:
+    pdf = Canvas(str(source), pagesize=(300, 200), invariant=True)
+    for x in (20, 50):
+        pdf.acroForm.textfield(name="name", x=x, y=155, width=200, height=25)
+        pdf.showPage()
+    pdf.save()
+    writer = PdfWriter(clone_from=source)
+    form = writer.root_object["/AcroForm"]
+    widgets = form["/Fields"]
+    parent = DictionaryObject({NameObject("/Kids"): widgets})
+    ref = writer._add_object(parent)
+    for widget in widgets:
+        for key in ("/FT", "/T", "/Ff", "/V", "/DV"):
+            parent[NameObject(key)] = widget.get_object().pop(key)
+        widget.get_object()[NameObject("/Parent")] = ref
+    form[NameObject("/Fields")] = ArrayObject([ref])
+    writer.write(source)
+
+
+@pytest.mark.parametrize("page", [1, 2])
+def test_one_value_updates_both_widgets_of_a_shared_field(tmp_path: Path, page: int) -> None:
+    source, output = tmp_path / "two.pdf", tmp_path / "filled.pdf"
+    _repeated_form(source)
+    fields = _extract(source)
+    assert [(f["field_id"], f["page"], f["rect"][0]) for f in fields] == [
+        ("name", 1, 20),
+        ("name", 2, 50),
+    ]
+    result = _fill(source, output, [{**fields[page - 1], "value": "River"}])
+    assert result.returncode == 0, result.stdout + result.stderr
+    saved = PdfReader(output)
+    assert saved.get_fields()["name"]["/V"] == "River"
+    for index, sheet in enumerate(saved.pages):
+        widget = sheet["/Annots"][0].get_object()
+        assert b"River" in widget["/AP"]["/N"].get_data()
+        assert ImageChops.difference(_render(source, index), _render(output, index)).getbbox()
+
+
+def test_no_success_for_empty_or_conflicting_repeated_field_values(tmp_path: Path) -> None:
+    source, output = tmp_path / "two.pdf", tmp_path / "filled.pdf"
+    _repeated_form(source)
+    empty = _fill(source, output, [])
+    assert empty.returncode != 0 and not output.exists()
+    assert "value" in (empty.stdout + empty.stderr).lower()
+    first = {"field_id": "name", "page": 1, "value": "River"}
+    conflict = _fill(source, output, [first, {**first, "page": 2, "value": "Lake"}])
+    assert conflict.returncode != 0 and not output.exists()
+    assert "conflict" in (conflict.stdout + conflict.stderr).lower()

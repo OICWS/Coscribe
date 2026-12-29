@@ -1,5 +1,6 @@
 # Modified by Coscribe from anthropics/skills@719bc4d7 (Apache-2.0).
 # A single /Opt string is both the export value and the display text.
+# One named field can own unnamed widgets on several pages.
 
 import json
 import sys
@@ -55,7 +56,7 @@ def get_field_info(reader: PdfReader):
     possible_radio_names = set()
 
     for field_id, field in fields.items():
-        if field.get("/Kids"):
+        if field.get("/Kids") and field.get("/FT") not in ("/Tx", "/Ch"):
             if field.get("/FT") == "/Btn":
                 possible_radio_names.add(field_id)
             continue
@@ -63,14 +64,18 @@ def get_field_info(reader: PdfReader):
 
 
     radio_fields_by_id = {}
+    fields_with_location = []
 
     for page_index, page in enumerate(reader.pages):
         annotations = page.get('/Annots', [])
         for ann in annotations:
             field_id = get_full_annotation_field_id(ann)
-            if field_id in field_info_by_id:
-                field_info_by_id[field_id]["page"] = page_index + 1
-                field_info_by_id[field_id]["rect"] = ann.get('/Rect')
+            if field_id in field_info_by_id and ann.get("/Subtype") == "/Widget":
+                fields_with_location.append({
+                    **field_info_by_id[field_id],
+                    "page": page_index + 1,
+                    "rect": ann.get("/Rect"),
+                })
             elif field_id in possible_radio_names:
                 try:
                     on_values = [v for v in ann["/AP"]["/N"] if v != "/Off"]
@@ -90,12 +95,8 @@ def get_field_info(reader: PdfReader):
                         "rect": rect,
                     })
 
-    fields_with_location = []
-    for field_info in field_info_by_id.values():
-        if "page" in field_info:
-            fields_with_location.append(field_info)
-        else:
-            print(f"Unable to determine location for field id: {field_info.get('field_id')}, ignoring")
+    for field_id in field_info_by_id.keys() - {f["field_id"] for f in fields_with_location}:
+        print(f"Unable to determine location for field id: {field_id}, ignoring")
 
     def sort_key(f):
         if "radio_options" in f:

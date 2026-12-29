@@ -1,3 +1,6 @@
+# Modified by Coscribe from anthropics/skills@719bc4d7 (Apache-2.0).
+# A field shares its value across pages but each widget needs its own appearance.
+
 import json
 import sys
 
@@ -11,37 +14,35 @@ from extract_form_field_info import get_field_info
 def fill_pdf_fields(input_pdf_path: str, fields_json_path: str, output_pdf_path: str):
     with open(fields_json_path) as f:
         fields = json.load(f)
-    fields_by_page = {}
-    for field in fields:
-        if "value" in field:
-            field_id = field["field_id"]
-            page = field["page"]
-            if page not in fields_by_page:
-                fields_by_page[page] = {}
-            fields_by_page[page][field_id] = field["value"]
-    
     reader = PdfReader(input_pdf_path)
 
     has_error = False
     field_info = get_field_info(reader)
-    fields_by_ids = {f["field_id"]: f for f in field_info}
+    locations = {(f["field_id"], f["page"]): f for f in field_info}
+    values = {}
     for field in fields:
-        existing_field = fields_by_ids.get(field["field_id"])
+        field_id = field["field_id"]
+        existing_field = locations.get((field_id, field["page"]))
         if not existing_field:
             has_error = True
-            print(f"ERROR: `{field['field_id']}` is not a valid field ID")
-        elif field["page"] != existing_field["page"]:
-            has_error = True
-            print(f"ERROR: Incorrect page number for `{field['field_id']}` (got {field['page']}, expected {existing_field['page']})")
-        else:
-            if "value" in field:
-                err = validation_error_for_field_value(existing_field, field["value"])
-                if err:
-                    print(err)
-                    has_error = True
+            print(f"ERROR: No field `{field_id}` on page {field['page']}")
+        elif "value" in field:
+            if field_id in values and values[field_id] != field["value"]:
+                sys.exit(f"ERROR: Conflicting values for shared field `{field_id}`")
+            err = validation_error_for_field_value(existing_field, field["value"])
+            if err:
+                print(err)
+                has_error = True
+            values[field_id] = field["value"]
     if has_error:
         sys.exit(1)
+    if not values:
+        sys.exit("ERROR: No field values supplied. No PDF written.")
 
+    fields_by_page = {}
+    for field_id, page in locations:
+        if field_id in values:
+            fields_by_page.setdefault(page, {})[field_id] = values[field_id]
     writer = PdfWriter(clone_from=reader)
     for page, field_values in fields_by_page.items():
         writer.update_page_form_field_values(writer.pages[page - 1], field_values, auto_regenerate=False)
