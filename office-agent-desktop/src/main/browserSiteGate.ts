@@ -125,8 +125,8 @@ export function guardSites(session: Session, getWindow: () => BrowserWindow | un
     if (!step || !wc || !site) return callback({});
     void decideMove(step, wc, site).then((go) => callback({ cancel: !go }));
   });
-  // Only told, so nothing waits on it: what the page has sent can't be taken back.
-  session.webRequest.onSendHeaders({ urls: ["http://*/*", "https://*/*"], types: ["mainFrame", "xhr"] }, (details) => {
+  // Only told, so nothing waits on it: what the page or a frame in it has sent can't be taken back.
+  session.webRequest.onSendHeaders({ urls: ["http://*/*", "https://*/*"], types: ["mainFrame", "subFrame", "xhr"] }, (details) => {
     if (details.method === "GET" || details.method === "HEAD") return;
     const step = stepMoving(details.webContents);
     if (step) step.acted = true;

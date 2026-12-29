@@ -23,7 +23,8 @@ has to hold for each site a step's page goes to, and a level the person chose ha
 - **Where a page ended up is checked too**, between the actions of a step and at its end, because a
   page brought back from memory sends no request.
 - **A level someone chose is written down, Ask each time included**, in the workspace editor and
-  through the browser's prompt. A site nobody chose a level for has no entry and follows its parent.
+  through the browser's prompt. Adding a site in the editor chooses the level shown for it, unless a
+  parent sets that level: then the site has no entry and follows its parent.
 - This is about the page's own address during a step of the AI's. The person's own moves are theirs.
 
 ## Consequences

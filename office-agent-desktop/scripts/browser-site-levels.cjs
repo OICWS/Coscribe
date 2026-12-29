@@ -9,14 +9,20 @@ module.exports = async (window, permissions, command) => {
   const server = require('node:http').createServer((req, res) => {
     const host = req.headers.host.split(':')[0];
     if (req.url !== '/favicon.ico') sent.push(`${req.method} ${host}${req.url}`);
-    const { kind, to, form } = leads.get(req.url) ?? {};
+    const { kind, to, rest } = leads.get(req.url) ?? {};
     if (kind === 'to') { res.writeHead(303, { location: to }); return res.end(); }
     res.setHeader('content-type', 'text/html');
     const script = `<button onclick="fetch('/saved', { method: 'POST' }).then(() => { location.href = '${to}' })">Go on</button>`;
     res.end(`<title>${host}</title><p>words of ${host}</p>${{
       link: `<a href="${to}">Go on</a>`,
       tab: `<a href="${to}" target="_blank">Go on</a>`,
-      form: `<form method="post" action="${form}"><button>Go on</button></form>`,
+      form: `<form method="post" action="/to/${rest}"><button>Go on</button></form>`,
+      // A form that a frame of the page takes, and one inside a frame.
+      target: `<form method="post" action="/saved" target="inner" onsubmit="this.sent = true"><button>Go on</button></form>
+        <iframe name="inner" onload="if (document.forms[0].sent) location.href = '${to}'"></iframe>`,
+      frame: `<iframe src="/inside/${rest}"></iframe>`,
+      inside: `<form method="post" action="/left/${rest}"><button>Go on</button></form>`,
+      left: `<script>top.location.href = '${to}'</script>`,
       script,
       later: `<script>setTimeout(() => { location.href = '${to}' }, 1500)</script>`,
     }[kind] ?? ''}`);
@@ -24,11 +30,9 @@ module.exports = async (window, permissions, command) => {
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   const address = path => `http://${path.replace('/', `:${server.address().port}/`)}`;
   const url = path => {
-    const [, kind, ...rest] = path.split('/');
-    const to = rest.length ? address(rest.join('/')) : undefined;
-    const form = `/to/${rest.join('/')}`;
-    leads.set(path.slice(path.indexOf('/')), { kind, to, form });
-    leads.set(form, { kind: 'to', to });
+    const [, kind, ...parts] = path.split('/');
+    const rest = parts.join('/');
+    if (rest) for (const each of [kind, 'to', 'inside', 'left']) leads.set(`/${each}/${rest}`, { kind: each, to: address(rest), rest });
     return address(path);
   };
 
@@ -115,7 +119,7 @@ module.exports = async (window, permissions, command) => {
     assert.deepEqual([prompts, reached('new.test')], [[], false]);
     await open('flow', 'good.test/link/new.test/f', workflow);
     assert.equal((await goOn('flow', 'link', workflow)).error, 'NEEDS_SITE_PERMISSION:new.test');
-    for (const kind of ['form', 'script']) {
+    for (const kind of ['form', 'script', 'target', 'frame']) {
       await open('flow', `good.test/${kind}/new.test/f`, workflow);
       reply = await goOn('flow', 'button', workflow);
       assert.equal(reply.error, 'STOPPED_AT_SITE:new.test', kind);

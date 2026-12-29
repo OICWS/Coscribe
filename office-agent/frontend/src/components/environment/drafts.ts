@@ -47,7 +47,6 @@ export function useNetworkDraft(initial: NetworkAccess) {
       : mode === "listed"
         ? withLevels({ mode: "limited", domains: sites })
         : withLevels(scriptsOnline ? { mode: "full", domains: [] } : { mode: "limited", domains: ["*"] });
-  const add = (site: string) => setSites((list) => (list.includes(site) ? list : [...list, site]));
   const remove = (site: string) => setSites((list) => list.filter((s) => s !== site));
   const levelOf = (site: string): BrowserLevel => {
     for (let host = site; host.includes("."); host = host.slice(host.indexOf(".") + 1)) {
@@ -56,6 +55,11 @@ export function useNetworkDraft(initial: NetworkAccess) {
     return "ask";
   };
   const setLevel = (site: string, level: BrowserLevel) => setLevels((all) => ({ ...all, [site]: level }));
+  // A new site is saved at the level the table shows for it, unless a parent sets that level.
+  const add = (site: string) => {
+    setSites((list) => (list.includes(site) ? list : [...list, site]));
+    if (!levels[site] && levelOf(site) === "ask") setLevel(site, "ask");
+  };
   return { mode, setMode, scriptsOnline, setScriptsOnline, sites, add, remove, levelOf, setLevel, current };
 }
 

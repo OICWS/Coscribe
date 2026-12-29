@@ -9,7 +9,7 @@ page goes on to, and a level the person chose stays chosen (decision 0104).
   with the reason, and the page stays where it was.
 - A saved task that comes to a site its steps don't name waits for the person. A step that had already
   submitted something stops the run instead, so nothing is submitted twice.
-- "Ask each time" is saved as chosen in Edit workspace › Sites and through the browser's prompt.
+- "Ask each time" is saved as chosen or shown for an added site in Edit workspace › Sites and through the browser's prompt.
 - The website says what a redirect or a sign-in through another site can bring up.
 
 ## Not verified
