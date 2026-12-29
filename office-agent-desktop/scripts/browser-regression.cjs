@@ -395,7 +395,7 @@ function download(wc, name, state = 'completed') {
   const grants = () => invoke('chat-site-grants');
   assert.throws(() => handlers.get('browser-panel:revoke-chat-site-grant')({ sender: {} }, 'b', 'mail.example.com'), /main window/);
   await invoke('revoke-chat-site-grant', 'a', 'mail.example.com');
-  assert.deepEqual(await grants(), [{ threadId: 'a', site: 'example.com' }, { threadId: 'b', site: 'mail.example.com' }]);
+  assert.deepEqual(await grants(), [{ threadId: 'a', host: 'example.com' }, { threadId: 'b', host: 'mail.example.com' }]);
   assert.equal(permissions.isAllowed('mail.example.com', 'a', levels), true, 'the other workspace allows this site');
   assert.equal(permissions.isAllowed('mail.example.com', 'a', {}, listed), false);
   assert.equal(permissions.isAllowed('mail.example.com', 'b', ask), true);
@@ -412,7 +412,7 @@ function download(wc, name, state = 'completed') {
   await permissions.requestPermission('mail.example.com', 'c', win);
   await permissions.requestPermission('example.com', 'c', win);
   await invoke('revoke-chat-site-grant', 'c', 'mail.example.com');
-  assert.deepEqual(await grants(), [{ threadId: 'c', site: 'example.com' }]);
+  assert.deepEqual(await grants(), [{ threadId: 'c', host: 'example.com' }]);
   assert.equal(permissions.isAllowed('docs.example.com', 'c'), true);
   assert.equal(permissions.isAllowed('mail.example.com', 'c'), false);
   await permissions.requestPermission('mail.example.com', 'c', win);

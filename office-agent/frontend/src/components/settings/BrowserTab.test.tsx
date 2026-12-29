@@ -15,12 +15,12 @@ vi.mock(import("../../lib/electron"), async (importOriginal) => ({
 it("shows only live chat grants, revokes one site in one chat and leaves the workspace link in place", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   let grants = [
-    { threadId: "a", site: "example.com" },
-    { threadId: "b", site: "example.com" },
-    { threadId: "b", site: "example.org" },
+    { threadId: "a", host: "example.com" },
+    { threadId: "b", host: "example.com" },
+    { threadId: "b", host: "example.org" },
   ];
-  const revoke = vi.fn(async (id: string, site: string) => {
-    grants = grants.filter((g) => g.threadId !== id || g.site !== site);
+  const revoke = vi.fn(async (id: string, host: string) => {
+    grants = grants.filter((g) => g.threadId !== id || g.host !== host);
   });
   vi.stubGlobal("coscribeDesktop", { getChatSiteGrants: async () => grants, revokeChatSiteGrant: revoke });
   vi.stubGlobal("fetch", async (path: string) => {
@@ -72,7 +72,7 @@ it("distinguishes chats with identical titles and keeps an unlisted chat revocab
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const revoke = vi.fn();
   vi.stubGlobal("coscribeDesktop", {
-    getChatSiteGrants: async () => ["alpha", "beta", "missing"].map((threadId) => ({ threadId, site: "example.org" })),
+    getChatSiteGrants: async () => ["alpha", "beta", "missing"].map((threadId) => ({ threadId, host: "example.org" })),
     revokeChatSiteGrant: revoke,
   });
   vi.stubGlobal("fetch", async (path: string) => Response.json(path === "/api/secrets"

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { ToggleSwitch } from "../ToggleSwitch";
 import { sk } from "../../lib/skillsCopy";
 import { threadLabel } from "../../lib/threadStatus";
-import { linkPreference, canClearBrowsingData, clearBrowsingData, type ChatSiteGrant } from "../../lib/electron";
+import { linkPreference, canClearBrowsingData, clearBrowsingData, type ChatSite } from "../../lib/electron";
 import { deleteSecret, getSecrets, getThreads, saveSecret } from "../../lib/rest";
 import { useFetchOnActive } from "../../lib/useFetchOnActive";
 import type { SecretInfo, SecretsResponse } from "../../types/settings";
@@ -147,7 +147,7 @@ function OpenLinksRow() {
   />;
 }
 
-function getChatSiteGrants(): Promise<ChatSiteGrant[]> {
+function getChatSiteGrants(): Promise<ChatSite[]> {
   return window.coscribeDesktop?.getChatSiteGrants?.() ?? Promise.resolve([]);
 }
 
@@ -177,11 +177,11 @@ function ChatSiteGrants({ active }: { active: boolean }) {
     return () => { current = false; };
   }, [hasGrants]);
 
-  const revoke = async (grant: ChatSiteGrant) => {
+  const revoke = async ({ threadId, host }: ChatSite) => {
     setSaving(true);
     setFailed(false);
     try {
-      await window.coscribeDesktop.revokeChatSiteGrant(grant.threadId, grant.site);
+      await window.coscribeDesktop.revokeChatSiteGrant(threadId, host);
       retry();
     } catch {
       setFailed(true);
@@ -198,7 +198,7 @@ function ChatSiteGrants({ active }: { active: boolean }) {
       <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">{pv("chatGrantsHint")}</p>
       <ul className="mt-2 divide-y divide-[var(--border)]" aria-label={pv("chatGrants")}>
         {grants.map((grant) => {
-          const { threadId, site } = grant;
+          const { threadId, host: site } = grant;
           const chat = titles.get(threadId) || threadId;
           return (
             <li key={`${threadId}:${site}`} className="flex items-center gap-3 py-2 last:pb-0">

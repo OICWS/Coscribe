@@ -369,7 +369,7 @@ if (!process.versions.electron) {
     assert.equal(prompts.length, 4, 'an existing workspace allowance still applies');
 
     const grants = await invoke('browser-panel:chat-site-grants');
-    assert.deepEqual(grants.map(g => g.site), ['first.example', 'second.example']);
+    assert.deepEqual(grants.map(g => g.host), ['first.example', 'second.example']);
     const showMessageBox = electron.dialog.showMessageBox;
     try {
       electron.dialog.showMessageBox = async () => ({ response: 0 });

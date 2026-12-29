@@ -279,7 +279,7 @@ export function registerBrowserPermissionHandlers(win: BrowserWindow): void {
     if (event.sender !== win.webContents) throw new Error("Only the main window can list chat grants.");
     const grants = [];
     for (const [threadId, sites] of allowedForThread) {
-      for (const [site, level] of sites) if (level === "allow") grants.push({ threadId, site });
+      for (const [host, level] of sites) if (level === "allow") grants.push({ threadId, host });
     }
     return grants;
   });
