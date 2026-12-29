@@ -67,6 +67,7 @@ from .loop_labels import supersteps as _supersteps
 from .parallel import ParallelSteps
 from .pause_steps import PAUSED, Pauses
 from .permissions import untrusted_agent_steps
+from .person_rules import ASKED_BY_RULE, AskPerson, asker
 from .preflight import NO_STEPS as _NO_STEPS
 from .preflight import UNAVAILABLE_TOOLS as UNAVAILABLE_TOOLS
 from .preflight import WorkflowNotRunnable as WorkflowNotRunnable
@@ -192,7 +193,7 @@ class _GraphBuilder:
         loop's item, or stop the run (decision 0032)."""
         policy = failure_policy(step)
         error = str(exc) or type(exc).__name__
-        again = not (isinstance(exc, StepFailed) and exc.declined)
+        again = not (isinstance(exc, StepFailed) and (exc.declined or exc.blocked))
         if policy is not None and tries <= policy.retries and again:
             await self.emit(StepRecord(step.id, "running", started, iteration=it, attempts=tries,
                                        error=f"Try {tries} didn't work: {error}"))  # fmt: skip
@@ -320,13 +321,14 @@ class _GraphBuilder:
         still fails finds its agent where it was. Only its `last` try is healed: the ones
         before it are for a site that didn't answer, which an agent can't fix."""
         again = carried(step, earlier)
+        ask = asker(self, step, started, it)
         try:
             while True:
                 try:
                     if again is not None:
-                        output, _, _ = await self._attempt(again, values, started, it, files)
+                        output, _, _ = await self._attempt(again, values, started, it, files, ask)
                         return output, None, {"healed": {**earlier, "carried": True}}
-                    return await self._attempt(step, values, started, it, files)
+                    return await self._attempt(step, values, started, it, files, ask)
                 except NeedsPermission as need:
                     if not self.ctx.ask_permission:
                         raise
@@ -334,6 +336,8 @@ class _GraphBuilder:
         except (runner.Suspended, NeedsPermission):
             raise
         except Exception as exc:
+            if isinstance(exc, StepFailed) and (exc.declined or exc.blocked):
+                raise
             error = str(exc) or type(exc).__name__
             agent_step = stand_in(self.workflow, step, values, error, earlier) if last else None
             if agent_step is None or self.ctx.run_agent is None:
@@ -355,12 +359,13 @@ class _GraphBuilder:
         started: str,
         it: list[int],
         files: list[dict[str, str]],
+        ask: AskPerson | None,
     ) -> tuple[Any, list[dict[str, Any]] | None, dict[str, Any] | None]:
         """One try at a step: its output, its checks and its agent's activity."""
         if isinstance(step, ToolStep):
-            return await run_tool(step, values, self.ctx, files), None, None
+            return await run_tool(step, values, self.ctx, files, ask), None, None
         if isinstance(step, ScriptStep):
-            return await run_script(step, values, self.ctx, files), None, None
+            return await run_script(step, values, self.ctx, files, ask), None, None
         if isinstance(step, LLMStep):
             output, used = await run_llm(step, values, self.ctx)
             return output, None, used
@@ -383,10 +388,13 @@ class _GraphBuilder:
                 note = "No one is there to answer: this step runs after the run failed."
                 return {"approved": False, "note": note, "call_id": call.call_id}
             message = f"{step.title}: the agent wants to use {call.tool}."
-            reason = ask_reason(step, guard, call)
-            pending = {
-                "pending": {"tool": call.tool, "args": preview(call.args), "asked_because": reason}
-            }
+            reason = ASKED_BY_RULE if call.rule else ask_reason(step, guard, call)
+            shown: dict[str, Any] = {"tool": call.tool, "args": preview(call.args)}
+            if call.rule:
+                message = call.rule
+            else:
+                shown["asked_because"] = reason
+            pending = {"pending": shown}
             try:
                 answer = runner.pause({"step_id": step.id, "title": step.title, "message": message,
                                     "call_id": call.call_id, **pending})  # fmt: skip

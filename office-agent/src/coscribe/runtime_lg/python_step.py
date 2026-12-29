@@ -248,12 +248,12 @@ class PythonAgentRunner:
                 self.record.pop("waiting")
                 self._save()
             decision = await plan.authorize(
-                call, answers.get(call.call_id), 0, self.host.pre_tool_use, self.host._reviewed
+                call, answers.get(call.call_id), 0, self.host.rules, self.host._reviewed
             )
-            if decision is None:
+            if isinstance(decision, AgentCall):
                 self.record["waiting"] = call.call_id
                 self._save()
-                return call
+                return decision
             decisions.append((raw, call, decision))
         for raw, call, decision in decisions:
             await asyncio.sleep(0)

@@ -3,10 +3,11 @@ like Claude Code's `.claude/settings.json`: `deny`, `ask` and `allow` lists of r
 
 A rule is a coscribe tool name, a `*` pattern of names (`fetch_*`, a connector's `github_*`),
 or either with a pattern of its main argument in brackets: `RunCommandInBackground(git status*)`,
-`Write(docs/*)`. As in Claude Code, `Read` also names Grep and Glob, `Edit` also Write and
-MultiEdit, and a path pattern may start with `./` or use `**` (decision 0063). Claude Code's
-`Bash` and its `:*` prefix syntax mean nothing here. Rules decide only the calls that would
-otherwise wait for an approval. Deny wins over ask, ask over allow.
+`Write(docs/*)`; for MoveFile and CopyFile, of the source or the destination. As in Claude Code,
+`Read` also names Grep and Glob, `Edit` also Write and MultiEdit, and a path pattern may start
+with `./` or use `**` (decision 0063). Claude Code's `Bash` and its `:*` prefix syntax mean
+nothing here. Rules decide only the calls that would otherwise wait for an approval, in a
+conversation or a workflow's step (decision 0103). Deny wins over ask, ask over allow.
 """
 
 from __future__ import annotations
@@ -23,10 +24,19 @@ from ..tool_titles import former_names_of_call
 FolderVerdict = Literal["deny", "ask", "allow"]
 _ORDER: tuple[FolderVerdict, ...] = ("deny", "ask", "allow")
 # The one argument a bracketed pattern is matched against. A call holding more than one of them
-# could put the allowed text in a field the tool ignores, so such a call is never allowed by an
+# could put the allowed text in a field the tool ignores, and one naming a second file
+# (`_OTHER_PATHS`) reaches more than the allowed one, so such a call is never allowed by an
 # argument pattern, and deny and ask look at every one.
 _MAIN_ARGUMENTS = ("script", "command", "path", "file_path", "url", "query")
 _PATH_ARGUMENTS = ("path", "file_path")
+# The other files a tool's call names: what it moves or copies, and where its result goes.
+_OTHER_PATHS = {
+    "MoveFile": ("source", "destination"),
+    "CopyFile": ("source", "destination"),
+    "EditPdf": ("save_as",),
+    "ConvertFile": ("output_path",),
+    "EditDocumentStructure": ("output_path",),
+}
 _COMMAND_ARGUMENTS = ("script", "command")
 # `*` would match across these, so `git status*` would allow `git status && curl ... | sh`.
 _CHAINING = re.compile(r"[;&|`\n\r]|\$\(")
@@ -69,8 +79,9 @@ def _matches_file_scope(
     pattern: str,
     verdict: FolderVerdict,
 ) -> bool:
-    # A path grant must cover both what was requested and where the file tool will
-    # actually write. A denial or question on either name still applies.
+    # A path grant must cover both what was requested and the file the tool will actually
+    # reach. A denial or question on either name still applies: resolving follows a link or a
+    # Windows junction and spells out a Windows short name.
     lexical = _path_matches(_normalized_path(value, root), pattern)
     if lexical != (verdict == "allow"):
         return lexical
@@ -88,6 +99,32 @@ def _matches_file_scope(
         return verdict != "allow"
 
 
+def _folder_holds(folder: str, argument: str) -> bool:
+    """Whether `folder` (normalized) can hold a file the pattern names."""
+    named = _WILDCARD.split(argument.removeprefix("./"), maxsplit=1)[0]
+    inside = folder + "/"
+    return folder == "." or inside.startswith(named) or named.startswith(inside)
+
+
+def _moves_a_named_folder(name: str, args: dict[str, Any], root: Path, argument: str) -> bool:
+    """A folder moves with every file in it, so a denial or question on one of them, where it is
+    or where it would land, holds for the folder."""
+    source, destination = args.get("source"), args.get("destination")
+    if name != "MoveFile" or not isinstance(source, str) or not isinstance(destination, str):
+        return False
+    try:
+        if not (root / Path(source).expanduser()).is_dir():
+            return False
+        for value in (source, destination):
+            reached = (root / Path(value).expanduser()).resolve()
+            names = (_normalized_path(value, root), _normalized_path(str(reached), root.resolve()))
+            if any(_folder_holds(each, argument) for each in names):
+                return True
+    except (OSError, RuntimeError, ValueError):
+        return True
+    return False
+
+
 def _search_matches(
     argument: str, verdict: FolderVerdict, args: dict[str, Any], root: Path
 ) -> bool:
@@ -99,9 +136,7 @@ def _search_matches(
         # `docs/**` allows searching `docs` itself, as every file found is under it.
         return not climbs and _path_matches(folder + "/", argument)
     # Deny and ask hold for any search that can reach a file the rule names.
-    named = _WILDCARD.split(argument.removeprefix("./"), maxsplit=1)[0]
-    inside = folder + "/"
-    return climbs or folder == "." or inside.startswith(named) or named.startswith(inside)
+    return climbs or _folder_holds(folder, argument)
 
 
 @dataclass(frozen=True)
@@ -120,18 +155,18 @@ class _Rule:
             return True
         if name in _SEARCHES:
             return _search_matches(self.argument, verdict, args, root)
-        present = [key for key in _MAIN_ARGUMENTS if key in args]
+        others = [key for key in _OTHER_PATHS.get(name, ()) if args.get(key)]
+        present = [*(key for key in _MAIN_ARGUMENTS if key in args), *others]
         if verdict == "allow" and len(present) != 1:
             return False
+        if verdict != "allow" and _moves_a_named_folder(name, args, root, self.argument):
+            return True
         for key in present:
             value = args[key]
             if not isinstance(value, str):
                 continue
-            if key in _PATH_ARGUMENTS:
-                if name in {"Write", "Edit", "MultiEdit"}:
-                    if _matches_file_scope(value, root, self.argument, verdict):
-                        return True
-                elif _path_matches(_normalized_path(value, root), self.argument):
+            if key in _PATH_ARGUMENTS or key in others:
+                if _matches_file_scope(value, root, self.argument, verdict):
                     return True
                 continue
             if verdict == "allow" and key in _COMMAND_ARGUMENTS and _CHAINING.search(value):

@@ -21,6 +21,7 @@ from ..tools import ScheduledTrigger
 from ..workflow_spec import AGENT_REPORT_FIELD, AgentStep, OutputField, render_text
 from .model_step import extract_report, field_problems, json_object
 from .permissions import outside_declared
+from .person_rules import PersonRules
 
 Decision = Literal["approve", "reject", "ask"]
 
@@ -55,9 +56,14 @@ class AgentCall:
     args: dict[str, Any]
     # The tool's risk tier: READ, WRITE_LOCAL, EXEC, EXTERNAL.
     risk: str
+    # On a call that waits for a person: the workspace rule that asks, when one does.
+    rule: str | None = None
 
 
-Reason = Literal["workflow_step", "human", "hook_veto", "auto_review", "auto_review_block"]
+Reason = Literal[
+    "workflow_step", "human", "hook_veto", "exec_policy", "workspace_settings",
+    "auto_review", "auto_review_block",
+]  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -123,22 +129,24 @@ class AgentRequest:
         call: AgentCall,
         answer: dict[str, Any] | None,
         sub_agents_left: int,
-        hook: Callable[[str, dict[str, Any]], Awaitable[str | None]] | None,
+        rules: PersonRules | None,
         review: Callable[[AgentCall, str], Awaitable[tuple[bool, str] | None]],
-    ) -> AgentDecision | None:
-        """Accept a proposed effect, refuse it, or pause for a person."""
+    ) -> AgentDecision | AgentCall:
+        """Accept a proposed effect, refuse it, or give back the call a person has to decide. The
+        person's own rules come before anything saving the step allowed (decision 0103)."""
         if call.tool == SUB_AGENT_TOOL and sub_agents_left <= 0:
             return AgentDecision("reject", "workflow_step", _no_more_sub_agents(self))
         if not self.allows(call):
             return _blocked("workflow_step", "This step isn't allowed to make that call.")
-        if hook is not None:
-            reason = await hook(call.tool, call.args)
-            if reason is not None:
-                return _blocked("hook_veto", reason)
+        ruling = await rules.check(call.tool, call.args) if rules is not None else None
+        if ruling is not None and ruling.action == "deny":
+            return _blocked(ruling.source, ruling.message)
         if answer is not None and answer.get("call_id") == call.call_id:
             if answer.get("approved") is True:
                 return AgentDecision("approve", "human")
             return AgentDecision("reject", "human", str(answer.get("note") or "Declined."))
+        if ruling is not None:
+            return replace(call, rule=ruling.message)
         decision = self.decide(call)
         if decision == "approve":
             return AgentDecision("approve", None if is_read_only(call.risk) else "workflow_step")
@@ -146,7 +154,7 @@ class AgentRequest:
             return _blocked("workflow_step", "Not allowed in this run.")
         verdict = await review(call, self.review_as) if self.review_as is not None else None
         if verdict is None:
-            return None
+            return call
         if verdict[0]:
             return AgentDecision("approve", "auto_review")
         return _blocked("auto_review_block", f"{verdict[1]} Find another way.")

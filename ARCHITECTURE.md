@@ -135,7 +135,8 @@ in two stages (decision 0066) and hands the unclear ones to the user; Bypass, a 
 it, approves every gated call. In every mode hooks, the workspace's deny and ask
 rules and the sandbox still hold, and a card can allow similar calls (a command's
 program, another tool's name) for the rest of the conversation (decision 0062).
-Scheduled runs have their own approval tiers.
+Scheduled runs have their own approval tiers. A workflow's steps meet the same hooks,
+script policy and workspace rules, whatever saving them allowed (decision 0103).
 Every decision goes to an audit log, and Hooks (`PreToolUse`,
 `PostToolUse`, `SessionStart`/`End`, `UserPromptSubmit`, compaction and
 interrupt events) let a user add their own checks. How each turn went (its model

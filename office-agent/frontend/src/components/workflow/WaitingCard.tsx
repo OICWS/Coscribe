@@ -8,7 +8,7 @@ import { primaryButton, secondaryButton } from "../../lib/formStyles";
 import { AskCard, type AnswerValues, WaitCard } from "./PauseCards";
 
 /** A step waiting for the person: an approval step, a folder or site the
- * run wasn't allowed, one call an agent step needs an OK for, values an ask step needs, or
+ * run wasn't allowed, one call that needs an OK (an agent's, or one a workspace rule asks about), values an ask step needs, or
  * whether a run that used its tokens goes on; or a wait step waiting for a time or a file. */
 export function WaitingCard({
   step,
@@ -66,7 +66,8 @@ const PERMISSION_WORDS: Record<WorkflowPermission["kind"], { asks: string; then:
   sign_in: { get asks() { return resultsText("theSiteNeedsYou"); }, then: "", get yes() { return resultsText("doneContinue"); }, get no() { return resultsText("stopTheRun"); } },
 };
 
-/** An approval step, a folder or site the run wasn't allowed, the person's sign-in, or an agent's call. */
+/** An approval step, a folder or site the run wasn't allowed, the person's sign-in, or a call that an
+ * agent makes or a workspace rule asks about. */
 function ApprovalBody({
   step,
   record,
@@ -78,6 +79,7 @@ function ApprovalBody({
 }) {
   const permission = record?.permission ?? null;
   const call = record?.agent?.pending;
+  const said = typeof record?.output === "string" ? record.output : undefined;
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,13 +100,11 @@ function ApprovalBody({
         </div>
       ) : (
         <>
-          {call && <AgentCallRequest call={call} step={step} />}
-          {!call && typeof record?.output === "string" && (
-            <p className="whitespace-pre-wrap text-sm leading-relaxed">{record.output}</p>
-          )}
+          {call && <AgentCallRequest call={call} step={step} why={said} />}
+          {!call && said && <p className="whitespace-pre-wrap text-sm leading-relaxed">{said}</p>}
           <label className="flex flex-col gap-1.5">
             <span className="text-xs text-[var(--muted)]">
-              {call ? resultsText("noteOptionalTheAgentReadsIt") : resultsText("noteOptionalSavedWithThisRun")}
+              {call && step.kind === "agent" ? resultsText("noteOptionalTheAgentReadsIt") : resultsText("noteOptionalSavedWithThisRun")}
             </span>
             <input
               value={note}
