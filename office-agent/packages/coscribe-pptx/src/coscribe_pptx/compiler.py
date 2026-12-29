@@ -469,12 +469,26 @@ def convert_element(
         return None
     try:
         result = converter(elem, ctx)
-        if result and tag == "text" and elem.get("data-shared-script") == "1":
-            _share_script(result, elem, ctx)
+        if result and tag == "text":
+            if elem.get("data-shared-script") == "1":
+                _share_script(result, elem, ctx)
+            if elem.get("data-boundary-spaces") == "implicit":
+                _boundary_spaces(result)
         return result
     except Exception as e:  # one bad element must not hide the rest of the page
         report.errors.append(f"{label}: {e}")
         return None
+
+
+def _boundary_spaces(result: ShapeResult) -> None:
+    """DrawingML a:t holds the actual spaces. The SVG emitter also adds
+    xml:space to a split run, which the PowerPoint schema disallows."""
+    tree = etree.fromstring(f"<p:wrap {NSDECL}>{result.xml}</p:wrap>")
+    space = "{http://www.w3.org/XML/1998/namespace}space"
+    for node in tree.iterfind(".//a:r/a:t", _NS):
+        if node.text and node.text != node.text.strip(" ") and node.get(space) == "preserve":
+            del node.attrib[space]
+    result.xml = "".join(etree.tostring(child, encoding="unicode") for child in tree)
 
 
 def _share_script(result: ShapeResult, elem: ET.Element, ctx: ConvertContext) -> None:

@@ -130,6 +130,10 @@ def project(
     labelled = etree.tostring(svg, encoding="unicode")
     if not svg_runs.write(leaf, runs):
         return None
+    # Older pages must reproduce their original slide XML. Only opt in a
+    # new split whose space would land on the boundary between two runs.
+    if any(r.text.startswith(" ") or r.text.endswith(" ") for r in runs):
+        leaf.set("data-boundary-spaces", "implicit")
     updated = etree.tostring(svg, encoding="unicode")
     try:
         rendered, _ = convert_page(updated, svg_dir=page.parent, resource_root=root)
