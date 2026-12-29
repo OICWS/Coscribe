@@ -8,7 +8,22 @@ from pathlib import Path
 from pypdf import PdfReader
 from reportlab.pdfgen.canvas import Canvas
 
+from coscribe.tools import load_skills
+
 SKILL = Path(__file__).resolve().parents[2] / "plugins/pdf/skills/pdf-forms"
+
+
+def test_both_marketplaces_offer_the_single_pdf_forms_skill() -> None:
+    repo = SKILL.parents[3]
+    for path in (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"):
+        market = json.loads((repo / path).read_text(encoding="utf-8"))
+        (plugin,) = [p for p in market["plugins"] if p["name"] == "pdf"]
+        source = plugin["source"]
+        assert (source if isinstance(source, str) else source["path"]) == "./plugins/pdf"
+
+    (skill,) = [s for s in load_skills(repo / "plugins") if s.plugin == "pdf"]
+    assert skill.name == "pdf-forms" and skill.dir == SKILL
+    assert "fill" in skill.description.lower() and "form" in skill.description.lower()
 
 
 def _run(script: str, *paths: Path) -> subprocess.CompletedProcess[str]:
