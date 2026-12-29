@@ -28,6 +28,7 @@ import {
   ArrowLeftIcon,
   CheckCircleIcon,
   ChevronRightIcon,
+  ClockIcon,
   StopIcon,
   TrashIcon,
   XCircleIcon,
@@ -122,13 +123,13 @@ function RunningCard({
     </button>
   );
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl bg-[var(--card-bg)] px-3.5 py-3">
+    <div className="flex flex-col gap-1.5 rounded-xl bg-[var(--card-bg)] px-3.5 py-3 [overflow-wrap:anywhere]">
       <div className="flex items-start justify-between gap-3">
         <span className="min-w-0 text-[15px] leading-snug">{task.description}</span>
         <StopButton onStop={onStop} busy={busy} />
       </div>
       {followsUp && <FollowUpNote of={followsUp} />}
-      <div className="flex items-center gap-2 text-[13px] text-[var(--muted)]">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--muted)]">
         <span>{entryLabel(entry)}</span>
         <span className="tabular-nums">{formatElapsed(now - new Date(task.started_at).getTime())}</span>
         {entry.kind === "agent" && entry.task.status === "needs_approval" && (
@@ -252,15 +253,34 @@ function approvalItem(task: SubAgentTask): LogItem | null {
   };
 }
 
+/** The transcript can arrive after the panel opens. A poll or a tab switch
+ * must not pull the reader back down to an approval they already saw. */
+function useApprovalReveal(hidden: boolean, approval: string | undefined, request: number | undefined) {
+  const root = useRef<HTMLDivElement>(null);
+  const revealed = useRef<{ approval: string; request?: number } | null>(null);
+  useLayoutEffect(() => {
+    if (hidden || !approval || !root.current) return;
+    if (revealed.current?.approval === approval && (request === undefined || revealed.current.request === request)) return;
+    const card = Array.from(root.current.querySelectorAll<HTMLElement>("[data-waiting]"))
+      .find((node) => node.dataset.waiting === approval);
+    if (!card) return;
+    card.scrollIntoView({ block: "start", inline: "nearest" });
+    revealed.current = { approval, request };
+  }, [hidden, approval, request]);
+  return root;
+}
+
 function SubAgentDetail({
   taskId,
   refreshKey,
+  focusRequest,
   busy,
   onStop,
   onApprove,
 }: {
   taskId: string;
   refreshKey: number;
+  focusRequest?: number;
   busy: boolean;
   onStop: (task: SubAgentTask) => void;
   onApprove: (id: string, approved: boolean, scope?: ApprovalScope) => void;
@@ -270,6 +290,7 @@ function SubAgentDetail({
   const [answered, setAnswered] = useState<string | null>(null);
 
   const { hidden } = useDockPanel();
+  const detail = useApprovalReveal(hidden, task?.pending_approval?.id, focusRequest);
   useEffect(() => {
     if (hidden) return;
     let cancelled = false;
@@ -291,7 +312,7 @@ function SubAgentDetail({
   const pending = approvalItem(task);
   const shown = pending && pending.id !== answered ? [...items, pending] : items;
   return (
-    <div className="flex flex-col gap-4 px-4 pb-6 pt-3">
+    <div ref={detail} className="flex flex-col gap-4 px-4 pb-6 pt-3">
       <div className="flex items-center justify-between gap-3 text-[13px] text-[var(--muted)]">
         <span>
           Model <span className="text-[var(--fg)]">{task.model}</span>
@@ -398,7 +419,9 @@ function orderEntries(entries: BackgroundEntry[]): BackgroundEntry[] {
 function useEntries(threadId: string, refreshKey: number, hidden: boolean) {
   const [entries, setEntries] = useState<BackgroundEntry[]>([]);
   const entriesRef = useRef<BackgroundEntry[]>([]);
-  entriesRef.current = entries;
+  useLayoutEffect(() => {
+    entriesRef.current = entries;
+  }, [entries]);
   useEffect(() => {
     if (hidden) return;
     let cancelled = false;
@@ -424,6 +447,8 @@ interface BackgroundTasksPanelProps {
   refreshKey: number;
   /** A run to open, e.g. one that just asked for approval. */
   focusTaskId: string | null;
+  /** Repeated jumps to the same approval have the same task id. */
+  focusRequest?: number;
   onBack?: () => void;
   onApprove: (id: string, approved: boolean, scope?: ApprovalScope) => void;
 }
@@ -437,29 +462,21 @@ export function BackgroundTasksPanel({
   threadId,
   refreshKey,
   focusTaskId,
+  focusRequest,
   onBack,
   onApprove,
 }: BackgroundTasksPanelProps) {
   const dock = useDockPanel();
   const [entries, refresh] = useEntries(threadId, refreshKey, dock.hidden);
-  const [openId, setOpenId] = useState<string | null>(focusTaskId);
+  const [selection, setSelection] = useState({ openId: focusTaskId, focusTaskId, focusRequest });
   const [showFinished, setShowFinished] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
 
-  useEffect(() => {
-    if (focusTaskId) setOpenId(focusTaskId);
-  }, [focusTaskId]);
-
-  const allTasks = entries.map((entry) => entry.task);
-  const running = orderEntries(entries.filter(isEntryActive).reverse());
-  const finished = orderEntries(entries.filter((entry) => !isEntryActive(entry)).reverse());
-
-  useEffect(() => {
-    if (dock.hidden || running.length === 0) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [running.length, dock.hidden]);
+  const { openId } = selection;
+  const setOpenId = (id: string | null) => setSelection({ openId: id, focusTaskId, focusRequest });
+  if (focusTaskId !== selection.focusTaskId || focusRequest !== selection.focusRequest) {
+    setOpenId(focusTaskId ?? openId);
+  }
 
   const stop = async (entry: BackgroundEntry) => {
     setBusyId(entryId(entry));
@@ -514,71 +531,154 @@ export function BackgroundTasksPanel({
               taskId={openId}
               refreshKey={refreshKey}
               busy={busyId === openId}
+              focusRequest={openId === focusTaskId ? focusRequest : undefined}
               onStop={(task) => stop({ kind: "agent", task })}
               onApprove={onApprove}
             />
           )
         ) : (
-          <div className="flex flex-col gap-2 px-3 pb-4">
-            {entries.length === 0 && (
-              <p className="px-3 py-8 text-center text-sm text-[var(--muted)]">
-                Sub-agents, scripts and commands this conversation runs in the background show up here.
-              </p>
-            )}
-            {running.length > 0 && (
-              <>
-                <h3 className="px-1 pt-1 text-sm text-[var(--muted)]">Running</h3>
-                {running.map((entry) => (
-                  <RunningCard
-                    key={entryId(entry)}
-                    entry={entry}
-                    followsUp={followUpOf(entry.task, allTasks)}
-                    now={now}
-                    busy={busyId === entryId(entry)}
-                    onStop={() => stop(entry)}
-                    onOpen={() => setOpenId(entryId(entry))}
-                  />
-                ))}
-              </>
-            )}
-            {finished.length > 0 && (
-              <div className="mt-1 flex flex-col">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    aria-expanded={showFinished}
-                    className="flex items-center gap-1 rounded-md px-1 py-1 text-sm text-[var(--muted)] hover:text-[var(--fg)]"
-                    onClick={() => setShowFinished((v) => !v)}
-                  >
-                    Finished {finished.length}
-                    <ChevronRightIcon
-                      className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${showFinished ? "rotate-90" : ""}`}
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    title="Clear finished"
-                    aria-label="Clear finished"
-                    className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
-                    onClick={clearFinished}
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
-                </div>
-                {showFinished &&
-                  finished.map((entry) => (
-                    <FinishedRow
-                      key={entryId(entry)}
-                      entry={entry}
-                      followsUp={followUpOf(entry.task, allTasks)}
-                      onOpen={() => setOpenId(entryId(entry))}
-                    />
-                  ))}
-              </div>
-            )}
-          </div>
+          <TaskList
+            entries={entries}
+            busyId={busyId}
+            onStop={stop}
+            onOpen={setOpenId}
+            showFinished={showFinished}
+            toggleFinished={() => setShowFinished((v) => !v)}
+            clearFinished={clearFinished}
+          />
         )}
       </div>
+    </div>
+  );
+}
+
+function TaskSummary({ waiting, running, finished, onOpen }: {
+  waiting: BackgroundEntry[];
+  running: number;
+  finished: BackgroundEntry[];
+  onOpen: (id: string) => void;
+}) {
+  const completed = finished.filter(({ task }) => task.status === "succeeded").length;
+  const failed = finished.filter(({ task }) => task.status === "failed" || task.status === "timed_out").length;
+  const stopped = finished.length - completed - failed;
+  const counts = [
+    { count: running, label: "running", Icon: ClockIcon, color: "text-[var(--accent)]" },
+    { count: completed, label: "completed", Icon: CheckCircleIcon, color: "text-[var(--success)]" },
+    { count: failed, label: "failed", Icon: XCircleIcon, color: "text-[var(--danger)]" },
+    { count: stopped, label: "stopped", Icon: StopIcon, color: "text-[var(--muted)]" },
+  ];
+  return (
+    <div role="group" aria-label="Task status" className="flex flex-col gap-2 pt-3 text-[13px] tabular-nums">
+      {waiting.length > 0 && (
+        <button
+          type="button"
+          className="flex items-center gap-2 rounded-lg bg-[var(--warning)]/10 px-3 py-2 text-left font-medium hover:bg-[var(--warning)]/15"
+          onClick={() => onOpen(entryId(waiting[0]))}
+        >
+          <AlertCircleIcon className="h-4 w-4 shrink-0 text-[var(--warning)]" />
+          <span className="flex-1">{waiting.length} waiting for approval</span>
+          Review
+          <ChevronRightIcon className="h-3.5 w-3.5 shrink-0" />
+        </button>
+      )}
+      {counts.some(({ count }) => count > 0) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-1 text-[var(--muted)]">
+          {counts.map(({ count, label, Icon, color }) => count > 0 && (
+            <span key={label} className="flex items-center gap-1">
+              <Icon className={`h-3.5 w-3.5 ${color}`} />
+              {count} {label}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TaskList({ entries, busyId, onOpen, onStop, showFinished, toggleFinished, clearFinished }: {
+  entries: BackgroundEntry[];
+  busyId: string | null;
+  onOpen: (id: string) => void;
+  onStop: (entry: BackgroundEntry) => void;
+  showFinished: boolean;
+  toggleFinished: () => void;
+  clearFinished: () => void;
+}) {
+  const { hidden, tabbed } = useDockPanel();
+  const [now, setNow] = useState(() => Date.now());
+  const allTasks = entries.map((entry) => entry.task);
+  const active = orderEntries(entries.filter(isEntryActive).reverse());
+  const finished = orderEntries(entries.filter((entry) => !isEntryActive(entry)).reverse());
+  // The first Review link and the notification should open the same, oldest pending task.
+  const waiting = entries.filter(({ task }) => task.status === "needs_approval");
+  const running = tabbed ? [...waiting, ...active.filter(({ task }) => task.status === "running")] : active;
+  useEffect(() => {
+    if (hidden || running.length === 0) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running.length, hidden]);
+
+  return (
+    <div className="flex flex-col gap-2 px-3 pb-4">
+      {entries.length === 0 && (
+        <p className="px-3 py-8 text-center text-sm text-[var(--muted)]">
+          Sub-agents, scripts and commands this conversation runs in the background show up here.
+        </p>
+      )}
+      {tabbed && entries.length > 0 && (
+        <TaskSummary waiting={waiting} running={running.length - waiting.length} finished={finished} onOpen={onOpen} />
+      )}
+      {running.length > 0 && (
+        <>
+          {!tabbed && <h3 className="px-1 pt-1 text-sm text-[var(--muted)]">Running</h3>}
+          {running.map((entry) => (
+            <RunningCard
+              key={entryId(entry)}
+              entry={entry}
+              followsUp={followUpOf(entry.task, allTasks)}
+              now={now}
+              busy={busyId === entryId(entry)}
+              onStop={() => onStop(entry)}
+              onOpen={() => onOpen(entryId(entry))}
+            />
+          ))}
+        </>
+      )}
+      {finished.length > 0 && (
+        <div className="mt-1 flex flex-col">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              aria-expanded={showFinished}
+              className="flex items-center gap-1 rounded-md px-1 py-1 text-sm text-[var(--muted)] hover:text-[var(--fg)]"
+              onClick={toggleFinished}
+            >
+              Finished {finished.length}
+              <ChevronRightIcon
+                className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${showFinished ? "rotate-90" : ""}`}
+              />
+            </button>
+            <button
+              type="button"
+              title="Clear finished"
+              aria-label="Clear finished"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
+              onClick={clearFinished}
+            >
+              <TrashIcon className="h-4 w-4" />
+            </button>
+          </div>
+          {showFinished &&
+            finished.map((entry) => (
+              <FinishedRow
+                key={entryId(entry)}
+                entry={entry}
+                followsUp={followUpOf(entry.task, allTasks)}
+                onOpen={() => onOpen(entryId(entry))}
+              />
+            ))}
+        </div>
+      )}
     </div>
   );
 }

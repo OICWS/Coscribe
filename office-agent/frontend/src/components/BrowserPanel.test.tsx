@@ -43,6 +43,9 @@ function desktop() {
     browserPanelReposition: vi.fn(),
     browserPanelSetViewHidden: vi.fn(),
     browserPanelSetPickMode: vi.fn(),
+    browserPanelShowMenu: vi.fn(),
+    browserPanelOpenExternal: vi.fn(),
+    browserPanelTakeOver: vi.fn(),
     browserPanelClose: vi.fn(),
     onBrowserPanelPicked: () => vi.fn(),
     onBrowserPermission: vi.fn((_callback: (request: BrowserPermissionRequest) => void) => vi.fn()),
@@ -133,4 +136,94 @@ it("keeps the web session and paints only the newest frame on return", () => {
   render(false);
   expect(decode).toHaveBeenCalledExactlyOnceWith("data:image/jpeg;base64,second");
   expect(close).not.toHaveBeenCalled();
+});
+
+const more = () => container.querySelector<HTMLButtonElement>('[aria-label="More page actions"]')!;
+const popup = () => document.querySelector<HTMLDivElement>('[role="menu"][aria-label="Page actions"]');
+const key = (target: Element, key: string) => act(() => {
+  target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+});
+
+it("keeps web navigation and the typed address intact as secondary actions collapse", () => {
+  const send = vi.fn();
+  vi.stubGlobal("WebSocket", class extends EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    send = send;
+    close = vi.fn();
+  });
+  const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(280);
+  let measure!: () => void;
+  vi.stubGlobal("ResizeObserver", class {
+    callback: () => void;
+    constructor(callback: () => void) { this.callback = callback; }
+    observe(el: HTMLElement) { if (el.getAttribute("aria-label") === "Browser navigation") measure = this.callback; }
+    disconnect() {}
+  });
+  render(false);
+  const address = container.querySelector<HTMLInputElement>('[aria-label="Address"]')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(address, "https://example.org");
+    address.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  key(address, "Enter");
+  expect(send).toHaveBeenCalledWith(JSON.stringify({ type: "navigate", url: "https://example.org" }));
+  expect(container.querySelector('[aria-label="Back"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="Forward"]')).toBeNull();
+  key(more(), "ArrowDown");
+  expect(document.activeElement?.textContent).toBe("Forward");
+  key(document.activeElement!, "ArrowDown");
+  expect(document.activeElement?.textContent).toBe("Reload");
+  act(() => (document.activeElement as HTMLButtonElement).click());
+  expect(send).toHaveBeenLastCalledWith(JSON.stringify({ type: "reload" }));
+  expect(document.activeElement).toBe(more());
+  act(() => more().click());
+  key(document.activeElement!, "Escape");
+  expect(popup()).toBeNull();
+  expect(document.activeElement).toBe(more());
+  act(() => more().click());
+  act(() => { address.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+  expect(popup()).toBeNull();
+  address.focus();
+  width.mockReturnValue(440);
+  act(() => measure());
+  expect(more()).toBeNull();
+  expect(container.querySelector('[aria-label="Forward"]')).not.toBeNull();
+  expect(document.activeElement).toBe(address);
+  expect(address.value).toBe("https://example.org");
+});
+
+it("keeps native takeover, the browser menu and the page actions accessible at 320px", () => {
+  const host = desktop();
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(320);
+  const scrollIntoView = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  try {
+    render(false);
+    const [tabs] = host.onBrowserPanelTabs.mock.calls[0];
+    act(() => tabs({ activeId: 2, tabs: [{ id: 2, url: "https://example.org", activity: "working" }] }));
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="More browser actions"]')!.click());
+    expect(host.browserPanelShowMenu).toHaveBeenCalledTimes(1);
+    const takeover = [...container.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Take over");
+    act(() => takeover!.click());
+    expect(host.browserPanelTakeOver).toHaveBeenCalledWith(2, true);
+    act(() => more().click());
+    expect(popup()?.hasAttribute("data-native-overlay")).toBe(true);
+    expect(document.activeElement?.textContent).toBe("Reload");
+    const options = Array.from(popup()!.querySelectorAll("button"));
+    expect(options.map((button) => button.textContent)).toEqual(["Forward", "Reload", "Open in your browser", "Annotate", "Select element"]);
+    expect(options[0].disabled).toBe(true);
+    act(() => options[2].click());
+    expect(host.browserPanelOpenExternal).toHaveBeenCalledTimes(1);
+    act(() => more().click());
+    key(document.activeElement!, "End");
+    act(() => (document.activeElement as HTMLButtonElement).click());
+    expect(host.browserPanelSetPickMode).toHaveBeenLastCalledWith(true);
+    act(() => more().click());
+    expect(popup()?.querySelector('[aria-checked="true"]')?.textContent).toBe("Select element");
+    render(true);
+    expect(popup()).toBeNull();
+  } finally {
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+  }
 });

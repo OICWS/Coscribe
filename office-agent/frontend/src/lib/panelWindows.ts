@@ -34,7 +34,7 @@ export type PanelWindowState =
       canSaveAsWorkflow: boolean;
     }
   | { panel: "browser"; threadId: string }
-  | { panel: "background"; threadId: string; refreshKey: number; focusTaskId: string | null }
+  | { panel: "background"; threadId: string; refreshKey: number; focusTaskId: string | null; focusRequest?: number }
   | { panel: "viewer"; threadId: string; path: string | null; refreshKey: string; draft?: LiveDoc; at?: FilePlace }
   | {
       panel: "plan";

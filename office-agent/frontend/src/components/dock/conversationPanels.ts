@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { PanelId } from "../../lib/dockLayout";
 import type { Toolbar } from "../../lib/toolbarItems";
 import { useTaskDetailsPreference } from "./taskDetailsPreference";
@@ -36,12 +36,15 @@ export interface SidePanel {
   active: PanelId | undefined;
   expanded: boolean;
   toggle: () => void;
-  select: (id: PanelId) => void;
+  select: (id: PanelId, intent?: "review") => void;
   running: number;
   waiting: number;
+  sideUnread: boolean;
 }
 
 export function useConversationPanels(threadId: string, tabbed: boolean) {
+  const [unreadThread, setUnreadThread] = useState<string | null>(null);
+  const setSideUnread = useCallback((unread: boolean) => setUnreadThread(unread ? threadId : null), [threadId]);
   const [byThread, setByThread] = useState<Record<string, Panels>>({});
   const [taskPanelWanted, chooseTask] = useTaskDetailsPreference(threadId);
   const current = byThread[threadId] ?? EMPTY;
@@ -56,7 +59,8 @@ export function useConversationPanels(threadId: string, tabbed: boolean) {
     const active = current.recent.find((id) => ids.includes(id)) ?? ids[0];
     const expanded = !current.collapsed && (ids.length > 0 || current.picker);
     const toggle = () => update(threadId, (prev) => ({ ...prev, collapsed: expanded, picker: !expanded && !active }));
-    return { threadId, ids, active, expanded, toggle, select, running, waiting, toolbar };
+    const sideUnread = unreadThread === threadId && ids.includes("side");
+    return { threadId, ids, active, expanded, toggle, select, running, waiting, toolbar, sideUnread };
   };
-  return { openPanels: current.order, taskPanelWanted, setPanelOpen, sidePanel };
+  return { openPanels: current.order, taskPanelWanted, setPanelOpen, sidePanel, setSideUnread };
 }

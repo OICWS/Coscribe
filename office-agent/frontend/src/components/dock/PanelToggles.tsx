@@ -6,6 +6,7 @@ import { DRAWS_TITLE_BAR, TITLE_BAR_ICON } from "../../lib/titleBar";
 import { ArtifactsIcon } from "../artifacts";
 import { BrowserIcon, FolderIcon, LayoutRightIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, SidebarIcon, SubAgentsIcon } from "../icons";
 import type { SidePanel } from "./conversationPanels";
+import { activityLabel, TaskCount, UnreadDot } from "./PanelActivity";
 import { ToolbarDialog, ToolbarMenu, type ToolbarEntry } from "./ToolbarMenu";
 
 const on = "bg-[var(--accent-soft)] text-[var(--accent-ink)]";
@@ -67,28 +68,26 @@ export function PanelToggles({
     { id: "task", label: "Task details", title: tabs ? "Task details" : task ? "Hide task details" : "Show task details", Icon: PanelRightIcon, active: task, onSelect: () => onToggle("task") },
     { id: "plan", label: "Plan", Icon: ListChecksIcon, active: open("plan"), onSelect: () => onToggle("plan") },
     { id: "files", label: "Files", Icon: FolderIcon, active: open("files"), onSelect: () => onToggle("files") },
-    { id: "side", label: "Side chat", Icon: MessagesIcon, active: open("side"), onSelect: () => onToggle("side") },
+    { id: "side", label: "Side chat", Icon: MessagesIcon, active: open("side"), onSelect: () => onToggle("side"), badge: tabs?.sideUnread && <UnreadDot /> },
     { id: "browser", label: "Browser", Icon: BrowserIcon, active: open("browser"), onSelect: () => onToggle("browser") },
     {
       id: "background",
-      label: backgroundTitle,
+      label: "Background tasks",
+      title: backgroundTitle,
+      menuLabel: backgroundTitle,
       Icon: SubAgentsIcon,
       active: background,
-      onSelect: () => onToggle("background"),
-      badge: running > 0 && (
-        <span
-          aria-label={waiting > 0 ? `${running} running, ${waiting} waiting for you` : `${running} running`}
-          className={`flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-medium leading-none ${
-            waiting > 0 ? "bg-[var(--warning)] text-[var(--bg)]" : "bg-[var(--accent)] text-[var(--accent-fg)]"
-          }`}
-        >
-          {running}
-        </span>
-      ),
+      onSelect: () => tabs && waiting ? tabs.select("background", "review") : onToggle("background"),
+      badge: (waiting > 0 || running > 0) && <TaskCount waiting={waiting} running={running} />,
     },
   ];
   const offered = entries.filter((e) => inConversation || !CONVERSATION_ITEMS.includes(e.id));
-  const shown = (id: ToolbarItem) => (tabs && id === "background" && waiting > 0) || ((!compact || id === "sidebar") && pinned.includes(id));
+  const shown = (id: ToolbarItem) => {
+    if (tabs && id === "background" && waiting > 0) return !tabs.expanded || !tabs.ids.includes("background");
+    if (tabs?.expanded && CONVERSATION_ITEMS.includes(id)) return false;
+    if (tabs?.sideUnread && id === "side") return true;
+    return !compact && pinned.includes(id);
+  };
   const icon = DRAWS_TITLE_BAR ? TITLE_BAR_ICON : { className: "h-[18px] w-[18px]" };
   const off = DRAWS_TITLE_BAR
     ? "text-[var(--fg)] hover:bg-[var(--card-bg)]"
@@ -101,13 +100,15 @@ export function PanelToggles({
           <button
             key={id}
             type="button"
-            title={title ?? label}
+            title={id === "side" && tabs?.sideUnread ? "Side chat · Unread reply" : title ?? label}
+            aria-label={tabs ? label : undefined}
+            aria-description={activityLabel(id, tabs)}
             aria-pressed={active}
             className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${active ? on : off}`}
             onClick={onSelect}
           >
             <Icon {...icon} />
-            {badge && <span className="absolute -right-0.5 -top-0.5 motion-safe:animate-pulse">{badge}</span>}
+            {badge && <span className={`absolute right-0 top-0 flex ${tabs ? "" : "motion-safe:animate-pulse"}`}>{badge}</span>}
           </button>
         ))}
       {/* Tabbed conversations put these actions in the panel picker, even before the first tab. */}

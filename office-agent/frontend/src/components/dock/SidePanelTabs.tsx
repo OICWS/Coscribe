@@ -6,24 +6,31 @@ import { ArtifactsIcon } from "../artifacts";
 import { ToolbarOptions } from "./ToolbarMenu";
 import { BrowserIcon, CheckIcon, CloseIcon, ExpandIcon, FileTextIcon, FolderIcon, LayoutRightIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, PlusIcon, ShrinkIcon, SubAgentsIcon } from "../icons";
 import type { SidePanel } from "./conversationPanels";
+import { activityLabel, TaskCount, UnreadDot } from "./PanelActivity";
 import type { DockActions } from "./DockControls";
 import { NewWindowIcon } from "./windowIcons";
 
 const button = "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]";
 
-function ToolIcon({ id }: { id: PanelId }) {
+function ToolIcon({ id, tabs }: { id: PanelId; tabs: SidePanel }) {
   const Icon = { browser: BrowserIcon, task: PanelRightIcon, viewer: FileTextIcon, files: FolderIcon, side: MessagesIcon, plan: ListChecksIcon, background: SubAgentsIcon }[id];
-  return <Icon className="h-4 w-4 shrink-0" />;
+  return (
+    <span className="relative shrink-0">
+      <Icon className="h-4 w-4" />
+      {id === "side" && tabs.sideUnread && <UnreadDot />}
+    </span>
+  );
 }
 
 function Tools({ tabs, dismiss }: { tabs: SidePanel; dismiss: () => void }) {
   return (
     <div role="menu" aria-label="Panels" className="flex flex-col gap-0.5">
       {PANEL_IDS.filter((id) => id !== "viewer" || tabs.ids.includes(id)).map((id) => (
-        <button key={id} type="button" role="menuitem" onClick={() => { dismiss(); tabs.select(id); }}
+        <button key={id} type="button" role="menuitem" aria-description={activityLabel(id, tabs)} onClick={() => { dismiss(); tabs.select(id); }}
           className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm hover:bg-[var(--card-bg)]">
-          <ToolIcon id={id} />
+          <ToolIcon id={id} tabs={tabs} />
           <span className="flex-1">{PANEL_TITLES[id]}</span>
+          {id === "background" && <TaskCount waiting={tabs.waiting} running={tabs.running} />}
           {tabs.ids.includes(id) && <CheckIcon className="h-4 w-4 text-[var(--accent-ink)]" />}
         </button>
       ))}
@@ -95,16 +102,23 @@ function TabList({ tabs, close }: { tabs: SidePanel; close: DockActions["close"]
       {ids.map((id, i) => {
         const current = active === id;
         const title = PANEL_TITLES[id];
-        const count = id === "background" && tabs.running > 0;
+        const activity = activityLabel(id, tabs);
         return (
           <div key={id} className={`flex min-w-fit items-center rounded-lg border ${current ? "border-[var(--border)] bg-[var(--field-bg)] text-[var(--fg)] shadow-sm" : "border-transparent text-[var(--muted)] hover:bg-[var(--card-bg)]"}`}>
-            <button type="button" role="tab" aria-label={title} title={`Switch to ${title}`} aria-selected={current} tabIndex={current ? 0 : -1}
+            <button type="button" role="tab" aria-label={title} aria-description={activity} title={activity ? `${title} · ${activity}` : `Switch to ${title}`} aria-selected={current} tabIndex={current ? 0 : -1}
               onClick={() => tabs.select(id)} onKeyDown={(event) => navigate(event, i)}
               className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] focus-visible:-outline-offset-2">
-              <ToolIcon id={id} />
+              <ToolIcon id={id} tabs={tabs} />
               <span className={current ? "max-w-[20cqw] truncate font-medium @[24rem]:max-w-none" : `hidden ${names}`}>{title}</span>
-              {count && <span className={`rounded-full px-1 text-xs ${tabs.waiting ? "bg-[var(--warning)] text-[var(--bg)]" : "bg-[var(--accent-soft)] text-[var(--accent-ink)]"}`}>{tabs.running}</span>}
+              {id === "background" && !tabs.waiting && <TaskCount waiting={0} running={tabs.running} />}
             </button>
+            {id === "background" && tabs.waiting > 0 && (
+              <button type="button" aria-label="Review oldest request" title="Review oldest request"
+                onClick={() => tabs.select(id, "review")}
+                className="-ml-1 flex h-7 min-w-6 items-center justify-center rounded-md hover:bg-[var(--warning)]/10">
+                <TaskCount waiting={tabs.waiting} running={tabs.running} />
+              </button>
+            )}
             {current && (
               <button type="button" aria-label={`Close ${title}`} onClick={() => close(id)}
                 className="mr-1 rounded p-1 text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]">

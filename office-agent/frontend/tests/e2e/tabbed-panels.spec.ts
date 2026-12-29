@@ -32,6 +32,11 @@ const tabs = (page: Page) => page.getByRole("tablist", { name: "Side panel" });
 const panel = (page: Page, id: string) => page.locator(`[data-panel="${id}"]`);
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
+async function addPanel(page: Page, name: string) {
+  await button(page, "Open panel").click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
 async function sendMessage(page: Page) {
   await waitForConnected(page);
   await page.locator("textarea").fill("Reply with just OK.");
@@ -111,7 +116,7 @@ test("the side panel switches tools in place, keeps a draft and restores the fle
   await expect(panel(page, "task")).toBeHidden();
   await expect(panel(page, "side")).toBeHidden();
 
-  await button(page, "Side chat").click();
+  await tabs(page).getByRole("tab", { name: "Side chat" }).click();
   await expect(tabs(page).getByRole("tab", { selected: true })).toHaveAccessibleName("Side chat");
   await expect(question).toHaveValue("Keep this draft");
   await expect(browser).toBeAttached();
@@ -138,7 +143,7 @@ test("selecting a remembered Task details tab keeps its place and leaves the fle
   await waitForConnected(page);
   const first = tabs(page).getByRole("tab").first();
   await expect(first).toHaveAccessibleName("Task details");
-  await button(page, "Side chat").click();
+  await addPanel(page, "Side chat");
   await first.click();
   await expect(first).toHaveAccessibleName("Task details");
   await expect(first).toHaveAttribute("aria-selected", "true");
@@ -147,13 +152,129 @@ test("selecting a remembered Task details tab keeps its place and leaves the fle
   expect(await page.evaluate(() => localStorage.getItem("coscribe.taskDetailsOpen"))).toBe("true");
 });
 
+test("an unread side reply is marked until opened, even with the toolbar shortcut unpinned", async ({ page }) => {
+  await setLayout(page, "tabbed");
+  await page.addInitScript(() => localStorage.setItem("coscribe.toolbar.pinned", '["files"]'));
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/threads/*/side-chat", async (route) => {
+    await gate;
+    await route.fulfill({ json: { text: "Check the map." } });
+  });
+  await page.goto(freshThreadPath("panel-reply"));
+  await sendMessage(page);
+  await button(page, "Files").click();
+  await expect(button(page, "Files")).toHaveCount(0);
+  await addPanel(page, "Side chat");
+  const question = page.getByLabel("Side question");
+  await question.fill("What next?");
+  await question.press("Enter");
+  await question.fill("Keep this draft");
+  const side = tabs(page).getByRole("tab", { name: "Side chat" });
+  const files = tabs(page).getByRole("tab", { name: "Files" });
+  await files.click();
+  release();
+  await expect(side).toHaveAccessibleDescription("Unread reply");
+  await expect(files).toHaveAttribute("aria-selected", "true");
+  await button(page, "Hide side panel").click();
+  await expect(button(page, "Side chat")).toHaveAccessibleDescription("Unread reply");
+  await button(page, "Side chat").click();
+  await expect(panel(page, "side")).toContainText("Check the map.");
+  await expect(question).toHaveValue("Keep this draft");
+  await files.click();
+  await expect(side).not.toHaveAttribute("aria-description", "Unread reply");
+  await button(page, "Hide side panel").click();
+  await expect(button(page, "Side chat")).toHaveCount(0);
+  await expect(button(page, "Files")).toBeVisible();
+});
+
+test("an approval leaves the active tab alone until the user jumps to the oldest request", async ({ page }) => {
+  await setLayout(page, "tabbed");
+  let notify!: () => void;
+  await page.routeWebSocket("**/ws/**", (socket) => {
+    socket.connectToServer();
+    notify = () => socket.send(JSON.stringify({ type: "approval_required", subagent_id: "new" }));
+  });
+  const task = (id: string, status: string, minute: number) => ({
+    task_id: id, thread_id: "test", description: `Task ${id}`, instructions: "", prompt: `Prompt ${id}`, tool_names: "",
+    status, started_at: new Date(Date.UTC(2026, 11, 7, 8, minute)).toISOString(), finished_at: null,
+    result: null, error: null, model: "test", tokens: 0, tool_uses: 0, last_tool: null, background: true,
+    pending_approval: status === "needs_approval" ? {
+      id: `approval-${id}`, tool_name: "Write", arguments: { path: "report.txt" }, before_preview: null, after_preview: null,
+    } : null,
+  });
+  const tasks = [task("live", "running", 0)];
+  await page.route("**/api/threads/*/subagents", (route) => route.fulfill({ json: tasks }));
+  await page.route("**/api/subagents/first/transcript", (route) => route.fulfill({ json: { task: tasks[2], entries: [] } }));
+  await page.goto(freshThreadPath("panel-approval"));
+  await sendMessage(page);
+  const alert = button(page, "Background tasks");
+  await expect(alert).toHaveAccessibleDescription("1 running");
+  await button(page, "Side chat").click();
+  await expect(alert).toHaveCount(0);
+  tasks.push(task("new", "needs_approval", 2), task("first", "needs_approval", 1));
+  notify();
+  await expect(alert).toHaveAccessibleDescription("2 waiting for approval");
+  await expect(alert).toHaveText("2");
+  await expect(panel(page, "side")).toBeVisible();
+  await alert.click();
+  const card = page.locator('[data-waiting="approval-first"]');
+  await expect(card).toBeInViewport();
+  await expect(alert).toHaveCount(0);
+  await button(page, "All background tasks").click();
+  const status = page.getByLabel("Task status");
+  await expect(status).toContainText("2 waiting for approval");
+  await expect(status).toContainText("1 running");
+  await tabs(page).getByRole("tab", { name: "Side chat" }).click();
+  await tabs(page).getByRole("tab", { name: "Background tasks" }).click();
+  await expect(status).toBeVisible();
+  await button(page, "Review oldest request").click();
+  await expect(card).toBeInViewport();
+});
+
+test("the web browser reflows in Tabbed and maps picks to the page through layout changes", async ({ page }) => {
+  await setLayout(page, "tabbed");
+  const sizes: { width: number; height: number }[] = [];
+  const picks: { x: number; y: number }[] = [];
+  await page.routeWebSocket("**/ws/browser", (socket) => {
+    socket.onMessage((message) => {
+      const event = JSON.parse(String(message));
+      if (event.type === "resize") sizes.push({ width: event.width, height: event.height });
+      if (event.type === "pick_element") picks.push({ x: event.x, y: event.y });
+    });
+  });
+  await page.goto(freshThreadPath("panel-browser"));
+  await sendMessage(page);
+  await button(page, "Browser").click();
+  const canvas = panel(page, "browser").locator("canvas");
+  const display = () => canvas.evaluate((el) => ({ width: el.clientWidth, height: el.clientHeight }));
+  await expect(canvas).toBeVisible();
+  await resizePanel(page, -200);
+  await expect.poll(() => sizes.at(-1)).toEqual(await display());
+  const address = page.getByRole("textbox", { name: "Address" });
+  await address.fill("https://example.org");
+  await button(page, "More page actions").click();
+  await page.getByRole("menuitemcheckbox", { name: "Select element" }).click();
+  await canvas.click({ position: { x: 92, y: 140 } });
+  await expect.poll(() => picks.at(-1)).toEqual({ x: 92, y: 140 });
+  await resizePanel(page, 270);
+  await expect(button(page, "More page actions")).toBeHidden();
+  await expect(address).toHaveValue("https://example.org");
+  await expect.poll(() => sizes.at(-1)).toEqual(await display());
+  await button(page, "Select element").click();
+  await changeLayout(page, "Tabbed", "Flexible");
+  const screen = await page.evaluate(() => ({ width: window.screen.width, height: window.screen.height }));
+  await expect.poll(() => sizes.at(-1)).toEqual(screen);
+  await expect(address).toHaveValue("https://example.org");
+});
+
 test("the resized side panel keeps its tabs and collapsed state per conversation", async ({ page }) => {
   await setLayout(page, "tabbed");
   await page.goto(freshThreadPath("panel-threads"));
   await sendMessage(page);
   await page.getByTitle("Pin navigation open").click();
   await button(page, "Side chat").click();
-  await button(page, "Background tasks").click();
+  await addPanel(page, "Background tasks");
   const width = () => panel(page, "background").evaluate((node) => node.clientWidth);
   const before = await width();
   await resizePanel(page, 60);
@@ -325,7 +446,7 @@ test("Files compares two previews, adapts to the panel width and keeps pinned ta
     await expect(preview("Alpha").getByTestId("code-view")).toContainText("# Alpha");
     await expect(heading("Beta")).toBeVisible();
     await button(page, "Preview").click();
-    await button(page, "Side chat").click();
+    await addPanel(page, "Side chat");
     await expect(files).toBeHidden();
     await tabs(page).getByRole("tab", { name: "Files", exact: true }).click();
     await expect(preview("Alpha").getByRole("heading", { name: "Alpha" })).toBeVisible();

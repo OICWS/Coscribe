@@ -38,9 +38,10 @@ export function useRunningBackgroundTasks(threadId: string, tick: number, enable
 
   const statuses = useMemo(() => Object.fromEntries(tasks.map((entry) => [entry.task.task_id, entry.task.status])), [tasks]);
 
-  const running = enabled ? active.length : 0;
-  const waiting = enabled ? active.filter((t) => t.task.status === "needs_approval").length : 0;
-  let title = "Background tasks";
-  if (running > 0) title += ` (${running} running${waiting > 0 ? `, ${waiting} waiting for you)` : ")"}`;
-  return { statuses, running, waiting, title };
+  const pending = enabled ? active.filter((t) => t.task.status === "needs_approval") : [];
+  const waiting = pending.length;
+  const running = enabled ? active.length - waiting : 0;
+  const activity = [waiting && `${waiting} waiting for approval`, running && `${running} running`].filter(Boolean).join(", ");
+  const title = activity ? `Background tasks (${activity})` : "Background tasks";
+  return { statuses, running, waiting, title, firstWaiting: pending[0]?.task.task_id };
 }

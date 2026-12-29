@@ -470,7 +470,7 @@ Verify that a live model declares the required write tool when it delegates a fi
 - **Task Details panel** (#1262): open from the toolbar when needed. Plans awaiting
   review still open the Plan panel.
 - **Tabbed side panel** ([layout](log/2026-12-29-tabbed-side-panel.md)). Check
-  native browser visibility, site prompts and returning a detached window at different
+  native browser visibility, compact page actions, site prompts and returning a detached window at different
   Windows display scales with the laptop display and an external monitor.
 - **Browser page lifecycle:** popup/source feedback, conversation-wide downloads and
   request cancellation have regression coverage. Native popup handles and focus/close behavior

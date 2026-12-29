@@ -8,8 +8,15 @@ Opening several tools on a laptop can leave too little height for each one.
 - Each conversation keeps its tabs, selection, width and collapsed state in the
   main window. The flexible arrangement stays separate. Switching tabs keeps
   the other tools mounted, including the browser and the side chat draft.
-- Background approvals remain signalled. A site request that would be hidden
-  with the native browser is shown outside its tab.
+- Tabbed hides duplicate tool buttons while open. Side chat marks unread
+  replies. Approval alerts leave the active tool alone. The amber count
+  opens the oldest request. The tab itself restores the previous view.
+- Background tasks separates pending reviews from running and finished
+  work. Task details shows the current step and collapses empty sections.
+  Manual choices take priority without changing Flexible preferences.
+- Narrow browser toolbars group secondary actions. The web browser fits
+  the page to the Tabbed panel once a drag settles. Flexible keeps the
+  desktop viewport. Native site requests remain visible outside a hidden tab.
 - In Tabbed conversations the panel picker also offers Artifacts and Edit
   toolbar. Flexible keeps its More menu. Browser users can open Keyboard
   shortcuts from either menu or press `?` outside a text field.

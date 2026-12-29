@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import { ThreadIdContext } from "./components/threadContext";
 import { HomeGreeting, InvestigationHandoff } from "./components/EmptyState";
 import { ChatLog } from "./components/ChatLog";
@@ -116,7 +116,7 @@ function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const { conversationView, panelLayout } = useAppearance();
   const tabbed = panelLayout === "tabbed";
-  const { openPanels, taskPanelWanted, setPanelOpen, sidePanel } = useConversationPanels(threadId, tabbed);
+  const { openPanels, taskPanelWanted, setPanelOpen, sidePanel, setSideUnread } = useConversationPanels(threadId, tabbed);
   // The file each conversation's viewer shows.
   const [viewerFiles, setViewerFiles] = useState<Record<string, string>>({});
   // Which file it is for, so another conversation's viewer never opens at it.
@@ -124,14 +124,14 @@ function App() {
   const placeIn = (file: string) => (viewerAt?.file === `${threadId}:${file}` ? viewerAt.at : undefined);
   const viewerFile = openPanels.includes("viewer") ? viewerFiles[threadId] : undefined;
   const [subAgentsTick, setSubAgentsTick] = useState(0);
-  const [subAgentFocus, setSubAgentFocus] = useState<{ threadId: string; taskId: string } | null>(null);
-  // Set by BrowserPanel's "Send to chat" (an element it picked, screenshot
-  // + a short description) -- Composer watches this prop and appends it to
-  // its own pendingImages the moment it changes, same "external image
-  // arrives, composer adopts it" shape a drag-and-drop would use, just
-  // driven by a prop instead of a DOM event. Cleared right back to null
-  // after handing it off so the same capture can't be re-applied on an
-  // unrelated future re-render.
+  const [subAgentFocus, setSubAgentFocus] = useState<{ threadId: string; taskId: string; request?: number } | null>(null);
+  const onApprovalRequired = useEffectEvent((taskId: string) => {
+    // Tabbed shows a review badge without interrupting the current tool.
+    if (tabbed) return;
+    setSubAgentFocus({ threadId, taskId });
+    setPanelOpen("background", true, threadId, false);
+  });
+  // Composer adopts each "Send to chat" capture once, then clears it.
   const [pendingBrowserCapture, setPendingBrowserCapture] = useState<BrowserCapture | null>(null);
   // Same pattern, for a shape clicked in a pptx preview (ChatLog.tsx's
   // PptxShapeOverlay) instead of an element picked in the Browser panel.
@@ -297,9 +297,7 @@ function App() {
           return;
         }
         if (event.type === "approval_required" && event.subagent_id) {
-          // Its approval card lives in the Background tasks panel.
-          setSubAgentFocus({ threadId, taskId: event.subagent_id });
-          setPanelOpen("background", true, threadId, false);
+          onApprovalRequired(event.subagent_id);
           setSubAgentsTick((tick) => tick + 1);
           return;
         }
@@ -330,10 +328,7 @@ function App() {
     return () => socket.close();
   }, [threadId, renameThreadLocally, connectionAttempt]);
 
-  // Flushes pendingLocalSendsRef the moment this connection's history is
-  // in -- runs after the render that applied it, so each queued thunk's
-  // own dispatch lands on top of the now-correct base state instead of
-  // racing to get there first.
+  // Flush queued sends after rendering history so their dispatches apply on top of it.
   useEffect(() => {
     if (!state.historyReceived || pendingLocalSendsRef.current.length === 0) return;
     const queued = pendingLocalSendsRef.current;
@@ -694,7 +689,7 @@ function App() {
   const delivery = deliveryEvidence([...state.olderItems, ...state.items]);
   const taskProps = { threadId, title: sessionLabel, task: threadTask, run: threadRun, workflowSteps, refreshSignal, delivery };
   const focusTaskId = subAgentFocus?.threadId === threadId ? subAgentFocus.taskId : null;
-  const backgroundProps = { threadId, refreshKey: subAgentsTick, focusTaskId };
+  const backgroundProps = { threadId, refreshKey: subAgentsTick, focusTaskId, focusRequest: focusTaskId ? subAgentFocus?.request : undefined };
   const { poppedOut, popOut } = usePanelWindows({
     states: {
       task: { panel: "task", ...taskProps, busy: state.turnInFlight, canSaveAsWorkflow: !threadTask },
@@ -820,7 +815,7 @@ function App() {
       return <BrowserPanel threadId={threadId} onSendToChat={onBrowserPanelCapture} onStopAgent={onStop} />;
     }
     if (panel === "files") return <FilesPanel threadId={threadId} refreshKey={refreshSignal} onView={viewFile} />;
-    if (panel === "side") return <SideChatPanel key={threadId} threadId={threadId} />;
+    if (panel === "side") return <SideChatPanel key={threadId} threadId={threadId} onUnreadChange={setSideUnread} />;
     if (panel === "plan") return <PlanPanel {...plans.panelProps} busy={state.turnInFlight} />;
     return <BackgroundTasksPanel key={threadId} {...backgroundProps} onBack={() => setSubAgentFocus(null)} onApprove={onApprove} />;
   };
@@ -845,7 +840,11 @@ function App() {
       <div className="min-w-0 flex-1" />
     );
 
-  const togglePanelOrWindow = (panel: PanelId) => {
+  const togglePanelOrWindow = (panel: PanelId, intent?: "review") => {
+    const taskId = subAgents.firstWaiting;
+    if (intent === "review" && panel === "background" && taskId) {
+      setSubAgentFocus((last) => ({ threadId, taskId, request: (last?.request ?? 0) + 1 }));
+    }
     if (poppedOut.includes(panel)) focusPanelWindow(panel);
     else if (!tabbed && panelOpen(panel)) closePanel(panel);
     else setPanelOpen(panel, true);

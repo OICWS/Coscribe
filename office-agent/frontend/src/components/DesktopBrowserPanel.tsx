@@ -2,19 +2,14 @@ import { Activity, useEffect, useEffectEvent, useLayoutEffect, useRef, useState,
 import { createPortal } from "react-dom";
 import {
   CloseIcon,
-  CursorClickIcon,
-  ExternalLinkIcon,
   GlobeIcon,
-  MoreIcon,
+  MenuIcon,
   PlusIcon,
-  ReloadIcon,
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  PencilIcon,
   StopIcon,
 } from "./icons";
 import { DEFAULT_ENVIRONMENT, EnvironmentDialog } from "./EnvironmentDialog";
 import { BrowserAnnotator, type PageCapture } from "./BrowserAnnotator";
+import { BrowserToolbar } from "./BrowserToolbar";
 import {
   browserPanelBack,
   browserPanelTakeOver,
@@ -354,7 +349,7 @@ export function DesktopBrowserPanel({
         </button>
         <button
           type="button"
-          title="More"
+          title="More browser actions"
           aria-label="More browser actions"
           aria-haspopup="menu"
           className={iconButton}
@@ -364,91 +359,55 @@ export function DesktopBrowserPanel({
             browserPanelShowMenu(box.left, box.bottom + 4);
           }}
         >
-          <MoreIcon className="h-4 w-4" />
+          <MenuIcon className="h-4 w-4" />
         </button>
         {dock.controls}
       </div>
 
-      <div className="flex h-10 items-center gap-0.5 px-2 pb-1.5">
-        <button type="button" title="Back" aria-label="Back" disabled={!active?.canGoBack} className={iconButton} onClick={() => void browserPanelBack()}>
-          <ArrowLeftIcon className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          title="Forward"
-          aria-label="Forward"
-          disabled={!active?.canGoForward}
-          className={iconButton}
-          onClick={() => void browserPanelForward()}
-        >
-          <ArrowRightIcon className="h-4 w-4" />
-        </button>
-        <button type="button" title="Reload" aria-label="Reload" disabled={!active?.url} className={iconButton} onClick={() => void browserPanelReload()}>
-          <ReloadIcon className="h-[15px] w-[15px]" />
-        </button>
-        <div className="mx-1 flex h-8 min-w-0 flex-1 items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] focus-within:border-[var(--border-hover)]">
-          <input
-            ref={addressRef}
-            aria-label="Address"
-            className={`h-full min-w-0 flex-1 bg-transparent px-2.5 text-[13px] outline-none placeholder:text-[var(--muted)] ${editingAddress ? "text-left" : "text-center"}`}
-            placeholder="Type a URL"
-            spellCheck={false}
-            value={editingAddress ? address : displayUrl(address)}
-            onFocus={(e) => {
-              setEditingAddress(true);
-              requestAnimationFrame(() => {
-                if (document.activeElement === e.target) e.target.select();
-              });
-            }}
-            onBlur={() => setEditingAddress(false)}
-            onChange={(e) => setAddress(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") go();
-              if (e.key === "Escape") {
-                setAddress(active?.url ?? "");
-                addressRef.current?.blur();
-              }
-            }}
-          />
-          <button
-            type="button"
-            title="Open in your browser"
-            aria-label="Open in your browser"
-            disabled={!active?.url}
-            className="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-35"
-            onClick={() => void browserPanelOpenExternal()}
-          >
-            <ExternalLinkIcon className="h-3.5 w-3.5" />
-          </button>
-        </div>
-        <button
-          type="button"
-          title="Annotate this page and send it to the chat"
-          aria-label="Annotate"
-          aria-pressed={annotation !== null}
-          disabled={!active?.url}
-          className={`${iconButton} ${annotation ? "!bg-blue-500/15 !text-blue-600" : ""}`}
-          onClick={() => (annotation ? stopAnnotating() : void startAnnotating())}
-        >
-          <PencilIcon className="h-[15px] w-[15px]" />
-        </button>
-        <button
-          type="button"
-          title="Select an element to send to the chat"
-          aria-label="Select element"
-          aria-pressed={pickMode}
-          disabled={!active?.url}
-          className={`${iconButton} ${pickMode ? "!bg-[var(--accent)]/15 !text-[var(--accent)]" : ""}`}
-          onClick={() => {
-            if (annotation) stopAnnotating();
-            setPickMode((v) => !v);
+      <BrowserToolbar
+        back={browserPanelBack}
+        forward={browserPanelForward}
+        reload={browserPanelReload}
+        picking={pickMode}
+        select={() => {
+          if (annotation) stopAnnotating();
+          setPickMode((v) => !v);
+        }}
+        native={{
+          canGoBack: !!active?.canGoBack,
+          canGoForward: !!active?.canGoForward,
+          hasPage: !!active?.url,
+          external: browserPanelOpenExternal,
+          annotating: !!annotation,
+          annotate: annotation ? stopAnnotating : startAnnotating,
+        }}
+      >
+        <input
+          ref={addressRef}
+          aria-label="Address"
+          className={`h-full min-w-0 flex-1 bg-transparent px-2.5 text-[13px] outline-none placeholder:text-[var(--muted)] ${editingAddress ? "text-left" : "text-center"}`}
+          placeholder="Type a URL"
+          spellCheck={false}
+          value={editingAddress ? address : displayUrl(address)}
+          onFocus={(e) => {
+            setEditingAddress(true);
+            requestAnimationFrame(() => {
+              if (document.activeElement === e.target) e.target.select();
+            });
           }}
-        >
-          <CursorClickIcon className="h-4 w-4" />
-        </button>
-      </div>
+          onBlur={() => setEditingAddress(false)}
+          onChange={(e) => setAddress(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) go();
+            if (e.key === "Escape") {
+              setAddress(active?.url ?? "");
+              addressRef.current?.blur();
+            }
+          }}
+        />
+      </BrowserToolbar>
 
-      <div className="h-8 shrink-0">
+      <div hidden={showEmptyState && !active?.activity && !active?.userControlled} className="h-8 shrink-0">
         {(active?.activity || active?.userControlled) && (
           <div className="mx-2 mb-1.5 flex items-center gap-2 rounded-lg bg-[var(--accent)]/10 px-2.5 py-1.5 text-xs text-[var(--fg)]">
             {!active.userControlled && <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--accent)] motion-reduce:animate-none" />}

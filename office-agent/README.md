@@ -1405,7 +1405,9 @@ toolbar or **+** to select a tool, or open a file to see it in Viewer. Select a 
 to return to it. The browser's own pages stay inside Browser. Drag the divider to
 resize the panel, or expand it temporarily for a large document.
 
-In a Tabbed conversation, **+** also offers **Artifacts** and **Edit toolbar**.
+In a Tabbed conversation, pinned tools appear above the conversation while
+the panel is closed. Once it opens, use the tabs or **+** to switch tools.
+**+** also offers **Artifacts** and **Edit toolbar**.
 If there are no tabs yet, **Show side panel** opens the same choices. In
 Flexible, use the toolbar's **More** menu. In the web app, either menu
 includes **Keyboard shortcuts**. Press `?` outside the message box to open
@@ -1415,6 +1417,17 @@ Hide the whole panel to give the conversation more room. Its button brings back
 the same tabs, selection and width. Each conversation remembers these choices
 until the main window reloads. The × on a tab closes just that tool. Switching
 back to Flexible restores the arrangement of the panels that are still open.
+
+A blue dot on **Side chat** marks a new reply. An amber number on
+**Background tasks** counts requests waiting for approval. Click the number
+to review the oldest request, or the tab name to resume where you left off.
+**Task details** shows the current step and folds empty sections. Sections
+you open or close by hand keep that choice while the tool stays mounted.
+
+In the web app, **Browser** fits pages to the Tabbed panel after you finish
+resizing it. Expand the panel for a wider view. Flexible keeps the desktop
+viewport. When the toolbar is narrow, open **More page actions** for Forward,
+Reload and Select element.
 
 As the conversation narrows, the workspace and permission buttons show icons.
 The effort control turns into a small level indicator. Hover over a control to

@@ -17,7 +17,10 @@ const Markdown = lazy(() =>
 /** A temporary conversation beside the current one. Its messages live only in this component:
  * closing the panel, another conversation or a reload drops them, because the answers were read
  * against the conversation as it was then. */
-export function SideChatPanel({ threadId }: { threadId: string }) {
+export function SideChatPanel({ threadId, onUnreadChange }: {
+  threadId: string;
+  onUnreadChange?: (unread: boolean) => void;
+}) {
   const dock = useDockPanel();
   const [messages, setMessages] = useState<SideChatMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -26,18 +29,26 @@ export function SideChatPanel({ threadId }: { threadId: string }) {
   const log = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const alive = useRef(true);
+  const last = messages.at(-1);
+  const seen = useRef<SideChatMessage | string | undefined>(undefined);
+
+  useEffect(() => {
+    const latest = error ?? last;
+    if (!dock.hidden && latest !== seen.current) {
+      log.current?.scrollTo({ top: log.current.scrollHeight });
+      seen.current = latest;
+    }
+    onUnreadChange?.(dock.hidden && last?.role === "assistant" && last !== seen.current);
+  }, [last, error, dock.hidden, onUnreadChange]);
 
   useEffect(() => {
     alive.current = true;
     box.current?.focus();
     return () => {
       alive.current = false;
+      onUnreadChange?.(false);
     };
-  }, []);
-
-  useEffect(() => {
-    log.current?.scrollTo({ top: log.current.scrollHeight });
-  }, [messages, waiting, error]);
+  }, [onUnreadChange]);
 
   const send = async () => {
     const text = draft.trim();

@@ -121,7 +121,7 @@ export function ToolbarDialog({
       >
         <h2 className="text-base font-medium">Edit toolbar</h2>
         <p className="mt-2 text-sm text-[var(--muted)]">
-          Choose which items appear in your toolbar. {tabbed ? "Open the side panel to find all tools." : "The rest are in the menu beside it."}
+          {tabbed ? "Choose shortcuts for when the side panel is closed. Open the panel to find all tools." : "Choose which items appear in your toolbar. The rest are in the menu beside it."}
         </p>
         <ul className="mt-4 flex flex-col gap-3">
           {entries.filter((e) => !ALWAYS_PINNED.includes(e.id)).map(({ id, label, Icon }) => {

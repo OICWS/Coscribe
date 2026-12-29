@@ -89,3 +89,7 @@ checks which tabs stay open when selecting, replacing or closing either preview.
 The Tabbed panel picker and Flexible toolbar menu share their actions in
 `src/components/dock/ToolbarMenu.tsx`. The browser shortcut list stays available
 from these menus and the keyboard.
+The same browser tests check unread replies, approval jumps and the web
+browser's viewport and selection coordinates. `src/components/BrowserPanel.test.tsx`
+covers compact toolbar actions in both hosts. `TaskPanel.test.tsx` and
+`BackgroundTasksPanel.test.tsx` cover activity changes and approval focus.

@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { CloseIcon } from "./icons";
+import { BrowserToolbar } from "./BrowserToolbar";
 import { isElectron } from "../lib/electron";
 import { socketUrl } from "../lib/launchToken";
 import { DesktopBrowserPanel } from "./DesktopBrowserPanel";
@@ -23,39 +24,32 @@ interface HoveredElement {
 
 type PanelStatus = "connecting" | "ready" | "error";
 
-
-/** The remote page's own emulated viewport size -- deliberately the
- * user's real screen resolution, not this panel's own (often much
- * narrower, e.g. the 440px default) on-screen display size. Real-
- * reported: rendering the remote page at the panel's own narrow width
- * made most real sites trigger their own responsive "narrow/mobile"
- * layout (hamburger menus, single-column, larger relative text) instead
- * of the normal desktop layout the user sees in their own browser --
- * not a sharpness/DPI problem (already separately handled via
- * devicePixelRatio), a *layout* one. Same pattern any remote-desktop
- * viewer (VNC, RDP, Chrome Remote Desktop) uses: render at the real
- * target resolution, display a scaled-down view of it, let the viewer
- * resize their own window wider to see more detail -- this panel
- * already supports dragging up to MAX_PANEL_WIDTH_ABSOLUTE for exactly
- * that. `window.screen.width`/`height` are already in CSS pixels per
- * spec (not multiplied by devicePixelRatio), matching what
- * Emulation.setDeviceMetricsOverride's own width/height expect.
- *
- * Read fresh at each call site rather than cached in state: it's a
- * plain global, not React state, so there's no staleness/closure
- * concern the way canvasSize's own ref-mirroring exists to solve, and
- * it practically never changes mid-session (only a real monitor
- * change would do it, not worth a resize listener for).
- *
- * Real tradeoff, not hidden: screencast frames are now sized to the
- * real screen resolution (e.g. 1920x1080, or more at a high
- * devicePixelRatio), not the panel's own narrow display -- genuinely
- * more data per JPEG frame than before. Not verified against real
- * Windows hardware whether this reintroduces the performance
- * complaints the panel's own debounced-resize fix (Phase 8x) addressed
- * -- worth specifically watching for on the next real-hardware test. */
-function remoteViewportSize(): { width: number; height: number } {
-  return { width: window.screen.width, height: window.screen.height };
+/** Flexible keeps the desktop layout. In Tabbed the page reflows to the panel
+ * like the native view. One resize after a drag avoids restarting the browser
+ * stream for every pixel. Map input to the last size sent during that delay. */
+function useRemoteViewport(socket: React.RefObject<WebSocket | null>, status: PanelStatus, size: { width: number; height: number }) {
+  const { hidden, tabbed } = useDockPanel();
+  const last = useRef<{ width: number; height: number; scale: number } | null>(null);
+  const target = tabbed ? size : window.screen;
+  // The server clamps the emulated viewport to this range.
+  const width = Math.max(200, Math.min(target.width, 6000));
+  const height = Math.max(200, Math.min(target.height, 6000));
+  const scale = window.devicePixelRatio || 1;
+  useEffect(() => {
+    if (status !== "ready" || hidden) return;
+    const previous = last.current;
+    if (previous?.width === width && previous.height === height && previous.scale === scale) return;
+    const resize = () => {
+      const ws = socket.current;
+      if (ws?.readyState !== WebSocket.OPEN) return;
+      last.current = { width, height, scale };
+      ws.send(JSON.stringify({ type: "resize", width, height, scale }));
+    };
+    if (!previous) return resize();
+    const timer = window.setTimeout(resize, 160);
+    return () => window.clearTimeout(timer);
+  }, [status, hidden, width, height, scale, socket]);
+  return last;
 }
 
 /** Live embedded browser for showing-not-just-describing a real page to
@@ -75,10 +69,7 @@ function remoteViewportSize(): { width: number; height: number } {
  * a tag+size tooltip alongside it (the same preview-before-you-commit a
  * real DevTools element inspector gives you), a click commits it,
  * screenshots just that element, and hands it to onSendToChat once the
- * user confirms. The panel itself is drag-resizable from its own left
- * edge -- the remote page's own emulated viewport re-syncs to match
- * automatically (see the ResizeObserver effect below), the same path
- * that already keeps it in sync with the window being resized. */
+ * user confirms. */
 function ScreencastBrowserPanel({
   onSendToChat,
 }: {
@@ -137,6 +128,7 @@ function ScreencastBrowserPanel({
   const [pickMode, setPickMode] = useState(false);
   const [picked, setPicked] = useState<PickedElement | null>(null);
   const [canvasSize, setCanvasSize] = useState(canvasSizeRef.current);
+  const remote = useRemoteViewport(wsRef, status, canvasSize);
   const [hoverElement, setHoverElement] = useState<HoveredElement | null>(null);
   const dock = useDockPanel();
 
@@ -167,24 +159,13 @@ function ScreencastBrowserPanel({
     wsRef.current = ws;
 
     ws.addEventListener("open", () => {
-      setStatus("ready");
-      // Tells the backend what to emulate -- the user's real screen
-      // resolution (remoteViewportSize), not this panel's own on-screen
-      // display size (see that function's own comment for why). Sent
-      // once here on connect; unlike the panel's own display size, the
-      // remote viewport no longer needs to be re-sent when the panel is
-      // merely dragged wider/narrower -- see the ResizeObserver effect
-      // below.
-      const viewport = remoteViewportSize();
-      send({
-        type: "resize",
-        width: viewport.width,
-        height: viewport.height,
-        scale: window.devicePixelRatio || 1,
-      });
+      if (ws === wsRef.current) setStatus("ready");
     });
-    ws.addEventListener("close", () => setStatus((s) => (s === "error" ? s : "error")));
+    ws.addEventListener("close", () => {
+      if (ws === wsRef.current) setStatus("error");
+    });
     ws.addEventListener("message", (ev) => {
+      if (ws !== wsRef.current) return;
       let msg: { type: string; [key: string]: unknown };
       try {
         msg = JSON.parse(ev.data);
@@ -218,19 +199,7 @@ function ScreencastBrowserPanel({
     };
   }, []);
 
-  // Tracks this panel's own on-screen display size -- purely a local
-  // rendering concern now (the canvas's own CSS box + backing pixel
-  // buffer, see the render below), decoupled from the remote page's own
-  // emulated viewport (remoteViewportSize, sent once on connect above,
-  // not here). Dragging the panel wider/narrower or resizing the window
-  // no longer round-trips to the backend at all -- the canvas simply
-  // displays more or less of the same real-resolution remote render via
-  // ctx.drawImage's own resampling (drawFrame below), the same way
-  // zooming a remote-desktop viewer's window doesn't need to ask the
-  // remote machine to re-render at a new resolution. This is strictly
-  // less backend chatter than before (which debounced a resize message
-  // per drag tick -- still a real round trip, just throttled); now
-  // there's none at all for this specific interaction.
+  // Update the local canvas continuously, even while the remote resize is pending.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -257,18 +226,13 @@ function ScreencastBrowserPanel({
     if (addressValue.trim()) send({ type: "navigate", url: addressValue.trim() });
   };
 
-  // The remote page's own viewport is the user's real screen resolution
-  // (remoteViewportSize), not this panel's own on-screen display size
-  // (canvasSize) -- deliberately decoupled, see remoteViewportSize's own
-  // comment. Scaling click/hover coordinates against the *display* rect
-  // but the *remote* viewport size is exactly how any scaled-down remote
-  // view translates a click back to full-resolution coordinates.
+  // Hit tests and the inspection overlay must use the same viewport.
   const toRemoteCoords = (e: { clientX: number; clientY: number }): [number, number] => {
     const canvas = canvasRef.current;
     if (!canvas) return [0, 0];
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return [0, 0];
-    const viewport = remoteViewportSize();
+    const viewport = remote.current ?? window.screen;
     return [
       ((e.clientX - rect.left) / rect.width) * viewport.width,
       ((e.clientY - rect.top) / rect.height) * viewport.height,
@@ -427,12 +391,7 @@ function ScreencastBrowserPanel({
   if (pickMode && hoverElement && canvasRef.current) {
     const canvas = canvasRef.current;
     const displayRect = canvas.getBoundingClientRect();
-    // Same reasoning as toRemoteCoords above: hoverElement's own rect is
-    // in the remote page's own CSS-pixel space, which is now the user's
-    // real screen resolution (remoteViewportSize), not this panel's own
-    // on-screen display size -- scale the (typically much larger) remote
-    // rect down into the (typically much smaller) display box.
-    const viewport = remoteViewportSize();
+    const viewport = remote.current ?? window.screen;
     const scaleX = viewport.width > 0 ? displayRect.width / viewport.width : 1;
     const scaleY = viewport.height > 0 ? displayRect.height / viewport.height : 1;
     const { rect, tag } = hoverElement;
@@ -468,49 +427,24 @@ function ScreencastBrowserPanel({
       </div>
 
         <>
-          <div className="flex items-center gap-1.5 border-b border-[var(--border)] px-2.5 py-2">
-            <button
-              type="button"
-              title="Back"
-              className="rounded-md border border-[var(--border)] px-2 py-1 text-xs hover:bg-[var(--card-bg)]"
-              onClick={() => send({ type: "back" })}
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              title="Forward"
-              className="rounded-md border border-[var(--border)] px-2 py-1 text-xs hover:bg-[var(--card-bg)]"
-              onClick={() => send({ type: "forward" })}
-            >
-              ›
-            </button>
+          <BrowserToolbar
+            back={() => send({ type: "back" })}
+            forward={() => send({ type: "forward" })}
+            reload={() => send({ type: "reload" })}
+            go={navigate}
+            picking={pickMode}
+            select={() => setPickMode((v) => !v)}
+          >
             <input
-              className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
+              aria-label="Address"
+              className="h-full min-w-0 flex-1 bg-transparent px-2 text-[13px] outline-none placeholder:text-[var(--muted)]"
               placeholder="Enter a URL..."
+              spellCheck={false}
               value={addressValue}
               onChange={(e) => setAddressValue(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && navigate()}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) navigate(); }}
             />
-            <button type="button" className="rounded-md border border-[var(--border)] px-2 py-1 text-xs hover:bg-[var(--card-bg)]" onClick={navigate}>
-              Go
-            </button>
-            <button
-              type="button"
-              className="rounded-md border border-[var(--border)] px-2 py-1 text-xs hover:bg-[var(--card-bg)]"
-              onClick={() => send({ type: "reload" })}
-            >
-              ⟳
-            </button>
-            <button
-              type="button"
-              title="Select an element to send to the chat"
-              className={`rounded-md border px-2 py-1 text-xs ${pickMode ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]" : "border-[var(--border)] hover:bg-[var(--card-bg)]"}`}
-              onClick={() => setPickMode((v) => !v)}
-            >
-              Select
-            </button>
-          </div>
+          </BrowserToolbar>
 
           {actionError && (
             <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-red-500/10 px-2.5 py-1.5 text-xs text-red-500">
