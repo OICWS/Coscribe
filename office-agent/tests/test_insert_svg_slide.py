@@ -16,10 +16,15 @@ from coscribe.tools.office.pptx import (
     step_history,
 )
 from coscribe.tools.office.pptx.engine import build_deck, view_arrange
+from coscribe.tools.office.pptx.engine.history import read_log
 from coscribe.tools.office.pptx.engine.panel_revision import UnexpectedChange
 
 from .test_deck_arrange import NEW, _deck, _names
+from .test_deck_edit import _deck as generated
 from .test_deck_edit_safety import _snapshot
+from .test_deck_sections import SECTION
+from .test_local_slide_edit import _TITLE as svg_title
+from .test_slide_html_neighbour import _TEXT
 
 _TITLE = (
     '<h2 id="title" style="left:160px;top:110px;width:1600px;height:110px;'
@@ -101,6 +106,33 @@ def test_panel_layout_adds_a_real_svg_and_restores_the_previous_file(
     assert build_deck(path.parent, deck, resource_root=tmp_path).ok
 
 
+@pytest.mark.parametrize(
+    ("first", "name", "neighbour"),
+    [
+        ("01.svg", "02.html", _TEXT),
+        ("01.svg", "02.html", SECTION),
+        ("01.svg", "02.HTML", SECTION),
+        ("01.SVG", "02.html", _TEXT),
+    ],
+)
+def test_insert_beside_a_section_restores_both_archives(
+    tmp_path: Path, first: str, name: str, neighbour: str
+) -> None:
+    deck = generated(tmp_path, (first, svg_title), (name, neighbour))
+    before = deck.read_bytes()
+    insert_slide(deck, 0, _layout(_TITLE + _BULLETS), resource_root=tmp_path)
+    assert _names(deck) == ["01-slide.svg", "02-slide.svg", "03-slide.html"]
+    sibling = tmp_path / "pages/03-slide.html"
+    assert sibling.read_text(encoding="utf-8") == neighbour
+    after = deck.read_bytes()
+    with patch("zipfile.time.localtime", return_value=(2007, 10, 10, 8, 9, 10, 2, 283, 0)):
+        step_history(deck, -1, resource_root=tmp_path)
+        assert deck.read_bytes() == before
+        step_history(deck, 1, resource_root=tmp_path)
+    assert deck.read_bytes() == after
+    assert sibling.read_text(encoding="utf-8") == neighbour
+
+
 def test_inserted_title_can_be_edited_without_converting_again(tmp_path: Path) -> None:
     deck = _deck(tmp_path)
     insert_slide(deck, 0, NEW, resource_root=tmp_path)
@@ -137,3 +169,16 @@ def test_inserted_source_cannot_replace_another_heading(tmp_path: Path) -> None:
     ):
         insert_slide(deck, 0, NEW, resource_root=tmp_path)
     assert _snapshot(tmp_path) == before
+
+
+def test_do_not_bind_an_unbuilt_source_to_the_old_archive(tmp_path: Path) -> None:
+    deck = _deck(tmp_path)
+    page = tmp_path / "pages/01-cover.svg"
+    unbuilt = page.read_text(encoding="utf-8") + "\n\n"
+    page.write_text(unbuilt, encoding="utf-8")
+    insert_slide(deck, 0, NEW, resource_root=tmp_path)
+    assert _names(deck)[1] == "02-slide.svg"
+    log = read_log(page.parent)
+    assert "zip_digest" not in log["states"][log["at"] - 1]
+    step_history(deck, -1, resource_root=tmp_path)
+    assert page.read_text(encoding="utf-8") == unbuilt

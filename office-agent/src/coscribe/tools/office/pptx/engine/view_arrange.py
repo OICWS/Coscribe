@@ -18,7 +18,8 @@ from coscribe_pptx.section_format import PAGE_SIZES, Section, SectionError, pars
 from pptx import Presentation
 
 from ...._file_locks import file_lock
-from .build import build_deck, page_files
+from ...._presentation_record import MANIFEST, read_manifest
+from .build import _source_hash, build_deck, page_files
 from .history import arrange_ids, record_state, remember_archive
 from .panel_check import PanelCheck, Receipt
 from .panel_revision import revision
@@ -158,6 +159,17 @@ def _keep_canvas(deck: Path, remaining: list[Path]) -> None:
     tree.write(first, encoding="utf-8")
 
 
+def _remember_built_pages(work: Path, deck: Path, pages: list[Path]) -> None:
+    # Unbuilt sources have their own undo snapshot, but the old file cannot
+    # prove their archive. Never attach its checksum to that snapshot.
+    entries = read_manifest(work / MANIFEST)["pages"]
+    if all(
+        _source_hash(page.read_text(encoding="utf-8")) == entry["source"]
+        for page, entry in zip(pages, entries, strict=True)
+    ):
+        remember_archive(work, deck)
+
+
 def _arrange(
     deck: Path,
     resource_root: Path,
@@ -185,16 +197,16 @@ def _arrange(
             # A copy has the same baseline as its source, even after renumbering.
             retained = [positions[p] if isinstance(p, Path) else duplicate_of for p in pages]
             check = PanelCheck(deck, retained, [describe(index)])
+            svg = None
             if inserted is not None:
                 check.bind_section(None, inserted, 0, resource_root, folder)
-                if any(p.suffix == ".svg" for p in before):
+                if any(p.suffix.lower() == ".svg" for p in before):
                     svg = inserted_page(
                         inserted, check.prs, check.projection, resource_root, folder
                     )
-                    if svg is not None:
-                        if all(p.suffix == ".svg" for p in before):
-                            remember_archive(work, deck)
-                        pages[index] = ("slide", ".svg", svg)
+            if svg is not None:
+                _remember_built_pages(work, deck, before)
+                pages[index] = ("slide", ".svg", svg)
             renamed = _write(work, pages, before)
             arrange_ids(work, renamed)
             move_comments(candidate, renamed)
@@ -207,6 +219,9 @@ def _arrange(
                 before_save=check.capture,
             )
             report = check.verify(candidate)
+            # Undo can collect the final ZIP timestamps lazily only on all-SVG decks.
+            if svg is not None and any(page.suffix.lower() == ".html" for page in before):
+                remember_archive(work, candidate)
     if receipt is not None:
         receipt.update(report)
     return int(index)
