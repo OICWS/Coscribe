@@ -57,15 +57,20 @@ assert saved.revision == result.revision and saved.cells[0].value == 16
   across sheets, and single-range `SUM`, `AVERAGE`, `MIN`, `MAX` and `COUNT`
   over numeric or blank cells when the stored results agree exactly. Numeric
   inputs, intermediate results and caches must stay within Excel's number range.
-  Ambiguous XML numbers such as `1_1` are refused. Unsupported
-  formulas anywhere in the workbook, including dynamic and conditional expressions,
-  or stale unrelated results cause a refusal. The app's registered spreadsheet
+  Ambiguous XML numbers such as `1_1` are refused. A stale unrelated
+  result or an unsupported formula anywhere in the workbook stops the copy.
+  Unsupported formulas include dynamic formulas, conditional expressions
+  and the shared formulas Excel often creates when filling down a column.
+  The app's registered spreadsheet
   tools can calculate some conditional totals. The copy API also needs a
   second calculation for every result, so it refuses those totals by cell.
 - Chart values must have a single row or column of direct references, with
   verifiable saved points. The check preserves the point layout. It compares the
   saved values, worksheet and chart XML, all other part bytes and the field
-  receipt. The wheel includes the repository's Ecma schemas and their notice.
+  receipt. Schema validation uses the fallback for Excel's compatibility
+  markup and skips a choice with no fallback. The copy check compares the
+  full XML, including those choices and Microsoft extensions.
+  The wheel includes the repository's Ecma schemas and their notice.
   A refusal never falls back to rebuilding a workbook.
 
 ## Compare two workbooks

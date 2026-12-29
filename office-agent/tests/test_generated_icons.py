@@ -335,7 +335,12 @@ def test_text_save_refuses_unrelated_rebuild_change(tmp_path: Path, monkeypatch)
     parts, _ = _read(deck)
     before = _snapshot(tmp_path)
     capture = PanelCheck.capture
-    monkeypatch.setattr(local_edit, "plan", lambda *_: None)
+
+    def force_rebuild(*args, removed=None):
+        assert removed is None
+        return None
+
+    monkeypatch.setattr(local_edit, "plan", force_rebuild)
 
     def corrupt(check, prs):
         [label] = prs.slides[0].element.xpath(".//a:t")

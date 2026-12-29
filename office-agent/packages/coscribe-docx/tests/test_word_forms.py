@@ -20,7 +20,7 @@ from coscribe_docx import (
     inspect_form,
     inspect_form_file,
 )
-from coscribe_docx.package import W14, Package, W
+from coscribe_docx.package import W14, W15, W15_NS, Package, W
 from test_word_inspection import _p, _word
 
 _BOX = (
@@ -72,6 +72,41 @@ def _form(contents: str, **options: str) -> bytes:
 
 def _fill(data: bytes, *operations: FormAnswer) -> bytes:
     return fill_form(data, sha256(data).hexdigest(), operations).data
+
+
+def _styled_form() -> bytes:
+    look = '<w15:color w:val="336699"/><w15:appearance w15:val="tags"/>'
+    name = _control("Name", look + "<w:text/>")
+    box = _control("Consent", look + _BOX, "☐")
+    return _word(f'<w:p xmlns:w15="{W15_NS}" mc:Ignorable="w15">{name}{box}</w:p>')
+
+
+def test_color_and_appearance_survive_filling_text_and_checking_a_box(tmp_path: Path) -> None:
+    data = _styled_form()
+    source, output = tmp_path / "styled.docx", tmp_path / "filled.docx"
+    source.write_bytes(data)
+    page = inspect_form_file(source)
+    assert [(v.value, v.reason) for v in page.fields] == [("Draft", None), (False, None)]
+    fill_copy(source, output, page.revision, [FormAnswer("Name", "Draft", "Ada"), _ON])
+    assert sha256(source.read_bytes()).hexdigest() == page.revision
+    assert [v.value for v in inspect_form_file(output).fields] == ["Ada", True]
+    props = Package(output.read_bytes()).document.findall(f".//{W}sdtPr")
+    assert len(props) == 2
+    for element in props:
+        assert element.find(W15 + "color").get(W + "val") == "336699"
+        assert element.find(W15 + "appearance").get(W15 + "val") == "tags"
+
+
+def test_changing_a_check_box_color_is_still_collateral(monkeypatch: pytest.MonkeyPatch) -> None:
+    tick = filling._tick
+
+    def recolor(field: Any, on: bool) -> None:
+        tick(field, on)
+        next(field.element.iter(W15 + "color")).set(W + "val", "FF0000")
+
+    monkeypatch.setattr(filling, "_tick", recolor)
+    with pytest.raises(EditRefused, match="Collateral"):
+        _fill(_styled_form(), _ON)
 
 
 def test_body_table_and_legacy_answers_are_read_back_from_a_new_copy(tmp_path: Path) -> None:
@@ -178,6 +213,11 @@ def test_body_table_and_legacy_answers_are_read_back_from_a_new_copy(tmp_path: P
             "Ambiguous",
         ),
         (_control("Total", "<w14:otherControl/>"), "Unsupported"),
+        (_control("Total", '<w14:color w:val="000000"/><w:text/>'), "Unsupported"),
+        (
+            _control("Total", f'<w15:other xmlns:w15="{W15_NS}" mc:Ignorable="w15"/><w:text/>'),
+            "Unsupported",
+        ),
         (_control("Total", _DAY.replace("yyyy-MM-dd", "yyyy-MM-dd hh:mm")), "date format"),
         (_control("Total", _DAY.replace("yyyy-MM-dd", "MMMM d, yyyy")), "language"),
         (
