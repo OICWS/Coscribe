@@ -167,10 +167,13 @@ def test_conversion_needs_no_poppler_and_draws_both_kinds_of_answer(
         assert red[0] == 255 and green[0] == blue[0] < 100
 
 
-def _repeated_form(source: Path) -> None:
+def _repeated_form(source: Path, *, checkbox: bool = False) -> None:
     pdf = Canvas(str(source), pagesize=(300, 200), invariant=True)
     for x in (20, 50):
-        pdf.acroForm.textfield(name="name", x=x, y=155, width=200, height=25)
+        if checkbox:
+            pdf.acroForm.checkbox(name="name", x=x, y=155)
+        else:
+            pdf.acroForm.textfield(name="name", x=x, y=155, width=200, height=25)
         pdf.showPage()
     pdf.save()
     writer = PdfWriter(clone_from=source)
@@ -180,7 +183,8 @@ def _repeated_form(source: Path) -> None:
     ref = writer._add_object(parent)
     for widget in widgets:
         for key in ("/FT", "/T", "/Ff", "/V", "/DV"):
-            parent[NameObject(key)] = widget.get_object().pop(key)
+            if key in widget.get_object():
+                parent[NameObject(key)] = widget.get_object().pop(key)
         widget.get_object()[NameObject("/Parent")] = ref
     form[NameObject("/Fields")] = ArrayObject([ref])
     writer.write(source)
@@ -203,6 +207,25 @@ def test_one_value_updates_both_widgets_of_a_shared_field(tmp_path: Path, page: 
         widget = sheet["/Annots"][0].get_object()
         assert b"River" in widget["/AP"]["/N"].get_data()
         assert ImageChops.difference(_render(source, index), _render(output, index)).getbbox()
+
+
+def test_shared_checkbox_can_be_checked_and_cleared_from_either_page(tmp_path: Path) -> None:
+    source, checked, cleared = (tmp_path / p for p in ("two.pdf", "checked.pdf", "cleared.pdf"))
+    _repeated_form(source, checkbox=True)
+    first, second = _extract(source)
+    assert first["type"] == second["type"] == "checkbox"
+    assert (first["page"], second["page"]) == (1, 2)
+    for src, dst, field, state in (
+        (source, checked, second, "checked_value"),
+        (checked, cleared, first, "unchecked_value"),
+    ):
+        result = _fill(src, dst, [{**field, "value": field[state]}])
+        assert result.returncode == 0, result.stdout + result.stderr
+        saved = PdfReader(dst)
+        assert saved.get_fields()["name"]["/V"] == field[state]
+        for i, page in enumerate(saved.pages):
+            assert page["/Annots"][0].get_object()["/AS"] == field[state]
+            assert ImageChops.difference(_render(src, i), _render(dst, i)).getbbox()
 
 
 def test_no_success_for_empty_or_conflicting_repeated_field_values(tmp_path: Path) -> None:

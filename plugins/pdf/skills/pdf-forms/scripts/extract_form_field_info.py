@@ -2,6 +2,7 @@
 # A single /Opt string is both the export value and the display text.
 # One named field can own unnamed widgets on several pages.
 # Read-only flags can be inherited from the parent field.
+# Checkboxes can have multiple widgets without being a radio group.
 
 import json
 import sys
@@ -85,6 +86,17 @@ def get_field_info(reader: PdfReader):
                     continue
                 if len(on_values) == 1:
                     rect = ann.get("/Rect")
+                    flags = fields[field_id].get_inherited("/Ff", 0)
+                    if not flags & FieldDictionaryAttributes.FfBits.Radio:
+                        fields_with_location.append({
+                            "field_id": field_id,
+                            "type": "checkbox",
+                            "page": page_index + 1,
+                            "rect": rect,
+                            "checked_value": on_values[0],
+                            "unchecked_value": "/Off",
+                        })
+                        continue
                     if field_id not in radio_fields_by_id:
                         radio_fields_by_id[field_id] = {
                             "field_id": field_id,
