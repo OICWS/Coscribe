@@ -164,6 +164,31 @@ def test_validation_reads_utf8_labels_on_a_legacy_windows_code_page(
             assert image.getpixel((25, 1)) == (255, 0, 0)
 
 
+def test_extracted_json_preserves_non_ascii_names_even_on_an_ascii_locale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pdf = tmp_path / "form.pdf"
+    canvas = Canvas(str(pdf))
+    canvas.drawString(20, 180, "Café")
+    canvas.acroForm.textfield(name="Café", x=40, y=25, width=150, height=20)
+    canvas.showPage()
+    canvas.save()
+
+    for name in ("field_info", "structure"):
+        script = SKILL / "scripts" / f"extract_form_{name}.py"
+        output = tmp_path / f"{name}.json"
+        monkeypatch.setattr(sys, "argv", [str(script), str(pdf), str(output)])
+        runpy.run_path(
+            str(script), run_name="__main__", init_globals={"open": partial(open, encoding="ascii")}
+        )
+        data = json.loads(output.read_text(encoding="utf-8"))
+        if name == "field_info":
+            assert data[0]["field_id"] == "Café"
+        else:
+            assert data["labels"][0]["text"] == "Café"
+            assert "Found:\n  - 1 pages\n  - 1 text labels" in capsys.readouterr().out
+
+
 def _annotate(
     source: Path, output: Path, text: str, *, pixels: bool = False, page_number: int = 1
 ) -> subprocess.CompletedProcess[str]:
