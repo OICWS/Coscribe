@@ -58,6 +58,36 @@ async function resizePanel(page: Page, delta: number) {
   await page.mouse.up();
 }
 
+test("the panel picker replaces the toolbar arrow and keeps toolbar settings and shortcuts reachable", async ({ page }) => {
+  await setLayout(page, "tabbed");
+  await page.goto(freshThreadPath("panel-toolbar"));
+  await sendMessage(page);
+  await expect(page.getByTitle("Keyboard shortcuts (?)")).toHaveCount(0);
+  await expect(button(page, "More")).toHaveCount(0);
+  await button(page, "Show side panel").click();
+  const menu = page.getByRole("menu", { name: "Panels" });
+  const choose = (name: string) => menu.getByRole("menuitem", { name, exact: true }).click();
+  await choose("Edit toolbar");
+  await page.getByRole("checkbox", { name: "Browser" }).click();
+  await button(page, "Done").click();
+  await expect(button(page, "Browser")).toHaveCount(0);
+  await choose("Side chat");
+  await expect(button(page, "More")).toHaveCount(0);
+  await button(page, "Open panel").click();
+  await choose("Browser");
+  await expect(panel(page, "browser")).toBeVisible();
+  await button(page, "Open panel").click();
+  await choose("Keyboard shortcuts");
+  const help = page.getByText("Keyboard shortcuts", { exact: true });
+  await expect(help).toBeVisible();
+  await expect(menu).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(help).toBeHidden();
+  await button(page, "Open panel").click();
+  await choose("Artifacts");
+  await expect(page.getByRole("heading", { name: "Artifacts" }).first()).toBeVisible();
+});
+
 test("the side panel switches tools in place, keeps a draft and restores the flexible layout", async ({ page }) => {
   await page.setViewportSize({ width: 2100, height: 900 });
   await page.goto(freshThreadPath("panel-layout"));

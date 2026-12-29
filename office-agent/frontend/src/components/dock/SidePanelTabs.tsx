@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { PANEL_IDS, PANEL_TITLES, STAYS_IN_MAIN_WINDOW, type PanelId } from "../../lib/dockLayout";
 import { useClickOutside } from "../../lib/useClickOutside";
+import { showArtifacts } from "../../lib/nav";
+import { ArtifactsIcon } from "../artifacts";
+import { ToolbarOptions } from "./ToolbarMenu";
 import { BrowserIcon, CheckIcon, CloseIcon, ExpandIcon, FileTextIcon, FolderIcon, LayoutRightIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, PlusIcon, ShrinkIcon, SubAgentsIcon } from "../icons";
 import type { SidePanel } from "./conversationPanels";
 import type { DockActions } from "./DockControls";
@@ -13,17 +16,24 @@ function ToolIcon({ id }: { id: PanelId }) {
   return <Icon className="h-4 w-4 shrink-0" />;
 }
 
-function Tools({ tabs, choose }: { tabs: SidePanel; choose: (id: PanelId) => void }) {
+function Tools({ tabs, dismiss }: { tabs: SidePanel; dismiss: () => void }) {
   return (
     <div role="menu" aria-label="Panels" className="flex flex-col gap-0.5">
       {PANEL_IDS.filter((id) => id !== "viewer" || tabs.ids.includes(id)).map((id) => (
-        <button key={id} type="button" role="menuitem" onClick={() => choose(id)}
+        <button key={id} type="button" role="menuitem" onClick={() => { dismiss(); tabs.select(id); }}
           className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm hover:bg-[var(--card-bg)]">
           <ToolIcon id={id} />
           <span className="flex-1">{PANEL_TITLES[id]}</span>
           {tabs.ids.includes(id) && <CheckIcon className="h-4 w-4 text-[var(--accent-ink)]" />}
         </button>
       ))}
+      <div role="separator" className="my-1 border-t border-[var(--border)]" />
+      <button type="button" role="menuitem" onClick={() => { dismiss(); showArtifacts(); }}
+        className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm hover:bg-[var(--card-bg)]">
+        <ArtifactsIcon className="h-4 w-4 shrink-0" />
+        Artifacts
+      </button>
+      <ToolbarOptions toolbar={tabs.toolbar} dismiss={dismiss} />
     </div>
   );
 }
@@ -52,7 +62,7 @@ function AddPanel({ tabs }: { tabs: SidePanel }) {
       </button>
       {open && (
         <div data-native-overlay="" className="absolute right-2 top-full z-10 max-h-[calc(100dvh-8rem)] w-52 max-w-full overflow-auto rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]">
-          <Tools tabs={tabs} choose={(id) => { setOpen(false); tabs.select(id); }} />
+          <Tools tabs={tabs} dismiss={() => setOpen(false)} />
         </div>
       )}
     </div>
@@ -132,7 +142,7 @@ export function SidePanelTabs({ tabs, actions }: { tabs: SidePanel; actions: Doc
           <LayoutRightIcon className="h-4 w-4" />
         </button>
       </div>
-      {!id && <div className="m-auto w-52 max-w-full overflow-auto"><Tools tabs={tabs} choose={tabs.select} /></div>}
+      {!id && <div className="m-auto w-52 max-w-full overflow-auto"><Tools tabs={tabs} dismiss={() => {}} /></div>}
     </>
   );
 }

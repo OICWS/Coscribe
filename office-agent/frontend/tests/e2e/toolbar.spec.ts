@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
-// The bar's buttons: the person pins some, the rest wait in the menu behind the down arrow.
+// Flexible layout keeps the menu behind the down arrow.
 
 async function inAConversation(page: Page) {
   await page.goto(freshThreadPath("toolbar"));
@@ -17,6 +17,23 @@ async function edit(page: Page, item: string) {
   await page.getByRole("checkbox", { name: item }).click();
   await page.getByRole("button", { name: "Done" }).click();
 }
+
+test("the web header keeps shortcuts in More and the question mark still works outside the composer", async ({ page }) => {
+  await inAConversation(page);
+  await expect(page.getByTitle("Keyboard shortcuts (?)")).toHaveCount(0);
+  const shortcuts = page.getByText("Keyboard shortcuts", { exact: true });
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
+  await expect(shortcuts).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(shortcuts).toBeHidden();
+  await page.keyboard.press("?");
+  await expect(shortcuts).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.locator("textarea").press("?");
+  await expect(page.locator("textarea")).toHaveValue("?");
+  await expect(shortcuts).toBeHidden();
+});
 
 test("Plan is always on the bar, and Artifacts waits in the menu until it is pinned", async ({ page }) => {
   await inAConversation(page);

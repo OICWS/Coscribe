@@ -1405,6 +1405,12 @@ toolbar or **+** to select a tool, or open a file to see it in Viewer. Select a 
 to return to it. The browser's own pages stay inside Browser. Drag the divider to
 resize the panel, or expand it temporarily for a large document.
 
+In a Tabbed conversation, **+** also offers **Artifacts** and **Edit toolbar**.
+If there are no tabs yet, **Show side panel** opens the same choices. In
+Flexible, use the toolbar's **More** menu. In the web app, either menu
+includes **Keyboard shortcuts**. Press `?` outside the message box to open
+the list directly.
+
 Hide the whole panel to give the conversation more room. Its button brings back
 the same tabs, selection and width. Each conversation remembers these choices
 until the main window reloads. The × on a tab closes just that tool. Switching

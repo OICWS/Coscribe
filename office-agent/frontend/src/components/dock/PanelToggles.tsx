@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { PanelId } from "../../lib/dockLayout";
 import { showArtifacts } from "../../lib/nav";
-import { CONVERSATION_ITEMS, type ToolbarItem } from "../../lib/toolbarItems";
+import { CONVERSATION_ITEMS, type Toolbar, type ToolbarItem } from "../../lib/toolbarItems";
 import { DRAWS_TITLE_BAR, TITLE_BAR_ICON } from "../../lib/titleBar";
 import { ArtifactsIcon } from "../artifacts";
 import { BrowserIcon, FolderIcon, LayoutRightIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, SidebarIcon, SubAgentsIcon } from "../icons";
@@ -36,8 +36,7 @@ export function PanelToggles({
   onToggle,
   inConversation,
   onStartScreen,
-  pinned,
-  onPinnedChange,
+  toolbar,
   sidebar,
   artifactsOpen,
   backgroundTitle,
@@ -51,15 +50,14 @@ export function PanelToggles({
   inConversation: boolean;
   /** The empty New session page, before the first message. */
   onStartScreen: boolean;
-  pinned: readonly ToolbarItem[];
-  onPinnedChange: (pinned: ToolbarItem[]) => void;
+  toolbar: Toolbar;
   sidebar: { open: boolean; toggle: () => void };
   artifactsOpen: boolean;
   backgroundTitle: string;
   running: number;
   waiting: number;
 }) {
-  const [editing, setEditing] = useState(false);
+  const { pinned, onPinnedChange, editing, setEditing } = toolbar;
   const { ref, compact } = useCompactBar(Boolean(tabs));
   const task = open("task");
   const background = open("background");
@@ -112,10 +110,8 @@ export function PanelToggles({
             {badge && <span className="absolute -right-0.5 -top-0.5 motion-safe:animate-pulse">{badge}</span>}
           </button>
         ))}
-      {/* On the start page the menu would hold only Artifacts, which the sidebar links to as well,
-       * and Edit toolbar, whose items are mostly a conversation's panels. Other pages keep it so
-       * the toolbar can still be edited from there. */}
-      {!onStartScreen && <ToolbarMenu entries={offered.filter((e) => !shown(e.id))} onEdit={() => setEditing(true)} />}
+      {/* Tabbed conversations put these actions in the panel picker, even before the first tab. */}
+      {!tabs && !onStartScreen && <ToolbarMenu entries={offered.filter((e) => !shown(e.id))} toolbar={toolbar} />}
       {tabs && (
         <button ref={ref} type="button" title={tabs.expanded ? "Hide side panel" : "Show side panel"}
           aria-expanded={tabs.expanded} onClick={tabs.toggle}
@@ -123,7 +119,7 @@ export function PanelToggles({
           <LayoutRightIcon {...icon} />
         </button>
       )}
-      {editing && <ToolbarDialog entries={entries} pinned={pinned} onChange={onPinnedChange} onClose={() => setEditing(false)} />}
+      {editing && <ToolbarDialog entries={entries} pinned={pinned} onChange={onPinnedChange} onClose={() => setEditing(false)} tabbed={!!tabs} />}
     </>
   );
 }

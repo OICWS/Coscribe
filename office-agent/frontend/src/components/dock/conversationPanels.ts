@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { PanelId } from "../../lib/dockLayout";
+import type { Toolbar } from "../../lib/toolbarItems";
 import { useTaskDetailsPreference } from "./taskDetailsPreference";
 
 interface Panels {
@@ -29,6 +30,7 @@ export function changePanel(state: Panels, id: PanelId, open: boolean, activate 
 }
 
 export interface SidePanel {
+  toolbar: Toolbar;
   threadId: string;
   ids: PanelId[];
   active: PanelId | undefined;
@@ -49,12 +51,12 @@ export function useConversationPanels(threadId: string, tabbed: boolean) {
     if (id === "task") chooseTask(open, !tabbed);
     update(thread, (prev) => changePanel(withTaskPreference(prev, id === "task" && taskPanelWanted), id, open, activate));
   };
-  const sidePanel = (visible: PanelId[], select: SidePanel["select"], running: number, waiting: number): SidePanel => {
+  const sidePanel = (visible: PanelId[], select: SidePanel["select"], running: number, waiting: number, toolbar: Toolbar): SidePanel => {
     const ids = withTaskPreference(current, taskPanelWanted).order.filter((id) => visible.includes(id));
     const active = current.recent.find((id) => ids.includes(id)) ?? ids[0];
     const expanded = !current.collapsed && (ids.length > 0 || current.picker);
     const toggle = () => update(threadId, (prev) => ({ ...prev, collapsed: expanded, picker: !expanded && !active }));
-    return { threadId, ids, active, expanded, toggle, select, running, waiting };
+    return { threadId, ids, active, expanded, toggle, select, running, waiting, toolbar };
   };
   return { openPanels: current.order, taskPanelWanted, setPanelOpen, sidePanel };
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ALWAYS_PINNED, TOOLBAR_ITEMS, type ToolbarItem } from "../../lib/toolbarItems";
+import { ALWAYS_PINNED, TOOLBAR_ITEMS, type Toolbar, type ToolbarItem } from "../../lib/toolbarItems";
 import { DRAWS_TITLE_BAR, TITLE_BAR_ICON, DIALOG_INSET_CLASS } from "../../lib/titleBar";
 import { useClickOutside } from "../../lib/useClickOutside";
 import { CheckIcon, ChevronDownIcon, PencilIcon } from "../icons";
@@ -21,13 +21,33 @@ export interface ToolbarEntry {
   badge?: ReactNode;
 }
 
-/** The down arrow at the end of the bar: what is not pinned, and Edit toolbar. */
-export function ToolbarMenu({ entries, onEdit }: { entries: ToolbarEntry[]; onEdit: () => void }) {
+const row = "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm hover:bg-[var(--card-bg)]";
+
+export function ToolbarOptions({ toolbar, dismiss }: { toolbar: Toolbar; dismiss: () => void }) {
+  return (
+    <>
+      <button type="button" role="menuitem" className={row} onClick={() => { dismiss(); toolbar.setEditing(true); }}>
+        <PencilIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
+        Edit toolbar
+      </button>
+      {!DRAWS_TITLE_BAR && (
+        <button type="button" role="menuitem" className={row} onClick={() => { dismiss(); toolbar.showShortcuts(); }}>
+          <svg aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <rect x="2" y="5" width="20" height="14" rx="3" />
+            <path d="M6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15.5h8" />
+          </svg>
+          Keyboard shortcuts
+        </button>
+      )}
+    </>
+  );
+}
+
+export function ToolbarMenu({ entries, toolbar }: { entries: ToolbarEntry[]; toolbar: Toolbar }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   useClickOutside(rootRef, () => setOpen(false), open);
   const icon = DRAWS_TITLE_BAR ? TITLE_BAR_ICON : { className: "h-[18px] w-[18px]" };
-  const row = "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm hover:bg-[var(--card-bg)]";
   return (
     <div className="relative" ref={rootRef}>
       <button
@@ -62,18 +82,7 @@ export function ToolbarMenu({ entries, onEdit }: { entries: ToolbarEntry[]; onEd
             </button>
           ))}
           {entries.length > 0 && <div className="my-1 border-t border-[var(--border)]" />}
-          <button
-            type="button"
-            role="menuitem"
-            className={row}
-            onClick={() => {
-              setOpen(false);
-              onEdit();
-            }}
-          >
-            <PencilIcon className="h-[18px] w-[18px] shrink-0 text-[var(--muted)]" />
-            Edit toolbar
-          </button>
+          <ToolbarOptions toolbar={toolbar} dismiss={() => setOpen(false)} />
         </div>
       )}
     </div>
@@ -82,11 +91,13 @@ export function ToolbarMenu({ entries, onEdit }: { entries: ToolbarEntry[]; onEd
 
 /** Which items stay on the bar. */
 export function ToolbarDialog({
+  tabbed,
   entries,
   pinned,
   onChange,
   onClose,
 }: {
+  tabbed: boolean;
   entries: ToolbarEntry[];
   pinned: readonly ToolbarItem[];
   onChange: (pinned: ToolbarItem[]) => void;
@@ -109,7 +120,9 @@ export function ToolbarDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-base font-medium">Edit toolbar</h2>
-        <p className="mt-2 text-sm text-[var(--muted)]">Choose which items appear in your toolbar. The rest are in the menu beside it.</p>
+        <p className="mt-2 text-sm text-[var(--muted)]">
+          Choose which items appear in your toolbar. {tabbed ? "Open the side panel to find all tools." : "The rest are in the menu beside it."}
+        </p>
         <ul className="mt-4 flex flex-col gap-3">
           {entries.filter((e) => !ALWAYS_PINNED.includes(e.id)).map(({ id, label, Icon }) => {
             const on = pinned.includes(id);

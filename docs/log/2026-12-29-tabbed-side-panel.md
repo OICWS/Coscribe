@@ -10,6 +10,9 @@ Opening several tools on a laptop can leave too little height for each one.
   the other tools mounted, including the browser and the side chat draft.
 - Background approvals remain signalled. A site request that would be hidden
   with the native browser is shown outside its tab.
+- In Tabbed conversations the panel picker also offers Artifacts and Edit
+  toolbar. Flexible keeps its More menu. Browser users can open Keyboard
+  shortcuts from either menu or press `?` outside a text field.
 - The composer responds to the width of the conversation. It reflows a draft,
   moves the attach and send buttons below the text and reduces toolbar labels
   as the panel grows. The dock keeps at least 320px for a visible conversation.

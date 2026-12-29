@@ -41,7 +41,7 @@ import { PanelDock, PanelToggles, useConversationPanels } from "./components/doc
 import { NoticeStack } from "./components/NoticeStack";
 import { useChatNotices } from "./components/chatNotices";
 import { draftCardsFrom } from "./components/workflow";
-import { usePinnedItems } from "./lib/toolbarItems";
+import { useToolbar } from "./lib/toolbarItems";
 import { PANEL_IDS, PANEL_TITLES, type PanelId } from "./lib/dockLayout";
 import { docDraftNotices } from "./components/docDraftNotices";
 import { isViewable, type FilePlace } from "./lib/viewers";
@@ -149,7 +149,7 @@ function App() {
   // the header (see the column's paddingLeft below); hover-expanded it
   // still floats over the content.
   const [navPinned, setNavPinned] = useState(false);
-  const [pinnedItems, setPinnedItems] = usePinnedItems();
+  const toolbar = useToolbar(() => setShortcutsOpen(true));
   // Which task Scheduled mode shows the page for (null = the portal) --
   // an id, not a copy of the task, so it always reads the latest list.
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(() => readPage().task);
@@ -850,7 +850,7 @@ function App() {
     else if (!tabbed && panelOpen(panel)) closePanel(panel);
     else setPanelOpen(panel, true);
   };
-  const tabs = tabbed && inConversation ? sidePanel(visiblePanels, togglePanelOrWindow, subAgents.running, subAgents.waiting) : undefined;
+  const tabs = tabbed && inConversation ? sidePanel(visiblePanels, togglePanelOrWindow, subAgents.running, subAgents.waiting, toolbar) : undefined;
   const panelToggles = (
     <PanelToggles
       tabs={tabs}
@@ -858,8 +858,7 @@ function App() {
       onToggle={togglePanelOrWindow}
       inConversation={inConversation}
       onStartScreen={navMode === "create" && onHome && !artifactsOpen && pageView !== "sessions"}
-      pinned={pinnedItems}
-      onPinnedChange={setPinnedItems}
+      toolbar={toolbar}
       sidebar={{ open: navPinned, toggle: () => setNavPinned(!navPinned) }}
       artifactsOpen={artifactsOpen}
       backgroundTitle={subAgents.title}
@@ -885,7 +884,7 @@ function App() {
             <div className="relative flex h-full min-w-0 flex-1 flex-col">
               {inConversation && findKey !== null && <FindInPage focusKey={findKey} onClose={() => setFindKey(null)} />}
               {!DRAWS_TITLE_BAR && (
-                <PageHeader navPinned={navPinned} title={pageTitle} toggles={panelToggles} onSettings={() => setSettingsOpen(true)} onShortcuts={() => setShortcutsOpen(true)} />
+                <PageHeader navPinned={navPinned} title={pageTitle} toggles={panelToggles} onSettings={() => setSettingsOpen(true)} />
               )}
               <ConversationConnection key={threadId} ready={state.historyReceived} status={connectionStatus} attempt={connectionAttempt} onRetry={() => setConnectionAttempt((attempt) => attempt + 1)} />
               {threadsUnavailable && (
