@@ -21,12 +21,11 @@ from threading import Lock, get_ident
 from typing import Any
 from uuid import uuid4
 
-from coscribe_xlsx import snapshot
+from coscribe_xlsx.verification import require_checked, verified_fields
 
 from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
-from .affected import Cell, References
-from .calc import NO_PREDICTIONS
+from .affected import Cell
 from .original import Original
 from .scope import Scope
 
@@ -246,14 +245,7 @@ class WorkbookEdit(SingleFileCommit):
     def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
         return hashlib.sha256(data.getbuffer()).digest() == self.checked
 
-    @staticmethod
-    def require_checked(recalc: dict[str, Any]) -> None:
-        # The chart pass can only see its own first missing value. Report the
-        # underlying unchecked cells before it reads stale or missing caches.
-        if missing := recalc.get("unchecked"):
-            raise ValueError(
-                "Formula value unverified at " + ", ".join(missing["cells"]) + ". " + missing["why"]
-            )
+    require_checked = staticmethod(require_checked)
 
     def verify(
         self,
@@ -264,58 +256,15 @@ class WorkbookEdit(SingleFileCommit):
         recalculated: set[Cell] | None = None,
         expanded: dict[Cell, str] | None = None,
     ) -> None:
-        from openpyxl.utils.cell import coordinate_to_tuple
-
         self.require_checked(recalc)
         self.candidate = candidate
         self.checked = hashlib.sha256(candidate.read_bytes()).digest()
-        after = snapshot(candidate, workbook)
-        before = self.scope.before
-        references = References(workbook)
-        unknown = []
-        unresolved_names = []
-        for key, value in after.items():
-            sheet, kind, address = key
-            if kind != "cell" or value[0] != "f":
-                continue
-            cache = (sheet, "recalculated", address)
-            text = value[1] if isinstance(value[1], str) else value[1].get("text") or ""
-            text = text.removeprefix("=")
-            cell = (sheet, *coordinate_to_tuple(address))
-            if cache not in after or recalc["status"] == "skipped":
-                unknown.append(f"{sheet}!{address}")
-            elif expanded and cell in expanded and expanded[cell] != text:
-                unknown.append(f"{sheet}!{address}")
-            # A rebuild cannot prove a shortened SUMIF was expanded, or that an
-            # INDEX endpoint was untouched. IFERROR can hide either mistake.
-            elif (
-                not (expanded and cell in expanded)
-                and references.calculation_text(text, cell) != text
-                and (
-                    recalculated is None
-                    or cell in recalculated
-                    or before.get(key) != value
-                    or before.get(cache) != after[cache]
-                )
-            ):
-                unknown.append(f"{sheet}!{address}")
-            # A formerly usable value cannot prove a name is missing in Excel, and
-            # the calculator cannot vouch for a saved value it failed to compute.
-            elif (
-                after[cache] == ("e", "#NAME?")
-                and before.get(cache, ("e",))[0] in ("n", "str", "b")
-                and before.get(key) == value
-            ):
-                unresolved_names.append(f"{sheet}!{address}")
-        if unknown:
-            raise ValueError(
-                "Formula value unverified at " + ", ".join(unknown[:12]) + f". {NO_PREDICTIONS}"
-            )
-        if unresolved_names:
-            raise ValueError(
-                "Formula value unverified at "
-                + ", ".join(sorted(unresolved_names)[:12])
-                + ". The built-in calculator returned #NAME? for an unchanged formula with "
-                "a previously saved value. The original workbook was not changed. " + NO_PREDICTIONS
-            )
+        after = verified_fields(
+            candidate,
+            workbook,
+            self.scope.before,
+            recalc,
+            recalculated=recalculated,
+            expanded=expanded,
+        )
         self.changes = self.scope.receipt(after)

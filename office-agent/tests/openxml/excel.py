@@ -222,3 +222,56 @@ EDITS = [
     _operate("name", {"op": "name", "name": "Tons_here", "ref": "REFERENCE"}),
     _operate("check boxes", _sheet("checkboxes", range="NAMES", link="FREE", checked=True)),
 ]
+
+
+def sales_book(path: Path) -> None:
+    """Native saved values and chart points, including a shared string used twice."""
+    from xlsxwriter import Workbook as ExcelFile
+
+    with ExcelFile(str(path)) as book:
+        sheet = book.add_worksheet("Q1 Sales")
+        board = book.add_worksheet("Board")
+        amount = book.add_format({"num_format": "#,##0.00", "bold": True})
+        sheet.freeze_panes(1, 1)
+        sheet.set_column("A:E", 16)
+        sheet.write_row("A1", ["Region", "Units", "Price", "Revenue", "Memo"])
+        for idx, (label, units, price) in enumerate((("East", 10, 12), ("西区", 20, 25)), 2):
+            sheet.write_row(f"A{idx}", [label, units, price])
+            sheet.write_formula(f"D{idx}", f"=B{idx}*C{idx}", amount, units * price)
+            sheet.write_string(f"E{idx}", "same")
+        sheet.write_formula("D4", "=SUM(D2:D3)", amount, 620)
+        sheet.write_blank("B4", None, amount)
+        sheet.write_comment("B2", "Orders only")
+        sheet.set_footer("&RConfidential")
+        sheet.merge_range("A6:C6", "Keep together")
+        book.define_name("RevenueTotal", "='Q1 Sales'!$D$4")
+        board.write_formula("B1", "='Q1 Sales'!D4+2", amount, 622)
+        chart = book.add_chart({"type": "column"})
+        chart.add_series(
+            {
+                "name": "='Q1 Sales'!$D$1",
+                "categories": "='Q1 Sales'!$A$2:$A$3",
+                "values": "='Q1 Sales'!$D$2:$D$3",
+            }
+        )
+        board.insert_chart("C2", chart)
+
+
+def input_copy(source: Path) -> Path:
+    from coscribe_xlsx import CellReplacement
+
+    from coscribe.tools.office.xlsx import SpreadsheetToolkit, edit_xlsx_copy, inspect_xlsx
+
+    toolkit = SpreadsheetToolkit(source.parent)
+    page = inspect_xlsx(toolkit, source.name, "Q1 Sales", "A2:E2")
+    assert [cell.value for cell in page.cells] == ["East", 10, 12, None, "same"]
+    changes = [
+        CellReplacement("Q1 Sales", "A2", "East", "港口"),
+        CellReplacement("Q1 Sales", "B2", 10, 11),
+        CellReplacement("Q1 Sales", "E2", "same", "=literal"),
+    ]
+    target = source.with_name("checked.xlsx")
+    result = edit_xlsx_copy(toolkit, source.name, target.name, page.revision, changes)
+    assert result.receipt["collateral"] == []
+    assert target.read_bytes() == result.data
+    return target
