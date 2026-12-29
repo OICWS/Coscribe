@@ -48,7 +48,7 @@ def _target(log: dict[str, Any], direction: int, discard: bool) -> int:
         target = at
         while target > 0 and states[target].get("by") == "you":
             target -= 1
-        if states[target].get("by") != "coscribe":
+        if states[target].get("by") not in ("coscribe", "powerpoint"):
             raise IncompleteHistory("no recorded Coscribe version")
         if target == at:
             raise ValueError("you have not changed anything since Coscribe's last version")
@@ -91,6 +91,27 @@ def step_history(
     the user made since coscribe's last (a redo brings them back). Raises ValueError when there
     is none."""
     folder = _folder(deck)
+    with file_lock(deck):
+        if read_manifest(folder / MANIFEST).get("file"):
+            from .file_revision import CurrentFile
+            from .panel_revision import deck_version
+
+            current = CurrentFile.open(deck, folder, resource_root)
+            pages = page_files(folder, (".svg", ".html"))
+            if version is None:
+                version = deck_version(deck, folder, pages, read_log(folder))
+            with revision(deck, folder, version, current=current) as (work, candidate):
+                target = _target(read_log(work), direction, discard)
+                current.restore(work, target, candidate, discard=discard)
+            return {
+                **deck_history(deck),
+                "receipt": {
+                    "requested": ["restore slide history"],
+                    "allowed_consequences": [],
+                    "collateral": [],
+                    "unverified": [],
+                },
+            }
     with file_lock(deck), revision(deck, folder, version, template_pages=True) as (work, candidate):
         log = read_log(work)
         target = _target(log, direction, discard)
