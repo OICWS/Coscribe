@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { PRESETS, type Preset } from "../../lib/slideSource";
 import { CheckIcon, ChevronDownIcon, CloseIcon, FilterIcon, MoreIcon } from "../icons";
 import { cornerSpread, textBarPosition, visibleSlide, type TextFrame } from "./useTextFrame";
+import { copy } from "./copy";
 import { SlideMenu } from "./SlideMenu";
 import { AlignIcon, BoldIcon, CommentPlusIcon, ItalicIcon, ListIcon, UnderlineIcon } from "./formatIcons";
 
@@ -36,6 +37,8 @@ interface FormatActions {
 const BAR_HEIGHT = 40;
 
 const NEXT_ALIGN: Record<Align, Align> = { left: "center", center: "right", right: "left" };
+const ALIGN_LABEL = { left: "alignLeft", center: "alignCenter", right: "alignRight" } as const;
+const STYLE_LABEL = { Title: "title", Heading: "heading", Lead: "lead", Body: "body", Caption: "caption" } as const;
 
 /** The floating bar over the selected element (design §3): for text its style, colour, bold,
  * italic, underline, list and alignment; for anything, a comment and the properties panel. Pressing
@@ -77,28 +80,28 @@ export function SlideFormatBar({
         <>
           <button
             type="button"
-            aria-label="Text style"
+            aria-label={copy("textStyle")}
             className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[15px] hover:bg-[var(--card-bg)]"
             onClick={(e) => setOpen({ kind: "preset", anchor: e.currentTarget.getBoundingClientRect() })}
           >
-            {text.preset}
+            {copy(STYLE_LABEL[text.preset])}
             <span className="text-[var(--muted)]">{Math.round(text.size)}</span>
             <ChevronDownIcon className="h-3.5 w-3.5 text-[var(--muted)]" />
           </button>
-          <Toggle label="Bold" on={text.bold} onClick={() => actions.toggle("bold")}>
+          <Toggle label={copy("bold")} on={text.bold} onClick={() => actions.toggle("bold")}>
             <BoldIcon className="h-4 w-4" />
           </Toggle>
           {!compact && <>
-            <Toggle label="Italic" on={text.italic} onClick={() => actions.toggle("italic")}>
+            <Toggle label={copy("italic")} on={text.italic} onClick={() => actions.toggle("italic")}>
               <ItalicIcon className="h-4 w-4" />
             </Toggle>
-            <Toggle label="Underline" on={text.underline} onClick={() => actions.toggle("underline")}>
+            <Toggle label={copy("underline")} on={text.underline} onClick={() => actions.toggle("underline")}>
               <UnderlineIcon className="h-4 w-4" />
             </Toggle>
           </>}
           <button
             type="button"
-            aria-label="Text colour"
+            aria-label={copy("textColour")}
             className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--card-bg)]"
             onClick={(e) => setOpen({ kind: "colour", apply: actions.colour(), anchor: e.currentTarget.getBoundingClientRect() })}
           >
@@ -106,14 +109,14 @@ export function SlideFormatBar({
           </button>
           <Divider />
           {compact ? (
-            <Toggle label="More" on={!!more} onClick={e => setMore(e.currentTarget.getBoundingClientRect())}>
+            <Toggle label={copy("moreOptions")} on={!!more} onClick={e => setMore(e.currentTarget.getBoundingClientRect())}>
               <MoreIcon className="size-4" />
             </Toggle>
           ) : <>
-            <Toggle label="Bulleted list" on={text.list} disabled={noList} onClick={() => actions.toggle("list")}>
+            <Toggle label={copy("bulletedList")} on={text.list} disabled={noList} onClick={() => actions.toggle("list")}>
               <ListIcon className="h-4 w-4" />
             </Toggle>
-            <Toggle label={`Align ${NEXT_ALIGN[text.align]}`} on={false} onClick={() => actions.align(NEXT_ALIGN[text.align])}>
+            <Toggle label={copy(ALIGN_LABEL[NEXT_ALIGN[text.align]])} on={false} onClick={() => actions.align(NEXT_ALIGN[text.align])}>
               <AlignIcon align={text.align} className="h-4 w-4" />
             </Toggle>
             <Divider />
@@ -123,12 +126,12 @@ export function SlideFormatBar({
       {objectTools}
       {(!compact || !text) && <SelectionTools actions={actions} object={!!objectTools} />}
       {more && compact && text && (
-        <SlideMenu label="More" anchor={more} onClose={() => setMore(null)} entries={[
-          { label: "Italic", checked: text.italic, onSelect: () => actions.toggle("italic") },
-          { label: "Underline", checked: text.underline, onSelect: () => actions.toggle("underline") },
-          { label: "Bulleted list", checked: text.list, disabled: noList, onSelect: () => actions.toggle("list") },
-          { label: `Align ${NEXT_ALIGN[text.align]}`, onSelect: () => actions.align(NEXT_ALIGN[text.align]) },
-          "divider", { label: "Comment", onSelect: actions.comment }, { label: "Properties", onSelect: actions.more },
+        <SlideMenu label={copy("moreOptions")} anchor={more} onClose={() => setMore(null)} entries={[
+          { label: copy("italic"), checked: text.italic, onSelect: () => actions.toggle("italic") },
+          { label: copy("underline"), checked: text.underline, onSelect: () => actions.toggle("underline") },
+          { label: copy("bulletedList"), checked: text.list, disabled: noList, onSelect: () => actions.toggle("list") },
+          { label: copy(ALIGN_LABEL[NEXT_ALIGN[text.align]]), onSelect: () => actions.align(NEXT_ALIGN[text.align]) },
+          "divider", { label: copy("comment"), onSelect: actions.comment }, { label: copy("properties"), onSelect: actions.more },
         ]} />
       )}
       {open && text && <BarPopup open={open} text={text} colours={colours} actions={actions} onClose={() => setOpen(null)} />}
@@ -140,10 +143,10 @@ export function SlideFormatBar({
 export function SelectionTools({ actions, object }: { actions?: Pick<FormatActions, "comment" | "more">; object?: boolean }) {
   return (
     <>
-      <Toggle label="Comment" on={false} onClick={actions?.comment}>
+      <Toggle label={copy("comment")} on={false} onClick={actions?.comment}>
         <CommentPlusIcon className={object ? "size-[18px]" : "h-4 w-4"} />
       </Toggle>
-      <Toggle label="Properties" on={false} onClick={actions?.more}>
+      <Toggle label={copy("properties")} on={false} onClick={actions?.more}>
         {object ? <FilterIcon className="size-[18px]" /> : <MoreIcon className="h-4 w-4" />}
       </Toggle>
     </>
@@ -239,10 +242,10 @@ function BarPopup({
   return (
     <SlideMenu
       anchor={open.anchor}
-      label="Text style"
+      label={copy("textStyle")}
       width={160}
       entries={(Object.keys(PRESETS) as Preset[]).map((preset) => ({
-        label: preset,
+        label: copy(STYLE_LABEL[preset]),
         checked: preset === text.preset,
         onSelect: () => actions.preset(preset),
       }))}
@@ -269,7 +272,7 @@ export function Toggle({
   return (
     <button
       type="button"
-      title={onClick ? label : label + " unavailable for imported slides"}
+      title={onClick ? label : copy("unavailableForImportedSlides", { label })}
       aria-label={label}
       aria-pressed={on}
       disabled={disabled || !onClick}
@@ -302,7 +305,7 @@ export function ColourPicker({
   return (
     <div
       role="dialog"
-      aria-label="Colour"
+      aria-label={copy("colour")}
       className="fixed z-50 w-[300px] rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2 shadow-[0_8px_28px_rgba(0,0,0,0.16)]"
       style={{
         left: Math.min(anchor.left, window.innerWidth - 308),
@@ -312,13 +315,13 @@ export function ColourPicker({
     >
       <div className="mb-1 flex items-center gap-1">
         <button type="button" className={tabClass(tab === "theme")} onClick={() => setTab("theme")}>
-          Theme
+          {copy("theme")}
         </button>
         <button type="button" className={tabClass(tab === "custom")} onClick={() => setTab("custom")}>
-          Custom
+          {copy("custom")}
         </button>
         <span className="flex-1" />
-        <button type="button" aria-label="Close" className="rounded p-1 text-[var(--muted)] hover:bg-[var(--card-bg)]" onClick={onClose}>
+        <button type="button" aria-label={copy("close")} className="rounded p-1 text-[var(--muted)] hover:bg-[var(--card-bg)]" onClick={onClose}>
           <CloseIcon className="h-4 w-4" />
         </button>
       </div>
@@ -345,15 +348,15 @@ export function ColourPicker({
             if (valid) onPick(typed.toUpperCase());
           }}
         >
-          <input type="color" aria-label="Pick a colour" value={valid ? typed : "#000000"} onChange={(e) => setTyped(e.target.value.toUpperCase())} />
+          <input type="color" aria-label={copy("pickColour")} value={valid ? typed : "#000000"} onChange={(e) => setTyped(e.target.value.toUpperCase())} />
           <input
-            aria-label="Hex colour"
+            aria-label={copy("hexColour")}
             className="h-8 flex-1 rounded-lg border border-[var(--border)] bg-transparent px-2 text-[15px]"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
           />
           <button type="submit" disabled={!valid} className="h-8 rounded-lg bg-[var(--accent)] px-3 text-sm text-white disabled:opacity-40">
-            Apply
+            {copy("apply")}
           </button>
         </form>
       )}
