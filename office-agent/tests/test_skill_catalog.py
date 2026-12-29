@@ -20,8 +20,22 @@ def test_every_listed_skill_is_apache_licensed_and_installs_under_its_own_name()
         paths = [f["path"] for f in entry["files"]]
         assert "SKILL.md" in paths and "LICENSE.txt" in paths
         assert all(len(f["sha256"]) == 64 for f in entry["files"])
-    # The document skills of anthropics/skills are source-available, not listed.
-    assert not {"docx", "pdf", "pptx", "xlsx", "doc-coauthoring"} & set(names)
+    assert not {"docx", "pptx", "xlsx", "doc-coauthoring"} & set(names)
+
+
+def test_anthropic_pdf_is_a_separate_opt_in_with_the_same_preview_and_install() -> None:
+    from coscribe.tools import get_plugin, load_builtin_skills
+
+    assert "pdf" not in {s.name for s in load_builtin_skills()}
+    plugin = get_plugin("pdf")
+    assert plugin["skills"] == ["pdf"] and plugin["connectors"] == []
+    entry = next(s for s in load_catalog()["skills"] if s["name"] == "pdf")
+    assert plugin["repo"] == entry["repo"] == "anthropics/skills"
+    assert plugin["commit"] == entry["commit"] == "719bc4d770751e89b8937629f83a2f87bcdef070"
+    assert f"{plugin['path']}/pdf" == entry["path"] == "skills/pdf"
+    assert plugin["files"] == [{**f, "path": f"pdf/{f['path']}"} for f in entry["files"]]
+    paths = {f["path"] for f in entry["files"]}
+    assert {"FORMS.md", "REFERENCE.md", "scripts/fill_fillable_fields.py"} <= paths
 
 
 def test_a_skill_from_the_plugins_repository_is_fetched_from_its_own_folder_with_its_license(
@@ -162,7 +176,7 @@ def test_every_plugin_lists_skills_that_exist_and_files_with_hashes() -> None:
     catalog = load_catalog()
     skills = {s["name"] for s in catalog["skills"]}
     ids = [p["id"] for p in catalog["plugins"]]
-    assert len(ids) == len(set(ids)) == 13
+    assert len(ids) == len(set(ids)) == 14
     assert set().union(*(p["skills"] for p in catalog["plugins"])) == skills
     for plugin in catalog["plugins"]:
         assert plugin["title"] and plugin["description"] and plugin["updated"]
