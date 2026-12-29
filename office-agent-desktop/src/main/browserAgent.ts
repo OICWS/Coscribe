@@ -853,7 +853,7 @@ export function startBrowserAgent(port: number, token: string, getWindow: () => 
     const frameTab = command.action === "tabs" || (command.action === "wait_for" && command.args.download)
       ? undefined : allTabs(command.thread_id).find(tab => tab.id === command.tabId);
     if (frameTab && !frameTab.blank) void inPage(frameTab.view.webContents, "agent_frame", { on: true }).catch(() => undefined);
-    const step: Step = { threadId: command.thread_id, requestId: command.id, tabId: command.tabId, action: command.action, stop: false, sites };
+    const step: Step = { threadId: command.thread_id, requestId: command.id, tabId: command.tabId, action: command.action, stop: false, sites, onAsk: () => void reply(command.id, { ok: true, asking: true }) };
     runningSteps.set(command.id, step);
     try {
       const result = await stepContext.run(step, async () => {

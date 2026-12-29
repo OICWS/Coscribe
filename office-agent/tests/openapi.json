@@ -235,6 +235,11 @@
       },
       "BrowserHostReply": {
         "properties": {
+          "asking": {
+            "default": false,
+            "title": "Asking",
+            "type": "boolean"
+          },
           "error": {
             "anyOf": [
               {

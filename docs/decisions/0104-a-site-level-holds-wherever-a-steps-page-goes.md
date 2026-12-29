@@ -14,7 +14,8 @@ has to hold for each site a step's page goes to, and a level the person chose ha
   the browser, Use without asking, a yes for this chat, and otherwise a question.
 - **Refused or answered no, the request isn't sent**, the page stays where it was, and the step ends
   with the reason. Nothing more of a step with several actions runs.
-- **Asked, the request waits for the answer.** The step's own time limits for loading wait with it.
+- **Asked, the request waits for the answer.** The step's time limits, in the app and on
+  the server, wait with it.
 - **A saved workflow isn't asked on the page** (0028, 0050). At a site its steps don't name the run
   waits for the person and then runs the step again. When the step had already sent something or done
   an earlier action, running it again would repeat that: the step fails, names the site, and is not

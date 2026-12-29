@@ -443,6 +443,23 @@ async def test_timeout_cancels_only_its_request_and_keeps_later_steps() -> None:
     assert await later == {"tabs": []}
 
 
+def test_a_question_to_the_person_gives_the_step_longer() -> None:
+    host = BrowserHost()
+
+    async def desktop_app() -> None:
+        command = await host.attach().get()
+        assert host.resolve(command["id"], {"ok": True, "asking": True})
+        await asyncio.sleep(0.4)
+        host.resolve(command["id"], {"ok": True, "result": {"tab": {"id": 1}}})
+
+    with _ServerLoop() as loop:
+        app = asyncio.run_coroutine_threadsafe(desktop_app(), loop)
+        while not host.connected:
+            threading.Event().wait(0.01)
+        assert host.call("navigate", {"url": "u"}, "t1", timeout=0.2) == {"tab": {"id": 1}}
+        app.result(5)
+
+
 def test_popup_feedback_names_the_source_and_how_to_select_or_close() -> None:
     host = _FakeHost(
         {

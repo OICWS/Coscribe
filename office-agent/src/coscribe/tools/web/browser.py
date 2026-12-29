@@ -97,6 +97,7 @@ class BrowserHost:
         self._outbox: asyncio.Queue[dict[str, Any]] | None = None
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._threads: dict[str, str] = {}
+        self._deadlines: dict[str, asyncio.Timeout] = {}
         self._ids = itertools.count(1)
 
     @property
@@ -115,6 +116,12 @@ class BrowserHost:
             self._fail_pending(_UNAVAILABLE)
 
     def resolve(self, request_id: str, reply: dict[str, Any]) -> bool:
+        """A step's result, or that it waits for the person's answer about one more site."""
+        if reply.get("asking"):
+            deadline = self._deadlines.get(request_id)
+            if deadline is not None and not deadline.expired():
+                deadline.reschedule((deadline.when() or 0) + _PERMISSION_WAIT)
+            return deadline is not None
         future = self._pending.pop(request_id, None)
         if future is None or future.done():
             return False
@@ -165,7 +172,9 @@ class BrowserHost:
             {"id": request_id, "thread_id": thread_id, "action": action, "args": args}
         )
         try:
-            reply = await asyncio.wait_for(future, timeout)
+            async with asyncio.timeout(timeout) as deadline:
+                self._deadlines[request_id] = deadline
+                reply = await future
         except TimeoutError as exc:
             # Cancel this request only: a later step in the same conversation may already exist.
             if self._outbox is not None:
@@ -181,6 +190,7 @@ class BrowserHost:
         finally:
             self._pending.pop(request_id, None)
             self._threads.pop(request_id, None)
+            self._deadlines.pop(request_id, None)
         if not reply.get("ok"):
             error = str(reply.get("error") or f"The browser couldn't {action}.")
             if error.startswith(SITE_MARK):
@@ -196,10 +206,9 @@ class BrowserHost:
                 raise NeedsPermission(
                     "site",
                     host,
-                    f"The page was about to open {host}, which isn't a site this workflow is "
-                    "allowed to use, so the step stopped there. What it did before that stays "
-                    "done. Allow the site for the workflow, or name it in a step, before the "
-                    "next run.",
+                    f"The page was about to open {host}, which this workflow isn't allowed to "
+                    "use, so the step stopped there. What it did before that stays done. Allow "
+                    "the site for the workflow, or name it in a step, before the next run.",
                     acted=True,
                 )
             if error.startswith(SIGN_IN_MARK):
@@ -221,7 +230,13 @@ class BrowserHost:
         future = asyncio.run_coroutine_threadsafe(
             self.request(action, args, thread_id, timeout), loop
         )
-        return future.result(timeout + 5)
+        while True:
+            try:
+                return future.result(timeout + 5)
+            except TimeoutError:
+                # The request keeps its own deadline, which a question to the person moves.
+                if not loop.is_running():
+                    raise
 
 
 BROWSER_HOST = BrowserHost()

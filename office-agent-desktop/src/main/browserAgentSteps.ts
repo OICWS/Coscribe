@@ -15,6 +15,8 @@ export interface Step {
   blocked?: Error;
   /** It has sent or done something that running it again would repeat. */
   acted?: boolean;
+  /** Tells the server that the person is being asked, so that it waits longer for the step. */
+  onAsk?: () => void;
   /** Open while the person is asked about a site; the step's own waits don't run out meanwhile. */
   asking?: Promise<void>;
 }

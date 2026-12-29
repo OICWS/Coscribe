@@ -106,6 +106,7 @@ if (!process.versions.electron) {
     global.fetch = async (url, options) => {
       if (url.endsWith('/result')) {
         const reply = JSON.parse(options.body);
+        if (reply.asking) return { ok: true };
         results.get(reply.id)(reply); results.delete(reply.id);
         return { ok: true };
       }
@@ -378,6 +379,7 @@ if (!process.versions.electron) {
     } finally {
       electron.dialog.showMessageBox = showMessageBox;
     }
+    window.webContents.send = originalSend;
     await require('./browser-site-levels.cjs')(window, permissions, command);
     panel.destroyBrowserPanel();
     clearTimeout(timeout);

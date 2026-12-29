@@ -104,9 +104,11 @@ const permissions = require('../dist/main/browserPermissions.js');
 Module._load = load;
 let stream;
 const replies = new Map();
+const questions = new Set();
 global.fetch = async (url, options) => {
   if (url.endsWith('/result')) {
     const reply = JSON.parse(options.body);
+    if (reply.asking) { questions.add(reply.id); return { ok: true }; }
     replies.get(reply.id)?.(reply);
     replies.delete(reply.id);
     return { ok: true };
@@ -364,9 +366,10 @@ function download(wc, name, state = 'completed') {
   assert.equal(pageUrl(), 'https://first.example/', 'the page stays where it was');
   let yes;
   asked = () => new Promise(resolve => { yes = () => { granted = true; resolve(); }; });
-  const held = request('navigate', { url: 'https://first.example/ask' }).result;
+  const { id: asking, result: held } = request('navigate', { url: 'https://first.example/ask' });
   while (!yes) await new Promise(resolve => setTimeout(resolve, 10));
   assert.ok(!requests.has('https://ask.example/'), 'the request waits for the answer');
+  assert.ok(questions.has(asking), 'the server hears that the person is being asked');
   yes();
   assert.equal((await held).ok, true);
   assert.equal(pageUrl(), 'https://ask.example/');

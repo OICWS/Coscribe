@@ -51,8 +51,9 @@ function siteRuling(site: string, threadId: string, rules: SiteRules): "allow" |
 }
 
 /** Goes on when the AI may use `site`, asking the person where the conversation asks. */
-export async function useSite(site: string, threadId: string, rules: SiteRules): Promise<void> {
+export async function useSite(site: string, threadId: string, rules: SiteRules, onAsk?: () => void): Promise<void> {
   if (siteRuling(site, threadId, rules) === "allow") return;
+  onAsk?.();
   await requestPermission(site, threadId, askIn(), rules.browser_sites, rules.network_sites);
   // The person allowed it for the workspace, whose levels this step got before that.
   if (!isAllowed(site, threadId, rules.browser_sites, rules.network_sites)) {
@@ -94,7 +95,7 @@ async function decideMove(step: Step, wc: WebContents, site: string): Promise<bo
   try {
     if (step.blocked) throw step.blocked;
     if (siteRuling(site, step.threadId, step.sites!) === "ask") {
-      const answer = useSite(site, step.threadId, step.sites!);
+      const answer = useSite(site, step.threadId, step.sites!, step.onAsk);
       // A new tab can ask while the page it came from does.
       const asking = Promise.allSettled([step.asking, answer]).then(() => {
         if (step.asking === asking) step.asking = undefined;
@@ -143,7 +144,7 @@ export async function checkLanding(page: WebContents | undefined): Promise<void>
   const site = siteOf(page.getURL());
   if (!site) return;
   try {
-    await useSite(site, step.threadId, step.sites);
+    await useSite(site, step.threadId, step.sites, step.onAsk);
   } catch (error) {
     if (!tabFor(page)?.userControlled) void page.loadURL("about:blank").catch(() => undefined);
     throw refuse(step, error);
