@@ -544,7 +544,7 @@ def stage(
 
 
 def verify_revision(
-    work: Path, candidate: Path, record: dict[str, Any], files: list[Path]
+    work: Path, candidate: Path, record: dict[str, Any], files: list[Path], *, author: str = "you"
 ) -> None:
     """Bind the final staging directory to the exact package and authorized sources."""
     if (
@@ -564,7 +564,7 @@ def verify_revision(
     snapshot = work / HISTORY / state["dir"]
     members = [*files, work / COMMENTS] if (work / COMMENTS).is_file() else files
     if (
-        state.get("by") != "you"
+        state.get("by") != author
         or any(state.get(key) != record.get(key) for key in ("slide_ids", "pictures", "template"))
         or state.get("digest") != state_digest(work, files)
         or not snapshot.is_dir()
