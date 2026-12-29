@@ -42,6 +42,16 @@ export function AgentToolsUsed({ activity }: { activity: WorkflowAgentActivity |
   );
 }
 
+// What the run records when a workspace rule asks (conversation/step_rules.py; the exact sentence is
+// checked in tests/web/test_workflow_rules.py). A rule can hold brackets of its own.
+const RULE_ASKS_RE = /^The workspace's settings ask for this \(([\s\S]+)\)\.$/;
+
+/** That sentence in the interface's language, with the rule as the person wrote it. */
+function whyAsked(said: string): string {
+  const rule = RULE_ASKS_RE.exec(said)?.[1];
+  return rule === undefined ? said : controlsText("aWorkspaceRuleAsks", { v1: rule });
+}
+
 /** The one call a waiting step asks about: answering applies to it alone. An agent goes on
  * either way; a tool or script step a workspace rule holds stops on a no. `why` is the run's own
  * sentence, shown when the call carries no reason of its own: it names the rule. */
@@ -56,7 +66,7 @@ export function AgentCallRequest({ call, step, why }: { call: WorkflowAgentCall;
       <p className="text-sm font-medium">{controlsText(agent ? "theAgentWantsToUse" : "thisStepWantsToUse")} {toolLabel(call.tool)}</p>
       {(call.asked_because || why) && (
         <p className="text-[13px] text-[var(--muted)]">
-          {call.asked_because ? askedBecauseLabel(call.asked_because) : why}
+          {call.asked_because ? askedBecauseLabel(call.asked_because) : whyAsked(why ?? "")}
         </p>
       )}
       {args.length > 0 && (

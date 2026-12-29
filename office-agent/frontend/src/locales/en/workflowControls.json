@@ -8,6 +8,7 @@
   "saveIntoTheTask": "Save into the task",
   "called": "Called",
   "theAgentWantsToUse": "The agent wants to use",
+  "aWorkspaceRuleAsks": "The workspace’s settings ask for this ({v1}).",
   "thisStepWantsToUse": "This step wants to use",
   "yourAnswerCoversThisCallOnly": "Your answer covers this call only. If you don’t allow it, the agent is told so and carries on without it.",
   "yourAnswerStopsTheStep": "Your answer covers this call only. If you don’t allow it, the step stops here.",

@@ -8,6 +8,7 @@
   "saveIntoTheTask": "保存到任务",
   "called": "已调用",
   "theAgentWantsToUse": "助手想要使用",
+  "aWorkspaceRuleAsks": "工作区的设置要求执行前先询问你（{v1}）。",
   "thisStepWantsToUse": "此步骤想要使用",
   "yourAnswerCoversThisCallOnly": "你的决定仅对这次调用有效。如果不允许，助手会收到通知，并继续处理其他内容。",
   "yourAnswerStopsTheStep": "你的决定仅对这次调用有效。如果不允许，此步骤会在这里停止。",
