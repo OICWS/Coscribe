@@ -229,7 +229,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.scope.outputs.scope != 'docs'
         with:
-          node-version: "20"
+          node-version: "^22.13.0"
           cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
           cache-dependency-path: office-agent/frontend/package-lock.json
 
@@ -312,7 +312,7 @@ jobs:
         if: steps.docs.outputs.tests == ''
         with:
           # tar 8 (forced under electron-builder for its extraction fixes) needs Node 22.
-          node-version: "22"
+          node-version: "^22.13.0"
           cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
           cache-dependency-path: office-agent-desktop/package-lock.json
 
