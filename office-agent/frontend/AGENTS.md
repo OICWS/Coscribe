@@ -194,3 +194,5 @@ settings. After a conflict, the draft stays with its workspace and rule. Reopeni
 revision and the user must save again to apply the draft.
 2026-12-26 — Checked the language picker, its save path, both Settings catalogs and the per-file
 JSX guard against #1745. The browser registry schedules both `ui-language` and `workspace-memory`.
+2026-12-29: read against the code with saved site levels (#2156); the files, tests, helpers and
+settings keys it names exist, and the send hold, launch-token and feature-index rules still hold.
