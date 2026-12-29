@@ -444,3 +444,176 @@ async def test_native_zero_temperature_reasoning_tools_keep_responses(
     chunks = [chunk async for chunk in model.bind_tools([_TOOL]).astream("Check")]
     assert seen == ["/v1/responses"]
     assert any(call["name"] == "connection_check" for chunk in chunks for call in chunk.tool_calls)
+
+
+@pytest.mark.parametrize(
+    "cut", ["text", "arguments", "arguments_done", "complete_text", "complete_tool"]
+)
+async def test_responses_eof_is_not_a_completed_graph_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: str
+) -> None:
+    from langchain_core.exceptions import IncompleteStreamError
+    from langchain_core.messages import HumanMessage, ToolMessage
+
+    from coscribe.runtime_lg import build_langgraph_agent, extract_text
+
+    fixture = tmp_path / "report.txt"
+    original = b"one\ntwo\nthree\nfour\nfive\n"
+    fixture.write_bytes(original)
+    writes: list[str] = []
+    requests: list[dict[str, Any]] = []
+
+    async def record_fixture(content: str) -> str:
+        """Write only the synthetic regression fixture."""
+        writes.append(content)
+        fixture.write_bytes(content.encode("utf-8"))
+        return "written"
+
+    def respond(request: http.Request) -> http.Response:
+        assert request.url.path == "/v1/responses"
+        body = json.loads(request.content)
+        requests.append(body)
+        terminal = {
+            "type": "response.completed",
+            "response": {
+                "id": f"resp_{len(requests)}",
+                "model": body["model"],
+                "status": "completed",
+                "output": [],
+            },
+        }
+        tool_result = any(i.get("type") == "function_call_output" for i in body["input"])
+        if tool_result or cut in ("text", "complete_text"):
+            events = [
+                {
+                    "type": "response.output_text.delta",
+                    "item_id": "msg_test",
+                    "output_index": 0,
+                    "content_index": 0,
+                    "delta": "Finished answer",
+                    "logprobs": [],
+                }
+            ]
+            if tool_result or cut == "complete_text":
+                events.append(terminal)
+        else:
+            args = json.dumps({"content": "one\ntwo\nthree"})
+            partial = args[:-1] if cut == "arguments" else args
+            events = [
+                {
+                    "type": "response.output_item.added",
+                    "output_index": 0,
+                    "item": {
+                        "type": "function_call",
+                        "id": "fc_test",
+                        "call_id": "call_test",
+                        "name": "record_fixture",
+                        "arguments": "",
+                    },
+                },
+                {
+                    "type": "response.function_call_arguments.delta",
+                    "item_id": "fc_test",
+                    "output_index": 0,
+                    "delta": partial,
+                },
+            ]
+            if cut in ("arguments_done", "complete_tool"):
+                events.append(
+                    {
+                        "type": "response.function_call_arguments.done",
+                        "item_id": "fc_test",
+                        "output_index": 0,
+                        "arguments": args,
+                    }
+                )
+            if cut == "complete_tool":
+                events.append(terminal)
+        return http.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            text="".join(f"data: {json.dumps(e)}\n\n" for e in events),
+        )
+
+    _intercept(monkeypatch, respond)
+    model = resolve_chat_model(
+        "gateway:synthetic",
+        {
+            "gateway": {
+                "base_url": "https://gateway.example.test/v1",
+                "api_key": "fixture",
+                "api_format": "responses",
+            },
+        },
+    )
+    graph = build_langgraph_agent(model, [record_fixture], "Complete the synthetic request.")
+    config = {"configurable": {"thread_id": "synthetic-eof"}}
+
+    async def run() -> None:
+        async for _ in graph.astream(
+            {"messages": [HumanMessage(content="Synthetic request")]},
+            config=config,
+            stream_mode=["messages", "updates"],
+            durability="sync",
+        ):
+            pass
+
+    if cut.startswith("complete_"):
+        await run()
+    else:
+        with pytest.raises(IncompleteStreamError):
+            await run()
+    history = (await graph.aget_state(config)).values["messages"]
+    assert sum(isinstance(m, HumanMessage) for m in history) == 1
+    if cut == "complete_tool":
+        assert writes == ["one\ntwo\nthree"]
+        assert fixture.read_bytes() == b"one\ntwo\nthree"
+        assert sum(isinstance(m, ToolMessage) for m in history) == 1
+        assert len(requests) == 2
+    else:
+        assert writes == [] and fixture.read_bytes() == original
+        assert len(requests) == 1
+    if cut.startswith("complete_"):
+        assert extract_text(history[-1].content) == "Finished answer"
+    else:
+        assert not any(isinstance(m, ToolMessage) for m in history)
+
+
+@pytest.mark.parametrize("cut", [1, 2])
+async def test_responses_provider_probe_rejects_a_missing_reply_terminal(
+    monkeypatch: pytest.MonkeyPatch, cut: int
+) -> None:
+    from coscribe.web.routes.settings.provider_checks import check_provider_connection
+
+    seen = []
+
+    def respond(request: http.Request) -> http.Response:
+        assert request.url.path == "/v1/responses"
+        body = json.loads(request.content)
+        seen.append(body)
+        complete = _responses_stream(body)
+        if len(seen) != cut:
+            return complete
+        # A gateway supplying only Chat Completions [DONE] after a Responses
+        # delta has not supplied a complete Responses reply.
+        first = complete.text.split("\n\n", 1)[0]
+        return http.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            text=f"{first}\n\ndata: [DONE]\n\n",
+        )
+
+    _intercept(monkeypatch, respond)
+    error = await check_provider_connection(
+        {
+            "base_url": "https://gateway.example.test/v1",
+            "api_key": "fixture",
+            "api_format": "responses",
+        },
+        "test-model",
+    )
+    stage = "connection" if cut == 1 else "tool result"
+    assert error == (
+        f"The provider ended the reply early during the {stage}. Check the API format and model ID."
+    )
+    assert len(seen) == cut

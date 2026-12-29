@@ -224,6 +224,7 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
             base_url=config["base_url"],
             api_key=SecretStr(config["api_key"]),
             use_responses_api=True,
+            require_finish_signal=True,
             store=False,
             default_headers=headers,
             stream_chunk_timeout=NO_CHUNK_TIMEOUT,
