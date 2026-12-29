@@ -46,7 +46,7 @@ async def test_startup_fault_serves_loopback_recovery(
             assert expected in response.text
             assert "private database details" not in response.text
             # Shown only by the desktop app, which makes the report (startUpReportWindow.ts).
-            assert "<button hidden>Save a problem report…</button>" in response.text
+            assert "<button hidden></button>" in response.text
             assert client.get("/", headers={"host": "untrusted.invalid"}).status_code == 403
             assert client.post("/").status_code == 405
         checked = True

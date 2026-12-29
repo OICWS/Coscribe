@@ -122,15 +122,19 @@ test("only its own window reads the report, and what is saved is byte for byte w
   registerStartUpReportHandlers(main, "preload.js");
   const from = (win, frame = win.webContents.mainFrame) => ({ sender: win.webContents, senderFrame: frame });
   const open = (event) => ipcMain.emit("start-up-report:open", event);
+  const label = (event) => handlers.get("start-up-report:label")(event);
   const read = (event) => handlers.get("start-up-report:read")(event);
   const save = (event) => handlers.get("start-up-report:save")(event);
 
   open(from(main));
   assert.equal(windows.length, 1, "nothing opens while Coscribe itself is open");
+  assert.equal(label(from(main)), null);
   setStartUpFailure("exited");
   open(from(main, {}));
   assert.equal(windows.length, 1, "a frame inside the page opens nothing");
+  assert.equal(label(from(main)), "Save a problem report…");
   setUiLanguage("zh-CN");
+  assert.equal(label(from(main)), "保存问题报告…");
   open(from(main));
   open(from(main));
   assert.equal(windows.length, 2);

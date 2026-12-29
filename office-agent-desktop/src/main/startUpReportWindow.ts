@@ -13,6 +13,7 @@ import { serverNames, startUpReport, type StartUp } from "./startUpReport";
 import { t } from "./uiLanguage";
 
 // preload/index.ts repeats these names; it can't import a local file.
+const LABEL_CHANNEL = "start-up-report:label";
 const OPEN_CHANNEL = "start-up-report:open";
 const READ_CHANNEL = "start-up-report:read";
 const SAVE_CHANNEL = "start-up-report:save";
@@ -75,6 +76,7 @@ async function save(win: BrowserWindow, file: Buffer): Promise<"saved" | "cancel
 }
 
 export function registerStartUpReportHandlers(main: BrowserWindow, preload: string): void {
+  ipcMain.handle(LABEL_CHANNEL, (event) => (isFrom(event, main) && failure !== undefined ? t("reportOpen") : null));
   ipcMain.on(OPEN_CHANNEL, (event) => {
     if (isFrom(event, main)) open(main, preload);
   });

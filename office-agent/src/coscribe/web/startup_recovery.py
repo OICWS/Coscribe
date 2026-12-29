@@ -36,11 +36,12 @@ def _recovery_page(message: str, action: str) -> LocalOnlyGuard:
             "<main><h1>Coscribe couldn’t finish starting</h1>"
             f"<p>{html.escape(message)}</p><p>{html.escape(action)}</p>"
             "<p>After recovery, quit Coscribe from the tray and reopen it.</p>"
-            # The desktop app makes the report, because this server has only this page.
-            "<button hidden>Save a problem report…</button></main>"
+            # The desktop app makes the report, because this server has only this page. It
+            # names the button too, in the person's language.
+            "<button hidden></button></main>"
             "<script>const report=window.coscribeDesktop?.startUpReport;"
-            'const button=document.querySelector("button");button.hidden=!report;'
-            "button.onclick=()=>report.open()</script>",
+            'const button=document.querySelector("button");button.onclick=()=>report.open();'
+            "report?.label().then(text=>{button.textContent=text;button.hidden=!text})</script>",
             status_code=503,
             headers={"Cache-Control": "no-store"},
         )

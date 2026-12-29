@@ -207,6 +207,10 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
   /** The report of a start that failed (startUpReportWindow.ts). The splash and recovery pages open
    * it; only the window it opens in can read or save it. */
   startUpReport: {
+    /** The button's words, for the recovery page, which the server writes. */
+    label(): Promise<string | null> {
+      return ipcRenderer.invoke("start-up-report:label");
+    },
     open(): void {
       ipcRenderer.send("start-up-report:open");
     },

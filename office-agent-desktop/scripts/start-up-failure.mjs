@@ -9,7 +9,7 @@ const PLANTED = ["sk-proj-Zq81mXw0PlantedKey4471", "correct-horse-battery-8812",
 const TIMEOUT = 120_000;
 
 export async function checkStartUpReport(launch, shots) {
-  for (const [name, language] of [["refused", "en"], ["exited", "zh-CN"], ["recovery", "en"]]) {
+  for (const [name, language] of [["refused", "en"], ["exited", "zh-CN"], ["recovery", "zh-CN"]]) {
     const data = mkdtempSync(join(tmpdir(), "coscribe-start-up-"));
     // Not a program: Windows refuses the file itself, Linux a path that goes through it.
     const file = join(data, "server.exe");

@@ -19,4 +19,4 @@ failure screen only named a log, which can quote keys, chats and file names.
 
 ## Follow-ups
 - The person can't add words to this report: `redact_secrets` is in the server.
-- The recovery page is still English only.
+- The recovery page's text is still English only; its new button is not.
