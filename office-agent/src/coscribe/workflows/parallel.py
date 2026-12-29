@@ -63,7 +63,8 @@ def _failed(step: ParallelStep, outcomes: list[Any]) -> None:
     failed = [(lane.label, o) for lane, o in lanes if o.status == "failed"]
     if failed:
         errors = "; ".join(f"{label}: {outcome.error}" for label, outcome in failed)
-        raise StepFailed(errors, declined=any(o.declined for _label, o in failed))
+        declined = any(o.declined for _label, o in failed)
+        raise StepFailed(errors, declined=declined, blocked=any(o.blocked for _label, o in failed))
 
 
 class ParallelSteps:

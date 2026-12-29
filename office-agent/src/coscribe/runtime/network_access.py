@@ -16,7 +16,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 MODES = ("none", "limited", "full")
-# How the built-in browser treats a site (decision 0050); a site with no entry asks.
+# The most specific rule applies to a site (decision 0050). With no match, ask.
 BROWSER_LEVELS = ("allow", "ask", "off")
 ASK = "ask"
 EVERY_SITE = "*"
@@ -73,20 +73,39 @@ def clean_network(mode: Any, domains: Any, browser: Any = None) -> dict[str, Any
     return network
 
 
+def site_level(rules: dict[str, str], site: str) -> str:
+    """Match the desktop browser's most specific domain."""
+    while site:
+        if site in rules:
+            return rules[site]
+        site = site.partition(".")[2]
+    return ASK
+
+
+def needs_site_level(rules: dict[str, str], site: str, level: str) -> bool:
+    # Omitting Ask would restore the closest parent's allow or off rule.
+    return level != ASK or site_level(rules, site.partition(".")[2]) != ASK
+
+
 def _clean_levels(browser: Any) -> dict[str, str]:
     if browser is None:
         return {}
     if not isinstance(browser, dict):
         raise NetworkError("browser must map a site to allow, ask or off.")
-    levels: dict[str, str] = {}
+    normalized: dict[str, str] = {}
     for text, level in browser.items():
         site = normalize_domain(str(text))
         if site is None or site == EVERY_SITE:
             raise NetworkError(f"{str(text).strip()!r} isn't a site, such as example.com.")
         if level not in BROWSER_LEVELS:
             raise NetworkError(f"{site} needs a browser level of allow, ask or off.")
-        if level != ASK:
-            levels[site] = level
+        normalized[site] = level
+    # A child can come before its parent in the editor.
+    levels = {
+        site: level
+        for site, level in normalized.items()
+        if needs_site_level(normalized, site, level)
+    }
     if len(levels) > MAX_DOMAINS:
         raise NetworkError(f"At most {MAX_DOMAINS} sites with a browser level.")
     return levels

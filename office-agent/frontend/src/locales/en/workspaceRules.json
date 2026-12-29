@@ -5,7 +5,7 @@
   "closeRules": "Close rules",
   "title": "Rules",
   "intro": "Choose when Coscribe asks for permission in this workspace.",
-  "shared": "Rules apply to conversations using this folder. They take effect on the next matching action.",
+  "shared": "Rules apply to conversations and workflow steps using this folder. They take effect on the next matching action.",
   "safety": "Safety checks come first. If rules overlap, blocking takes priority, then asking, then allowing.",
   "external": "This cannot bypass checks for external actions or protected files.",
   "deny": "Won’t do this",

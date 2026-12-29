@@ -325,6 +325,26 @@ class PanelCheck:
         if original is None or _picture_sources(original) != _picture_sources(section):
             _, self.submitted_pictures = _picture_bindings(projected, template_shapes)
 
+    def section_keeps_actions(self, index: int) -> bool:
+        """Only a template can carry its own links through an SVG conversion."""
+        slide = self.prs.slides[index]
+        if slide.element.xpath(".//p:transition | .//p:timing"):
+            return False
+        query = ".//a:hlinkClick | .//a:hlinkHover"
+        links = slide.element.xpath(query)
+        if not links:
+            return True
+        if not self.template_shapes or self.projection is None:
+            return False
+        # A link must belong to the copied artwork, with an identical
+        # drawing and destination in the independent template projection.
+        artwork = list(slide.shapes)[: self.template_shapes]
+        return (
+            sum(len(shape.element.xpath(query)) for shape in artwork) == len(links)
+            and _artwork(artwork) == _artwork(list(self.projection.shapes)[: self.template_shapes])
+            and links_of(slide.part) == links_of(self.projection.part)
+        )
+
     def _check_objects(self, prior: Any, slide: Any, number: int) -> None:
         artwork, pictures = _picture_bindings(slide, self.template_shapes)
         old_art, old_pictures = (

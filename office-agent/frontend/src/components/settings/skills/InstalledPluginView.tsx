@@ -6,7 +6,7 @@ import { ConnectorIcon } from "../ConnectorIcon";
 import { getConnectorDraft } from "../../../lib/pluginRest";
 import type { ConnectorDraft, PluginComponent, SkillInfo } from "../../../types/plugins";
 import { ToggleSwitch } from "../../ToggleSwitch";
-import { skillSource, canToggle, isBuiltin, shortDate, tabClass, type ListEntry } from "./helpers";
+import { skillSource, canToggle, hasConnector, isBuiltin, shortDate, tabClass, type ListEntry } from "./helpers";
 import { SkillBadge } from "./badges";
 import { SkillMenu } from "./SkillMenu";
 import { PluginHeader, Requirements } from "./PluginHeader";
@@ -28,6 +28,7 @@ export function InstalledPluginView({ entry, onBack, connectors, onConnector, on
 }) {
   const { info, skills } = entry;
   const editable = canToggle(entry);
+  const componentAccess = hasConnector(info) ? "declaration" : "unsupportedComponents";
   const [declaration, setDeclaration] = useState<PluginComponent>();
   const request = useRef<AbortController | null>(null);
   const [setupError, setSetupError] = useState(false);
@@ -94,7 +95,9 @@ export function InstalledPluginView({ entry, onBack, connectors, onConnector, on
             </div>
             <div>
               <h3 className="mb-1 font-semibold">{sk("permissions")}</h3>
-              <p className="leading-relaxed text-[var(--muted)]">{sk(skills.length ? "skillAccess" : "declaration")}</p>
+              <p className="leading-relaxed text-[var(--muted)]">
+                {sk(skills.length ? "skillAccess" : componentAccess)}
+              </p>
             </div>
             <Requirements items={info.requirements} />
           </aside>

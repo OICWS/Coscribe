@@ -336,13 +336,15 @@ test("#1382 deleting objects of a slide's first page leaves the others where the
   for (const [i, shot] of (await shots()).entries()) expect(shot.equals(before[i])).toBe(true);
   save();
   await expect(page.locator("[data-slide-edit-drawing]")).toHaveCSS("opacity", "0");
-  await expect.poll(() => pageSource(name, "01.html")).not.toContain('id="red"');
+  await expect.poll(() => pageSource(name, "01.svg")).not.toContain('id="red"');
+  expect(pageSource(name, "01.svg")).toContain('<g id="group">');
   for (const [i, shot] of (await shots()).entries()) expect(await moved(before[i], shot), `area ${i}`).toBeLessThan(0.01);
 
   await clickSlide(page, 800, 360);
   await expect(page.locator("[data-selection]")).toBeVisible();
   await page.keyboard.press("Delete");
-  await expect.poll(() => pageSource(name, "01.html")).not.toContain('id="brown"');
+  await expect.poll(() => pageSource(name, "01.svg")).not.toContain('id="brown"');
+  expect(pageSource(name, "01.svg")).toContain('<g id="group">');
   await settled(page);
   await expect(page.locator("[data-slide-edit-drawing]")).toHaveCSS("opacity", "0");
   for (const [i, shot] of (await shots()).entries()) expect(await moved(before[i], shot), `area ${i}`).toBeLessThan(0.01);

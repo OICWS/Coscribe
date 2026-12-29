@@ -55,3 +55,21 @@ it("keeps the normal centred insertion when there is room or no clear alternativ
     expect(boxOf(newElement(doc, { kind: "text" }, "#F2A541"))).toEqual([660, 500, 600, 80]);
   }
 });
+
+it.each(["left", "right"])("uses a clear %s column when the centre and nearby spots are taken", side => {
+  // The Chinese Q3 results page has 705 px before the divider. The closest
+  // spot on the regular grid ends at 780, on top of the regional results.
+  const left = side === "left" ? 0 : 1215;
+  const doc = parseSection(`<section>
+    <p style="left:${left}px;top:258px;width:705px;height:375px">55.4%</p>
+    <x-shape style="left:${left ? 0 : 705}px;top:240px;width:1215px;height:705px"/>
+    <p style="left:90px;top:69px;width:1700px;height:166px">Q3 销售</p>
+    <p style="left:90px;top:1000px;width:1700px;height:52px">数据来源</p>
+  </section>`);
+  const original = writeSection(doc);
+  const [x, y, w, h] = boxOf(newElement(doc, { kind: "text" }, "#F2A541"))!;
+  expect(x >= left && x + w <= left + 705).toBe(true);
+  expect(y >= 633 && y + h <= 1000).toBe(true);
+  expect([w, h]).toEqual([600, 80]);
+  expect(writeSection(doc)).toBe(original);
+});

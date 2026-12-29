@@ -135,7 +135,8 @@ in two stages (decision 0066) and hands the unclear ones to the user; Bypass, a 
 it, approves every gated call. In every mode hooks, the workspace's deny and ask
 rules and the sandbox still hold, and a card can allow similar calls (a command's
 program, another tool's name) for the rest of the conversation (decision 0062).
-Scheduled runs have their own approval tiers.
+Scheduled runs have their own approval tiers. A workflow's steps meet the same hooks,
+script policy and workspace rules, whatever saving them allowed (decision 0103).
 Every decision goes to an audit log, and Hooks (`PreToolUse`,
 `PostToolUse`, `SessionStart`/`End`, `UserPromptSubmit`, compaction and
 interrupt events) let a user add their own checks. How each turn went (its model
@@ -365,8 +366,10 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
   the chat; the card opens that connector's page in Settings, and once it is connected the
   conversation carries on ([decision 0046](docs/decisions/0046-a-conversation-offers-a-connector-the-person-connects.md)).
 - **Skills**: `SKILL.md` folders loaded on demand. The built-in ones (Slides, PPTX Pages,
-  PowerPoint editing, Excel, Word, Docs, Design, Dashboard, markdown, Skill Creator) live in
-  `src/coscribe/builtin_skills/`; users add their own in `skills_dir`. A folder there may also be
+  PowerPoint editing, Excel, Word, Docs, Design, Dashboard, markdown, Skill Creator and
+  `pdf-forms`) live in `src/coscribe/builtin_skills/`. The built-in PDF plugin mirrors
+  [plugins/pdf](plugins/pdf) and adds only form filling. Anthropic's `pdf` skill is a separate
+  marketplace choice. Users add their own skills in `skills_dir`. A folder there may also be
   a plugin with a Claude, Codex or root manifest. A recognised Agent Plugins schema uses
   its fixed locations. Settings, tools and slash commands share a qualified lookup
   (`plugin:skill`). An unambiguous short name still works ([decision 0058](docs/decisions/0058-a-plugin-is-a-folder-in-the-claude-and-codex-format.md)).

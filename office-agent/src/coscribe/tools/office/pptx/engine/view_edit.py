@@ -295,7 +295,9 @@ def _stage_page(
     # recorded since they were written.
     record_state(work, page_files(work, (".svg", ".html")), "coscribe")
     page = work / page.name
-    if svg is not None:
+    # A template can carry linked artwork into a section. Undo still restores
+    # the original generated SVG and its exact PowerPoint archive.
+    if svg is not None or (page.suffix.lower() == ".svg" and check.template_shapes):
         remember_archive(work, deck)
     target = page if svg is not None else page.with_suffix(".html")
     write_atomically(target, lambda tmp: tmp.write_text(svg or source, encoding="utf-8"))
@@ -325,12 +327,21 @@ def _bind_projection(
     candidate: Path,
     picture_edit: DeckEdit | None,
     *,
-    bound_text: bool,
+    removed_ids: list[str] | None,
 ) -> tuple[str | None, local_edit.Edit | None]:
     folder = page.parent
     if page.suffix.lower() == ".svg" and not manifest.get("template") and picture_edit is None:
-        if bound_text and not section.template_binding:
-            local = local_edit.plan(page, index, manifest, check, original, source, resource_root)
+        if removed_ids is not None and len(removed_ids) <= 1 and not section.template_binding:
+            local = local_edit.plan(
+                page,
+                index,
+                manifest,
+                check,
+                original,
+                source,
+                resource_root,
+                removed=removed_ids[0] if removed_ids else None,
+            )
             if local:
                 return local.svg, local
         svg = svg_text.edit_text(page, identity, original, source, resource_root)
@@ -349,6 +360,10 @@ def _bind_projection(
             else None
         ),
     )
+    if page.suffix.lower() == ".svg" and not check.section_keeps_actions(index):
+        raise SectionError(
+            "This edit would remove a transition, animation or link. Try one change at a time."
+        )
     return None, None
 
 
@@ -406,7 +421,7 @@ def save_slide(
                 resource_root,
                 candidate,
                 picture_edit,
-                bound_text=removed_ids == [],
+                removed_ids=removed_ids,
             )
             expected = page_size(check.prs, template=bool(manifest.get("template")))
             if section.page_size != TEMPLATE_SIZES.get(expected or ""):

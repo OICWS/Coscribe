@@ -13,6 +13,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from coscribe_pptx import convert_page
 from coscribe_pptx.build import BuildReport, build_manifest, compile_sources, page_files
 from coscribe_pptx.compiler import SVG_NS, PageReport, image_bytes
 from coscribe_pptx.editing import write_parts
@@ -24,17 +25,21 @@ from coscribe_pptx.manifest import (
     source_hash,
     write_manifest,
 )
-from coscribe_pptx.section_format import CANVAS, UnsafeRebuild, local
+from coscribe_pptx.section_format import CANVAS, TRANSITIONS, UnsafeRebuild, local
+from coscribe_pptx.sections import TRANSITION_SECONDS
+from coscribe_pptx.transitions import set_slide_transition
 from coscribe_pptx.verification import VerificationError
 from lxml import etree
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
-from . import retained_png, svg_inline, svg_size
+from . import retained_png, svg_delete, svg_inline, svg_size
 from .history import COMMENTS, HISTORY, read_log, record_state, state_digest
+from .object_ids import bind_ids
 from .panel_check import PanelCheck, Receipt, dependencies_of, links_of, pictures_of
 from .picture_inputs import check_pictures
 from .svg_objects import EDGES, Change, Changed, change_objects, hex6, marked_line, page_width
+from .svg_text import canonical, parse
 
 # These elements name no file. A page with any other one is built with the whole deck.
 _SELF_CONTAINED = {
@@ -65,7 +70,7 @@ class Edit:
     allow: Callable[[], None]
 
 
-def _inputs(
+def live_inputs(
     files: list[Path],
     folder: Path,
     root: Path,
@@ -144,17 +149,19 @@ def plan(
     original: str,
     source: str,
     root: Path,
+    *,
+    removed: str | None = None,
 ) -> Edit | None:
     """The edit as a change of this one slide, or None where only a full build can make it."""
     if not _eligible(page, manifest):
         return None
-    edit = _objects(page, index, manifest, check, original, source, root)
+    edit = _objects(page, index, manifest, check, original, source, root, removed)
     if edit is None:
         return None
     files = page_files(page.parent, (".svg", ".html"))
     if not _sources_match(files, manifest):
         return None
-    inputs = _inputs(files, page.parent, root, check.original, manifest, index)
+    inputs = live_inputs(files, page.parent, root, check.original, manifest, index)
     if inputs is None:
         return None
     check_pictures(manifest, inputs, restoring=True)
@@ -273,6 +280,64 @@ def _shape_ids(slide: Any, changed: Changed, build: Callable[[str], Any]) -> dic
     return ids
 
 
+def _transition(
+    page: Path,
+    identity: str,
+    original: str,
+    source: str,
+    root: Path,
+    check: PanelCheck,
+    index: int,
+) -> Edit | None:
+    """The Properties panel can change the effect. It has no duration control."""
+    if "data-transition" not in original and "data-transition" not in source:
+        return None
+    before, after = parse(original), parse(source)
+    old = before.attrib.pop("data-transition", None)
+    name = after.attrib.pop("data-transition", None)
+    if old is None and name is None:
+        return None
+    if canonical(before) != canonical(after):
+        return None
+    effect = "none" if name is None else TRANSITIONS[name]
+    raw = page.read_text(encoding="utf-8")
+    svg = parse(raw)
+    prior = svg.attrib.pop("data-transition", None)
+    duration = svg.attrib.pop("data-transition-ms", None)
+    if duration is None:
+        seconds = 1.0 if prior else TRANSITION_SECONDS
+    else:
+        seconds = int(duration) / 1000
+    if name is not None:
+        svg.set("data-transition", effect)
+        svg.set("data-transition-ms", str(round(seconds * 1000)))
+    updated = etree.tostring(svg, encoding="unicode")
+    rendered, _ = convert_page(updated, svg_dir=page.parent, resource_root=root)
+    made = parse(rendered)
+    bind_ids(made, identity)
+    if canonical(made) != canonical(parse(source)):
+        return None
+    slide = check.prs.slides[index]
+    built = _compile(page, raw, root)
+    if slide.part.blob != built.part.blob or not _same_neighbours(slide, built):
+        return None
+
+    def apply(saved: Any, projected: Any) -> None:
+        set_slide_transition(saved.element, effect, seconds)
+        # A removed effect can leave unused namespace declarations on
+        # the slide. Keep every unrelated prefix and the in-use ones.
+        extensions = {"mc", "p14", "p15", "p159"}
+        keep = {
+            prefix
+            for node in saved.element.iter()
+            for prefix in node.nsmap
+            if prefix and prefix not in extensions
+        }
+        etree.cleanup_namespaces(saved.element, keep_ns_prefixes=list(keep))
+
+    return Edit(updated, apply, lambda: check.scope.slide_field(index + 1, "transition"))
+
+
 def _objects(
     page: Path,
     index: int,
@@ -281,31 +346,64 @@ def _objects(
     original: str,
     source: str,
     root: Path,
+    removed: str | None,
 ) -> Edit | None:
     slide = check.prs.slides[index]
     if any(rel.is_external or rel.reltype not in _NEIGHBOURS for rel in slide.part.rels.values()):
         return None
-    width = page_width(page.read_text(encoding="utf-8"))
-    changed = change_objects(
-        page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width
+    motion = _transition(
+        page, manifest["slide_ids"][page.stem], original, source, root, check, index
     )
-    selection = None
+    if motion is not None:
+        return motion
+    width = page_width(page.read_text(encoding="utf-8"))
+    args = (page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width)
+    changed, selection = _select_change(args, removed)
     if changed is None:
-        selection = svg_inline.project(
-            page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width
-        )
-        if selection is not None:
-            changed = selection.page
-    if changed is None:
-        changed = svg_size.project(
-            page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width
-        )
-        if changed is None:
-            return None
+        return None
 
     ids = _shape_ids(slide, changed, lambda svg: _compile(page, svg, root))
     if ids is None:
         return None
+    return _apply_objects(check, index, changed, selection, ids, removed)
+
+
+def _select_change(
+    args: tuple[Path, str, str, str, Path, float], removed: str | None
+) -> tuple[Changed | None, svg_inline.Selection | None]:
+    if removed is not None:
+        return svg_delete.project(*args, removed), None
+    changed = change_objects(*args)
+    if changed is not None:
+        return changed, None
+    selection = svg_inline.project(*args)
+    if selection is not None:
+        return selection.page, selection
+    return svg_size.project(*args), None
+
+
+def _apply_objects(
+    check: PanelCheck,
+    index: int,
+    changed: Changed,
+    selection: svg_inline.Selection | None,
+    ids: dict[str, str],
+    removed: str | None,
+) -> Edit:
+    slide = check.prs.slides[index]
+    if removed is not None:
+        number = ids[removed]
+
+        def delete(saved: Any, built: Any) -> None:
+            shape = _shape(saved, number)
+            if shape.tag != _P + "sp":
+                raise VerificationError("PowerPoint save refused, unexpected object to delete.")
+            shape.getparent().remove(shape)
+
+        def allow_delete() -> None:
+            check.scope.request(index + 1, int(number), "delete")
+
+        return Edit(svg_delete.reserve(changed.svg, number), delete, allow_delete)
     px = check.prs.slide_width / CANVAS[0]
 
     def allow() -> None:
@@ -535,16 +633,16 @@ def stage(
     write_manifest(work, record)
     record_state(work, files, "you")
     receipt = check.verify(candidate)
-    _verify_revision(work, candidate, record, files)
-    pictures = _inputs(files, folder, root, check.original, manifest, index)
+    verify_revision(work, candidate, record, files)
+    pictures = live_inputs(files, folder, root, check.original, manifest, index)
     if pictures is None:
         raise UnsafeRebuild("unavailable picture")
     check_pictures(manifest, pictures, restoring=True)
     return report, receipt
 
 
-def _verify_revision(
-    work: Path, candidate: Path, record: dict[str, Any], files: list[Path]
+def verify_revision(
+    work: Path, candidate: Path, record: dict[str, Any], files: list[Path], *, author: str = "you"
 ) -> None:
     """Bind the final staging directory to the exact package and authorized sources."""
     if (
@@ -564,7 +662,7 @@ def _verify_revision(
     snapshot = work / HISTORY / state["dir"]
     members = [*files, work / COMMENTS] if (work / COMMENTS).is_file() else files
     if (
-        state.get("by") != "you"
+        state.get("by") != author
         or any(state.get(key) != record.get(key) for key in ("slide_ids", "pictures", "template"))
         or state.get("digest") != state_digest(work, files)
         or not snapshot.is_dir()

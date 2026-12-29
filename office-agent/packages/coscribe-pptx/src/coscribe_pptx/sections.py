@@ -80,7 +80,7 @@ _MAX_ELEMENTS = 200
 _FIT = {"cover": "xMidYMid slice", "contain": "xMidYMid meet", "fill": "none"}
 _SHIFT = {"t": 0.0, "ctr": 0.5, "b": 1.0}
 _P = {"p": "http://schemas.openxmlformats.org/presentationml/2006/main"}
-_TRANSITION_SECONDS = 0.7
+TRANSITION_SECONDS = 0.7
 _BUILD_MS = 500
 
 # ("text", TextBox) or ("drawing", (the SVG element to convert, the scale it is drawn at))
@@ -584,7 +584,7 @@ def _motion(slide: Any, transition: str | None, animated: list[tuple[Any, str]])
     """The slide's transition, then its build-ins, one click each in the section's order: the
     transition must come first, since the schema puts it before the timing tree."""
     if transition is not None:
-        set_slide_transition(slide._element, transition, _TRANSITION_SECONDS)
+        set_slide_transition(slide._element, transition, TRANSITION_SECONDS)
     for element, effect in animated:
         add_animation_step(
             slide._element, _shape_id(element), effect, _BUILD_MS, "on-click", 0, None

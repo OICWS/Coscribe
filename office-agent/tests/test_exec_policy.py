@@ -255,3 +255,29 @@ def test_the_policy_file_is_read_as_utf8_whatever_the_locale(
 
     assert seen and all(e is not None and codecs.lookup(e).name == "utf-8" for e in seen)
     assert policy.decide("请删除文件") == ("forbidden", "不要删除")
+
+
+@pytest.mark.parametrize(
+    "tool, forbidden, allowed",
+    [
+        ("RunPython", "forbidden", "allow"),
+        ("RunNode", "forbidden", "allow"),
+        ("RunScriptInBackground", "forbidden", "prompt"),
+        ("RunCommandInBackground", "prompt", "prompt"),
+    ],
+)
+def test_a_forbidden_rule_holds_for_every_tool_that_runs_a_script(
+    tmp_path: Path, tool: str, forbidden: str, allowed: str
+) -> None:
+    policy = load_exec_policy(
+        _write_policy(
+            tmp_path / "policy.json",
+            [
+                {"pattern": "rmtree", "decision": "forbidden"},
+                {"pattern": "print", "decision": "allow"},
+            ],
+        )
+    )
+    assert policy.decide_call(tool, {"script": "shutil.rmtree('x')"})[0] == forbidden
+    assert policy.decide_call(tool, {"script": "print(1)"})[0] == allowed
+    assert policy.decide_call(tool, {})[0] == "prompt"

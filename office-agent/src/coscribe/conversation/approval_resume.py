@@ -247,7 +247,7 @@ class ApprovalResumer:
         if host._auto_review_active():
             return True
         if name in EXEC_POLICY_TOOL_NAMES:
-            decision, _ = host._load_exec_policy().decide(request["args"].get("script", ""))
+            decision, _ = host._load_exec_policy().decide_call(name, request["args"])
             return decision != "prompt"
         return False
 

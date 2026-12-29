@@ -63,8 +63,8 @@ def test_editing_unrelated_title_preserves_group_order(
     converts: bool,
 ) -> None:
     if converts:
-        # A title alone changes in its own page. Every other edit converts the page.
-        monkeypatch.setattr(local_edit, "plan", lambda *args: None)
+        # Exercise the section fallback independently of the local edit writers.
+        monkeypatch.setattr(local_edit, "plan", lambda *args, removed=None: None)
     pages = tmp_path / "pages"
     pages.mkdir()
     original = (

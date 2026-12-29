@@ -45,6 +45,7 @@ export function CatalogConnectorPage({
   redirectUri,
   onSetupChanged,
   onBack,
+  backLabel,
   onConnect,
   onSignIn,
   onManage,
@@ -60,6 +61,7 @@ export function CatalogConnectorPage({
   redirectUri: string;
   onSetupChanged: () => void;
   onBack: () => void;
+  backLabel: string;
   onConnect: () => void;
   onSignIn: () => void;
   onManage: () => void;
@@ -75,7 +77,7 @@ export function CatalogConnectorPage({
   const address = entry.server_url ?? (pkg ? `${pkg.name} ${pkg.version}` : `${entry.command ?? ""} ${(entry.args ?? []).join(" ")}`);
   return (
     <div className="flex flex-col gap-6">
-      <PluginHeader onBack={onBack} backLabel={sk("discover")} name={title}
+      <PluginHeader onBack={onBack} backLabel={backLabel} name={title}
         source={[sk("origin_official"), sk("connector"), entry.made_by].filter(Boolean).join(" · ")}
         icon={<ConnectorIcon name={entry.name} title={title} size="md" />}>
         {info?.connected && !pending ? (

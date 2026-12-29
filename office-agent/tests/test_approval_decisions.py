@@ -51,6 +51,7 @@ from .wire_check import check_event
 READ, LOCAL, EXEC, EXTERNAL = "Read", "DeleteFile", "RunPython", "send_email"
 CODE_COMMAND, CODE_CHANGE = "run_code_command", "apply_code_change"
 COMMAND = "RunCommandInBackground"
+BACKGROUND = "RunScriptInBackground"
 RISKS = {
     LOCAL: "WRITE_LOCAL",
     EXEC: "EXEC",
@@ -58,6 +59,7 @@ RISKS = {
     CODE_COMMAND: "EXEC",
     CODE_CHANGE: "WRITE_LOCAL",
     COMMAND: "EXEC",
+    BACKGROUND: "EXEC",
 }
 
 
@@ -187,6 +189,12 @@ ROWS: dict[str, Row] = {
     ),
     "exec_prompt_rule_still_asks": Row(
         EXEC, "approve", "human", exec_rule="prompt", human=True, asked=True
+    ),
+    "exec_forbidden_holds_for_a_background_script": Row(
+        BACKGROUND, "reject", "exec_policy", exec_rule="forbidden", run_mode="skip"
+    ),
+    "exec_allow_still_asks_for_a_background_script": Row(
+        BACKGROUND, "approve", "human", exec_rule="allow", human=True, asked=True
     ),
     "a_rule_for_scripts_is_ignored_for_other_tools": Row(
         LOCAL, "approve", "human", exec_rule="forbidden", human=True, asked=True
