@@ -1,8 +1,10 @@
 """Exercise the shared PDF forms plugin through the commands in FORMS.md."""
 
 import json
+import runpy
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -130,6 +132,36 @@ def test_choice_keeps_whole_strings_and_distinct_export_values(
     saved = PdfReader(output)
     assert saved.get_fields()["city"]["/V"] == "X"
     assert b"(X) Tj" in saved.pages[0]["/Annots"][0].get_object()["/AP"]["/N"].get_data()
+
+
+@pytest.mark.parametrize("script", ["check_bounding_boxes.py", "create_validation_image.py"])
+def test_validation_reads_utf8_labels_on_a_legacy_windows_code_page(
+    script: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    field = {
+        "page_number": 1,
+        "description": "姓名",
+        "label_bounding_box": [1, 1, 20, 20],
+        "entry_bounding_box": [25, 1, 80, 20],
+    }
+    fields = tmp_path / "fields.json"
+    fields.write_text(json.dumps({"form_fields": [field]}, ensure_ascii=False), encoding="utf-8")
+    page, output = tmp_path / "page.png", tmp_path / "boxes.png"
+    Image.new("RGB", (90, 30), "white").save(page)
+    args = [fields] if script == "check_bounding_boxes.py" else [1, fields, page, output]
+    monkeypatch.setattr(sys, "argv", [script, *map(str, args)])
+    # Reproduce the Windows default for this script alone, including on Linux CI.
+    runpy.run_path(
+        str(SKILL / "scripts" / script),
+        run_name="__main__",
+        init_globals={"open": partial(open, encoding="cp1252")},
+    )
+    if script == "check_bounding_boxes.py":
+        assert "SUCCESS" in capsys.readouterr().out
+    else:
+        with Image.open(output) as image:
+            assert image.getpixel((1, 1)) == (0, 0, 255)
+            assert image.getpixel((25, 1)) == (255, 0, 0)
 
 
 def _annotate(
