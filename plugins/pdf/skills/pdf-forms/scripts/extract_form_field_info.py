@@ -1,11 +1,13 @@
 # Modified by Coscribe from anthropics/skills@719bc4d7 (Apache-2.0).
 # A single /Opt string is both the export value and the display text.
 # One named field can own unnamed widgets on several pages.
+# Read-only flags can be inherited from the parent field.
 
 import json
 import sys
 
 from pypdf import PdfReader
+from pypdf.constants import FieldDictionaryAttributes
 
 
 
@@ -107,6 +109,10 @@ def get_field_info(reader: PdfReader):
         return [f.get("page"), adjusted_position]
     
     sorted_fields = fields_with_location + list(radio_fields_by_id.values())
+    for info in sorted_fields:
+        flags = fields[info["field_id"]].get_inherited("/Ff", 0)
+        if flags & FieldDictionaryAttributes.FfBits.ReadOnly:
+            info["read_only"] = True
     sorted_fields.sort(key=sort_key)
 
     return sorted_fields

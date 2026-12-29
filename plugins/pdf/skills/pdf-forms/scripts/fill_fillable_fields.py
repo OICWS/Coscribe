@@ -1,6 +1,7 @@
 # Modified by Coscribe from anthropics/skills@719bc4d7 (Apache-2.0).
 # A field shares its value across pages but each widget needs its own appearance.
 # Unsupported text must not be saved as question marks.
+# pypdf will overwrite a read-only field unless we refuse it first.
 
 import json
 import sys
@@ -29,6 +30,8 @@ def fill_pdf_fields(input_pdf_path: str, fields_json_path: str, output_pdf_path:
             has_error = True
             print(f"ERROR: No field `{field_id}` on page {field['page']}")
         elif "value" in field:
+            if existing_field.get("read_only"):
+                sys.exit(f"ERROR: Field `{field_id}` is read-only. No PDF written.")
             if existing_field["type"] in ("text", "choice"):
                 check_text_appearance(field["value"], f"field `{field_id}`")
             if field_id in values and values[field_id] != field["value"]:

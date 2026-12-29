@@ -9,7 +9,7 @@ import pypdfium2 as pdfium
 import pytest
 from PIL import Image, ImageChops
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import ArrayObject, DictionaryObject, NameObject
+from pypdf.generic import ArrayObject, DictionaryObject, NameObject, NumberObject
 from reportlab.pdfgen.canvas import Canvas
 
 from coscribe.tools import load_skills
@@ -244,3 +244,21 @@ def test_numeric_form_answer_still_renders(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     saved = PdfReader(output).pages[0]["/Annots"][0].get_object()
     assert saved["/V"] == "42" and b"42" in saved["/AP"]["/N"].get_data()
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_read_only_field_is_identified_and_refused_by_name(tmp_path: Path, shared: bool) -> None:
+    source, output = tmp_path / "locked.pdf", tmp_path / "filled.pdf"
+    (_repeated_form if shared else _text_form)(source)
+    writer = PdfWriter(clone_from=source)
+    field = writer.root_object["/AcroForm"]["/Fields"][0].get_object()
+    field[NameObject("/Ff")] = NumberObject(1)
+    writer.write(source)
+    original = source.read_bytes()
+
+    result = _write_answer(source, output, False)
+    assert result.returncode != 0 and not output.exists()
+    message = result.stdout + result.stderr
+    assert "read-only" in message.lower() and "name" in message
+    assert source.read_bytes() == original
+    assert [f["read_only"] for f in _extract(source)] == [True] * (2 if shared else 1)
