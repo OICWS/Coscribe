@@ -4,23 +4,32 @@ const assert = require('node:assert/strict');
 
 module.exports = async (window, permissions, command) => {
   const sent = [];
+  // Where each page of the server leads, by its path; url() below adds them.
+  const leads = new Map();
   const server = require('node:http').createServer((req, res) => {
     const host = req.headers.host.split(':')[0];
-    const [, kind, ...rest] = req.url.split('/');
     if (req.url !== '/favicon.ico') sent.push(`${req.method} ${host}${req.url}`);
-    const to = `http://${rest.shift()}:${server.address().port}/${rest.join('/')}`;
+    const { kind, to, form } = leads.get(req.url) ?? {};
     if (kind === 'to') { res.writeHead(303, { location: to }); return res.end(); }
     res.setHeader('content-type', 'text/html');
     const script = `<button onclick="fetch('/saved', { method: 'POST' }).then(() => { location.href = '${to}' })">Go on</button>`;
     res.end(`<title>${host}</title><p>words of ${host}</p>${{
       link: `<a href="${to}">Go on</a>`,
       tab: `<a href="${to}" target="_blank">Go on</a>`,
-      form: `<form method="post" action="/to/${to.slice(7).replace(/:\d+/, '')}"><button>Go on</button></form>`,
+      form: `<form method="post" action="${form}"><button>Go on</button></form>`,
       script,
     }[kind] ?? ''}`);
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
-  const url = path => `http://${path.replace('/', `:${server.address().port}/`)}`;
+  const address = path => `http://${path.replace('/', `:${server.address().port}/`)}`;
+  const url = path => {
+    const [, kind, ...rest] = path.split('/');
+    const to = rest.length ? address(rest.join('/')) : undefined;
+    const form = `/to/${rest.join('/')}`;
+    leads.set(path.slice(path.indexOf('/')), { kind, to, form });
+    leads.set(form, { kind: 'to', to });
+    return address(path);
+  };
 
   const prompts = [];
   let answer = 'deny';

@@ -10,7 +10,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'coscribe-browser-'));
 const handlers = new Map();
 const session = new EventEmitter();
 let beforeRequest = (_details, go) => go({});
-const requests = [];
+const requests = new Set();
 const redirects = {};
 Object.assign(session, {
   setPermissionRequestHandler() {}, setPermissionCheckHandler() {},
@@ -34,7 +34,7 @@ class Contents extends EventEmitter {
     for (let next = url; next; url = next, next = redirects[next]) {
       const { cancel } = await new Promise(go => beforeRequest({ webContents: this, url: next, method: 'GET' }, go));
       if (cancel) throw new Error('ERR_ABORTED');
-      requests.push(next);
+      requests.add(next);
     }
     this.url = url;
     this.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url });
@@ -360,13 +360,13 @@ function download(wc, name, state = 'completed') {
   redirects['https://first.example/off'] = 'https://off.example/';
   redirects['https://first.example/ask'] = 'https://ask.example/';
   assert.match((await request('navigate', { url: 'https://first.example/off' }).result).error, /kept out/);
-  assert.ok(!requests.includes('https://off.example/'));
+  assert.ok(!requests.has('https://off.example/'));
   assert.equal(pageUrl(), 'https://first.example/', 'the page stays where it was');
   let yes;
   asked = () => new Promise(resolve => { yes = () => { granted = true; resolve(); }; });
   const held = request('navigate', { url: 'https://first.example/ask' }).result;
   while (!yes) await new Promise(resolve => setTimeout(resolve, 10));
-  assert.ok(!requests.includes('https://ask.example/'), 'the request waits for the answer');
+  assert.ok(!requests.has('https://ask.example/'), 'the request waits for the answer');
   yes();
   assert.equal((await held).ok, true);
   assert.equal(pageUrl(), 'https://ask.example/');

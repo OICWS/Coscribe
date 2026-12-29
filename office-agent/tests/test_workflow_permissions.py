@@ -347,7 +347,7 @@ def test_the_browser_host_turns_the_desktop_apps_site_refusal_into_a_permission_
 
     asked = asyncio.run(scenario())
     assert (asked.kind, asked.target, asked.acted) == ("site", "evil.example.com", acted)
-    assert "evil.example.com" in asked.message
+    assert ("stays done" in asked.message) is acted
 
 
 def test_sites_in_reads_the_hosts_a_runs_outputs_show() -> None:
