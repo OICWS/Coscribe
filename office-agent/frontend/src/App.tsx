@@ -27,7 +27,7 @@ import type { PptxShapeCapture } from "./components/PptxShapeOverlay";
 import { RunBreadcrumb, TaskPageBreadcrumb } from "./components/RunBreadcrumb";
 import { RunPanel } from "./components/RunPanel";
 import { ScheduledTaskModal } from "./components/ScheduledTaskModal";
-import { SettingsModal, type SettingsCategory } from "./components/settings";
+import { rememberSavedSkill, SettingsModal, type SettingsCategory } from "./components/settings";
 import { ConversationConnection } from "./components/ConversationConnection";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { BackgroundTasksPanel } from "./components/BackgroundTasksPanel";
@@ -312,6 +312,7 @@ function App() {
       `${threadId}?identity=1&pages=1`,
       (event) => {
         pendingSends.receive(threadId, event, threadIdRef.current === threadId);
+        if (event.type === "skill_saved") void rememberSavedSkill(event.name, event.slug);
         if (event.type === "thread_titled") {
           renameThreadLocally(threadId, event.title);
           return;

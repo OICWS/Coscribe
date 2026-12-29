@@ -11,15 +11,17 @@ In the conversation where you finished the report, type `/create-skill weekly-re
 
 To describe the steps from scratch, open **Settings › Plugins › Find and add more plugins**. Choose **Add › Create with Coscribe** and explain the method in the conversation that opens.
 
+To find it again, open **Settings › Plugins** and choose **Filter plugins › Created by you**. This list includes skills saved from chat here and connectors you added manually. For an older skill or a plugin you wrote and uploaded, choose **Mark as mine** from its menu. These marks stay in this browser profile.
+
 ## Use the skill next time {#use-a-skill}
 
 Type <kbd>/</kbd> in the message box, choose the skill and add your request, such as “Write the weekly report using this week’s orders.” You can also type the skill’s name after the slash. Coscribe can pick a skill automatically, including a built-in one, when your request matches its description.
 
 ## Add a skill from someone else {#add-skills-others-made}
 
-Open **Settings › Plugins › Find and add more plugins**.
+Open **Settings › Plugins › Find and add more plugins**. Choose **Filter plugins › Verified** for catalog entries whose repository or service address Coscribe checked. Choose **Community** for sources you added. Either way, check the requested access yourself. Select the same filter again to clear it.
 
-- **Browse the list.** Choose **Skills** to show plugins that include skills. The marketplace includes skills from [anthropics/skills](https://github.com/anthropics/skills) and [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins). Review the skills, connectors and license before choosing **Add**. Each connector still needs a separate connection.
+- **Browse the list.** Choose **Skills** to show plugins that include skills. The marketplace includes skills from [anthropics/skills](https://github.com/anthropics/skills) and [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins). Review the skills, connectors and license before choosing **Add**. A plugin with both skills and a connector appears under both filters. **Finish setup** takes you to the plugin or service where you can choose whether to connect.
 - **Use a file.** Choose **Add › Upload a plugin or skill** and select a `SKILL.md`, `.zip`, `.skill` or `.plugin` file.
 - **Use a GitHub marketplace.** Choose **Add › Add a source** and enter the public repository that contains `marketplace.json`. Under **All**, open an external plugin to check its actual repository, pinned commit, license and files. If Coscribe cannot read the plugin, it shows the reason. It never runs installation commands. To refresh a saved list, add the source again.
 

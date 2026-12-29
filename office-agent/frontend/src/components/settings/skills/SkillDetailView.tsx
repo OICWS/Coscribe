@@ -1,3 +1,4 @@
+import { localCreationKey } from "./createdPlugins";
 import { sk } from "../../../lib/skillsCopy";
 import { useEffect, useState } from "react";
 import { getTools } from "../../../lib/rest";
@@ -68,7 +69,7 @@ export function SkillDetailView({
       <PluginHeader name={skillTitle(skill)} onBack={onBack} backLabel={backLabel} icon={<SkillBadge large />}
         source={skillSource(skill)}>
         <ToggleSwitch on={skill.enabled} onClick={onToggle} label={skill.enabled ? sk("disable") : sk("enable")} />
-        {removable && <SkillMenu label={skillTitle(skill)} identity={identity} sourceId={skill.source_id} enabled={skill.enabled} removable onToggle={onToggle} onRemove={onRemove} />}
+        {removable && <SkillMenu creationKey={localCreationKey(skill)} label={skillTitle(skill)} identity={identity} sourceId={skill.source_id} enabled={skill.enabled} removable onToggle={onToggle} onRemove={onRemove} />}
       </PluginHeader>
       <div className="flex flex-wrap border-b border-[var(--border)]">
         <button type="button" className={tabClass(tab === "overview")} onClick={() => setTab("overview")}>
