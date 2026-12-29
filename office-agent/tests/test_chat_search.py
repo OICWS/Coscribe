@@ -11,9 +11,10 @@ pytest.importorskip("langgraph")
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.base import empty_checkpoint
 
-from coscribe.runtime_lg import CheckpointConversations
 from coscribe.runtime_lg.chat_search import newest_match, words
 from coscribe.runtime_lg.chat_store import open_chat_store
+from coscribe.runtime_lg.conversation_source import CheckpointConversations
+from coscribe.runtime_lg.messages import steer_message
 from coscribe.tools import WorkspaceScope
 
 NOTE = "[Earlier conversation compacted to save context.]\n\n"
@@ -131,17 +132,39 @@ async def test_a_chat_is_found_by_the_files_attached_to_it_or_made_in_it(chats: 
             ),
             *call("CopyFile", {"source": "a.md", "destination": "b/copied.md"}, {}, "d"),
             *call("UseTool", {"name": "SaveTable", "arguments": {"path": "prices.csv"}}, {}, "e"),
+            *call("EditPdf", {"path": "scan.pdf", "ops": [], "save_as": "signed.pdf"}, {}, "h"),
+            *call("EditDocumentStructure", {"path": "a.docx", "output_path": "new.docx"}, {}, "i"),
             *call("WriteDocument", {"path": "refused.docx"}, "Error", "f", status="error"),
             *call("Read", {"path": "only-read.txt"}, {"content": "tool output"}, "g"),
             reply("Done", "9"),
         ],
     )
     assert await chats.named("名单.XLSX") == await chats.named("notes.txt") == ["attached"]
-    for name in ("合同草稿", "sales.png", "plan.pdf", "copied.md", "prices.csv"):
+    names = ("合同草稿", "sales.png", "plan.pdf", "copied.md", "prices.csv", "signed", "new.docx")
+    for name in names:
         assert await chats.named(name) == ["made"], name
     # A folder is no file name, and neither a failed call nor a read made a file.
     for name in ("uploads", "charts", "plan.pptx", "refused", "only-read", "tool output"):
         assert await chats.named(name) == [], name
+
+
+async def test_a_file_named_only_inside_a_json_text_is_found(chats: Chats) -> None:
+    saved = call("SaveConnectorFile", {"file_ref": "r1"}, {}, "a")
+    # As the tool writes it: every character that is not ASCII escaped.
+    saved[1].content = json.dumps({"files_written": ["下载/预算表.xlsx"]})
+    asked = json.dumps({"path": "会议纪要.docx"})
+    used = call("UseTool", {"name": "WriteDocument", "arguments": asked}, {}, "b")
+    await chats.save("saved", [user("go", "1"), *saved, reply("ok", "2")])
+    await chats.save("used", [user("go", "1"), *used, reply("ok", "2")])
+    assert await chats.named("预算表") == ["saved"]
+    assert await chats.named("会议纪要") == ["used"]
+
+
+async def test_a_note_sent_while_it_worked_is_found(chats: Chats) -> None:
+    note = steer_message("顺便加上目录")
+    note.id = "3"
+    await chats.save("t", [user("写报告", "1"), reply("在写", "2"), note, reply("好", "4")])
+    assert await chats.named("加上目录") == ["t"]
 
 
 async def test_nothing_the_app_adds_for_itself_is_found(chats: Chats) -> None:
