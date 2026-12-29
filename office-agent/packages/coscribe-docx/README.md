@@ -134,8 +134,10 @@ assert saved.revision == result.revision and saved.fields[0].value is True
   required. A result that needs rounding or exceeds the field's length
   after formatting stops the batch.
 - The copy writer supports simple content controls with a single answer
-  run and legacy form fields. A locked, disabled or data-bound field is
-  refused by name. Complex formatting, calculated fields, pending revisions
+  run and legacy form fields. It preserves Word's `w15:color` and
+  `w15:appearance` settings. Unknown control properties still stop the fill.
+  A locked, disabled or data-bound field is refused by name.
+  Complex formatting, calculated fields, pending revisions
   at the target and alternate representations can also stop the batch.
   Headers, notes, ordinary blank lines and unmarked cells are outside
   the form copy API. Registered app fills keep their existing behavior.

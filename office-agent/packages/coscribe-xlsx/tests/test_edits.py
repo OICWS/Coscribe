@@ -38,6 +38,9 @@ SECOND = "xl/worksheets/sheet2.xml"
 CHART = "xl/charts/chart1.xml"
 BOOK = "xl/workbook.xml"
 C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+X15 = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"
+C14 = "http://schemas.microsoft.com/office/drawing/2007/8/2/chart"
 CHANGE = CellReplacement(SHEET, "B2", 10, 11)
 
 
@@ -128,6 +131,100 @@ def native() -> bytes:
 
 def _edit(data: bytes, *ops: CellReplacement) -> Any:
     return edit_workbook(data, sha256(data).hexdigest(), ops or [CHANGE])
+
+
+def _excel_book(book: Any) -> None:
+    etree.cleanup_namespaces(book, top_nsmap={"x15": X15}, keep_ns_prefixes=["x15"])
+    book.set(MC + "Ignorable", "x15")
+    paths = etree.Element(MC + "AlternateContent")
+    choice = etree.SubElement(paths, MC + "Choice", Requires="x15")
+    etree.SubElement(
+        choice, "{http://schemas.microsoft.com/office/spreadsheetml/2010/11/ac}absPath", url="C:/"
+    )
+    book.find(S + "workbookPr").addnext(paths)
+    ext = etree.SubElement(
+        etree.SubElement(book, S + "extLst"),
+        S + "ext",
+        uri="{140A7094-0E35-4892-8432-C4D2E57EDEB5}",
+    )
+    etree.SubElement(ext, f"{{{X15}}}workbookPr", chartTrackingRefBase="1")
+
+
+def _excel_style(chart: Any) -> None:
+    styles = etree.Element(MC + "AlternateContent")
+    choice = etree.SubElement(styles, MC + "Choice", nsmap={"c14": C14}, Requires="c14")
+    etree.SubElement(choice, f"{{{C14}}}style", val="102")
+    etree.SubElement(etree.SubElement(styles, MC + "Fallback"), C + "style", val="2")
+    chart.find(C + "chart").addprevious(styles)
+
+
+@pytest.fixture(scope="module")
+def excel_markup(native: bytes) -> bytes:
+    return _change(_change(native, BOOK, _excel_book), CHART, _excel_style)
+
+
+def test_excel_compatibility_markup_survives_a_chart_cache_update(excel_markup: bytes) -> None:
+    result = _edit(excel_markup)
+    assert set(result.changed_members) == {GRID, SECOND, CHART}
+    with ZipFile(BytesIO(excel_markup)) as before, ZipFile(BytesIO(result.data)) as saved:
+        assert before.read(BOOK) == saved.read(BOOK)
+        chart = etree.fromstring(before.read(CHART))
+        chart.find(f".//{C}pt/{C}v").text = "132"
+        assert etree.tostring(chart) == etree.tostring(etree.fromstring(saved.read(CHART)))
+    cached = open_workbook(BytesIO(result.data), data_only=True)
+    assert [cached[SHEET][a].value for a in ("B2", "D2", "D4")] == [11, 132, 632]
+    assert cached["Board"]["A2"].value == 634
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda block: block.find(f"{MC}Fallback/{C}style").set("val", "102"),
+        lambda block: block.getparent().append(block),
+        lambda block: block.remove(block.find(MC + "Choice")),
+        lambda block: block.find(MC + "Choice").set("Requires", "undeclared"),
+        lambda block: etree.SubElement(block, MC + "Fallback"),
+        lambda block: block.find(MC + "Fallback").set("Requires", "c14"),
+        lambda block: setattr(block, "tail", "bad text"),
+    ],
+)
+def test_excel_fallback_is_checked_in_its_original_position(
+    excel_markup: bytes, damage: Any
+) -> None:
+    def invalid(chart: Any) -> None:
+        damage(chart.find(MC + "AlternateContent"))
+
+    with pytest.raises(EditRefused, match="original Excel file.*format error"):
+        _edit(_change(excel_markup, CHART, invalid))
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda group: etree.SubElement(group, S + "ext", uri="broken"),
+        lambda group: etree.SubElement(group[0], "{urn:other}secondPayload"),
+        lambda group: group.getparent().insert(0, group),
+        lambda group: group.getparent().append(deepcopy(group)),
+    ],
+)
+def test_extension_cleanup_cannot_hide_broken_markup(excel_markup: bytes, damage: Any) -> None:
+    def invalid(book: Any) -> None:
+        damage(book.find(S + "extLst"))
+
+    with pytest.raises(EditRefused, match="original Excel file.*format error"):
+        _edit(_change(excel_markup, BOOK, invalid))
+
+
+def test_shared_formulas_are_still_refused_by_cell(excel_markup: bytes) -> None:
+    def fill_down(sheet: Any) -> None:
+        top = _cell(sheet, "D2").find(S + "f")
+        top.attrib.update({"t": "shared", "si": "0", "ref": "D2:D3"})
+        next_formula = _cell(sheet, "D3").find(S + "f")
+        next_formula.attrib.update({"t": "shared", "si": "0"})
+        next_formula.text = None
+
+    with pytest.raises(EditRefused, match="Formula unverified at Q1 Sales!D2.*Shared"):
+        _edit(_change(excel_markup, GRID, fill_down))
 
 
 def test_bounded_anchors_include_formats_and_no_cache_as_an_input(native: bytes) -> None:
@@ -525,12 +622,14 @@ def test_stale_precedent_cannot_certify_a_new_total(native: bytes) -> None:
         (CHART, lambda c: setattr(next(c.iter(C + "v")), "text", "1_32"), "Chart value"),
         (CHART, lambda c: setattr(next(c.iter(C + "v")), "text", "١٣٢"), "Chart value"),
         (CHART, lambda c: next(c.iter(C + "barDir")).set("val", "bar"), "Collateral"),
+        (CHART, lambda c: next(c.iter(f"{{{C14}}}style")).set("val", "103"), "Collateral"),
+        (BOOK, lambda b: next(b.iter(f"{{{X15}}}workbookPr")).clear(), "Collateral"),
         (BOOK, lambda b: b.find(S + "calcPr").set("calcId", "99"), "Collateral"),
         (SECOND, lambda s: s.set("badAttribute", "PRIVATE"), "edited Excel copy"),
     ],
 )
 def test_corrupt_staging_is_never_published(
-    native: bytes,
+    excel_markup: bytes,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     part: str,
@@ -546,10 +645,10 @@ def test_corrupt_staging_is_never_published(
 
     monkeypatch.setattr(CellPatch, "save", inject)
     source = tmp_path / "original.xlsx"
-    source.write_bytes(native)
+    source.write_bytes(excel_markup)
     with pytest.raises(EditRefused, match=reason):
-        edit_copy(source, tmp_path / "copy.xlsx", sha256(native).hexdigest(), [CHANGE])
-    assert source.read_bytes() == native and list(tmp_path.iterdir()) == [source]
+        edit_copy(source, tmp_path / "copy.xlsx", sha256(excel_markup).hexdigest(), [CHANGE])
+    assert source.read_bytes() == excel_markup and list(tmp_path.iterdir()) == [source]
 
 
 def test_source_race_withdraws_only_our_copy(
