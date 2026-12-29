@@ -420,8 +420,10 @@ conversation, the run ends as `needs_approval`, and the approval is
 offered the next time you open that run (or right away, if you're
 already watching it). Resolving it finishes the run under the same
 permissions and updates its record. Under every tier, your own blocking
-rules still win: a PreToolUse hook veto or an exec-policy `forbidden`
-rule rejects the call. Every automatic approval is recorded in the audit
+rules still win: a PreToolUse hook veto, an exec-policy `forbidden`
+rule or a workspace `deny` rule rejects the call, and a workspace `ask`
+rule waits for you. A workflow's steps meet the same rules, though saving
+one lets its steps run without asking (decision 0103). Every automatic approval is recorded in the audit
 log (`approval_mode_auto` / `approval_mode_skip`, `auto_review` / `auto_review_block`). If Coscribe exits
 mid-run, that run is marked `failed` on the next start.
 

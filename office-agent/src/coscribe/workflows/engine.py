@@ -67,6 +67,7 @@ from .loop_labels import supersteps as _supersteps
 from .parallel import ParallelSteps
 from .pause_steps import PAUSED, Pauses
 from .permissions import untrusted_agent_steps
+from .person_rules import ASKED_BY_RULE, AskPerson, asker, rule_asked
 from .preflight import NO_STEPS as _NO_STEPS
 from .preflight import UNAVAILABLE_TOOLS as UNAVAILABLE_TOOLS
 from .preflight import WorkflowNotRunnable as WorkflowNotRunnable
@@ -98,9 +99,10 @@ class RunOutcome:
     remembered: dict[str, Any] = field(default_factory=dict)
     ended: bool = False
     # For "completed", what it gives a task that ran it (decision 0035); for "failed", whether a
-    # person said no.
+    # person said no or a rule of theirs stopped it, which the step around it then keeps.
     results: dict[str, Any] = field(default_factory=dict)
     declined: bool = False
+    blocked: bool = False
 
 
 OnStep = Callable[[StepRecord], Awaitable[None] | None]
@@ -124,6 +126,8 @@ class _GraphBuilder:
         self.parallel = ParallelSteps(self, WorkflowRun, workflow)
         self.added = AddedSteps(self, WorkflowRun, workflow)
         self.checkpointer: Any = None
+        # The question a resumed run was waiting on, until its answer is read (decision 0103).
+        self.asked: dict[str, Any] | None = None
 
     async def emit(self, record: StepRecord) -> None:
         result = self.on_step(record)
@@ -192,7 +196,7 @@ class _GraphBuilder:
         loop's item, or stop the run (decision 0032)."""
         policy = failure_policy(step)
         error = str(exc) or type(exc).__name__
-        again = not (isinstance(exc, StepFailed) and exc.declined)
+        again = not (isinstance(exc, StepFailed) and (exc.declined or exc.blocked))
         if policy is not None and tries <= policy.retries and again:
             await self.emit(StepRecord(step.id, "running", started, iteration=it, attempts=tries,
                                        error=f"Try {tries} didn't work: {error}"))  # fmt: skip
@@ -320,13 +324,14 @@ class _GraphBuilder:
         still fails finds its agent where it was. Only its `last` try is healed: the ones
         before it are for a site that didn't answer, which an agent can't fix."""
         again = carried(step, earlier)
+        ask = asker(self, step, started, it)
         try:
             while True:
                 try:
                     if again is not None:
-                        output, _, _ = await self._attempt(again, values, started, it, files)
+                        output, _, _ = await self._attempt(again, values, started, it, files, ask)
                         return output, None, {"healed": {**earlier, "carried": True}}
-                    return await self._attempt(step, values, started, it, files)
+                    return await self._attempt(step, values, started, it, files, ask)
                 except NeedsPermission as need:
                     if not self.ctx.ask_permission:
                         raise
@@ -334,6 +339,8 @@ class _GraphBuilder:
         except (runner.Suspended, NeedsPermission):
             raise
         except Exception as exc:
+            if isinstance(exc, StepFailed) and (exc.declined or exc.blocked):
+                raise
             error = str(exc) or type(exc).__name__
             agent_step = stand_in(self.workflow, step, values, error, earlier) if last else None
             if agent_step is None or self.ctx.run_agent is None:
@@ -355,12 +362,13 @@ class _GraphBuilder:
         started: str,
         it: list[int],
         files: list[dict[str, str]],
+        ask: AskPerson | None,
     ) -> tuple[Any, list[dict[str, Any]] | None, dict[str, Any] | None]:
         """One try at a step: its output, its checks and its agent's activity."""
         if isinstance(step, ToolStep):
-            return await run_tool(step, values, self.ctx, files), None, None
+            return await run_tool(step, values, self.ctx, files, ask), None, None
         if isinstance(step, ScriptStep):
-            return await run_script(step, values, self.ctx, files), None, None
+            return await run_script(step, values, self.ctx, files, ask), None, None
         if isinstance(step, LLMStep):
             output, used = await run_llm(step, values, self.ctx)
             return output, None, used
@@ -378,15 +386,21 @@ class _GraphBuilder:
         self, step: AgentStep, values: dict[str, Any], started: str, it: list[int],
         guard: CallGuard | None = None,
     ) -> tuple[Any, dict[str, Any]]:  # fmt: skip
+        asked = self.asked if self.asked and self.asked.get("step_id") == step.id else None
+
         async def ask(call: AgentCall) -> dict[str, Any]:
             if self.unattended:
                 note = "No one is there to answer: this step runs after the run failed."
                 return {"approved": False, "note": note, "call_id": call.call_id}
             message = f"{step.title}: the agent wants to use {call.tool}."
-            reason = ask_reason(step, guard, call)
-            pending = {
-                "pending": {"tool": call.tool, "args": preview(call.args), "asked_because": reason}
-            }
+            rule = call.rule or rule_asked(asked, call.call_id)
+            reason = ASKED_BY_RULE if rule else ask_reason(step, guard, call)
+            shown: dict[str, Any] = {"tool": call.tool, "args": preview(call.args)}
+            if rule:
+                message = rule
+            else:
+                shown["asked_because"] = reason
+            pending = {"pending": shown}
             try:
                 answer = runner.pause({"step_id": step.id, "title": step.title, "message": message,
                                     "call_id": call.call_id, **pending})  # fmt: skip
@@ -395,6 +409,7 @@ class _GraphBuilder:
                 waiting = StepRecord(step.id, "waiting", started, output=message, iteration=it)
                 await self.emit(replace(waiting, agent=pending))
                 raise
+            self.asked = None
             await self.emit(StepRecord(step.id, "running", started_at=started, iteration=it))
             return {**answer_of(answer), "asked_because": reason}
 
@@ -410,6 +425,7 @@ class _GraphBuilder:
             approval_mode=self.ctx.approval_mode,
             allow_bypass=self.ctx.allow_bypass,
             saved_write=self.ctx.saved_write,
+            waits_on=(asked or {}).get("call_id"),
             workspace=str(self.ctx.workspace_root),
             make_model=self.ctx.make_model,
             ask=ask,
@@ -607,11 +623,8 @@ class WorkflowRun:
         self.ctx = ctx
         self.on_step = on_step
         self._placed: dict[str, Placed] = {p.step.id: p for p in walk(workflow.steps)}
-        self._runner = (
-            _GraphBuilder(workflow, ctx, on_step).build(checkpointer, thread_id)
-            if workflow.steps
-            else None
-        )
+        self._builder = _GraphBuilder(workflow, ctx, on_step)
+        self._runner = self._builder.build(checkpointer, thread_id) if workflow.steps else None
 
     @property
     def _executor(self) -> runner.Runner:
@@ -745,6 +758,8 @@ class WorkflowRun:
         executor = self._executor
         if payload is None or isinstance(payload, runner.Answer):
             state = await executor.position(point)
+            # Trying again from an earlier point asks again.
+            self._builder.asked = state.waiting if point is None else None
             for node in state.pending:
                 await self._mark_loops(node, "running", None, point)
         try:
@@ -755,7 +770,7 @@ class WorkflowRun:
             values = state.data.get("values", {})
             await self._after_failure(values, exc)
             return RunOutcome("failed", step_id=exc.step_id, error=str(exc), values=values,
-                              declined=exc.declined)  # fmt: skip
+                              declined=exc.declined, blocked=exc.blocked)  # fmt: skip
         return await self._outcome(await executor.position())
 
     async def _outcome(self, state: runner.Position) -> RunOutcome:

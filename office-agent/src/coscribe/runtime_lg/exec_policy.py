@@ -1,5 +1,5 @@
-"""A declarative rule engine deciding whether a `RunPython`/
-`RunNode` call can skip the normal live-approval step -- ROADMAP.md's
+"""A declarative rule engine deciding whether a script a tool runs is refused, and whether a
+`RunPython`/`RunNode` call can skip the normal live-approval step -- ROADMAP.md's
 Phase 7, item 2, modeled on openai/codex's `execpolicy` crate but scoped
 down for coscribe's actual shape.
 
@@ -21,7 +21,7 @@ Rule file shape (JSON, `{"rules": [...]}`), each rule:
     {"pattern": "<regex>", "decision": "allow"|"forbidden"|"prompt",
      "justification": "<optional human-readable reason>"}
 Rules are evaluated in file order against the tool call's `script`
-argument (the one thing `RunPython`/`RunNode` both take);
+argument (the one thing the script tools all take);
 the first pattern that matches (via `re.search`, not full-match) decides.
 No match, no configured file, or a file that fails to parse all mean the
 same thing: "prompt" -- unconfigured/broken behaves exactly like today,
@@ -38,7 +38,7 @@ import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +46,13 @@ Decision = Literal["allow", "forbidden", "prompt"]
 
 _VALID_DECISIONS: frozenset[str] = frozenset({"allow", "forbidden", "prompt"})
 
-# The only two tools this applies to -- both take their source under a
-# `script` argument (see tools/exec/scripts.py's and tools/exec/node_scripts.py's own
-# `RunPython`/`RunNode`).
-EXEC_POLICY_TOOL_NAMES: frozenset[str] = frozenset({"RunPython", "RunNode"})
+# Every tool that takes a script to run, under a `script` argument: a `forbidden` rule holds for
+# the script, whichever tool runs it.
+EXEC_POLICY_TOOL_NAMES: frozenset[str] = frozenset(
+    {"RunPython", "RunNode", "RunScriptInBackground"}
+)
+# An `allow` rule skips the person's card only for a script whose result the turn waits for.
+_ALLOWED_BY_POLICY: frozenset[str] = frozenset({"RunPython", "RunNode"})
 
 
 @dataclass(frozen=True)
@@ -75,6 +78,16 @@ class ExecPolicy:
             if rule.pattern.search(script):
                 return rule.decision, (rule.justification or None)
         return "prompt", None
+
+    def decide_call(self, name: str, args: dict[str, Any]) -> tuple[Decision, str | None]:
+        """`decide` for a tool call; "prompt" for a tool that runs no script."""
+        script = args.get("script")
+        if name not in EXEC_POLICY_TOOL_NAMES or not isinstance(script, str):
+            return "prompt", None
+        decision, why = self.decide(script)
+        if decision == "allow" and name not in _ALLOWED_BY_POLICY:
+            return "prompt", None
+        return decision, why
 
 
 _EMPTY_POLICY = ExecPolicy([])

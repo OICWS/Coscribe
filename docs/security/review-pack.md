@@ -36,8 +36,9 @@ runs, is refused or waits for a person. The precedence is one table, `ROWS` in
    also refuses competing parent file changes and commands before any standing approval
    (`delegate_active`, `tests/test_foreground_delegate_detach.py`). The original task
    still goes through its own approval checks.
-5. An exec policy rule `forbidden` refuses a script before plan mode is read; `allow` approves a
-   script (not in plan mode) and works unattended; `prompt` and rules for other tools change nothing.
+5. An exec policy rule `forbidden` refuses a script, whichever tool runs it, before plan mode is
+   read; `allow` approves a RunPython or RunNode script (not in plan mode) and works unattended;
+   `prompt` and rules for other tools change nothing.
    After it, the `permissions` of the workspace's accepted `.coscribe/settings.json` (decision
    0048, `conversation/workspace_permissions.py`): `deny` refuses before plan mode is read, `ask`
    asks even under a standing approval, `allow` approves (not in plan mode, and never a command
@@ -173,7 +174,10 @@ its link opens the project's fixed release page only after a person's click.
 - Gating is by risk tier and permission mode (section 2), plus the exec policy
   (`runtime_lg/exec_policy.py`, `tests/test_exec_policy.py`).
 - Workflows are lists of steps: saving is the consent, and a site or folder outside what
-  `workflows/permissions.py` lists stops a run (`tests/test_workflow_permissions.py`).
+  `workflows/permissions.py` lists stops a run (`tests/test_workflow_permissions.py`). Saving
+  doesn't answer for the person's own rules: a hook veto, a `forbidden` script rule or a workspace
+  `deny` stops a step and a workspace `ask` waits for them (`workflows/person_rules.py`, decision
+  0103, `tests/test_workflow_person_rules.py`, `tests/web/test_workflow_rules.py`).
   `workflows` imports no agent runtime (import contract, `pyproject.toml`); an agent step
   (decision 0028) runs through a runner `conversation` injects (`runtime_lg/workflow_agent.py`,
   `tests/test_workflow_agent_runner.py`), where every call it makes is decided: a bounded one

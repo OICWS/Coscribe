@@ -1,6 +1,7 @@
 """A folder's own `.coscribe/` notes and skills: read only once the person accepted them."""
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -163,6 +164,108 @@ def test_a_folder_rule_matches_a_tool_and_its_main_argument_only(tmp_path: Path)
         {"permissions": {"deny": [f"tool_{n}" for n in range(300)]}}, tmp_path
     )
     assert many.decide("tool_299", {}) == ("deny", "tool_299")
+
+
+def _rules(root: Path, **lists: list[str]) -> WorkspacePermissions:
+    return WorkspacePermissions({"permissions": lists}, root)
+
+
+@pytest.mark.parametrize("tool", ["MoveFile", "CopyFile"])
+@pytest.mark.parametrize("verdict", ["deny", "ask"])
+def test_a_path_rule_on_move_and_copy_holds_for_both_ends(
+    tmp_path: Path, tool: str, verdict: str
+) -> None:
+    rule = f"{tool}(kept/**)"
+    rules = _rules(tmp_path, **{verdict: [rule]})
+
+    assert rules.decide(tool, {"source": "kept/a", "destination": "b"}) == (verdict, rule)
+    assert rules.decide(tool, {"source": "a", "destination": "x/../kept/b"}) == (verdict, rule)
+    assert rules.decide(tool, {"source": "a", "destination": "b"}) is None
+    # Allowing one end says nothing about the other.
+    allowed = _rules(tmp_path, allow=[rule])
+    assert allowed.decide(tool, {"source": "kept/a", "destination": "kept/b"}) is None
+
+
+def test_a_path_rule_holds_for_a_folder_moved_with_its_files(tmp_path: Path) -> None:
+    for name in ("kept/deep", "other"):
+        (tmp_path / name).mkdir(parents=True)
+    rules = _rules(tmp_path, deny=["MoveFile(kept/deep/**)"])
+
+    for source, destination in (("kept", "b"), ("kept/deep", "b"), ("other", "kept/deep")):
+        assert rules.decide("MoveFile", {"source": source, "destination": destination})
+    assert rules.decide("MoveFile", {"source": "other", "destination": "b"}) is None
+
+
+@pytest.mark.parametrize(
+    "tool, result",
+    [
+        ("EditPdf", "save_as"),
+        ("ConvertFile", "output_path"),
+        ("EditDocumentStructure", "output_path"),
+    ],
+)
+def test_a_path_rule_holds_where_a_tool_saves_its_result(
+    tmp_path: Path, tool: str, result: str
+) -> None:
+    denied, allowed = (
+        _rules(tmp_path, deny=[f"{tool}(kept/*)"]),
+        _rules(tmp_path, allow=[f"{tool}(docs/*)"]),
+    )
+
+    assert denied.decide(tool, {"path": "a", result: "kept/a"}) == ("deny", f"{tool}(kept/*)")
+    assert allowed.decide(tool, {"path": "docs/a", result: ""}) == ("allow", f"{tool}(docs/*)")
+    assert allowed.decide(tool, {"path": "docs/a", result: "elsewhere"}) is None
+
+
+def _missed_through(root: Path, kept: Path, other_name: str) -> list[str]:
+    """The tools a rule on `kept` misses when the same folder is named `other_name`."""
+    (kept / "old.txt").write_text("old")
+    calls = {
+        "DeleteFile": {"path": f"{other_name}/old.txt"},
+        "WriteDocument": {"path": f"{other_name}/new.docx"},
+        "CopyFile": {"source": "a.txt", "destination": f"{other_name}/new.txt"},
+        "MoveFile": {"source": f"{other_name}/old.txt", "destination": "a.txt"},
+    }
+    missed = []
+    for tool, args in calls.items():
+        rule = f"{tool}({kept.name}/**)"
+        denied = _rules(root, deny=[rule]).decide(tool, args) == ("deny", rule)
+        asked = _rules(root, ask=[rule]).decide(tool, args) == ("ask", rule)
+        # An allow on the other name doesn't reach into this folder.
+        reached = _rules(root, allow=[f"{tool}({other_name}/**)"]).decide(tool, args)
+        if not denied or not asked or reached is not None:
+            missed.append(tool)
+    return missed
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows exercises a real junction")
+def test_a_path_rule_holds_through_a_link(tmp_path: Path) -> None:
+    (tmp_path / "kept").mkdir()
+    (tmp_path / "other").symlink_to(tmp_path / "kept", target_is_directory=True)
+    assert _missed_through(tmp_path, tmp_path / "kept", "other") == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a junction exists on Windows only")
+def test_a_path_rule_holds_through_a_junction(tmp_path: Path) -> None:
+    import _winapi
+
+    (tmp_path / "kept").mkdir()
+    _winapi.CreateJunction(str(tmp_path / "kept"), str(tmp_path / "other"))  # type: ignore[attr-defined]
+    assert _missed_through(tmp_path, tmp_path / "kept", "other") == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="short names exist on Windows only")
+def test_a_path_rule_holds_for_a_windows_short_name(tmp_path: Path) -> None:
+    import ctypes
+
+    kept = tmp_path / "kept as it is"
+    kept.mkdir()
+    buffer = ctypes.create_unicode_buffer(1024)
+    ctypes.windll.kernel32.GetShortPathNameW(str(kept), buffer, 1024)  # type: ignore[attr-defined]
+    short = Path(buffer.value).name.lower()
+    if short in ("", kept.name):
+        pytest.skip("this volume keeps no short names")
+    assert _missed_through(tmp_path, kept, short) == []
 
 
 def test_a_folder_rule_naming_a_tool_by_its_old_id_still_holds(

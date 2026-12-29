@@ -26,7 +26,7 @@ You maintain `memory.md`, `settings.json` and `mcp.json`. Coscribe never writes 
 
 ## Set rules for actions that need approval {#permission-rules}
 
-Click the workspace name below the message box, then the gear beside the active workspace. Open **Rules › Add a rule**. Choose the file action, scope and when to ask. Check the exact rule and click **Save**. This writes to `.coscribe/settings.json` in the active folder. The next matching action in any conversation using that folder follows the rule. Safety checks still apply.
+Click the workspace name below the message box, then the gear beside the active workspace. Open **Rules › Add a rule**. Choose the file action, scope and when to ask. Check the exact rule and click **Save**. This writes to `.coscribe/settings.json` in the active folder. The next matching action in any conversation or workflow step using that folder follows the rule. Safety checks still apply.
 
 You can also edit the file by hand. This example allows edits in `reports`, asks before background commands and blocks file deletion and reading matching `.env` files.
 
@@ -47,9 +47,9 @@ The rules affect only actions that would otherwise need approval. If rules overl
 
 - An `allow` rule cannot waive approval for an external action such as sending a message through a connector.
 - A bare `*` allows nothing.
-- An `ask` rule asks even in **Auto** mode.
+- An `ask` rule asks even in **Auto** mode. In a workflow, the run waits for your answer.
 
-The format follows Claude Code’s settings. Use a tool name, match names with `*` or narrow the main argument in parentheses, as in `Write(docs/*)`. Paths may start with `./` and use `**`. `Read` covers `Grep` and `Glob`. `Edit` covers `Write` and `MultiEdit`. Earlier tool names such as `write_file` still work.
+The format follows Claude Code’s settings. Use a tool name, match names with `*` or narrow the main argument in parentheses, as in `Write(docs/*)`. For `MoveFile` and `CopyFile`, the path can be the source or the destination. Paths may start with `./` and use `**`. `Read` covers `Grep` and `Glob`. `Edit` covers `Write` and `MultiEdit`. Earlier tool names such as `write_file` still work.
 
 ## Pass a region or other value to scripts {#variables-for-scripts}
 

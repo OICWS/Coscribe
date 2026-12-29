@@ -38,7 +38,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0025](0025-the-doc-artifact-is-a-markdown-document-and-the-word-panel-is-frozen.md) | The Doc artifact is a markdown document, and the Word panel is frozen |
 | [0026](0026-libreoffice-is-an-optional-engine-found-or-installed-on-request.md) | LibreOffice is an optional engine, found or installed on request |
 | [0027](0027-an-artifact-is-what-coscribe-made-from-a-source-it-owns.md) | An artifact is what coscribe made from a source it owns |
-| [0028](0028-a-workflow-step-chooses-its-autonomy.md) | A workflow step chooses its autonomy; the graph stays fixed (accepted; narrowed by 0042, 0051) |
+| [0028](0028-a-workflow-step-chooses-its-autonomy.md) | A workflow step chooses its autonomy; the graph stays fixed (accepted; narrowed by 0042, 0051, 0103) |
 | [0029](0029-a-test-run-stops-before-a-step-that-cant-be-taken-back.md) | A test run stops before a step that can't be taken back (accepted) |
 | [0030](0030-a-task-has-one-autonomy-setting-and-every-run-a-report.md) | A task has one autonomy setting, and every run a report (accepted; narrowed by 0032) |
 | [0031](0031-a-workflow-asks-for-typed-inputs-and-goes-one-of-several-ways.md) | A workflow asks for typed inputs and goes one of several ways (accepted) |
@@ -108,3 +108,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0100](0100-standing-issues-and-what-the-maintainer-decides.md) | A few standing issues, and agents decide technical questions (accepted; builds on 0071) |
 | [0101](0101-rules-name-roles-and-a-coordinator-assigns-tasks.md) | Rules name roles, and a coordinator assigns every task by ID (accepted; changes 0071 and 0089, builds on 0100) |
 | [0102](0102-a-problem-report-copies-no-text.md) | A problem report copies no text, only names the program itself defines (proposed; builds on 0045 and 0052) |
+| [0103](0103-a-persons-rules-hold-in-workflows.md) | A person's own rules hold for a workflow's steps as they hold in a conversation (proposed; narrows 0028, applies 0048 and 0062) |
