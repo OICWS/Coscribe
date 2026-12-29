@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from coscribe.tools import PluginSources, SkillCatalogError, all_skills, load_skills
+from coscribe.tools import PluginSources, SkillCatalogError, all_skills, load_skills, plugin_sources
 
 from .test_plugin_resolution import _skill, _urls
-from .test_plugin_sources import _API, _blob
+from .test_plugin_sources import _API, _RAW, _blob
 
 ID = "gh:acme:plugins:notes"
 SHA = "ab" * 20
@@ -105,6 +105,7 @@ def test_only_opened_entry_reads_its_pinned_folder_and_selected_skills(
     assert row["license"] == "MIT"
     assert row["license_file"] == ("kit/LICENSE.txt" if folder else "LICENSE")
     assert row["skills"] == ["tidy"]
+    assert all("target" not in entry for entry in row["files"])
     assert row["components"] == [
         {"kind": "mcp", "name": "mail", "path": "mcp.json", "description": ""}
     ]
@@ -295,16 +296,130 @@ def test_incomplete_or_unverifiable_tree_is_rejected_before_preview(tmp_path: Pa
     files = marketplace({"source": "url", "url": URL, "sha": SHA})
     sources = PluginSources(tmp_path, fetch=files.__getitem__)
     sources.add("acme/plugins")
-    tree = target({"skills/tidy/SKILL.md": _skill("tidy")})
+    tree = target({"skills/tidy/SKILL.md": b"missing"})
     url = f"{API}/git/trees/{SHA}?recursive=1"
     response = json.loads(tree[url])
     if "truncated" in change:
         response.update(change)
     else:
         response["tree"][0].update(change)
+    files.update(tree)
     files[url] = json.dumps(response).encode()
     _, row = sources.resolve(ID)
     assert row["status"] == status and row["files"] == []
+
+
+def linked_package(tmp_path: Path, links: dict[str, str]):
+    files = marketplace({"source": "git-subdir", "url": URL, "path": "kit", "sha": SHA})
+    blobs = {
+        "outside": b"not in this plugin",
+        "kit/skills/tidy/SKILL.md": _skill("tidy"),
+        "kit/shared/run": b"script contents",
+        "kit/shared/docs/guide.md": b"guide",
+        **{f"kit/{path}": value.encode() for path, value in links.items()},
+    }
+    files.update(target(blobs))
+    url = f"{API}/git/trees/{SHA}?recursive=1"
+    tree = json.loads(files[url])
+    for entry in tree["tree"]:
+        if entry["path"].removeprefix("kit/") in links:
+            entry["mode"] = "120000"
+    files[url] = json.dumps(tree).encode()
+    sources = PluginSources(tmp_path, fetch=files.__getitem__)
+    sources.add("acme/plugins")
+    return sources, files
+
+
+def test_file_and_folder_links_preview_and_install_verified_copies(tmp_path: Path):
+    links = {"skills/tidy/scripts": "../../shared/", "tool": "./skills/tidy/scripts/run"}
+    sources, files = linked_package(tmp_path, links)
+    _, row = sources.resolve(ID)
+    assert "status" not in row
+    pin = row["revision"]
+    copies = {
+        "tool": "shared/run",
+        "skills/tidy/scripts/run": "shared/run",
+        "skills/tidy/scripts/docs/guide.md": "shared/docs/guide.md",
+    }
+    saved = PluginSources(tmp_path, fetch=files.__getitem__)
+    skills = tmp_path / "skills"
+    assert saved.install(skills, ID, commit=pin) == ["tidy"]
+    for alias, original in copies.items():
+        data = files[f"{RAW}/kit/{original}"]
+        entry = next(f for f in row["files"] if f["path"] == alias)
+        assert (entry["sha"], entry["size"]) == (_blob(data), len(data))
+        assert saved.file(ID, alias, commit=pin) == data
+        assert (skills / "notes" / alias).read_bytes() == data
+    assert not any(p.is_symlink() for p in skills.rglob("*"))
+
+
+def test_folder_copies_count_toward_the_file_limit(tmp_path: Path, monkeypatch):
+    sources, _ = linked_package(tmp_path, {"alias": "shared"})
+    # Three regular files and two copies.
+    monkeypatch.setattr(plugin_sources, "_PLUGIN_MAX_FILES", 4)
+    assert sources.resolve(ID)[1]["status"] == "invalid"
+
+
+@pytest.mark.parametrize(
+    "links",
+    [
+        {"link": "../outside"},
+        {"link": "/shared/run"},
+        {"link": ""},
+        {"link": "missing"},
+        {"link": "missing/../shared/run"},
+        {"link": "shared/run/."},
+        {"a": "b", "b": "a"},
+        {"shared/self": "."},
+        {"a": "shared", "shared/b": "../a"},
+    ],
+)
+def test_invalid_link_rejects_the_package(tmp_path: Path, links):
+    sources, _ = linked_package(tmp_path, links)
+    _, row = sources.resolve(ID)
+    assert row["status"] == "invalid" and not row["files"]
+    with pytest.raises(SkillCatalogError):
+        sources.install(tmp_path / "skills", ID, commit=row.get("revision"))
+    assert not (tmp_path / "skills").exists()
+
+
+def test_local_marketplace_link_cannot_reach_a_sibling_plugin(tmp_path: Path):
+    files = marketplace({"source": "url", "url": URL, "sha": SHA})
+    url = f"{_API}/git/trees/c0ffee?recursive=1"
+    tree = json.loads(files[url])
+    path, link = "here/alias", b"../lsp"
+    tree["tree"].append({"type": "blob", "mode": "120000", "path": path, "sha": _blob(link)})
+    files[url] = json.dumps(tree).encode()
+    files[f"{_RAW}/{path}"] = link
+    source = PluginSources(tmp_path, fetch=files.__getitem__).add("acme/plugins")
+    rows = {p["name"]: p for p in source["plugins"]}
+    assert rows["here"]["status"] == "invalid" and rows["lsp"]["status"] == "no_skills"
+
+
+def test_changed_link_or_target_cannot_install(tmp_path: Path):
+    sources, files = linked_package(tmp_path, {"tool": "shared/run"})
+    files[f"{RAW}/kit/tool"] = b"other"
+    assert sources.resolve(ID)[1]["status"] == "unverified"
+    files[f"{RAW}/kit/tool"] = b"shared/run"
+    pin = sources.resolve(ID)[1]["revision"]
+    files[f"{RAW}/kit/shared/run"] = b"changed"
+    with pytest.raises(SkillCatalogError, match="didn't match"):
+        sources.file(ID, "tool", commit=pin)
+    with pytest.raises(SkillCatalogError, match="didn't match"):
+        sources.install(tmp_path / "skills", ID, commit=pin)
+    assert not list((tmp_path / "skills").iterdir())
+
+
+@pytest.mark.parametrize(("folder", "name"), [("skills/fix-test/", "fix-test"), ("", "notes")])
+def test_unnamed_skill_loads_under_its_folder_name_after_install(tmp_path: Path, folder, name):
+    files = marketplace({"source": "url", "url": URL, "sha": SHA})
+    files.update(target({f"{folder}SKILL.md": b"---\ndescription: Fix a test\n---\nBody"}))
+    sources = PluginSources(tmp_path, fetch=files.__getitem__)
+    sources.add("acme/plugins")
+    _, row = sources.resolve(ID)
+    skills = tmp_path / "skills"
+    assert sources.install(skills, ID, commit=row["revision"]) == row["skills"] == [name]
+    assert [skill.name for skill in load_skills(skills)] == [name]
 
 
 def test_two_opens_share_the_same_pin_and_tree(tmp_path: Path) -> None:

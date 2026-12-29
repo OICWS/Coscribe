@@ -38,7 +38,7 @@ description: 保存写周报的方法，下次换一份数据也能沿用。还�
 
 ## 手写一个技能 {#write-a-skill-by-hand}
 
-技能是一个包含 `SKILL.md` 文件的文件夹。文件开头是 `name` 和 `description`，再用 Markdown 写出具体步骤。
+技能是一个包含 `SKILL.md` 文件的文件夹。先写 `description` 和可选的 `name`，再用 Markdown 写出具体步骤。省略 `name` 时，Coscribe 使用文件夹名。单独上传文件时需要填写 `name`。
 
 ```markdown
 ---

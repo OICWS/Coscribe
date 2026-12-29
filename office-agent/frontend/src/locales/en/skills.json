@@ -171,7 +171,7 @@
   "notConfigured": "Not configured",
   "moreNames": "and {count} more",
   "model": "Model",
-  "linksHint": "Choose where links from the desktop app open. This does not change site permissions.",
+  "linksHint": "Choose where links from Coscribe open on this device. Site permissions stay unchanged.",
   "linksDesktop": "Available in the desktop app.",
   "linksError": "Could not read or save this preference. Try again."
 }

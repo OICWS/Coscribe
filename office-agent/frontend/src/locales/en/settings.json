@@ -26,6 +26,8 @@
   "allowedFolders": "Allowed folders",
   "allowedFoldersKeywords": "directory read write",
   "openLinksInBuiltIn": "Open links in built-in browser",
+  "workspaceSites": "Site access by workspace",
+  "workspaceSitesKeywords": "browser websites allowed for this chat revoke permission",
   "browsing": "Browsing data",
   "browsingKeywords": "clear cookies sign out cache site data",
   "logins": "Saved logins",

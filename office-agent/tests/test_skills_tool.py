@@ -236,6 +236,14 @@ def test_upload_zip_with_skill_md_one_folder_down(tmp_path: Path) -> None:
     assert (tmp_path / "demo" / "scripts" / "run.py").read_text(encoding="utf-8") == "print(1)"
 
 
+def test_only_a_folder_can_supply_an_omitted_skill_name(tmp_path: Path) -> None:
+    text = "---\ndescription: Fix tests\n---\nSteps"
+    with pytest.raises(SkillUploadError):
+        save_uploaded_skill(tmp_path, "SKILL.md", text.encode())
+    archive = _zip_bytes({"fix-test/SKILL.md": text})
+    assert save_uploaded_skill(tmp_path, "bundle.zip", archive).name == "fix-test"
+
+
 def test_upload_zip_without_skill_md_is_rejected(tmp_path: Path) -> None:
     archive = _zip_bytes({"readme.txt": "hi"})
 
