@@ -262,27 +262,20 @@ function freeSpot(doc: Document, [x, y, w, h]: Box): Box {
   return [x, y, w, h];
 }
 
-/** Only the new text box needs a starting point. Try the middle first,
- * then a few nearby spots without covering another object. On a full
- * slide keep the usual insertion and let the person drag the box. */
+/** Try the centre and the nearby grid first, then the margins on either side of a crowded slide. */
 function textSpot(doc: Document, centre: Box, width: number, height: number): Box {
   const [x, y, w, h] = centre;
   const taken = Array.from(doc.documentElement.children)
     .filter((el) => el.localName !== "aside").map(boxOf).filter((b) => b !== null);
-  const steps = [0, 1, -1, 2, -2, 3, -3];
-  const columns = steps.map(step => Math.round(x + step * width / 8));
-  // A column near either edge can fit the whole box even when the grid misses it.
+  const grid = (start: number, span: number) =>
+    [0, 1, -1, 2, -2, 3, -3].map(step => Math.round(start + step * span / 8));
+  const rows = grid(y, height).filter(top => top >= 0 && top + h <= height);
   const inset = Math.round(width / 20);
-  for (const xs of [columns, [inset, width - inset - w]]) {
-    for (const row of steps) {
-      const top = Math.round(y + row * height / 8);
-      if (top < 0 || top + h > height) continue;
-      for (const left of xs) {
-        if (left < 0 || left + w > width) continue;
-        if (taken.every(([a, b, c, d]) => left >= a + c || top >= b + d || left + w <= a || top + h <= b)) {
-          return [left, top, w, h];
-        }
-      }
+  for (const columns of [grid(x, width), [inset, width - inset - w]]) {
+    for (const top of rows) {
+      const left = columns.find(x => x >= 0 && x + w <= width &&
+        taken.every(([a, b, c, d]) => x >= a + c || top >= b + d || x + w <= a || top + h <= b));
+      if (left !== undefined) return [left, top, w, h];
     }
   }
   return freeSpot(doc, centre);
