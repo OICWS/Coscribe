@@ -7,8 +7,7 @@ import re
 import unicodedata
 from typing import Any, Literal
 
-from .cell_text import displayed_text
-from .number_text import (
+from coscribe_xlsx.number_text import (
     LITERAL,
     Section,
     number_sections,
@@ -16,6 +15,8 @@ from .number_text import (
     pick_section,
     split_sections,
 )
+
+from .cell_text import displayed_text
 
 # Excel's and LibreOffice's width of a column nobody sized, in characters of the default font.
 DEFAULT_WIDTH = 8.43

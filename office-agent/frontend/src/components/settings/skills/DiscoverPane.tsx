@@ -46,7 +46,7 @@ export function DiscoverPane({ search, filter, onOpen, connectors, sorted }: {
   if (catalog === null) return <ListSkeleton label={sk("loading")} />;
 
   const visible = catalog.filter((e) => (filter === "all" || (filter === "connectors" ? hasConnector(e) : e.skills.length > 0)) &&
-    matches(search, e.title, e.description, e.repo, e.author, ...e.skills, ...(e.components ?? []).map((c) => c.name)));
+    matches(search, e.title, e.description, e.source ?? "", e.repo, e.author, ...e.skills, ...(e.components ?? []).map((c) => c.name)));
   const curated = visible.filter((p) => p.source === null);
   const cards = (plugins: SkillPlugin[]) => plugins.map((plugin) => ({
     title: plugin.title, element: <PluginCard key={plugin.id} plugin={plugin} onOpen={() => onOpen(plugin.id)} />,
@@ -96,7 +96,8 @@ function SourceSection({ source, onRemove, children }: { source: PluginSourceRow
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <h3 className="min-w-0 flex-1 truncate text-[15px] font-medium">github.com/{source.repo}</h3>
+        <h3 className="min-w-0 truncate text-[15px] font-medium">github.com/{source.repo}</h3>
+        <span className="mr-auto rounded-full bg-[var(--card-bg)] px-2 text-xs text-[var(--muted)]">{source.plugins}</span>
         <button type="button" className="shrink-0 text-sm text-[var(--muted)] hover:text-[var(--fg)]" onClick={onRemove}>
           {sk("removeSource")}
         </button>

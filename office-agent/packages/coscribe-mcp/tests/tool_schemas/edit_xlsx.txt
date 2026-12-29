@@ -1,0 +1,8 @@
+Replace existing input values in a new .xlsx copy and verify dependent caches.
+
+Use relative paths and a fresh output. From inspect_xlsx take one revision,
+exact sheet names, A1 addresses and typed old_value entries. Supply each
+new_value as a number, boolean, literal text (even with a leading =) or null
+to clear. Limit the batch to 100 distinct cells and 160,000 characters.
+No formula or structure edits. A refusal stops the batch. Inspect the copy
+and match the saved revision and values to the request.

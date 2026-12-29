@@ -2406,6 +2406,84 @@
      "sha256": "d5d7558b2368ecea9dfeed7d1fbc71ee9e0750bebd1282faa527d528a344c3c7"
     }
    ]
+  },
+  {
+   "id": "pdf",
+   "title": "PDF",
+   "author": "Anthropic",
+   "version": "",
+   "description": "Anthropic's original skill for reading, creating and editing PDFs and filling forms.",
+   "license": "Apache-2.0",
+   "repo": "anthropics/skills",
+   "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+   "path": "skills",
+   "updated": "2026-12-22",
+   "skills": [
+    "pdf"
+   ],
+   "connectors": [],
+   "files": [
+    {
+     "path": "pdf/FORMS.md",
+     "size": 11857,
+     "sha256": "d5df5757e23634cd8a1a37e092af6c3b3b63afb3fd3ce86337fce9017cc3ee9f"
+    },
+    {
+     "path": "pdf/LICENSE.txt",
+     "size": 11357,
+     "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+    },
+    {
+     "path": "pdf/REFERENCE.md",
+     "size": 16724,
+     "sha256": "07af9a8f59e77e88fe9b238a403348244f38a4771c54911c412716d8f88f0ea9"
+    },
+    {
+     "path": "pdf/SKILL.md",
+     "size": 8058,
+     "sha256": "d1c7caf5f35eb7d37877dd7fc33a095037be2b34fb5d2f7f4d43bde3165bb4ee"
+    },
+    {
+     "path": "pdf/scripts/check_bounding_boxes.py",
+     "size": 2774,
+     "sha256": "0ced522402dd7b3c82a0be9518cf4e485fa9cc0467d7beab6ddb04cb36fcc3e1"
+    },
+    {
+     "path": "pdf/scripts/check_fillable_fields.py",
+     "size": 268,
+     "sha256": "1fe10b9980a5493c9bbec8c20630c603eaa475b45403751c08f26738736647b8"
+    },
+    {
+     "path": "pdf/scripts/convert_pdf_to_images.py",
+     "size": 1008,
+     "sha256": "7f58e292a67e18a8ff000d30bad2469389546731f7e8a698cc1d0aed001ea15d"
+    },
+    {
+     "path": "pdf/scripts/create_validation_image.py",
+     "size": 1258,
+     "sha256": "8fa9fd7962c9f940045b81cf6b991e7c1057c1838e3f9cc6d305007a222ffebf"
+    },
+    {
+     "path": "pdf/scripts/extract_form_field_info.py",
+     "size": 4300,
+     "sha256": "bb235b36f497bbb1c7c6821cecf527bbba7213520de11219da99f7b13a38c109"
+    },
+    {
+     "path": "pdf/scripts/extract_form_structure.py",
+     "size": 3945,
+     "sha256": "6814e3fe8f78c2b16d766c132b5a727ff7a31b71d76a7d46bd6e40fe50bc97c5"
+    },
+    {
+     "path": "pdf/scripts/fill_fillable_fields.py",
+     "size": 3819,
+     "sha256": "d140872c2e92e41b1e05370ae8d270c5b7f5ebdf55d9905f03bc974a9c708ff5"
+    },
+    {
+     "path": "pdf/scripts/fill_pdf_form_with_annotations.py",
+     "size": 3235,
+     "sha256": "8a56e063a49ed53c0b0e1d312ecf8023af76816ed139486ec3b539873de202fd"
+    }
+   ]
   }
  ],
  "skills": [
@@ -5162,6 +5240,77 @@
      "path": "scripts/requirements.txt",
      "size": 29,
      "sha256": "d5d7558b2368ecea9dfeed7d1fbc71ee9e0750bebd1282faa527d528a344c3c7"
+    }
+   ]
+  },
+  {
+   "name": "pdf",
+   "description": "Use this skill whenever the user wants to do anything with PDF files. This includes reading or extracting text/tables from PDFs, combining or merging multiple PDFs into one, splitting PDFs apart, rotating pages, adding watermarks, creating new PDFs, filling PDF forms, encrypting/decrypting PDFs, extracting images, and OCR on scanned PDFs to make them searchable. If the user mentions a .pdf file or asks to produce one, use this skill.",
+   "category": "PDF",
+   "license": "Apache-2.0",
+   "repo": "anthropics/skills",
+   "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+   "path": "skills/pdf",
+   "files": [
+    {
+     "path": "FORMS.md",
+     "size": 11857,
+     "sha256": "d5df5757e23634cd8a1a37e092af6c3b3b63afb3fd3ce86337fce9017cc3ee9f"
+    },
+    {
+     "path": "LICENSE.txt",
+     "size": 11357,
+     "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+    },
+    {
+     "path": "REFERENCE.md",
+     "size": 16724,
+     "sha256": "07af9a8f59e77e88fe9b238a403348244f38a4771c54911c412716d8f88f0ea9"
+    },
+    {
+     "path": "SKILL.md",
+     "size": 8058,
+     "sha256": "d1c7caf5f35eb7d37877dd7fc33a095037be2b34fb5d2f7f4d43bde3165bb4ee"
+    },
+    {
+     "path": "scripts/check_bounding_boxes.py",
+     "size": 2774,
+     "sha256": "0ced522402dd7b3c82a0be9518cf4e485fa9cc0467d7beab6ddb04cb36fcc3e1"
+    },
+    {
+     "path": "scripts/check_fillable_fields.py",
+     "size": 268,
+     "sha256": "1fe10b9980a5493c9bbec8c20630c603eaa475b45403751c08f26738736647b8"
+    },
+    {
+     "path": "scripts/convert_pdf_to_images.py",
+     "size": 1008,
+     "sha256": "7f58e292a67e18a8ff000d30bad2469389546731f7e8a698cc1d0aed001ea15d"
+    },
+    {
+     "path": "scripts/create_validation_image.py",
+     "size": 1258,
+     "sha256": "8fa9fd7962c9f940045b81cf6b991e7c1057c1838e3f9cc6d305007a222ffebf"
+    },
+    {
+     "path": "scripts/extract_form_field_info.py",
+     "size": 4300,
+     "sha256": "bb235b36f497bbb1c7c6821cecf527bbba7213520de11219da99f7b13a38c109"
+    },
+    {
+     "path": "scripts/extract_form_structure.py",
+     "size": 3945,
+     "sha256": "6814e3fe8f78c2b16d766c132b5a727ff7a31b71d76a7d46bd6e40fe50bc97c5"
+    },
+    {
+     "path": "scripts/fill_fillable_fields.py",
+     "size": 3819,
+     "sha256": "d140872c2e92e41b1e05370ae8d270c5b7f5ebdf55d9905f03bc974a9c708ff5"
+    },
+    {
+     "path": "scripts/fill_pdf_form_with_annotations.py",
+     "size": 3235,
+     "sha256": "8a56e063a49ed53c0b0e1d312ecf8023af76816ed139486ec3b539873de202fd"
     }
    ]
   }

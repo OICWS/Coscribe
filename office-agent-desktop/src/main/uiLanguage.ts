@@ -33,6 +33,8 @@ const messages = {
   shortcuts: ["Keyboard Shortcuts", "键盘快捷键"],
   github: ["Coscribe on GitHub", "在 GitHub 上查看 Coscribe"],
   openCoscribe: ["Open Coscribe", "打开 Coscribe"],
+  updateAvailable: ["Coscribe update available:", "Coscribe 有新版本："],
+  updateDetails: ["Open the release page for details.", "打开发布页面查看详情。"],
   quit: ["Quit", "退出"],
   saveScreenshot: ["Save screenshot…", "保存截图…"],
   screenshot: ["screenshot", "截图"],
@@ -54,6 +56,26 @@ const messages = {
   ],
   startFailure: ["Coscribe couldn't start", "Coscribe 无法启动"],
   restart: ["Quit Coscribe and reopen it.", "请退出 Coscribe 后重新打开。"],
+  startTimeout: [
+    "It is taking far longer than expected. Quit Coscribe from the tray and reopen it.",
+    "启动时间远超预期。请从系统托盘退出 Coscribe，然后重新打开。",
+  ],
+  startExited: [
+    "It stopped while starting. Quit Coscribe from the tray and reopen it.",
+    "启动过程中意外停止。请从系统托盘退出 Coscribe，然后重新打开。",
+  ],
+  startLog: ["The log is in {path}", "日志文件：{path}"],
+  reportOpen: ["Save a problem report…", "保存问题报告…"],
+  reportTitle: ["Problem report", "问题报告"],
+  reportInfo: [
+    "The file tells whoever helps you which version you have and where Coscribe failed while starting. It leaves out keys, passwords, your conversations and your file names. Nothing is sent: you save the file and decide who gets it.",
+    "文件会写明你用的版本，以及 Coscribe 启动时出错的位置，方便帮你解决问题的人查看。不包含密钥、密码、对话内容和你的文件名。文件不会自动发送，保存后由你决定交给谁。",
+  ],
+  reportWhole: ["The whole file, exactly as it will be saved", "文件的全部内容，保存的就是这些"],
+  reportSave: ["Save report", "保存报告"],
+  reportClose: ["Close", "关闭"],
+  reportSaved: ["Report saved.", "报告已保存。"],
+  reportNotSaved: ["The report couldn’t be saved. Try another folder.", "没能保存报告。请换一个文件夹再试。"],
 } satisfies Record<string, [string, string]>;
 
 let language: "en" | "zh-CN" = "en";

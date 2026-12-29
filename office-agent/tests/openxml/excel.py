@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -12,6 +13,7 @@ from openpyxl.utils import get_column_letter, quote_sheetname
 from coscribe.tools.office.xlsx.blocks import CHART_KINDS
 
 from . import Call, Edit
+from .stdio import local_session
 
 NAME = "input.xlsx"
 
@@ -222,3 +224,121 @@ EDITS = [
     _operate("name", {"op": "name", "name": "Tons_here", "ref": "REFERENCE"}),
     _operate("check boxes", _sheet("checkboxes", range="NAMES", link="FREE", checked=True)),
 ]
+
+
+def sales_book(path: Path) -> None:
+    """Native saved values and chart points, including a shared string used twice."""
+    from xlsxwriter import Workbook as ExcelFile
+
+    with ExcelFile(str(path)) as book:
+        sheet = book.add_worksheet("Q1 Sales")
+        board = book.add_worksheet("Board")
+        amount = book.add_format({"num_format": "#,##0.00", "bold": True})
+        sheet.freeze_panes(1, 1)
+        sheet.set_column("A:E", 16)
+        sheet.write_row("A1", ["Region", "Units", "Price", "Revenue", "Memo"])
+        for idx, (label, units, price) in enumerate((("East", 10, 12), ("西区", 20, 25)), 2):
+            sheet.write_row(f"A{idx}", [label, units, price])
+            sheet.write_formula(f"D{idx}", f"=B{idx}*C{idx}", amount, units * price)
+            sheet.write_string(f"E{idx}", "same")
+        sheet.write_formula("D4", "=SUM(D2:D3)", amount, 620)
+        sheet.write_blank("B4", None, amount)
+        sheet.write_comment("B2", "Orders only")
+        sheet.set_footer("&RConfidential")
+        sheet.merge_range("A6:C6", "Keep together")
+        book.define_name("RevenueTotal", "='Q1 Sales'!$D$4")
+        board.write_formula("B1", "='Q1 Sales'!D4+2", amount, 622)
+        chart = book.add_chart({"type": "column"})
+        chart.add_series(
+            {
+                "name": "='Q1 Sales'!$D$1",
+                "categories": "='Q1 Sales'!$A$2:$A$3",
+                "values": "='Q1 Sales'!$D$2:$D$3",
+            }
+        )
+        board.insert_chart("C2", chart)
+
+
+def input_copy(source: Path) -> Path:
+    from coscribe_xlsx import CellReplacement
+
+    from coscribe.tools.office.xlsx import SpreadsheetToolkit, edit_xlsx_copy, inspect_xlsx
+
+    toolkit = SpreadsheetToolkit(source.parent)
+    page = inspect_xlsx(toolkit, source.name, "Q1 Sales", "A2:E2")
+    assert [cell.value for cell in page.cells] == ["East", 10, 12, None, "same"]
+    changes = [
+        CellReplacement("Q1 Sales", "A2", "East", "港口"),
+        CellReplacement("Q1 Sales", "B2", 10, 11),
+        CellReplacement("Q1 Sales", "E2", "same", "=literal"),
+    ]
+    target = source.with_name("checked.xlsx")
+    result = edit_xlsx_copy(toolkit, source.name, target.name, page.revision, changes)
+    assert result.receipt["collateral"] == []
+    assert target.read_bytes() == result.data
+    return target
+
+
+async def local_input_copy(source: Path) -> Path:
+    """Drive the same edit through the local server from a client's inspection."""
+    digest = sha256(source.read_bytes()).hexdigest()
+    output = source.with_name("local checked.xlsx")
+    area = {"path": source.name, "sheet": "Q1 Sales", "range": "A2:E2"}
+    requested = {"A2": "港口", "B2": 11, "E2": "=literal"}
+    async with local_session(source.parent) as client:
+        inspected = await client.call_tool("inspect_xlsx", area)
+        assert not inspected.isError and inspected.structuredContent, inspected
+        page = inspected.structuredContent
+        assert page["revision"] == digest
+        operations = [
+            {
+                "sheet": page["sheet"],
+                "cell": c["address"],
+                "old_value": c["value"],
+                "new_value": requested[c["address"]],
+            }
+            for c in page["cells"]
+            if c["address"] in requested and not c["reason"]
+        ]
+        assert len(operations) == len(requested)
+        result = await client.call_tool(
+            "edit_xlsx",
+            {
+                "path": source.name,
+                "output": output.name,
+                "revision": page["revision"],
+                "operations": operations,
+            },
+        )
+        assert not result.isError and result.structuredContent, result
+        saved = result.structuredContent
+        assert saved["source_revision"] == digest
+        assert saved["revision"] == sha256(output.read_bytes()).hexdigest()
+        assert saved["receipt"]["collateral"] == []
+        read = await client.call_tool("inspect_xlsx", {**area, "path": saved["path"]})
+        assert not read.isError and read.structuredContent, read
+        assert read.structuredContent["revision"] == saved["revision"]
+        assert [c["value"] for c in read.structuredContent["cells"]] == [
+            "港口",
+            11,
+            12,
+            None,
+            "=literal",
+        ]
+        # A separate comparison where the scope omits one changed input must name it.
+        partial = await client.call_tool(
+            "check_edit",
+            {
+                "before": source.name,
+                "after": saved["path"],
+                "scope": [
+                    {"sheet": page["sheet"], "cell": cell, "field": "value"}
+                    for cell in ("A2", "B2")
+                ],
+            },
+        )
+        assert not partial.isError and partial.structuredContent, partial
+        receipt = partial.structuredContent["receipt"]
+        assert receipt["collateral"] == ["cell Q1 Sales!E2"]
+        assert receipt["unverified"]
+    return output

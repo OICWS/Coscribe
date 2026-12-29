@@ -652,7 +652,8 @@ _MIXED = "Visual fidelity of slide 1 after SVG conversion for text with mixed fo
         (lambda e: _say(e["body"], "Some", "- Some"), _MIXED),
         (lambda e: e["label"].append(etree.fromstring("<b>new</b>")), _MIXED),
         (lambda e: _say(e["title"], "Alpha", "مرحبا"), _MIXED.split(" for ")[0]),
-        (lambda e: _paint(e["title"], "font-size", "80px"), _MIXED.split(" for ")[0]),
+        # A size the emitter cannot reproduce falls back with the existing warning.
+        (lambda e: _paint(e["title"], "font-size", "80.05px"), _MIXED.split(" for ")[0]),
     ],
 )
 def test_words_that_need_another_format_say_why_the_page_was_converted(
@@ -683,3 +684,16 @@ def test_a_look_the_compiler_writes_otherwise_is_refused(tmp_path: Path, wrong: 
         with pytest.raises(UnexpectedChange):
             _edit_objects(deck, change)
     assert _snapshot(tmp_path) == before
+
+
+def test_a_representable_size_stays_in_the_svg_with_a_picture(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
+    before = _parts(deck)
+    result = _edit_objects(deck, lambda e: _paint(e["title"], "font-size", "80px"))
+    assert result["name"] == "01.svg"
+    assert result["receipt"]["unverified"] == []
+    title = Presentation(deck).slides[0].shapes.title
+    assert title.text_frame.paragraphs[0].runs[0].font.size.pt == 40
+    after = _parts(deck)
+    assert after.keys() == before.keys()
+    assert [k for k in before if before[k] != after[k]] == ["ppt/slides/slide1.xml"]

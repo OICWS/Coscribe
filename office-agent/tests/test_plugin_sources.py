@@ -127,6 +127,7 @@ def test_an_answer_not_in_the_api_shape_is_refused_in_plain_words(tmp_path: Path
         ("dashboard", "dashboard"),
         ("pptx-editing", "deck"),
         ("docx-editing", "docx"),
+        ("xlsx-editing", "xlsx"),
     ],
 )
 def test_install_from_repository(
