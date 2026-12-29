@@ -1,6 +1,6 @@
 ---
 name: pdf-forms
-description: Fill in a PDF form using its interactive fields or placing answers in blank spaces.
+description: Fill in PDF forms.
 license: Apache-2.0 (see LICENSE.txt)
 ---
 

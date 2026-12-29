@@ -342,6 +342,7 @@ def test_plan_mode_toggle_updates_state(tmp_path: Path, monkeypatch: pytest.Monk
                     "PPTX Slides",
                     "Skill Creator",
                     "Word Documents",
+                    "pdf-forms",
                 ],
                 "workspace_root": str(tmp_path / "workspace"),
                 "workspace_explicit": False,

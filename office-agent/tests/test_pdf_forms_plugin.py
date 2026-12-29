@@ -1,4 +1,4 @@
-"""Exercise the standalone form scripts through the commands in FORMS.md."""
+"""Exercise the shared PDF forms plugin through the commands in FORMS.md."""
 
 import json
 import subprocess
@@ -21,13 +21,60 @@ from pypdf.generic import (
 )
 from reportlab.pdfgen.canvas import Canvas
 
-from coscribe.tools import load_skills
+from coscribe.tools import (
+    all_skills,
+    build_skill_tools,
+    enabled_skill_names,
+    load_builtin_skills,
+    load_skills,
+    set_skill_enabled,
+)
 
-SKILL = Path(__file__).resolve().parents[2] / "plugins/pdf/skills/pdf-forms"
+PLUGIN = Path(__file__).resolve().parents[2] / "plugins/pdf"
+SKILL = PLUGIN / "skills/pdf-forms"
+
+
+def test_builtin_pdf_plugin_matches_the_whole_standalone_folder() -> None:
+    (skill,) = [s for s in load_builtin_skills() if s.plugin == "pdf"]
+    assert skill.builtin and skill.name == "pdf-forms" and not skill.builtin_tools()
+    builtin = skill.plugin_dir
+    assert builtin is not None and builtin.resolve() != PLUGIN.resolve()
+
+    def files(root: Path) -> dict[Path, bytes]:
+        return {
+            path.relative_to(root): path.read_bytes()
+            for path in root.rglob("*")
+            if path.is_file() and "__pycache__" not in path.parts
+        }
+
+    assert files(builtin) == files(PLUGIN)
+
+
+def test_builtin_forms_and_optional_pdf_have_separate_names_and_switches(tmp_path: Path) -> None:
+    root = tmp_path / "skills"
+    original = root / "pdf"
+    original.mkdir(parents=True)
+    (original / "SKILL.md").write_text(
+        "---\nname: pdf\ndescription: PDF work\n---\nOriginal PDF skill.", encoding="utf-8"
+    )
+
+    skills = all_skills(root, state_dir=tmp_path)
+    commands = skills.lookup(commands=True)
+    assert commands["pdf"].dir == original
+    assert commands["pdf-forms"].identity == "pdf:pdf-forms"
+    load, read = build_skill_tools(skills)
+    assert "Original PDF skill." in load("pdf")
+    assert load("pdf-forms") == load("pdf:pdf-forms")
+    assert read("pdf-forms", "FORMS.md") == (SKILL / "FORMS.md").read_text(encoding="utf-8")
+
+    for off, on in (("pdf", "pdf-forms"), ("pdf-forms", "pdf")):
+        set_skill_enabled(tmp_path, commands[off].identity, False)
+        assert enabled_skill_names(root, tmp_path) & {"pdf", "pdf-forms"} == {on}
+        set_skill_enabled(tmp_path, commands[off].identity, True)
 
 
 def test_both_marketplaces_offer_the_single_pdf_forms_skill() -> None:
-    repo = SKILL.parents[3]
+    repo = PLUGIN.parents[1]
     for path in (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"):
         market = json.loads((repo / path).read_text(encoding="utf-8"))
         (plugin,) = [p for p in market["plugins"] if p["name"] == "pdf"]
