@@ -1,6 +1,7 @@
 import type { SaveStatus } from "./SettingsModal";
 import { t, Trans, type MessageKey } from "../../lib/i18n";
 import { setAppearance, useAppearance } from "../../lib/appearance";
+import { isDesktop } from "../../lib/desktop";
 import { permissionOption } from "../../lib/permissionModes";
 import { useConfiguredModels } from "../../lib/useConfiguredModels";
 import { ChevronRightIcon, MonitorIcon, MoonIcon, SunIcon } from "../icons";
@@ -12,6 +13,8 @@ import { ProxySection } from "./ProxySection";
 import { SegmentedControl } from "./SegmentedControl";
 import { SelectMenu } from "../SelectMenu";
 import { ProblemReportButton } from "../problemReport";
+import { AppVersionRow } from "./AppVersionRow";
+import { AppUpdateRows } from "./AppUpdateRows";
 import { SettingRow, SettingRows, SettingsSection, fieldClass, secondaryButtonClass } from "./SettingRow";
 
 interface GeneralTabProps {
@@ -211,6 +214,7 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
 
       <SettingsSection title={t("desktopApp")}>
         <SettingRows>
+          {isDesktop() && <><AppVersionRow /><AppUpdateRows onStatus={onStatus} /></>}
           <SettingRow
             label={t("background")}
             description={t("backgroundInfo")}

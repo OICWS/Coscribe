@@ -21,6 +21,7 @@ Open **Settings › Plugins › Find and add more plugins**.
 
 - **Browse the list.** Choose **Skills** to show plugins that include skills. The marketplace includes skills from [anthropics/skills](https://github.com/anthropics/skills) and [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins). Review the skills, connectors and license before choosing **Add**. Each connector still needs a separate connection.
 - **Use a file.** Choose **Add › Upload a plugin or skill** and select a `SKILL.md`, `.zip`, `.skill` or `.plugin` file.
+- **Use a GitHub marketplace.** Choose **Add › Add a source** and enter the public repository that contains `marketplace.json`. Under **All**, open an external plugin to check its actual repository, pinned commit, license and files. If Coscribe cannot read the plugin, it shows the reason. It never runs installation commands. To refresh a saved list, add the source again.
 
 > [!WARNING]
 > Coscribe follows the instructions in a skill. Only add skills you trust. Open a plugin’s **Files** tab to read its instructions.

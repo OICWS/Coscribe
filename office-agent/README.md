@@ -931,19 +931,22 @@ lists installed plugins and includes filters for **All**, **Connectors** and **S
   [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins)
   (legal, finance, marketing and other office work). Nothing is bundled: **Add** downloads that one skill's
   files, pinned to one upstream commit, and checks each against a SHA-256
-  in `src/coscribe/skill_catalog.json` before it lands (regenerate the
-  catalog with `scripts/build_skill_catalog.py <clone>`). Anthropic's
-  docx/pdf/pptx/xlsx skills aren't offered: their license forbids
-  redistribution, and Coscribe's built-in skills cover those formats.
-  A removed skill can be installed again in the marketplace.
+  in `src/coscribe/skill_catalog.json` before it lands (see
+  `scripts/build_skill_catalog.py` to regenerate the catalog). Anthropic's
+  [document skills](https://github.com/anthropics/skills/tree/719bc4d770751e89b8937629f83a2f87bcdef070/skills)
+  are Apache-2.0. **PDF** adds just the original PDF skill. You can switch it
+  off, remove it, or install it again in the marketplace.
 - **From your sources**: The marketplace's **Add a source** takes a GitHub repository with a
   `marketplace.json` in the Claude form (in `.claude-plugin/`) or the Codex form (in
   `.agents/plugins/`), such as a company's own or `openai/plugins`. Coscribe
-  reads it through GitHub's API at its branch's current commit and lists the plugins inside
-  the repository (an entry pointing to another repository is counted, not shown); **Add**
-  downloads the whole plugin at that commit and checks every file against the git hash the
-  listing recorded. No one has reviewed such a source, and the page says so. The sources live
-  in `<COSCRIBE_STATE_DIR>/plugin_sources.json`; adding one again reads its newest commit.
+  pins the marketplace and lists its entries. Opening a `url` or `git-subdir` entry reads
+  the public GitHub repository and folder it names at the specified `sha`. Without a SHA,
+  Coscribe pins the specified `ref` or the default branch on first open. Check the repository,
+  commit, license and files before choosing **Add**. Coscribe verifies each file against its
+  Git blob hash and installs the selected package. Connectors need separate setup. An
+  unreadable plugin stays listed with a reason. Command sources never run.
+  Sources live in `<COSCRIBE_STATE_DIR>/plugin_sources.json`. Add a source again to refresh
+  its saved list, including lists saved before external repositories were supported.
 - **Created by you**: folders in `COSCRIBE_SKILLS_DIR` (default
   `./skills`), whether dropped in by hand, uploaded (Add → Upload a plugin or skill,
   `.zip`/`.skill`/`.plugin`/`.md`) or written with Add → Create with Coscribe. A folder there may also be a whole Claude or Codex plugin (a

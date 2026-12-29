@@ -15,6 +15,11 @@ what looks secret from such text misses a password or a sentence that looks like
   error type, React error number and places in the shipped scripts; and for this server run and the
   one before it, each logged error's level, logger, exception types, places in Coscribe's modules
   and count.
+- **When Coscribe doesn't open, the desktop app makes it** (`startUpReport.ts`), because the server
+  can't. It has how the start ended (result, exit code, signal, system error code) in place of the
+  checks, the crash and the words, and reads the same two logs. A list written at build time names
+  the shipped modules and their classes; Python's own errors are a fixed list. The buttons are on the
+  start-up failure screen and on the server's recovery page.
 - **No text is copied.** An error's message, a log line, a path, a model or provider name and a check's
   `detail` stay out. A value is a number, or a name found in this program: an exception class or
   logger that is loaded, a module or script that ships. Anything else reads "other" or is dropped.
@@ -25,4 +30,5 @@ what looks secret from such text misses a password or a sentence that looks like
 - A helper sees where and how the code failed, not the message. The person can write that themselves.
 - An error class of a library that this run has not loaded yet reads "other".
 - A new `/doctor` check or finding needs a `reason` that is a fixed word.
+- The log is read by two implementations, in Python and TypeScript. A change to one is due in both.
 - Sending a report from the app still needs its own record.

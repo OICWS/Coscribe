@@ -2571,6 +2571,48 @@
         "summary": "Index"
       }
     },
+    "/api/app-update": {
+      "get": {
+        "operationId": "app_update_api_app_update_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response App Update Api App Update Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "App Update"
+      }
+    },
+    "/api/app-version": {
+      "get": {
+        "operationId": "app_version_api_app_version_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response App Version Api App Version Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "App Version"
+      }
+    },
     "/api/artifacts": {
       "get": {
         "operationId": "list_artifacts_api_artifacts_get",
@@ -7696,6 +7738,43 @@
           }
         },
         "summary": "Get Skill Plugin File"
+      }
+    },
+    "/api/skills/plugins/{plugin_id}/resolve": {
+      "post": {
+        "operationId": "resolve_skill_plugin_api_skills_plugins__plugin_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plugin_id",
+            "required": true,
+            "schema": {
+              "title": "Plugin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Skill Plugin"
       }
     },
     "/api/skills/sources": {

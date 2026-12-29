@@ -33,7 +33,7 @@ from lxml import etree
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
-from . import retained_png, svg_inline
+from . import retained_png, svg_inline, svg_size
 from .history import COMMENTS, HISTORY, read_log, record_state, state_digest
 from .object_ids import bind_ids
 from .panel_check import PanelCheck, Receipt, dependencies_of, links_of, pictures_of
@@ -361,9 +361,14 @@ def _objects(
         selection = svg_inline.project(
             page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width
         )
-        if selection is None:
+        if selection is not None:
+            changed = selection.page
+    if changed is None:
+        changed = svg_size.project(
+            page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width
+        )
+        if changed is None:
             return None
-        changed = selection.page
 
     ids = _shape_ids(slide, changed, lambda svg: _compile(page, svg, root))
     if ids is None:
@@ -451,7 +456,9 @@ def _allow(check: PanelCheck, number: int, slide: Any, ident: str, change: Chang
         allowed.add(f"width {at}")
     if change.colour:
         check.scope.request(number, int(ident), "text_color" if change.is_text else "fill")
-    if change.resized:
+    if isinstance(change, svg_size.Sized):
+        check.scope.request(number, int(ident), "text_format")
+    elif change.resized:
         # Round corners and the visible part of a picture keep their size on the page.
         allowed.update((f"geometry {at}", f"crop {at}"))
         # A picture that keeps its proportions sits in the middle of its frame.
@@ -505,6 +512,8 @@ def _apply(saved: Any, built: Any, ident: str, change: Change, px: float, page_p
     shape.find(f"./*/{_P}cNvPr").set("name", name)
     old.getparent().replace(old, deepcopy(new))
     _apply_look(shape, projected, change)
+    if isinstance(change, svg_size.Sized):
+        svg_size.apply(shape, change, px)
     if change.resized:
         _replace(shape, projected, f"{_P}spPr/{_A}prstGeom/{_A}avLst")
         _replace(shape, projected, f"{_P}spPr/{_A}custGeom")
@@ -575,6 +584,14 @@ def stage(
     if report.changed != [target.name]:
         raise VerificationError("PowerPoint save refused, unexpected source change.")
     for old, new in zip(manifest["pages"], record["pages"], strict=True):
+        # A local change must never re-certify a conflicting chart or
+        # picture on a page the user did not edit.
+        if (
+            old["source"] == new["source"]
+            and "assets" in old
+            and new.get("assets") != old["assets"]
+        ):
+            raise VerificationError("PowerPoint save refused, inconsistent slide assets.")
         if (
             old.get("picture_inputs")
             and new["source"] == old["source"]

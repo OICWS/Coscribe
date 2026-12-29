@@ -2,14 +2,13 @@
 repositories Discover draws from, each checked out at the commit to pin.
 
     python scripts/build_skill_catalog.py /path/to/anthropics-skills \
-        /path/to/anthropics-knowledge-work-plugins
+        /path/to/anthropics-knowledge-work-plugins /path/to/skills-at-719bc4d7
 
-Only skills named below are listed: Apache-2.0 ones that work with coscribe's
-own tools as they are. A skill's license file must say Apache License, or the
-script refuses to list it. The document skills (docx/pdf/pptx/xlsx) of
-anthropics/skills are source-available under terms that forbid
-redistribution, so they are never listed, and neither is anything whose license
-is unclear (doc-coauthoring has none).
+Only the skills named below are listed. Each license file must say Apache
+License. Anthropic's document skills (docx/pdf/pptx/xlsx) are Apache-2.0
+at 719bc4d7. We offer PDF on its own. A separate checkout for PDF keeps
+the other skills at their existing revision. Omit the third path if the
+first checkout is already at the PDF revision.
 
 From anthropics/knowledge-work-plugins only the role plugins' skills that need
 no connected service to be useful are taken (each asks for a contract, a
@@ -29,6 +28,8 @@ from pathlib import Path
 
 import yaml
 
+PDF_COMMIT = "719bc4d770751e89b8937629f83a2f87bcdef070"
+
 # (category, skill folder names) for anthropics/skills, which keeps each
 # skill's own LICENSE.txt.
 ANTHROPIC_SKILLS = [
@@ -44,6 +45,7 @@ ANTHROPIC_SKILLS = [
     ),
     ("Writing", ["internal-comms"]),
     ("Developer", ["claude-api", "frontend-design", "mcp-builder"]),
+    ("PDF", ["pdf"]),
 ]
 
 # (category, plugin folder, skill names) for anthropics/knowledge-work-plugins.
@@ -251,6 +253,7 @@ PACK_DESCRIPTIONS = {
     "themes and brand styling, and animated GIFs for Slack.",
     "Writing": "Writing skills: internal communications in the formats companies use.",
     "Developer": "Skills for developers: the Claude API, front-end design, MCP servers.",
+    "PDF": "Anthropic's original skill for reading, creating and editing PDFs and filling forms.",
 }
 
 
@@ -327,7 +330,10 @@ def _pack(clone: Path, category: str, names: list[str], commit: str) -> dict[str
     }
 
 
-def main(skills_clone: Path, plugins_clone: Path) -> None:
+def main(skills_clone: Path, plugins_clone: Path, pdf_clone: Path | None = None) -> None:
+    pdf_clone = pdf_clone or skills_clone
+    if _commit(pdf_clone) != PDF_COMMIT:
+        raise SystemExit(f"Pass a checkout of anthropics/skills at {PDF_COMMIT} as the third path")
     entries = []
     plugins = []
     seen: set[str] = set()
@@ -356,16 +362,19 @@ def main(skills_clone: Path, plugins_clone: Path) -> None:
             )
     skills_commit = _commit(skills_clone)
     for category, names in ANTHROPIC_SKILLS:
-        plugins.append(_pack(skills_clone, category, names, skills_commit))
+        clone, commit = (
+            (pdf_clone, PDF_COMMIT) if category == "PDF" else (skills_clone, skills_commit)
+        )
+        plugins.append(_pack(clone, category, names, commit))
         for name in names:
             if name in seen:
                 raise SystemExit(f"{name}: listed twice")
             seen.add(name)
             entries.append(
                 _entry(
-                    clone=skills_clone,
+                    clone=clone,
                     repo="anthropics/skills",
-                    commit=skills_commit,
+                    commit=commit,
                     category=category,
                     name=name,
                     path=f"skills/{name}",
@@ -390,4 +399,4 @@ def main(skills_clone: Path, plugins_clone: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]))
+    main(*map(Path, sys.argv[1:]))

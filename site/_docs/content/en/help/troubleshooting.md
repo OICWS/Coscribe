@@ -51,6 +51,8 @@ On [GitHub](https://github.com/OICWS/coscribe/issues/new), describe what you wan
 
 To include a problem report, type `/doctor` and select **Save a problem report…** on the results card. It is also under **Settings › General**, and on the screen that says “Something went wrong”. The report holds your Coscribe and Windows versions, the check results and where Coscribe failed. It leaves out keys, passwords, conversations, file names and the wording of errors. You see the whole file before you save it, and you can add what happened in your own words. Coscribe doesn’t send it.
 
+If Coscribe doesn’t open, select **Save a problem report…** on the screen that says it couldn’t start. That report has no check results or words of your own. It says how the start ended and where Coscribe failed.
+
 To include a failure record, right-click the conversation in the sidebar and select **Export a failed turn…**. The file includes the model, tool calls and failures, usage, elapsed time and the start of each tool error. Coscribe omits conversation text. Check the error excerpts and any notes you entered before sharing. You save the file and decide who receives it.
 
 If you need the server log, look in `%APPDATA%\Coscribe\logs\coscribe-server.log`.

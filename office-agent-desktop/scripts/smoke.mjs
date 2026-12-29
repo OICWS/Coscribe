@@ -9,6 +9,7 @@
 // display (Linux) run it under xvfb-run.
 
 import { checkBrowserOverlay } from "./browser-ui.mjs";
+import { checkStartUpReport } from "./start-up-failure.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -83,13 +84,16 @@ const step = async (name, run) => {
 
 let app, window, exited, origin;
 
-async function launch() {
-  app = await electron.launch({
+const launchShell = (env) =>
+  electron.launch({
     executablePath: createRequire(join(root, "package.json"))("electron"),
     args: [root, ...(process.platform === "linux" ? ["--no-sandbox"] : [])],
-    env: { ...process.env, COSCRIBE_APP_DATA_DIR: dataDir },
+    env: { ...process.env, ...env },
     timeout: STARTUP_MS,
   });
+
+async function launch() {
+  app = await launchShell({ COSCRIBE_APP_DATA_DIR: dataDir });
   exited = new Promise((done) => app.process().once("exit", done));
   window = await app.firstWindow();
   await window.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//, { timeout: STARTUP_MS });
@@ -235,6 +239,8 @@ try {
     });
     await step("closing the reopened window quits the app and the sidecar", quit);
   }
+
+  await step("a start that fails offers a report, shown exactly as saved", () => checkStartUpReport(launchShell));
 } catch (error) {
   // A step reports its own failure; anything else (the app did not launch) is reported here.
   if (!steps.some(([, failure]) => failure)) console.log(`FAIL  launching the app  (${error.message})`);
@@ -245,6 +251,6 @@ try {
 }
 
 const failed = steps.filter(([, error]) => error).length;
-const expectedSteps = process.platform === "win32" ? 14 : 6;
+const expectedSteps = process.platform === "win32" ? 15 : 7;
 if (steps.length !== expectedSteps && !failed) console.log("FAIL  the run ended before every step");
 process.exit(failed || steps.length !== expectedSteps ? 1 : 0);
