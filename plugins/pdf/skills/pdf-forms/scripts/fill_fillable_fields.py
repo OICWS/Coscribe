@@ -2,6 +2,7 @@
 # A field shares its value across pages but each widget needs its own appearance.
 # Unsupported text must not be saved as question marks.
 # pypdf will overwrite a read-only field unless we refuse it first.
+# One list box can mix string options with export/display pairs.
 
 import json
 import sys
@@ -89,8 +90,8 @@ def monkeypatch_pydpf_method():
     def patched_get_inherited(self, key: str, default = None):
         result = original_get_inherited(self, key, default)
         if key == FieldDictionaryAttributes.Opt:
-            if isinstance(result, list) and all(isinstance(v, list) and len(v) == 2 for v in result):
-                result = [r[0] for r in result]
+            if isinstance(result, list):
+                result = [v[0] if isinstance(v, list) and len(v) == 2 else v for v in result]
         return result
 
     DictionaryObject.get_inherited = patched_get_inherited

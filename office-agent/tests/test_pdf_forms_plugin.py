@@ -60,10 +60,12 @@ def _fill(source: Path, output: Path, values: list[dict]) -> subprocess.Complete
     return _run("fill_fillable_fields.py", source, data, output)
 
 
-def test_choice_keeps_whole_strings_and_distinct_export_values(tmp_path: Path) -> None:
+@pytest.mark.parametrize("control", ["choice", "listbox"])
+def test_choice_keeps_whole_strings_and_distinct_export_values(tmp_path: Path, control: str) -> None:
     source, output = tmp_path / "choice.pdf", tmp_path / "filled.pdf"
     pdf = Canvas(str(source))
-    pdf.acroForm.choice(name="city", options=["Paris", ("London", "GB"), "X"], value="Paris")
+    create = pdf.acroForm.choice if control == "choice" else pdf.acroForm.listbox
+    create(name="city", options=["Paris", ("London", "GB"), "X"], value="Paris")
     pdf.showPage()
     pdf.save()
 
@@ -75,7 +77,9 @@ def test_choice_keeps_whole_strings_and_distinct_export_values(tmp_path: Path) -
     ]
     result = _fill(source, output, [{**city, "value": "X"}])
     assert result.returncode == 0, result.stdout + result.stderr
-    assert PdfReader(output).get_fields()["city"]["/V"] == "X"
+    saved = PdfReader(output)
+    assert saved.get_fields()["city"]["/V"] == "X"
+    assert b"(X) Tj" in saved.pages[0]["/Annots"][0].get_object()["/AP"]["/N"].get_data()
 
 
 def _annotate(
