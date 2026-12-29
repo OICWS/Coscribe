@@ -1,4 +1,4 @@
-import { connectorCreationKey, localCreationKey, markCreated, useCreatedPlugins } from "./skills/createdPlugins";
+import { connectorCreationKey, uploadCreationKey, markCreated, useCreatedPlugins } from "./skills/createdPlugins";
 import { sk } from "../../lib/skillsCopy";
 import { useLayoutEffect, useRef, useState } from "react";
 import { getBuiltinPlugins, getInstalledPlugins, getSkills, removeSkill, setSkillEnabled } from "../../lib/pluginRest";
@@ -73,7 +73,7 @@ function usePlugins(initialFilter: PluginFilter, start: string | null) {
     const result = "info" in target ? await removeSkill(target.info.name, true, target.info.source_id) : await removeSkill(target.identity ?? target.name, false, target.source_id);
     if ("error" in result) setActionError(result.error);
     else {
-      const key = localCreationKey("info" in target ? target.info : target);
+      const key = uploadCreationKey("info" in target ? target.info : target);
       if (key) markCreated(key, false);
     }
     setView({ kind: "list" });
@@ -175,7 +175,8 @@ function PluginList({ plugins, onCreateSkill }: { plugins: ReturnType<typeof use
     if (entry.kind === "plugin" && !packagesReady) return false;
     if (!inFilter(entry, filter) || !entryMatches(search, entry)) return false;
     if (!mine) return true;
-    const key = localCreationKey(entry.kind === "skill" ? entry.skill : entry.info);
+    if (entry.kind === "skill" && !entry.skill.plugin && entry.skill.origin === "local") return true;
+    const key = uploadCreationKey(entry.kind === "skill" ? entry.skill : entry.info);
     return key !== null && created.has(key);
   });
   const tools = mine || filter === "skills" ? [] : builtins.data.filter((item) => matches(search, sk(item.id), item.id, sk(item.id, {}, "en"), ...item.tools));

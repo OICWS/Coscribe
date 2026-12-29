@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from "react";
 import type { InstalledPluginInfo, SkillInfo } from "../../../types/plugins";
-import { getSkills } from "../../../lib/pluginRest";
 import { readStored, writeStored } from "../../../lib/storage";
 
 // A personal filter, never a source of permissions or a field an imported manifest can set.
@@ -35,21 +34,10 @@ export function markCreated(key: string, created: boolean) {
   listeners.forEach((notify) => notify());
 }
 
-export function localCreationKey(item: InstalledPluginInfo | SkillInfo) {
-  if (item.source !== "custom" || !item.source_id || item.source_repo || item.origin === "builtin") return null;
-  // An upload can occupy a removed skill's folder. Don't let it inherit the mark.
-  return JSON.stringify(["plugin" in item ? "skill" : "package", item.origin, item.source_id, item.updated]);
+// Uploads keep their folder identity across edits. Removal clears the mark before the folder can be reused.
+export function uploadCreationKey(item: InstalledPluginInfo | SkillInfo) {
+  if (item.origin !== "custom" || item.source !== "custom" || item.source_repo || !item.source_id) return null;
+  return JSON.stringify(["plugin" in item ? "skill" : "package", item.source_id]);
 }
 
 export const connectorCreationKey = (name: string) => JSON.stringify(["connector", name]);
-
-export async function rememberSavedSkill(name: string, slug: string) {
-  // The confirmed skill_saved event has the folder slug, but no revision.
-  try {
-    const skills = await getSkills();
-    const match = skills.find((skill) => !skill.plugin && skill.origin === "local" &&
-      skill.name === name && skill.source_id === `user///${slug}`);
-    const key = match && localCreationKey(match);
-    if (key) markCreated(key, true);
-  } catch { /* Mark as mine remains available if the list could not be refreshed. */ }
-}

@@ -1,4 +1,4 @@
-import { localCreationKey } from "./createdPlugins";
+import { uploadCreationKey } from "./createdPlugins";
 import { sk } from "../../../lib/skillsCopy";
 import { originLabel, skillTitle, canToggle, isBuiltin, type ListEntry } from "./helpers";
 import { SkillBadge } from "./badges";
@@ -29,7 +29,7 @@ export function SkillRow({ entry, hasConnection, onOpen, onSetup, onToggle, onRe
     <PluginRow title={title} badge={originLabel(item)} icon={<SkillBadge />} metadata={[type, source].filter(Boolean).join(" · ")} status={status} onOpen={onOpen}
       onSetup={onSetup}
       actions={
-        <SkillMenu creationKey={localCreationKey(item)} label={title} identity={plugin ? item.name : entry.skill.identity} enabled={enabled} removable={!isBuiltin(entry)} sourceId={item.source_id}
+        <SkillMenu creationKey={uploadCreationKey(item)} label={title} identity={plugin ? item.name : entry.skill.identity} enabled={enabled} removable={!isBuiltin(entry)} sourceId={item.source_id}
           plugin={plugin} onToggle={editable ? onToggle : undefined} onRemove={onRemove} />
       }
     />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { localCreationKey } from "./createdPlugins";
+import { uploadCreationKey } from "./createdPlugins";
 import { sk } from "../../../lib/skillsCopy";
 import { cx } from "../../../lib/connectionsCopy";
 import { primaryButtonClass } from "../SettingRow";
@@ -69,7 +69,7 @@ export function InstalledPluginView({ entry, onBack, connectors, onConnector, on
     <div className="@container flex flex-col gap-5">
       <PluginHeader name={info.name} source={skillSource(info)} onBack={onBack} icon={<SkillBadge large />}>
         {editable && <ToggleSwitch on={entry.enabled} onClick={onToggle} label={entry.enabled ? sk("disable") : sk("enable")} />}
-        <SkillMenu creationKey={localCreationKey(info)} label={info.name} enabled={entry.enabled} removable={!isBuiltin(entry)} plugin sourceId={info.source_id}
+        <SkillMenu creationKey={uploadCreationKey(info)} label={info.name} enabled={entry.enabled} removable={!isBuiltin(entry)} plugin sourceId={info.source_id}
           onToggle={editable ? onToggle : undefined} onRemove={onRemove} />
       </PluginHeader>
       <div className="flex flex-wrap border-b border-[var(--border)]">

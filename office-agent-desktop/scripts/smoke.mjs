@@ -11,7 +11,7 @@
 import { checkBrowserOverlay } from "./browser-ui.mjs";
 import { checkStartUpReport } from "./start-up-failure.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { createServer } from "node:net";
@@ -119,6 +119,39 @@ async function quit(closeNativeWindow = false) {
   app = undefined;
 }
 
+async function checkCreatedPlugins(firstLaunch) {
+  if (firstLaunch) {
+    const local = join(dataDir, "skills", "smoke-local");
+    mkdirSync(local, { recursive: true });
+    writeFileSync(join(local, "SKILL.md"), "---\nname: smoke-local\ndescription: Local skill\n---\nSummarize notes.");
+  } else {
+    // Match the workspace fixture from checkBrowserOverlay on the new window.
+    await window.route("**/api/workspace/first", route => route.fulfill({ json: { needed: false, suggested: "" } }));
+    await window.reload();
+  }
+  const button = name => window.getByRole("button", { name, exact: true });
+  await window.getByTitle("Settings", { exact: true }).first().click();
+  await button("Plugins").click();
+  if (firstLaunch) {
+    await button("Find and add more plugins").click();
+    await button("Add").click();
+    await window.getByRole("menuitem", { name: "Upload a plugin or skill" }).click();
+    await window.locator('input[accept*=".skill"]').setInputFiles({
+      name: "SKILL.md", mimeType: "text/markdown",
+      buffer: Buffer.from("---\nname: smoke-upload\ndescription: Test the desktop preference\n---\nSummarize the notes."),
+    });
+    await button("Save").click();
+    await button("Options for smoke-upload").click();
+    await window.getByRole("menuitem", { name: "Mark as mine" }).click();
+  }
+  await button("Filter plugins").click();
+  await window.getByRole("menuitemcheckbox", { name: "Created by you" }).click();
+  await button("Clear filter: Created by you").waitFor();
+  await button("Open smoke-upload").waitFor({ timeout: 5000 });
+  await button("Open smoke-local").waitFor({ timeout: 5000 });
+  await button("Close settings").click();
+}
+
 async function checkPlacement(host, expected, maximized) {
   // Windows rounds to physical pixels and back on fractional DPI scales.
   const matches = bounds => ["x", "y", "width", "height"].every(key => Math.abs(bounds[key] - expected[key]) <= 1);
@@ -195,6 +228,7 @@ try {
 
   let first, second;
   if (process.platform === "win32") {
+    await step("find a local skill and a marked upload in Created by you", () => checkCreatedPlugins(true));
     await step("choose list layout for artifacts", async () => {
       await window.goto(origin + "/?view=artifacts");
       await window.getByRole("button", { name: "List view", exact: true }).click();
@@ -211,6 +245,11 @@ try {
   await step("closing the window quits the app and the sidecar", () => quit(process.platform === "win32"));
 
   if (process.platform === "win32") {
+    await step("edit both skills while the app is closed", async () => {
+      for (const skill of ["smoke-local", "smoke-upload"]) {
+        appendFileSync(join(dataDir, "skills", skill, "SKILL.md"), "\nInclude an overview.");
+      }
+    });
     await step("reopen maximized, restore and choose a different normal size", async () => {
       // Reserve the old port so this genuinely exercises a different origin.
       const previous = origin;
@@ -228,6 +267,7 @@ try {
       second = await resize(host, 0.92);
       assert.notDeepEqual(second, first);
     });
+    await step("Created by you still lists both edited skills on a different port", () => checkCreatedPlugins(false));
     await step("artifact layout survived the changed port", async () => {
       await window.goto(origin + "/?view=artifacts");
       await window.getByRole("button", { name: "Grid view", exact: true }).waitFor({ timeout: 5000 });

@@ -329,7 +329,62 @@ it("offers just Created by you in Settings and lets Escape return focus without 
   expect(buttons("Sort by name")).toHaveLength(1);
 });
 
-it("requires an explicit mark for existing local skills and distinguishes duplicate names", async () => {
+it("finds local skills from /create-skill and Create with Coscribe without a save event, even after edits", async () => {
+  const skills = ["weekly-report", "from-creator"].map((name) => ({
+    ...sameName("user///" + name), name, conflict: false, enabled: true,
+  }));
+  withPluginData({ "/api/skills": skills });
+  for (const updated of ["2026-12-14", "2026-12-29"]) {
+    skills.forEach(skill => { skill.updated = updated; });
+    await render("skills");
+    await choose("Created by you");
+    expect(buttons("Open weekly-report")).toHaveLength(1);
+    expect(buttons("Open from-creator")).toHaveLength(1);
+    expect(buttons("Open toolkit")).toHaveLength(0);
+    await press("Options for from-creator");
+    expect(box.querySelector('[role="menu"]')?.textContent).not.toMatch(/as mine/i);
+    await act(async () => root.render(null));
+  }
+});
+
+it("keeps a marked upload through edits but forgets it on removal before a same-folder upload", async () => {
+  const upload: SkillInfo = { ...sameName("user///draft"), name: "draft", origin: "custom", conflict: false };
+  const skills = [upload];
+  withPluginData({ "/api/skills": skills });
+  const original = globalThis.fetch;
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+    if (path === "/api/skills/draft?source_id=user%2F%2F%2Fdraft" && init?.method === "DELETE") {
+      skills.pop();
+      return Promise.resolve(Response.json({ removed: "draft", skills: [] }));
+    }
+    return original(path, init);
+  });
+  await render();
+  await press("Options for draft");
+  await press("Mark as mine");
+  await act(async () => root.render(null));
+  upload.updated = "2026-12-29";
+  await render();
+  await choose("Created by you");
+  expect(buttons("Open draft")).toHaveLength(1);
+  await press("Options for draft");
+  await press("Remove");
+  const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find(button => button.textContent === "Remove");
+  await act(async () => confirm!.click());
+  expect(skills).toHaveLength(0);
+  await act(async () => root.render(null));
+  skills.push({ ...upload });
+  await render();
+  expect(buttons("Open draft")).toHaveLength(1);
+  await choose("Created by you");
+  expect(buttons("Open draft")).toHaveLength(0);
+});
+
+it("requires an explicit mark for uploads and distinguishes duplicate names", async () => {
+  withPluginData({ "/api/skills": ["a", "b"].map(source => ({
+    ...sameName(source), identity: source + ":shared", origin: "custom",
+  })) });
   localStorage.clear();
   await render();
   await choose("Created by you");
@@ -377,6 +432,7 @@ it("combines the market filter with type, never promotes a third-party copy, and
   expect(buttons("Created by you")).toHaveLength(0);
   expect(buttons("Community")).toHaveLength(1);
   await press("Verified");
+  expect(box.textContent).toContain("does not endorse the publisher or guarantee the plugin’s safety");
   expect(box.textContent).toContain("Directory kit");
   expect(box.textContent).toContain("Hosted service");
   expect(box.textContent).not.toContain("Other kit");
