@@ -12,6 +12,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.base import empty_checkpoint
 
 from coscribe.runtime_lg import CheckpointConversations
+from coscribe.runtime_lg.chat_search import newest_match, words
 from coscribe.runtime_lg.chat_store import open_chat_store
 from coscribe.tools import WorkspaceScope
 
@@ -101,12 +102,16 @@ async def test_words_in_the_middle_of_a_chat_find_it(chats: Chats, query: str) -
     assert await chats.named(query) == ["right"]
 
 
-async def test_a_result_quotes_the_newest_match_with_the_words_around_it(chats: Chats) -> None:
-    await chats.save("t", [user("old Zephyr", "1"), reply("a" * 60 + " zephyr! " + "b" * 200, "2")])
-    (match,) = (await chats.search("ZEPHYR")).found
-    assert match.match == "zephyr"
-    assert match.before == "…" + "a" * 15 + " "
-    assert match.after == "! " + "b" * 98 + "…"
+def test_a_result_quotes_the_newest_match_with_the_words_around_it() -> None:
+    def quote(*texts: str) -> tuple[str, str, str] | None:
+        return newest_match([{"kind": "agent", "text": t} for t in texts], words("ZEPHYR"))
+
+    long = "a" * 60 + " zephyr! " + "b" * 200
+    around = ("…" + "a" * 15 + " ", "zephyr", "! " + "b" * 98 + "…")
+    assert quote("old Zephyr", long, "no") == around
+    # Cut only where there is more: the whole text fits here exactly.
+    assert quote("a" * 16 + "Zephyr" + "b" * 100) == ("a" * 16, "Zephyr", "b" * 100)
+    assert quote("no") is None
 
 
 async def test_a_chat_is_found_by_the_files_attached_to_it_or_made_in_it(chats: Chats) -> None:
@@ -162,10 +167,10 @@ async def test_words_from_before_a_compaction_are_found_but_rewound_ones_are_not
         folded,
         [summary("又谈了交货", "s2"), user("继续", "7")],
     )
-    for words in ("38.6", "记下了", "交货期", "继续"):
-        assert await chats.named(words) == ["t"], words
-    for words in ("撤回甲", "撤回乙", "谈了价格", "又谈了"):
-        assert await chats.named(words) == [], words
+    for said in ("38.6", "记下了", "交货期", "继续"):
+        assert await chats.named(said) == ["t"], said
+    for said in ("撤回甲", "撤回乙", "谈了价格", "又谈了"):
+        assert await chats.named(said) == [], said
 
 
 async def test_a_message_kept_through_a_compaction_and_then_rewound_is_not_found(
@@ -189,8 +194,8 @@ async def test_cleared_edited_and_deleted_words_are_not_found(chats: Chats) -> N
     await chats.save("edited", [user("改之前", "1")], [], [user("改之后", "2")])
     await chats.save("deleted", [user("删掉的话", "1")])
     await chats.saver.adelete_thread("deleted")
-    for words in ("清空前", "改之前", "删掉的话"):
-        assert await chats.named(words) == [], words
+    for said in ("清空前", "改之前", "删掉的话"):
+        assert await chats.named(said) == [], said
     assert await chats.named("改之后") == ["edited"]
 
 
@@ -207,8 +212,8 @@ async def test_words_hidden_with_a_removed_folder_are_not_found(
         [*hidden, user(attached, "4", gone), *made, user("还能看到", "5", here), reply("好", "6")],
     )
     notice = "Folder access"
-    for words in ("旧文件夹", "机密条款", "机密附件", "secret.xlsx", "hidden.docx", notice):
-        assert await chats.named(words) == [], words
+    for said in ("旧文件夹", "机密条款", "机密附件", "secret.xlsx", "hidden.docx", notice):
+        assert await chats.named(said) == [], said
     assert await chats.named("还能看到") == ["t"]
 
 
