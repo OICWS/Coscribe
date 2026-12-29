@@ -364,8 +364,10 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
   the chat; the card opens that connector's page in Settings, and once it is connected the
   conversation carries on ([decision 0046](docs/decisions/0046-a-conversation-offers-a-connector-the-person-connects.md)).
 - **Skills**: `SKILL.md` folders loaded on demand. The built-in ones (Slides, PPTX Pages,
-  PowerPoint editing, Excel, Word, Docs, Design, Dashboard, markdown, Skill Creator) live in
-  `src/coscribe/builtin_skills/`; users add their own in `skills_dir`. A folder there may also be
+  PowerPoint editing, Excel, Word, Docs, Design, Dashboard, markdown, Skill Creator and
+  `pdf-forms`) live in `src/coscribe/builtin_skills/`. The built-in PDF plugin mirrors
+  [plugins/pdf](plugins/pdf) and adds only form filling. Anthropic's `pdf` skill is a separate
+  marketplace choice. Users add their own skills in `skills_dir`. A folder there may also be
   a plugin with a Claude, Codex or root manifest. A recognised Agent Plugins schema uses
   its fixed locations. Settings, tools and slash commands share a qualified lookup
   (`plugin:skill`). An unambiguous short name still works ([decision 0058](docs/decisions/0058-a-plugin-is-a-folder-in-the-claude-and-codex-format.md)).
