@@ -201,6 +201,7 @@ def test_custom_chat_stream_at_the_socket(
     config.write_text(json.dumps({"providers": {"gateway": provider}}), encoding="utf-8")
     started = threading.Event()
     responses: list[sdk_httpx.Response] = []
+    requests: list[dict[str, Any]] = []
 
     def frame(**fields: Any) -> bytes:
         return f"data: {json.dumps(fields)}\n\n".encode()
@@ -241,7 +242,9 @@ def test_custom_chat_stream_at_the_socket(
 
     def respond(request: sdk_httpx.Request) -> sdk_httpx.Response:
         assert str(request.url) == "https://synthetic.invalid/v1/chat/completions"
-        assert json.loads(request.content)["stream_options"] == {"include_usage": True}
+        payload = json.loads(request.content)
+        assert payload["stream_options"] == {"include_usage": True}
+        requests.append(payload)
         response = sdk_httpx.Response(
             200, headers={"content-type": "text/event-stream"}, stream=Body()
         )
@@ -273,7 +276,7 @@ def test_custom_chat_stream_at_the_socket(
             client.portal.call(_settle)
 
     row = json.loads(turns_path(tmp_path / "state").read_text(encoding="utf-8"))
-    count = 2 if ending == "tool" else 1
+    count = 2 if ending in {"tool", "eof", "cut-tool", "break"} else 1
     assert row["outcome"] == outcome
     assert row["model_calls"] == len(responses) == count
     assert all(response.is_closed for response in responses)
@@ -284,9 +287,25 @@ def test_custom_chat_stream_at_the_socket(
     replies = [e["text"] for e in events if e["type"] == "agent_message"]
     if outcome == "error":
         assert not replies and events[-1]["type"] == "error"
-        assert row["error"] == (
-            "OpenAIConnectionError" if ending == "break" else "IncompleteStreamError"
+        assert row["error"] == "ModelReplyInterrupted"
+        assert events[-1]["reply_failure"] == "interrupted"
+        assert "one retry" in events[-1]["message"]
+        assert requests[0] == requests[1]
+        assert not any(
+            e["type"] in {"approval_required", "tool_started", "tool_result"} for e in events
         )
+        deltas = [e for e in events if e["type"] == "agent_delta"]
+        # EOF and I/O failure stream text twice. The cut-tool attempt has only a
+        # draft tool call, so only its second, text-producing attempt needs a text reset.
+        assert [e["text"] for e in deltas] == (
+            ["fragment", ""] if ending == "cut-tool" else ["fragment", "", "fragment", ""]
+        )
+        attempted = []
+        for fragment, reset in zip(deltas[::2], deltas[1::2], strict=True):
+            assert fragment["attempt_id"] and reset["attempt_id"] == fragment["attempt_id"]
+            assert reset["reset"] is True
+            attempted.append(fragment["attempt_id"])
+        assert len(set(attempted)) == len(attempted)
     elif outcome == "stopped":
         assert "[stopped]" in replies[0] and row["error"] is None
     else:

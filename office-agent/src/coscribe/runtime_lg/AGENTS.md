@@ -1,8 +1,7 @@
 # runtime_lg: the agent loop (LangChain/LangGraph), its middleware and the MCP connectors
 
 ## Purpose
-`model_call.py` composes the final request and response middleware. `model_recovery.py` retries a cut interactive model invocation at most once. It never retries tools or the graph.
-`effects.py` checks durable tool receipts after approval and stores the redacted reply. Owns building the agent graph from the tool factories and their risk metadata (`agent.py`, whose `on_context` hands each model call to the context panel), the
+Owns request/response middleware (`model_call.py`), at most one retry of a cut interactive invocation, never tools or the graph (`model_recovery.py`), and durable approved tool receipts with redacted replies (`effects.py`); agent graph construction from tool factories and risk metadata (`agent.py`, whose `on_context` feeds the context panel), the
 deferred tool list (`tool_deferral.py`, the words its search matches on `search_words.py`, the edit tools a first Office read brings `first_read.py`), the chat model for a `provider:model` string and how hard
 it thinks (`providers.py`, `effort.py`), approvals' helpers (`audit.py`, `auto_review.py` and the office rules it reviews by `review_rules.py`,
 `exec_policy.py`), delegated sub-agents, foreground handoff and their ready-made roles (`subagents.py`, `subagent_kinds.py`), the host shared with Code (`delegate_runner.py`) and the graph adapter (`delegate_graph.py`, `delegate_progress.py`), ReviewWork's report in CheckDocument's shape (`review_report.py`), one streamed pass of a sub-agent or an agent step, which fails on a model gone quiet and tells the conversation's record of how the run went (`agent_stream.py`), the runner a workflow's agent step runs through
@@ -47,8 +46,7 @@ Callers import these from `coscribe.runtime_lg`, not a submodule.
   provider answers 400 (`answer_every_tool_call`).
 
 ## Tests
-`tests/test_model_recovery.py` and `tests/test_openai_request_options.py` exercise the graph with synthetic responses.
-`tests/test_tool_deferral.py`, `tests/test_first_read_tools.py`, `tests/test_certain_arguments.py`, `tests/test_unknown_fields.py`, `tests/test_tool_search_*.py`, `tests/test_mcp_lg.py`, `tests/test_mcp_tools.py`,
+Synthetic graph responses: `tests/test_model_recovery.py`, `tests/test_openai_request_options.py`. `tests/test_tool_deferral.py`, `tests/test_first_read_tools.py`, `tests/test_certain_arguments.py`, `tests/test_unknown_fields.py`, `tests/test_tool_search_*.py`, `tests/test_mcp_lg.py`, `tests/test_mcp_tools.py`,
 `tests/test_runtime_lg_*.py`, `tests/test_effort.py`, `tests/test_audit_log.py`,
 `tests/test_exec_policy.py`, `tests/test_request_check.py`, `tests/test_named_values.py`, `tests/test_turn_checks.py`, `tests/test_subagent_tasks.py`, `tests/test_workflow_agent_runner.py`, `tests/test_code_agent.py`,
 `tests/test_scheduled_runs_lg.py`, `tests/web/test_scheduled_pdf.py`, `tests/test_selfwake_resume.py`; the sign-in through the
