@@ -275,20 +275,6 @@ def _shape_ids(slide: Any, changed: Changed, build: Callable[[str], Any]) -> dic
     return ids
 
 
-def _select_change(
-    args: tuple[Path, str, str, str, Path, float], removed: str | None
-) -> tuple[Changed | None, svg_inline.Selection | None]:
-    if removed is not None:
-        return svg_delete.project(*args, removed), None
-    changed = change_objects(*args)
-    if changed is not None:
-        return changed, None
-    selection = svg_inline.project(*args)
-    if selection is not None:
-        return selection.page, selection
-    return svg_size.project(*args), None
-
-
 def _objects(
     page: Path,
     index: int,
@@ -312,6 +298,20 @@ def _objects(
     if ids is None:
         return None
     return _apply_objects(check, index, changed, selection, ids, removed)
+
+
+def _select_change(
+    args: tuple[Path, str, str, str, Path, float], removed: str | None
+) -> tuple[Changed | None, svg_inline.Selection | None]:
+    if removed is not None:
+        return svg_delete.project(*args, removed), None
+    changed = change_objects(*args)
+    if changed is not None:
+        return changed, None
+    selection = svg_inline.project(*args)
+    if selection is not None:
+        return selection.page, selection
+    return svg_size.project(*args), None
 
 
 def _apply_objects(
