@@ -74,6 +74,7 @@ def _source_plugin(source: dict[str, Any], plugin: dict[str, Any]) -> dict[str, 
         "license": plugin.get("license", ""),
         "components": plugin.get("components", []),
         "commit": plugin.get("commit") if remote else source["commit"],
+        "marketplace_commit": source["commit"] if remote else None,
         "updated": "" if remote else source["updated"][:10],
         "files": plugin["files"],
         "skill_paths": plugin["skill_paths"],
@@ -362,7 +363,16 @@ def _plugin_summary(
         marker = read_state(folder / SKILL_SOURCE_MARKER, dict)
         same = _matches_source(plugin, marker)
         added = _added_count(plugin, installed, folder) if same else 0
-        update = same and not plugin.get("status") and marker.get("commit") != plugin["commit"]
+        # The marketplace can select different skills from the same upstream
+        # tree. Its pin is known even before a branch in that tree is resolved.
+        update = (
+            same
+            and plugin.get("status") in (None, "pending")
+            and (
+                marker.get("marketplace_commit") != plugin.get("marketplace_commit")
+                or (plugin.get("commit") is not None and marker.get("commit") != plugin["commit"])
+            )
+        )
     else:
         added = sum(1 for name in plugin["skills"] if _official_install(root, name))
         same = bool(added) and added == len(plugin["skills"])

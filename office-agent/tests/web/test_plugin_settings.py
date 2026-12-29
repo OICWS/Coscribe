@@ -397,3 +397,39 @@ def test_external_plugin_preview_install_and_matching_use_the_reviewed_source(
         files.update(marketplace({**spec, "path": "other"}))
         client.post("/api/skills/sources", json=address)
         assert not client.get(url).json()["installed"]
+
+
+def test_marketplace_selection_change_shows_update_at_the_same_package_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools import plugin_sources
+
+    from ..test_external_plugin_sources import ID, SHA, URL, marketplace, target
+    from ..test_plugin_resolution import _skill
+
+    spec = {"source": "url", "url": URL, "sha": SHA}
+    files = marketplace(spec, selection=["skills/old"])
+    files.update(target({f"skills/{n}/SKILL.md": _skill(n) for n in ("old", "new")}))
+    monkeypatch.setattr(plugin_sources, "_download", files.__getitem__)
+    listing = "/api/skills/plugins"
+    url = f"{listing}/{ID}"
+    address = {"address": "acme/plugins"}
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        client.post("/api/skills/sources", json=address)
+        first = client.post(f"{url}/resolve").json()
+        pin = {"commit": first["revision"]}
+        assert client.post(url, params=pin).json() == {"added": ["old"]}
+        assert not client.get(url).json()["update_available"]
+
+        # Only the marketplace changes. Both skills exist in the same upstream tree.
+        for key, data in marketplace(spec, selection=["skills/new"]).items():
+            files[key.replace("c0ffee", "decade")] = data.replace(b"c0ffee", b"decade")
+        client.post("/api/skills/sources", json=address)
+        row = next(item for item in client.get(listing).json() if item["id"] == ID)
+        assert row["installed"] and row["update_available"]
+        current = client.post(f"{url}/resolve").json()
+        assert first["commit"] == current["commit"] == SHA
+        assert current["revision"] != first["revision"]
+        assert current["skills"] == ["new"] and current["added"] == 0
+        assert current["installed"] and current["update_available"]
+        assert client.get(f"{url}/files/skills/new/SKILL.md", params=pin).status_code == 409
