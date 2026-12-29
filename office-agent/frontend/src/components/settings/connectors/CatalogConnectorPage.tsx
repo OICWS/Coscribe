@@ -1,7 +1,9 @@
 import { cx } from "../../../lib/connectionsCopy";
 import { useState } from "react";
 import type { McpCatalogEntry, McpServerInfo } from "../../../types/settings";
-import { ArrowLeftIcon, CheckIcon, ExternalLinkIcon } from "../../icons";
+import { CheckIcon, ExternalLinkIcon } from "../../icons";
+import { sk } from "../../../lib/skillsCopy";
+import { PluginHeader } from "../skills/PluginHeader";
 import { friendlySignInError } from "../../../lib/connectorSetup";
 import { ConnectorIcon } from "../ConnectorIcon";
 import { ConnectorSetup } from "../ConnectorSetup";
@@ -73,15 +75,9 @@ export function CatalogConnectorPage({
   const address = entry.server_url ?? (pkg ? `${pkg.name} ${pkg.version}` : `${entry.command ?? ""} ${(entry.args ?? []).join(" ")}`);
   return (
     <div className="flex flex-col gap-6">
-      <button type="button" className="flex w-fit items-center gap-2 text-[15px] text-[var(--fg)] hover:opacity-70" onClick={onBack}>
-        <ArrowLeftIcon className="h-4 w-4" /> {cx("title")}
-      </button>
-      <div className="flex items-center gap-5 rounded-xl bg-[var(--card-bg)] px-6 py-6">
-        <ConnectorIcon name={entry.name} title={title} size="lg" />
-        <div className="min-w-0 flex-1">
-          <div className="text-2xl font-semibold">{title}</div>
-          <div className="mt-1 text-[15px] text-[var(--muted)]">{entry.description}</div>
-        </div>
+      <PluginHeader onBack={onBack} backLabel={sk("discover")} name={title}
+        source={[sk("origin_official"), sk("connector"), entry.made_by].filter(Boolean).join(" · ")}
+        icon={<ConnectorIcon name={entry.name} title={title} size="md" />}>
         {info?.connected && !pending ? (
           <div className="flex items-center gap-2">
             <span className="flex items-center gap-1.5 px-2 text-sm text-[var(--muted)]">
@@ -130,7 +126,8 @@ export function CatalogConnectorPage({
             {pending ? <span aria-label={cx("connecting")} className={SPINNER} /> : cx("connect")}
           </button>
         )}
-      </div>
+      </PluginHeader>
+      <p className="text-[15px] leading-relaxed">{entry.description}</p>
       {info?.signin ? (
         <p role="status" className="text-sm text-[var(--muted)]">
           {cx("waiting")}{" "}

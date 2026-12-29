@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import re
 from collections.abc import Callable, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -380,15 +381,19 @@ def _plain_line(tspan: ET.Element) -> bool:
 def _append_line(above: ET.Element, below: ET.Element) -> None:
     x = above.get("x", "0")
     if not len(above):
-        first = ET.SubElement(above, _SVG_TSPAN, {"x": x})
+        # The compiler uses ElementTree and the panel uses lxml. A child must
+        # belong to the same implementation as the text that contains it.
+        first = above.makeelement(_SVG_TSPAN, {"x": x})
+        above.append(first)
         first.text, above.text = above.text, None
     step = float(below.get("y", "0")) - float(above.get("y", "0"))
     step -= sum(float(t.get("dy", "0")) for t in above)
     # Each line its own paragraph: readers that split a box's text by paragraph find both lines,
     # and those that join paragraphs find the label whole.
-    line = ET.SubElement(
-        above, _SVG_TSPAN, {"x": x, "dy": f"{step:g}", "data-paragraph-soft-break": "0"}
+    line = above.makeelement(
+        _SVG_TSPAN, {"x": x, "dy": f"{step:g}", "data-paragraph-soft-break": "0"}
     )
+    above.append(line)
     line.text = below.text
 
 
@@ -460,10 +465,73 @@ def convert_element(
         report.errors.append(f"{label} is not supported")
         return None
     try:
-        return converter(elem, ctx)
+        result = converter(elem, ctx)
+        if result and tag == "text" and elem.get("data-shared-script") == "1":
+            _share_script(result, elem, ctx)
+        return result
     except Exception as e:  # one bad element must not hide the rest of the page
         report.errors.append(f"{label}: {e}")
         return None
+
+
+def _share_script(result: ShapeResult, elem: ET.Element, ctx: ConvertContext) -> None:
+    """A style selection in a single run shares its original language and faces.
+
+    Detect the script on the whole text as the emitter did before the split.
+    Otherwise formatting "Q3" in "Q3 经营分析" would also change the spelling
+    language and the East Asian typeface of those two characters.
+    """
+    if any(span.tag != _SVG_TSPAN or span.get("font-family") for span in elem):
+        raise ValueError("shared script requires inline spans in one font family")
+    words = "".join(elem.itertext())
+    language = utils.detect_text_lang(words, ctx.primary_language)
+    family = utils._get_attr(elem, "font-family", ctx) or ""
+    fonts = utils.resolve_text_run_fonts(
+        words, utils.parse_font_family(family, ctx.primary_language)
+    )
+    tree = etree.fromstring(f"<p:wrap {NSDECL}>{result.xml}</p:wrap>")
+    for run in tree.iter(f"{{{_NS['a']}}}rPr"):
+        run.set("lang", language)
+        ea = run.find(f"{{{_NS['a']}}}ea")
+        if ea is not None:
+            ea.set("typeface", fonts["ea"])
+    _uniform_frame(result, tree, elem, ctx)
+    result.xml = "".join(etree.tostring(child, encoding="unicode") for child in tree)
+
+
+def _uniform_frame(
+    result: ShapeResult, tree: etree._Element, elem: ET.Element, ctx: ConvertContext
+) -> None:
+    """A new colour or underline must not change the frame. The emitter
+    rounds each run and gives uppercase words extra room, so splitting a
+    line into runs of the same font can otherwise move its edges.
+    """
+    paint = {"font-weight", "font-style", "fill", "text-decoration"}
+    if (
+        len(elem) < 2
+        or elem.text
+        or any(len(span) or span.tail or set(span.attrib) - paint for span in elem)
+    ):
+        return
+    fonts = {(span.get("font-weight"), span.get("font-style")) for span in elem}
+    if len(fonts) != 1:
+        return
+    plain = ET.Element(elem.tag, elem.attrib.copy())
+    plain.text = "".join(elem.itertext())
+    for name in ("font-weight", "font-style"):
+        if value := elem[0].get(name):
+            plain.set(name, value)
+    # Measurement must not use up shape IDs in the drawing.
+    whole = elements.convert_text(plain, deepcopy(ctx))
+    if whole is None:
+        raise ValueError("missing unsplit text")
+    measured = etree.fromstring(f"<p:wrap {NSDECL}>{whole.xml}</p:wrap>")
+    path = "p:sp/p:spPr/a:xfrm"
+    split, single = tree.find(path, _NS), measured.find(path, _NS)
+    if split is None or single is None:
+        raise ValueError("missing text frame")
+    split.getparent().replace(split, single)
+    result.bounds_emu = whole.bounds_emu
 
 
 def _convert_group(elem: ET.Element, ctx: ConvertContext, report: PageReport) -> ShapeResult | None:

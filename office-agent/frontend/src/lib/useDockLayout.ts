@@ -1,3 +1,4 @@
+import { readStored, writeStored } from "./storage";
 import { useEffect, useState } from "react";
 import { EMPTY, isArrangement, type Arrangement, type Hint } from "./dockArrangement";
 import { isDockNode, PANEL_IDS, type PanelId } from "./dockLayout";
@@ -28,7 +29,7 @@ function readHints(raw: unknown): DockState["hints"] {
 
 function load(): DockState {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as Record<string, unknown> | null;
+    const raw = JSON.parse(readStored(STORAGE_KEY) ?? "null") as Record<string, unknown> | null;
     if (raw && isArrangement(raw.arrangement)) return { arrangement: raw.arrangement, hints: readHints(raw.hints) };
     // The earlier format: one block of panels right of the conversation.
     if (raw && isDockNode(raw.tree) && typeof raw.width === "number" && raw.width > 0) {
@@ -45,7 +46,7 @@ export function useDockLayout() {
   const [state, setState] = useState<DockState>(load);
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      writeStored(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // Not remembered this time; the layout still works.
     }

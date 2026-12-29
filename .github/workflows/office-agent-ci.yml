@@ -29,6 +29,13 @@ concurrency:
     ${{ (github.event_name == 'workflow_dispatch' || inputs.plan || inputs.heads || inputs.through ||
          !startsWith(github.workflow_ref, format('{0}/.github/workflows/office-agent-ci.yml@', github.repository)))
         && format('prefix-linux-{0}-{1}-{2}', github.run_id, github.run_attempt, inputs.through)
+        || (github.event_name == 'push' && github.repository == 'OICWS/Coscribe' &&
+            github.ref == 'refs/heads/main' && !github.event.forced && !github.event.created &&
+            !github.event.deleted && github.event.before && github.event.head_commit.tree_id &&
+            github.event.head_commit.id == github.sha && github.event.commits[0].id == github.sha &&
+            !github.event.commits[1] && contains(github.event.head_commit.message,
+              format('[ci-pair:{0}:{1}] (#', github.event.before, github.event.head_commit.tree_id)))
+           && format('ci-pair-final-{0}-{1}', github.run_id, github.run_attempt)
         || format('ci-{0}-{1}', github.event_name, github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -222,7 +229,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.scope.outputs.scope != 'docs'
         with:
-          node-version: "20"
+          node-version: "^22.13.0"
           cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
           cache-dependency-path: office-agent/frontend/package-lock.json
 
@@ -305,7 +312,7 @@ jobs:
         if: steps.docs.outputs.tests == ''
         with:
           # tar 8 (forced under electron-builder for its extraction fixes) needs Node 22.
-          node-version: "22"
+          node-version: "^22.13.0"
           cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
           cache-dependency-path: office-agent-desktop/package-lock.json
 

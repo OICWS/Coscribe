@@ -112,8 +112,12 @@ export type HistoryEntry =
   | SystemEntry;
 
 export interface HistoryEvent {
-  type: "history";
   view_id?: string;
+  interrupted_reply?: boolean;
+  saved_requests?: string[];
+  pending_requests?: string[];
+  handled_requests?: string[];
+  type: "history";
   /** Only active pages have a cursor. Older compacted epochs stay read-only. */
   page_cursor?: string;
   entries: (UserEntry | SteerEntry | AgentEntry | ToolEntry | SystemEntry)[];
@@ -473,6 +477,8 @@ export interface UsageEvent {
 }
 
 export interface TasksChangedEvent {
+  stopped_request_id?: string;
+  handled_request_id?: string;
   type: "tasks_changed";
 }
 

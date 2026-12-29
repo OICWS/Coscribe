@@ -44,16 +44,10 @@ import type {
   ScriptEnvInterpreterInfo,
   OwnPythonDownload,
   ScriptEnvPackage,
-  SkillPlugin,
-  SkillPluginDetail,
   CodePermissions,
   CodePolicy,
   CodeStatus,
-  SkillFileContentResult,
-  SkillFilesResponse,
-  SkillsResponse,
   ToolsResponse,
-  UploadSkillResult,
 } from "../types/settings";
 import type { ProxySettings, ProxyTestResult, ProxyUpdate } from "../types/proxy";
 import type {
@@ -86,14 +80,14 @@ import type { Autonomy, Workflow } from "../types/workflow";
 // console message point at the actual HTTP failure, not a JSON parse
 // artifact -- callers that want a visible in-UI message still need their
 // own .catch, this only makes the underlying failure legible.
-async function checkOk(res: Response): Promise<void> {
+export async function checkOk(res: Response): Promise<void> {
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     throw new Error(`${res.status} ${res.statusText} from ${res.url}${body ? `: ${body.slice(0, 200)}` : ""}`);
   }
 }
 
-async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, { signal });
   await checkOk(res);
   return res.json() as Promise<T>;
@@ -153,7 +147,7 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 /** For endpoints whose result type already includes `{ error }`: a
  * refusal (400/404/409 with an error body) comes back as that value for the
  * caller to show, instead of a thrown Error nobody catches. */
-async function sendForResult<T>(url: string, method: string, body: unknown): Promise<T | { error: string }> {
+export async function sendForResult<T>(url: string, method: string, body: unknown): Promise<T | { error: string }> {
   const res = await fetch(url, {
     method,
     headers: { "Content-Type": "application/json" },
@@ -220,90 +214,6 @@ export const updateMemory = (content: string) =>
 
 export const getTools = () => getJson<ToolsResponse>("/api/tools");
 
-// -- Skills ---------------------------------------------------------------
-
-export const getSkills = () => getJson<SkillsResponse>("/api/skills");
-
-export async function uploadSkill(file: File): Promise<UploadSkillResult> {
-  const form = new FormData();
-  form.append("file", file);
-  const res = await fetch("/api/skills/upload", { method: "POST", body: form });
-  return res.json() as Promise<UploadSkillResult>;
-}
-
-export const setSkillEnabled = (name: string, enabled: boolean) =>
-  sendForResult<{ name: string; enabled: boolean }>(
-    `/api/skills/${encodeURIComponent(name)}/enabled`,
-    "POST",
-    { enabled },
-  );
-
-/** With `plugin`, `name` is a plugin's and its whole folder goes. */
-export const removeSkill = (name: string, plugin = false) =>
-  sendForResult<{ removed: string; skills: string[] }>(
-    `/api/skills/${encodeURIComponent(name)}${plugin ? "?plugin=true" : ""}`,
-    "DELETE",
-    undefined,
-  );
-
-/** A skill, or with `plugin` the plugin called `name`, as a .zip that Upload takes back. */
-export async function exportSkill(name: string, plugin = false): Promise<{ blob: Blob; name: string }> {
-  const res = await fetch(`/api/skills/${encodeURIComponent(name)}/export${plugin ? "?plugin=true" : ""}`);
-  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
-  const file = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get("content-disposition") ?? "")?.[1];
-  return { blob: await res.blob(), name: file ? decodeURIComponent(file) : `${name}.zip` };
-}
-
-export const getSkillPlugins = () => getJson<SkillPlugin[]>("/api/skills/plugins");
-
-export const getSkillPlugin = (id: string) =>
-  getJson<SkillPluginDetail>(`/api/skills/plugins/${encodeURIComponent(id)}`);
-
-export const addSkillPlugin = (id: string) =>
-  sendForResult<{ added: string[] }>(`/api/skills/plugins/${encodeURIComponent(id)}`, "POST", undefined);
-
-/** GET /api/skills/sources -- a GitHub repository with a marketplace.json the person added. */
-export interface PluginSourceRow {
-  repo: string;
-  name: string;
-  commit: string;
-  updated: string;
-  plugins: number;
-  /** Plugins its marketplace lists from other repositories, which are not shown. */
-  elsewhere: number;
-}
-
-export const getPluginSources = () => getJson<PluginSourceRow[]>("/api/skills/sources");
-
-export const addPluginSource = (address: string) => sendForResult<PluginSourceRow>("/api/skills/sources", "POST", { address });
-
-export const removePluginSource = (repo: string) =>
-  sendForResult<{ removed: string }>(`/api/skills/sources/${repo.split("/").map(encodeURIComponent).join("/")}`, "DELETE", undefined);
-
-export async function getSkillPluginFile(id: string, path: string): Promise<SkillFileContentResult> {
-  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
-  const res = await fetch(`/api/skills/plugins/${encodeURIComponent(id)}/files/${encodedPath}`);
-  return res.json() as Promise<SkillFileContentResult>;
-}
-
-export const getSkillFiles = (name: string) =>
-  getJson<SkillFilesResponse>(`/api/skills/${encodeURIComponent(name)}/files`);
-
-/** A missing/too-large/binary/path-traversal-rejected file is a real,
- * expected outcome the preview pane renders inline -- same "read the
- * body regardless of status" pattern uploadSkill above already uses,
- * not `getJson`'s throw-on-non-2xx (that's for failures a tab has no
- * sane in-UI response to, see checkOk's own comment). `path` already
- * contains "/" for a nested file -- encodeURIComponent would escape
- * those slashes into "%2F", which the backend's `{path:path}` route
- * matcher wouldn't split back into its own segments, so only each
- * path *segment* is encoded, joined back with real "/"s. */
-export async function getSkillFileContent(name: string, path: string): Promise<SkillFileContentResult> {
-  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
-  const res = await fetch(`/api/skills/${encodeURIComponent(name)}/files/${encodedPath}`);
-  return res.json() as Promise<SkillFileContentResult>;
-}
-
 // -- Connectors (MCP) -----------------------------------------------------
 
 export const getMcpCatalog = () => getJson<McpCatalogEntry[]>("/api/mcp/catalog");
@@ -349,6 +259,10 @@ export async function importMcpOAuthApps(text: string): Promise<{ imported: stri
   return res.json() as Promise<{ imported: string[] } | { error: string }>;
 }
 export const removeMcpServer = (name: string) => del<Record<string, never>>(`/api/mcp/servers/${encodeURIComponent(name)}`);
+export const getConnectorToolDetail = (name: string, tool: string) =>
+  getJson<{ name: string; description: string; input_schema: Record<string, unknown> | null }>(
+    `/api/mcp/servers/${encodeURIComponent(name)}/tool?tool=${encodeURIComponent(tool)}`,
+  );
 export const setConnectorToolPolicies = (name: string, tools: Record<string, ConnectorToolPolicy>) =>
   putJson<{ tools: Record<string, ConnectorToolPolicy> }>(`/api/mcp/servers/${encodeURIComponent(name)}/permissions`, {
     tools,

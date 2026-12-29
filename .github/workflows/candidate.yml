@@ -59,7 +59,7 @@ jobs:
           enable-cache: false
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "^22.13.0"
       - uses: ./.github/actions/openxml-check
         with:
           cache: ${{ !inputs.full_prefix }}

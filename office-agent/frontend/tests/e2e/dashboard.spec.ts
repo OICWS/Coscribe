@@ -27,7 +27,7 @@ test("a dashboard says when its data was made, refreshes, and shows where a figu
   await waitForConnected(page);
   await page.locator("textarea").fill(`make it [[stub-tool write_file {"path":"${name}.html","content":"${PAGE}"}]] [[stub-say I wrote ${name}.html.]]`);
   await page.keyboard.press("Enter");
-  await page.getByTitle(`Open ${name}.html`).click();
+  await page.getByTestId("chat-log").getByTitle(`Open ${name}.html`, { exact: true }).click();
 
   await expect(page.getByText(/^Data from /)).toBeVisible();
   const frame = page.frameLocator(`iframe[title="${name}.html"]`);

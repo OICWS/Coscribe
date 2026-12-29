@@ -34,6 +34,7 @@
     "python-interpreter",
     "question-cards",
     "rail-dialog",
+    "reconnect-send",
     "run-in-background",
     "secrets",
     "settings",

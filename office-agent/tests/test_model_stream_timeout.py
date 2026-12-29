@@ -1,5 +1,6 @@
 """Bug 47 in #1609: a slow model's stream timeout ended turns with the library's own advice."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -13,7 +14,9 @@ pytest.importorskip("langchain_openai")
 from langchain_openai.chat_models._client_utils import StreamChunkTimeoutError  # noqa: E402
 
 from coscribe.conversation.session import ChatSessionLG  # noqa: E402
+from coscribe.conversation.turn_stream import TurnStreamer  # noqa: E402
 from coscribe.conversation.turn_text import turn_error_text  # noqa: E402
+from coscribe.runtime_lg import chat_turn  # noqa: E402
 from coscribe.runtime_lg.providers import resolve_chat_model  # noqa: E402
 
 _TIMEOUT = StreamChunkTimeoutError(120.0, model_name="deepseek-flash", chunks_received=0)
@@ -82,11 +85,24 @@ class _Socket:
         self.sent.append(event)
 
 
-async def test_a_stalled_stream_ends_the_turn_without_the_library_message() -> None:
+@pytest.mark.parametrize("with_receipt", [False, True])
+async def test_a_stalled_stream_ends_the_turn_without_the_library_message(
+    tmp_path: Path, with_receipt: bool
+) -> None:
     async def stalled(_turn_input: Any, _websocket: Any) -> str:
         raise _TIMEOUT
 
     socket = _Socket()
     host = SimpleNamespace(_stream_turn=stalled)
-    await ChatSessionLG._run_model_turn(host, "make a deck", socket, None, saved=None)  # type: ignore[arg-type]
+    host._turn_streamer = TurnStreamer(host)
+    turn_input = chat_turn.ChatInput("make a deck", False, tmp_path)
+    receipts: list[tuple[str | None, bool]] = []
+
+    async def saved(message_id: str | None, *, failed: bool = False) -> None:
+        receipts.append((message_id, failed))
+
+    await ChatSessionLG._run_model_turn(
+        host, "make a deck", socket, turn_input, saved=saved if with_receipt else None
+    )
     assert socket.sent == [{"type": "error", "message": ""}]
+    assert receipts == ([(turn_input.message.id, True)] if with_receipt else [])

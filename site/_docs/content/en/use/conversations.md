@@ -9,6 +9,8 @@ Drag a sales sheet into the conversation and ask, “List this month’s sales b
 
 You can also attach files or pictures with **+** at the bottom left of the message box. Coscribe saves uploaded files in the workspace’s `.coscribe/uploads/` folder so you can reopen them. Each conversation has its own history, model, permission mode and workspace.
 
+When you reopen some long, text-only conversations, the latest messages appear first. Scroll up to load earlier messages. This partial view excludes chats with plans, tool calls, attachments or compacted history.
+
 ## Add instructions while Coscribe works {#add-to-a-request-while-it-works}
 
 Send new instructions, pictures or files without waiting for the reply to finish. Coscribe reads your additions before its next step. While an addition is waiting, click **Send now** to send it immediately. To change it, clear the message box and click **Cancel and edit message**.
@@ -18,7 +20,7 @@ Send new instructions, pictures or files without waiting for the reply to finish
 
 ## Stop the current reply {#stop-a-reply}
 
-Click **Stop** on the right of the message box. Work already done is kept. The reply ends with “Stopped · What should I do instead?” Tell Coscribe what to do next if you want to continue.
+Click **Stop** on the right of the message box. Work already done is kept. Tell Coscribe what to do next if you want to continue.
 
 Background scripts and commands keep running. Click the count below the reply to open **Background tasks** and stop them separately.
 
@@ -41,7 +43,9 @@ Type `/fork` to copy and open the conversation. Use `/fork Q3 draft B` to name t
 
 ## Make space in a long conversation {#keep-a-long-conversation-going}
 
-Type `/compact` to summarize earlier messages and make room to continue. Type `/clear` to archive the conversation and start a new one in the same workspace.
+Type `/compact` to request a summary and make room to continue. If the history exceeds the model’s context window or the model returns an empty summary, Coscribe keeps the existing history. For a context limit, try a model with a larger window.
+
+Type `/clear` to archive the conversation and start a new one in the same workspace.
 
 ## Ask a side question {#ask-a-side-question}
 

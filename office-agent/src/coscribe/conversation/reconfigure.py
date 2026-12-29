@@ -15,7 +15,7 @@ from langchain_core.tools import BaseTool
 
 from ..config import Settings
 from ..runtime import Environments
-from ..tools import SCHEDULED_THREAD_PREFIX, WorkspaceScope, load_builtin_skills, load_skills
+from ..tools import SCHEDULED_THREAD_PREFIX, WorkspaceScope, all_skills
 from .agent_assembly import AgentAssembly
 from .events import EventSink
 from .folder_access import current_access, join_library
@@ -288,11 +288,8 @@ class SessionReconfigurer:
             return
         host.lg_agent = new_lg_agent
         host._gated_tool_risks = new_gated_tool_risks
-        # Re-scanned so a skill /create-skill just wrote is usable as /<slug> in this same
-        # session, and the lookup (unrestricted by enabled_skill_names) matches the disk.
-        host.skills_by_slug = {
-            skill.slug: skill
-            for skill in load_builtin_skills() + load_skills(host.settings.skills_dir)
-        }
+        host.skills_by_slug = all_skills(
+            host.settings.skills_dir, state_dir=host.settings.state_dir
+        ).lookup(commands=True)
         if announce:
             await host.send_state(websocket)

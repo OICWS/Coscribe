@@ -78,7 +78,10 @@ export function useCommandMenu(commands: CommandInfo[], text: string) {
   const listFor = (next: string, keep?: string) => {
     if (!next.startsWith("/") || next.includes(" ")) return closed;
     const prefix = next.slice(1).toLowerCase();
-    const found = commands.filter((cmd) => cmd.name.toLowerCase().startsWith(prefix));
+    const found = commands.filter((cmd) => {
+      const name = cmd.name.toLowerCase();
+      return name.startsWith(prefix) || name.startsWith(prefix, name.lastIndexOf(":") + 1);
+    });
     // Nothing left to complete once the typed prefix is the only candidate's full name.
     if (found.length === 1 && found[0].name.toLowerCase() === prefix) return closed;
     return { ...closed, matches: found, index: Math.max(keep ? found.findIndex((cmd) => cmd.name === keep) : -1, found.length > 0 ? 0 : -1) };

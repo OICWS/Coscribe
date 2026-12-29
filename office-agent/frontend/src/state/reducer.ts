@@ -1,6 +1,7 @@
 import { bindSavedMessage, editableMessageId } from "../lib/messageActions";
 import { planStatusOf, savedDraftOf } from "./replayedAnswers";
 import { formatNumber } from "../lib/i18n";
+import { chat } from "../lib/chatCopy";
 import { receiveState } from "./receiveState";
 import { type LiveDocs, updateDocDraft } from "../lib/docDrafts";
 import { testProgress } from "./workflowTest";
@@ -518,6 +519,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         workflowTest: null,
         historyReceived: true,
+        error: action.interrupted_reply ? chat("replyInterruptedOffline") : state.error,
         viewId: action.view_id, pageCursor: action.page_cursor,
         retainedUserTurns: 0,
         olderStatus: action.has_older ? "idle" : "none",

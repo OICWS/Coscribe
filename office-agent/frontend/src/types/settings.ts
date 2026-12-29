@@ -108,64 +108,6 @@ export interface ToolsResponse {
 }
 
 // ---------------------------------------------------------------------
-// Skills tab
-// ---------------------------------------------------------------------
-
-export interface SkillInfo {
-  name: string;
-  description: string;
-  /** builtin: ships with coscribe; anthropic: added from Discover; custom: yours. */
-  source: "builtin" | "anthropic" | "github" | "custom";
-  enabled: boolean;
-  /** When its SKILL.md last changed, ISO 8601. */
-  updated: string;
-  /** Its plugin, if any: then it is removed only with the whole plugin. */
-  plugin: string | null;
-  plugin_info: InstalledPluginInfo | null;
-}
-
-/** A Claude or Codex plugin's manifest (decision 0058); `unused`: parts Coscribe keeps, unused. */
-export interface InstalledPluginInfo { name: string; description: string; version: string; author: string; tools: string[]; unused: string[] }
-
-export interface SkillPlugin {
-  id: string;
-  title: string;
-  author: string;
-  repo: string;
-  version: string;
-  description: string;
-  license: string;
-  /** ISO date of the pinned commit. */
-  updated: string;
-  skills: string[];
-  /** How many of `skills` are already added. */
-  added: number;
-  /** The repository of a source the person added; null for Discover's own catalog. */
-  source: string | null;
-}
-
-export interface SkillPluginDetail extends SkillPlugin { files: string[]; skill_details: { name: string; description: string }[] }
-
-export type SkillsResponse = SkillInfo[];
-
-export type UploadSkillResult = Pick<SkillInfo, "name" | "description"> | { error: string };
-
-/** GET /api/skills/{name}/files -- flat, relative posix paths under that
- * skill's own real directory (a skill is a folder: SKILL.md plus
- * whatever reference docs/scripts it needs). The frontend folds this
- * into a tree client-side, see SkillsTab.tsx's buildFileTree. */
-export interface SkillFilesResponse {
-  files: string[];
-}
-
-/** GET /api/skills/{name}/files/{path} -- one file's raw text content
- * for the Skills tab's own preview pane. `error` covers every rejection
- * shape that endpoint can return (missing file, path traversal, binary
- * content, too large) -- one discriminated field, not a different HTTP
- * status per case the frontend has to branch on separately. */
-export type SkillFileContentResult = { path: string; content: string } | { error: string };
-
-// ---------------------------------------------------------------------
 // Connectors tab (MCP)
 // ---------------------------------------------------------------------
 

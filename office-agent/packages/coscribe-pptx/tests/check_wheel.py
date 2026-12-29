@@ -37,7 +37,7 @@ def test_inspect_an_imported_deck(tmp_path: Path) -> None:
     assert first.objects[0].id == second.objects[0].id == 2
     assert "text" in first.objects[0].refusals and "text" not in first.objects[0].actions
     assert second.objects[0].text == "Before"
-    assert second.objects[0].actions == ("text", "fill", "delete")
+    assert second.objects[0].actions == ("text", "fill", "delete", "move", "resize")
     assert second.actions == ("picture",)
     assert path.read_bytes() == original
 

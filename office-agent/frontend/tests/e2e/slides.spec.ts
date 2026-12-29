@@ -142,6 +142,9 @@ test("the format bar leaves text near the top of a slide clickable", async ({ pa
   await expect(bar.getByRole("button", { name: "Text style" })).toBeVisible();
   const selection = (await page.locator("[data-selection]").boundingBox())!;
   expect((await bar.boundingBox())!.y).toBeGreaterThan(selection.y + selection.height);
+  // The saved title can be taller than the live glyphs. Its bottom edge
+  // must remain available for the double-click that starts editing.
+  expect((await bar.boundingBox())!.y).toBeGreaterThan(canvas.y + (y + height) * zoom);
   await page.mouse.dblclick(point.x, point.y);
   const editor = page.locator('[contenteditable="true"]');
   await expect(editor).toBeFocused();
