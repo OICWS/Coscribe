@@ -187,6 +187,7 @@ POST /api/script-env/packages
 POST /api/script-isolation/test
 POST /api/settings/proxy/test
 POST /api/skills/plugins/{plugin_id}
+POST /api/skills/plugins/{plugin_id}/resolve
 POST /api/skills/sources
 POST /api/skills/upload
 POST /api/skills/{name}/enabled

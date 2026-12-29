@@ -332,3 +332,104 @@ def test_one_package_can_contain_two_skills_with_the_same_name(
         assert updated["engineering"]["identity"] == rows["engineering"]["identity"]
         commands = {c["name"] for c in client.get("/api/commands").json()}
         assert "kit:engineering" in commands and "kit:sales" not in commands
+
+
+def test_external_plugin_preview_install_and_matching_use_the_reviewed_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools import plugin_sources
+
+    from ..test_external_plugin_sources import ID, SHA, URL, marketplace, target
+    from ..test_plugin_resolution import _skill
+
+    spec = {"source": "git-subdir", "url": URL, "path": "kit"}
+    files = marketplace(spec)
+    monkeypatch.setattr(plugin_sources, "_download", files.__getitem__)
+    config = tmp_path / "mcp.json"
+    listing = "/api/skills/plugins"
+    url = f"{listing}/{ID}"
+    address = {"address": "acme/plugins"}
+    with _client_lg(
+        tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[]), mcp_config_path=config
+    ) as client:
+        assert client.post(f"{url}/resolve").status_code == 409
+        assert client.post("/api/skills/sources", json=address).json()["plugins"] == 4
+        rows = {r["id"]: r for r in client.get(listing).json()}
+        assert rows[ID]["status"] == "pending"
+        assert rows["gh:acme:plugins:editor"]["status"] == "command"
+        assert client.post(url).status_code == 400
+        assert client.get(url).json()["status"] == "pending"
+        assert (
+            client.post(f"{url}/resolve", headers={"x-coscribe-token": "wrong"}).status_code == 403
+        )
+        assert client.get(url).json()["status"] == "pending"
+        assert client.post(f"{url}/resolve").json()["status"] == "pin_failed"
+        files.update(
+            target(
+                {
+                    "kit/skills/tidy/SKILL.md": _skill("tidy"),
+                    "kit/.claude-plugin/plugin.json": b'{"license":"MIT"}',
+                    "kit/.mcp.json": b'{"mcpServers":{"local":{"command":"never-run"}}}',
+                    "LICENSE.md": b"terms",
+                }
+            )
+        )
+        assert client.get(url).json()["status"] == "pin_failed"
+        info = client.post(f"{url}/resolve").json()
+        assert info == client.get(url).json()
+        assert (info["source"], info["repo"], info["source_path"]) == (
+            "acme/plugins",
+            "team/notes",
+            "kit",
+        )
+        assert (info["commit"], info["license"], info["license_file"]) == (SHA, "MIT", "LICENSE.md")
+        assert not info["installed"] and not info["updated"]
+        preview = f"{url}/files/skills/tidy/SKILL.md"
+        pin = {"commit": info["revision"]}
+        assert client.get(preview, params=pin).json()["content"] == _skill("tidy").decode()
+        for stale in ({}, {"commit": SHA}, {"commit": "other:" + SHA}):
+            assert client.get(preview, params=stale).status_code == 409
+            assert client.post(url, params=stale).status_code == 400
+        assert client.post(url, params=pin).json() == {"added": ["tidy"]}
+        installed = client.get(url).json()
+        assert installed["installed"] and installed["added"] == 1
+        assert not installed["update_available"]
+        assert not client.get("/api/mcp/servers").json() and not config.exists()
+        files.update(marketplace({**spec, "path": "other"}))
+        client.post("/api/skills/sources", json=address)
+        assert not client.get(url).json()["installed"]
+
+
+def test_marketplace_selection_change_shows_update_at_the_same_package_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools import plugin_sources
+
+    from ..test_external_plugin_sources import ID, SHA, URL, marketplace, target
+    from ..test_plugin_resolution import _skill
+
+    spec = {"source": "url", "url": URL, "sha": SHA}
+    files = marketplace(spec, selection=["skills/old"])
+    files.update(target({f"skills/{n}/SKILL.md": _skill(n) for n in ("old", "new")}))
+    monkeypatch.setattr(plugin_sources, "_download", files.__getitem__)
+    listing = "/api/skills/plugins"
+    url = f"{listing}/{ID}"
+    address = {"address": "acme/plugins"}
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        client.post("/api/skills/sources", json=address)
+        first = client.post(f"{url}/resolve").json()
+        pin = {"commit": first["revision"]}
+        assert client.post(url, params=pin).json() == {"added": ["old"]}
+        assert not client.get(url).json()["update_available"]
+
+        # Only the marketplace changes. Both skills exist in the same upstream tree.
+        files.update(marketplace(spec, selection=["skills/new"], commit="decade"))
+        client.post("/api/skills/sources", json=address)
+        row = next(item for item in client.get(listing).json() if item["id"] == ID)
+        assert row["installed"] and row["update_available"]
+        current = client.post(f"{url}/resolve").json()
+        assert first["commit"] == current["commit"] == SHA
+        assert current["revision"] != first["revision"]
+        assert current["skills"] == ["new"] and current["added"] == 0
+        assert current["installed"] and current["update_available"]
+        assert client.get(f"{url}/files/skills/new/SKILL.md", params=pin).status_code == 409
