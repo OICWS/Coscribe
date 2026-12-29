@@ -179,7 +179,7 @@ class CurrentFile:
         ):
             raise SectionError("Unverified file revision")
         if record["pictures"]:
-            inputs = local_edit._inputs(pages, folder, self.root, data, record, -1)
+            inputs = local_edit.live_inputs(pages, folder, self.root, data, record, -1)
             if inputs is None:
                 raise SectionError("Unverified picture")
             check_pictures(record, inputs, restoring=True)

@@ -65,7 +65,7 @@ class Edit:
     allow: Callable[[], None]
 
 
-def _inputs(
+def live_inputs(
     files: list[Path],
     folder: Path,
     root: Path,
@@ -154,7 +154,7 @@ def plan(
     files = page_files(page.parent, (".svg", ".html"))
     if not _sources_match(files, manifest):
         return None
-    inputs = _inputs(files, page.parent, root, check.original, manifest, index)
+    inputs = live_inputs(files, page.parent, root, check.original, manifest, index)
     if inputs is None:
         return None
     check_pictures(manifest, inputs, restoring=True)
@@ -536,7 +536,7 @@ def stage(
     record_state(work, files, "you")
     receipt = check.verify(candidate)
     _verify_revision(work, candidate, record, files)
-    pictures = _inputs(files, folder, root, check.original, manifest, index)
+    pictures = live_inputs(files, folder, root, check.original, manifest, index)
     if pictures is None:
         raise UnsafeRebuild("unavailable picture")
     check_pictures(manifest, pictures, restoring=True)
