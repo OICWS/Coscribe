@@ -1,0 +1,7 @@
+{
+  "name": "pdf",
+  "author": {"name": "Coscribe"},
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "description": "Fill in PDF forms with interactive fields or blank spaces for answers."
+}
