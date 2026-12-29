@@ -30,7 +30,16 @@
   "sessions": "Sessions",
   "searchSessions": "Search sessions",
   "search": "Search",
-  "noResults": "No sessions match the search.",
+  "inMessages": "In messages and file names",
+  "searchingMessages": "Searching messages",
+  "nothingFound": "Nothing found in titles, messages or file names. Try another word.",
+  "noMessageMatches": "No other matches in messages or file names.",
+  "searchFailed": "Messages couldn’t be searched. Change the search text to try again.",
+  "newestMatches": "Showing the {amount} most recent sessions. Add another word to narrow the search.",
+  "skippedChats": {
+    "one": "{count} session was skipped because its saved file is damaged.",
+    "other": "{count} sessions were skipped because their saved files are damaged."
+  },
   "nothingArchived": "Nothing archived.",
   "noSessions": "No sessions yet.",
   "loadingSessions": "Loading sessions",

@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS lines(thread TEXT,n INT,pos INT,size INT,digest BLOB,
 CREATE TABLE IF NOT EXISTS garbage(name TEXT PRIMARY KEY);
 """
 Ranges = list[list[int]]
+_TOOL_LINE = b'"message": {"type": "tool"'
+# The keys under which a result names files its call's arguments did not.
+_MADE_A_FILE = (b"files_written", b"converted_from")
 
 
 def _ranges(numbers: list[int]) -> Ranges:
@@ -641,6 +644,36 @@ class ChatSaver(BoundedSqliteSaver):
                         if check(self.serde.dumps_typed(message)[1]):
                             return found
         return found
+
+    def saved_with(self, thread: str, wanted: re.Pattern[str]) -> Iterator[dict[str, Any]]:
+        """Saved messages whose stored line has `wanted` in it, newest first, as plain dicts.
+
+        Includes lines that an edit, a rewind or a compaction left behind. Of the tool results,
+        by far most of a chat's bytes, only the ones naming a file they made are looked at."""
+        with _reading_chat(), closing(sqlite3.connect(self.database)) as db:
+            row = db.execute("SELECT name FROM files WHERE thread=?", (thread,)).fetchone()
+            if row is None:
+                return
+            with _open(_file(self.log.folder, row[0]), "rb") as stream:
+                data = stream.read()
+            index = db.execute(
+                "SELECT n,pos,size,digest FROM lines WHERE thread=? ORDER BY n DESC", (thread,)
+            )
+            for n, pos, size, digest in index:
+                start, stop = f'{{"n":{n},'.encode(), pos + size
+                if data.startswith(start + _TOOL_LINE, pos) and all(
+                    data.find(mark, pos, stop) < 0 for mark in _MADE_A_FILE
+                ):
+                    continue
+                body = b"{" + data[pos + len(start) : stop - 1]
+                if hashlib.sha256(body).digest() != digest:
+                    raise ValueError(f"Damaged chat line {n}")
+                if body.startswith(b'{"message"'):
+                    text = body.decode()
+                    if wanted.search(text):
+                        yield json.loads(text)["message"]
+                else:
+                    yield message_to_dict(_decode(self.serde, json.loads(body)))
 
     def _delete(self, thread: str) -> None:
         with closing(sqlite3.connect(self.database)) as db:

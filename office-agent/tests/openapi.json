@@ -2340,6 +2340,29 @@
         "title": "ThreadRename",
         "type": "object"
       },
+      "ThreadSearch": {
+        "properties": {
+          "query": {
+            "maxLength": 200,
+            "pattern": "\\S",
+            "title": "Query",
+            "type": "string"
+          },
+          "thread_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Thread Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "query",
+          "thread_ids"
+        ],
+        "title": "ThreadSearch",
+        "type": "object"
+      },
       "UploadToRecycle": {
         "properties": {
           "modified": {
@@ -8624,6 +8647,47 @@
           }
         },
         "summary": "List Threads"
+      }
+    },
+    "/api/threads/search": {
+      "post": {
+        "description": "What was said in the listed conversations, for the ones that say `query`. A POST, so\nthat the words searched for stay out of the addresses a log keeps.",
+        "operationId": "search_threads_api_threads_search_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadSearch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Search Threads Api Threads Search Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Threads"
       }
     },
     "/api/threads/status": {

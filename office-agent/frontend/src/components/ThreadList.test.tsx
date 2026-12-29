@@ -2,7 +2,9 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ThreadList } from "./ThreadList";
+
+window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
+const { ThreadList } = await import("./ThreadList");
 
 // The report's kind of name: what tells it from the next one is past what the sidebar shows.
 const LONG = "Equipment handover for the north warehouse packing line, second shift, device number T-732";

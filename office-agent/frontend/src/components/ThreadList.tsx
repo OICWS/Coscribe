@@ -40,6 +40,7 @@ import {
   SearchIcon,
   TrashIcon,
 } from "./icons";
+import { ChatSearchResults } from "./sessions";
 import { ListSkeleton } from "./Skeleton";
 import { BatchBar, MoveToGroupItem } from "./BatchBar";
 import { ExportItems, FailedTurnDialog } from "./FailedTurnDialog";
@@ -53,7 +54,6 @@ const COLLAPSED_KEY = "coscribe.collapsedGroups";
 const THREAD_DRAG_TYPE = "application/x-coscribe-thread";
 const STATUS_POLL_MS = 3000;
 const MENU_WIDTH = 208;
-
 
 function readCollapsed(): Set<string> {
   try {
@@ -583,9 +583,8 @@ export function ThreadList({
     };
   }, []);
 
-  const shown = threads
-    .map((t) => ({ ...t, status: statuses[t.thread_id] ?? t.status }))
-    .filter((t) => matchesFilter(t, filter, query));
+  const listed = threads.map((t) => ({ ...t, status: statuses[t.thread_id] ?? t.status }));
+  const shown = listed.filter((t) => matchesFilter(t, filter, query));
   const filtering = filter !== "all" || query.trim() !== "";
   const sections = sectionThreads(shown, groups, filtering);
   const hasGroups = groups.length > 0;
@@ -651,7 +650,7 @@ export function ThreadList({
       )}
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         {threads.length === 0 && (loading ? <ListSkeleton label={navCopy("loadingSessions")} rows={7} /> : <div className="px-2 py-1 text-sm text-[var(--muted)]">{navCopy("noSessions")}</div>)}
-        {threads.length > 0 && shown.length === 0 && !hasGroups && (
+        {threads.length > 0 && shown.length === 0 && !hasGroups && !query.trim() && (
           <div className="px-2 py-1 text-sm text-[var(--muted)]">
             {filter === "archived" ? navCopy("nothingArchived") : total === 0 ? navCopy("allArchived") : navCopy("noMatches")}
           </div>
@@ -727,6 +726,7 @@ export function ThreadList({
             </div>
           );
         })}
+        {query.trim() && <ChatSearchResults query={query} threads={listed.filter((t) => matchesFilter(t, t.archived && filter === "all" ? "archived" : filter, ""))} named={shown.length > 0} />}
         {threads.length > 0 && !selected && <ViewAllLink />}
       </div>
       {selected && (

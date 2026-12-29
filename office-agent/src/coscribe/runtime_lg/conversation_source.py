@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import sqlite3
 from collections.abc import AsyncGenerator, Callable, Iterator
@@ -26,6 +27,7 @@ from ..tools import (
     WorkspaceScope,
     all_skills,
 )
+from .chat_search import ChatMatch, ChatMatches, may_match, newest_match, words
 from .chat_store import ChatSaver, FullHistoryRequired
 from .checkpoints import (
     bound_thread,
@@ -38,6 +40,7 @@ from .messages import (
     attached_files_note,
     extract_text,
     is_plan_check,
+    is_steer,
     serialize_history_for_ws_lg,
     split_attached_files,
     starts_a_turn,
@@ -178,6 +181,12 @@ def _permitted(scope: WorkspaceScope, ref: _Input) -> bool:
         return True
     except (OSError, ValueError, RuntimeError):
         return False
+
+
+def _is_summary(message: Any) -> bool:
+    return (
+        isinstance(message, HumanMessage) and not starts_a_turn(message) and not is_steer(message)
+    )
 
 
 def _turns(messages: list[Any]) -> Iterator[list[Any]]:
@@ -559,6 +568,63 @@ class CheckpointConversations:
         data = checkpoint.checkpoint
         view = Transcript(list(data["channel_values"].get("messages", [])), data.get("ts"))
         return view.visible(self._scope_for(thread_id)) if self._scope_for else view
+
+    async def _epochs(self, thread_id: str) -> AsyncGenerator[list[Any]]:
+        """The chat's messages now, then what each compaction folded away, newest first.
+
+        `ConversationHistory._older_epoch` pages a chat back by the same rule. A message taken
+        out after a compaction stays out here, also where the archived part still has it."""
+        config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
+        known: set[Any] = set()
+        summary, before = None, None
+        while True:
+            # Exhausting a one-row read releases the lock that a running chat saves under.
+            rows = [r async for r in self._checkpointer.alist(config, before=before, limit=1)]
+            if not rows:
+                return
+            before = rows[0].config
+            messages = rows[0].checkpoint["channel_values"].get("messages", [])
+            ids = {m.id for m in messages}
+            if summary is None or (summary not in ids and not ids <= known):
+                yield [m for m in messages if m.id not in known]
+                if not messages or not _is_summary(messages[0]):
+                    return
+                summary = messages[0].id
+            known |= ids
+
+    async def search(self, query: str, thread_ids: list[str], *, limit: int) -> ChatMatches:
+        """The newest match in each of these chats, the chat last used first. It reads the
+        computer's own files only."""
+        saver, wanted, among = self._checkpointer, words(query), set(thread_ids)
+        await saver.setup()
+        cursor = await saver.conn.execute(
+            "SELECT thread_id FROM checkpoints WHERE checkpoint_ns = '' "
+            "GROUP BY thread_id ORDER BY MAX(checkpoint_id) DESC"
+        )
+        chats = [i for (i,) in await cursor.fetchall() if i in among]
+
+        def look(thread_id: str, messages: list[Any]) -> tuple[str, str, str] | None:
+            scope = self._scope_for(thread_id) if self._scope_for else None
+            saved = {id(m) for m in messages}
+            # The notice in place of a withheld turn is nothing anyone said.
+            shown = [m for m in self.visible_messages(messages, scope) if id(m) in saved]
+            return newest_match(serialize_history_for_ws_lg(shown), wanted)
+
+        found: list[ChatMatch] = []
+        unreadable = 0
+        for number, thread_id in enumerate(chats, 1):
+            if not await asyncio.to_thread(may_match, saver, thread_id, query):
+                continue
+            try:
+                async for messages in self._epochs(thread_id):
+                    if hit := await asyncio.to_thread(look, thread_id, messages):
+                        found.append(ChatMatch(thread_id, *hit))
+                        break
+            except UnreadableChat:
+                unreadable += 1
+            if len(found) == limit:
+                return ChatMatches(found, unreadable, number < len(chats))
+        return ChatMatches(found, unreadable, False)
 
     @staticmethod
     def attachments(messages: list[Any], scope: WorkspaceScope) -> dict[str, bool]:
