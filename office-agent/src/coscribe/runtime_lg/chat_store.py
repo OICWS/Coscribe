@@ -38,6 +38,14 @@ CREATE TABLE IF NOT EXISTS lines(thread TEXT,n INT,pos INT,size INT,digest BLOB,
 CREATE TABLE IF NOT EXISTS garbage(name TEXT PRIMARY KEY);
 """
 Ranges = list[list[int]]
+_TOOL_LINE = b'"message": {"type": "tool"'
+# Where a line can name a file inside a JSON text of its own, spelled in any of JSON's escapes.
+# In a result, a file its call did not name. The shared start lets one search pass over the long
+# results quickly.
+_MADE_A_FILE = re.compile(rb'\\"(?:files_written|converted_from|saved_as_copy\\": true|file\\":)')
+# In the other lines, a `UseTool` call's arguments sent as text or a quoted list of attached
+# files. A message in parts is shown joined, so words can also run from one part into the next.
+_NOT_AS_SHOWN = (b'"arguments": "', b'"content": [', b"in the workspace: [")
 
 
 def _ranges(numbers: list[int]) -> Ranges:
@@ -641,6 +649,38 @@ class ChatSaver(BoundedSqliteSaver):
                         if check(self.serde.dumps_typed(message)[1]):
                             return found
         return found
+
+    def saved_with(self, thread: str, wanted: re.Pattern[str]) -> Iterator[dict[str, Any]]:
+        """Saved messages that could hold what `wanted` finds in a stored line, newest first, as
+        plain dicts, those that an edit, a rewind or a compaction left behind included. Of the
+        tool results, by far most of a chat's bytes, only those naming a file they made."""
+        with _reading_chat(), closing(sqlite3.connect(self.database)) as db:
+            row = db.execute("SELECT name FROM files WHERE thread=?", (thread,)).fetchone()
+            if row is None:
+                return
+            with _open(_file(self.log.folder, row[0]), "rb") as stream:
+                data = stream.read()
+            index = db.execute(
+                "SELECT n,pos,size,digest FROM lines WHERE thread=? ORDER BY n DESC", (thread,)
+            )
+            for n, pos, size, digest in index:
+                start, stop = f'{{"n":{n},'.encode(), pos + size
+                tool = data.startswith(start + _TOOL_LINE, pos)
+                if tool:
+                    within = _MADE_A_FILE.search(data, pos, stop) is not None
+                    if not within:
+                        continue
+                else:
+                    within = any(data.find(mark, pos, stop) >= 0 for mark in _NOT_AS_SHOWN)
+                body = b"{" + data[pos + len(start) : stop - 1]
+                if hashlib.sha256(body).digest() != digest:
+                    raise ValueError(f"Damaged chat line {n}")
+                if body.startswith(b'{"message"'):
+                    text = body.decode()
+                    if within or wanted.search(text):
+                        yield json.loads(text)["message"]
+                else:
+                    yield message_to_dict(_decode(self.serde, json.loads(body)))
 
     def _delete(self, thread: str) -> None:
         with closing(sqlite3.connect(self.database)) as db:

@@ -8,6 +8,7 @@ import { threadLabel } from "../../lib/threadStatus";
 import type { ThreadSummary } from "../../types/session";
 import { DEFAULT_ENVIRONMENT } from "../EnvironmentDialog";
 import { SearchIcon } from "../icons";
+import { ChatSearchResults } from "./ChatSearchResults";
 
 const TABS: { value: SessionTab; label: NavigationKey }[] = [
   { value: "active", label: "active" },
@@ -36,7 +37,8 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
   }, []);
 
   const environmentName = (id: string) => names[id] ?? (id === DEFAULT_ENVIRONMENT ? navCopy("default") : id);
-  const shown = listSessions(threads ?? [], tab, query, environmentName, allWorkspaces ? null : workspaceId);
+  const within = allWorkspaces ? null : workspaceId;
+  const shown = listSessions(threads ?? [], tab, query, environmentName, within);
   const closeSearch = () => {
     setSearching(false);
     setQuery("");
@@ -97,15 +99,18 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
         {workspaceId && <WorkspaceFilter name={environmentName(workspaceId)} all={allWorkspaces} onChange={setAllWorkspaces} />}
         {threads === null ? <ListSkeleton label={navCopy("loadingSessions")} rows={8} className="mt-6" /> : (
         <div className="mt-6" role="list" aria-label={navCopy("sessions")}>
-          {shown.length === 0 && (
+          {shown.length === 0 && !query.trim() && (
             <p className="px-1 py-6 text-sm text-[var(--muted)]">
-              {query.trim() ? navCopy("noResults") : tab === "archived" ? navCopy("nothingArchived") : navCopy("noSessions")}
+              {tab === "archived" ? navCopy("nothingArchived") : navCopy("noSessions")}
             </p>
           )}
           {shown.map((thread) => (
             <SessionRow key={thread.thread_id} thread={thread} environment={environmentName(thread.environment)} now={now} />
           ))}
         </div>
+        )}
+        {threads !== null && query.trim() && (
+          <ChatSearchResults query={query} threads={threads.filter((t) => within === null || t.environment === within)} named={shown.length > 0} />
         )}
       </div>
     </div>

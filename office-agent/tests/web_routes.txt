@@ -196,6 +196,7 @@ POST /api/storage/{place_id}/clear
 POST /api/storage/{place_id}/open
 POST /api/subagents/{task_id}/stop
 POST /api/thread-groups/{name}/rename
+POST /api/threads/search
 POST /api/threads/{thread_id}/browser-site
 POST /api/threads/{thread_id}/canvas/element/redo
 POST /api/threads/{thread_id}/canvas/element/undo
