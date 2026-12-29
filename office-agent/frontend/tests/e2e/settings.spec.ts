@@ -145,6 +145,8 @@ test("Plugins tab: a skill switched off from its menu shows Off, and back on", a
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
 
   await page.getByRole("button", { name: "Skills", exact: true }).click();
+  // Included skills may be folded when other plugins are installed.
+  await page.getByRole("searchbox", { name: "Filter your plugins" }).fill("Word Documents");
   const row = page.getByRole("button", { name: "Open Word Documents" });
   const options = page.getByRole("button", { name: "Options for Word Documents", exact: true });
   await options.click();

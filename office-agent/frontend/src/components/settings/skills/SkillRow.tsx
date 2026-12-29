@@ -1,12 +1,15 @@
+import { uploadCreationKey } from "./createdPlugins";
 import { sk } from "../../../lib/skillsCopy";
 import { originLabel, skillTitle, canToggle, isBuiltin, type ListEntry } from "./helpers";
 import { SkillBadge } from "./badges";
 import { SkillMenu } from "./SkillMenu";
 import { PluginRow } from "./PluginRow";
 
-export function SkillRow({ entry, onOpen, onToggle, onRemove }: {
+export function SkillRow({ entry, hasConnection, onOpen, onSetup, onToggle, onRemove }: {
   entry: ListEntry;
+  hasConnection: boolean;
   onOpen: () => void;
+  onSetup?: () => void;
   onToggle: () => void;
   onRemove: () => void;
 }) {
@@ -19,13 +22,16 @@ export function SkillRow({ entry, onOpen, onToggle, onRemove }: {
   const source = item.source_repo || (plugin && entry.info.author);
   const editable = canToggle(entry);
   const declared = plugin && !entry.skills.length;
-  const status = declared ? sk("declared") : !enabled ? sk("off") : null;
+  let status: string | undefined;
+  if (declared && !hasConnection && !onSetup) status = sk("declared");
+  if (!declared && !enabled) status = sk(plugin ? "skillsOff" : "off");
   return (
     <PluginRow title={title} badge={originLabel(item)} icon={<SkillBadge />} metadata={[type, source].filter(Boolean).join(" · ")} status={status} onOpen={onOpen}
-      actions={(editable || declared) && (
-        <SkillMenu label={title} identity={plugin ? item.name : entry.skill.identity} enabled={enabled} removable={!isBuiltin(entry)} sourceId={item.source_id}
+      onSetup={onSetup}
+      actions={
+        <SkillMenu creationKey={uploadCreationKey(item)} label={title} identity={plugin ? item.name : entry.skill.identity} enabled={enabled} removable={!isBuiltin(entry)} sourceId={item.source_id}
           plugin={plugin} onToggle={editable ? onToggle : undefined} onRemove={onRemove} />
-      )}
+      }
     />
   );
 }

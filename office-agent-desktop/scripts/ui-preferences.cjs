@@ -15,6 +15,7 @@ try {
     "coscribe.taskPanel.collapsed": "one", "coscribe.taskDetailsOpen": "true",
     "coscribe.files.tree": "closed", "coscribe.files.wrap": "off",
     "coscribe.doc.look": "{}", "coscribe.scheduledSort": "name", "coscribe.taskView": "detailed",
+    "coscribe.createdPlugins": JSON.stringify([JSON.stringify(["connector", "example"])]),
     "coscribe.recentModels": '["stub:model"]', "coscribe.deleteChatFiles": "1",
     "coscribe.closedDraftBars": '["draft"]', "coscribe-getting-started-hidden": "1",
     "coscribe-tour-done": "1"

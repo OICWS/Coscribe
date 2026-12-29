@@ -161,7 +161,8 @@ queuing in a separate Electron process; `npm run test:browser:secret` types a sa
 pages served on its own and other hosts. The
 Windows desktop smoke job runs both separately from the Playwright UI smoke. The UI smoke
 also opens the actual Context card beside a native page, checks overlap capture/restore,
-and verifies that Settings keeps precedence.
+and verifies that Settings keeps precedence. It also edits a local skill and a marked
+upload while the app is closed and checks **Created by you** after restarting on a different port.
 
 `npm run test:browser` also covers the start-up report, and the UI smoke opens and saves one from
 three real failed starts.
@@ -209,6 +210,9 @@ To run a copy beside an installed Coscribe without touching its data, start it w
 `COSCRIBE_APP_DATA_DIR` set to a folder of its own. Everything follows it: the server's `.env`,
 workspace and state, the keychain entries (filed under `coscribe@<folder>`), and Electron's own
 data in `<folder>/electron`, which also gives the copy its own single-instance lock.
+The **Created by you** filter reads standalone local skills from the server. Marks for
+uploads and manually added connectors persist under `coscribe.createdPlugins` in
+`<folder>/electron/ui-preferences.json`.
 
 **Always run it after pulling, even if you think nothing frontend-
 facing changed** -- a real, costly live bug came from assuming a prior

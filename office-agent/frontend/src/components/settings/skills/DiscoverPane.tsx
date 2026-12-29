@@ -5,10 +5,12 @@ import { getPluginSources, getSkillPlugins, removePluginSource, type PluginSourc
 import type { SkillPlugin } from "../../../types/plugins";
 import { ListSkeleton } from "../../Skeleton";
 import { hasConnector, matches, type PluginFilter } from "./helpers";
+import type { PluginScope } from "./PluginFilterMenu";
 import { PluginCard } from "./PluginCard";
 
 /** Discover: Coscribe's own catalog, then the plugins of each source the person added. */
-export function DiscoverPane({ search, filter, onOpen, connectors, sorted }: {
+export function DiscoverPane({ search, filter, scope, onOpen, connectors, sorted }: {
+  scope: PluginScope | null;
   sorted: boolean; connectors: { title: string; element: ReactNode }[]; filter: PluginFilter; search: string; onOpen: (id: string) => void }) {
   const [showAll, setShowAll] = useState(false);
   const [catalog, setCatalog] = useState<SkillPlugin[] | null>(null);
@@ -47,13 +49,20 @@ export function DiscoverPane({ search, filter, onOpen, connectors, sorted }: {
 
   const visible = catalog.filter((e) => (filter === "all" || (filter === "connectors" ? hasConnector(e) : e.skills.length > 0)) &&
     matches(search, e.title, e.description, e.source ?? "", e.repo, e.author, ...e.skills, ...(e.components ?? []).map((c) => c.name)));
-  const curated = visible.filter((p) => p.source === null);
+  // Only the bundled directory has checked service addresses and publisher repositories.
+  // A user-added marketplace can list an identical repository, name and version.
+  const curated = visible.filter((p) => p.source === null && (scope !== "verified" || (p.repo && p.commit && !p.status)));
+  const external = sources.filter((source) => (!scope && filter !== "connectors") ||
+    visible.some((p) => p.source === source.repo));
   const cards = (plugins: SkillPlugin[]) => plugins.map((plugin) => ({
     title: plugin.title, element: <PluginCard key={plugin.id} plugin={plugin} onOpen={() => onOpen(plugin.id)} />,
   }));
   const packages = cards(curated);
   const popular = [...connectors.slice(0, 6), ...packages.slice(0, 6), ...connectors.slice(6), ...packages.slice(6)];
-  if (sorted) popular.sort((a, b) => a.title.localeCompare(b.title));
+  if (sorted) {
+    popular.sort((a, b) => a.title.localeCompare(b.title));
+    visible.sort((a, b) => a.title.localeCompare(b.title));
+  }
   const grid = (plugins: typeof popular) =>
     plugins.length === 0 ? (
       <p className="py-3 text-sm text-[var(--muted)]">{search.trim() ? sk("noPackages", { name: search.trim() }) : sk("emptySource")}</p>
@@ -65,7 +74,7 @@ export function DiscoverPane({ search, filter, onOpen, connectors, sorted }: {
 
   return (
     <div className="flex flex-col gap-6">
-      <section className="mt-4 flex flex-col gap-2">
+      {scope !== "community" && <section className="mt-4 flex flex-col gap-2">
         <header className="flex justify-between text-[15px]">
           <h3 className="font-semibold">{sk("popular")}</h3>
           {popular.length > 12 && <button type="button" className="flex items-center gap-1 hover:underline"
@@ -77,13 +86,16 @@ export function DiscoverPane({ search, filter, onOpen, connectors, sorted }: {
         <p className="text-xs text-[var(--muted)]">
           {sk("license")}
         </p>
-      </section>
+      </section>}
+      {scope === "community" && !external.length && <p role="status" className="text-sm text-[var(--muted)]">
+        {search.trim() ? sk("noPackages", { name: search.trim() }) : sk("noCommunity")}
+      </p>}
       {removeError && (
         <p role="alert" className="text-sm text-[var(--danger)]">
           {removeError}
         </p>
       )}
-      {sources.filter((source) => filter !== "connectors" || visible.some((p) => p.source === source.repo)).map((source) => (
+      {scope !== "verified" && external.map((source) => (
         <SourceSection key={source.repo} source={source} onRemove={() => removeSource(source.repo)}>
           {grid(cards(visible.filter((p) => p.source === source.repo)))}
         </SourceSection>
