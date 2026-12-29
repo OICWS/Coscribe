@@ -442,6 +442,12 @@ def shard_ids(ids: list[str], job: str) -> list[str]:
     return sorted(ids)[jobs_for(module).index(job) :: SCRIPT_SHARDS]
 
 
+def _mutant_module_name(module: str) -> str:
+    """Mutmut names functions in __init__.py after the package itself."""
+    dotted = "coscribe." + module.removesuffix(".py").replace("/", ".")
+    return dotted.removesuffix(".__init__")
+
+
 # Run in the prepared project so mutmut reads the very same config as its CLI.
 # 3.8.1 has no list-before-run command. Use its own generator and name formatter.
 _LIST_IDS = """
@@ -482,7 +488,7 @@ def changed(base: str, out: Path, only_module: str | None = None) -> int:
     for module, prefixes, tests in selected:
         job = only_module or module
         key = module.removesuffix(".py").replace("/", ".") + job[len(module) :].replace(":", ".")
-        dotted = "coscribe." + module.removesuffix(".py").replace("/", ".")
+        dotted = _mutant_module_name(module)
         stems = tuple(f"{dotted}.{prefix}" for prefix in prefixes)
         with tempfile.TemporaryDirectory(prefix="mutation-changed-") as tmp:
             work = Path(tmp)
@@ -611,9 +617,10 @@ def _changed_summary(
             seen.add(job)
             module = job.partition(":")[0]
             ids = data["ids"]
-            prefix = "coscribe." + module.removesuffix(".py").replace("/", ".") + "."
+            expected_module = _mutant_module_name(module)
             if data["module"] != f"{PACKAGE}/{module}" or any(
-                not isinstance(name, str) or not name.startswith(prefix) for name in ids
+                not isinstance(name, str) or name.rpartition(".")[0] != expected_module
+                for name in ids
             ):
                 problems.append(f"`{job}` has results for another module")
             assigned = shard_ids(ids, job)
