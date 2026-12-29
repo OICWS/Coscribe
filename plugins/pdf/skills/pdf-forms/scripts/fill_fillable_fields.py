@@ -9,7 +9,7 @@ import sys
 from pypdf import PdfReader, PdfWriter
 
 from extract_form_field_info import get_field_info
-from form_checks import check_text_appearance
+from form_checks import check_input_pdf, check_text_appearance
 
 
 
@@ -18,6 +18,7 @@ def fill_pdf_fields(input_pdf_path: str, fields_json_path: str, output_pdf_path:
     with open(fields_json_path, encoding="utf-8") as f:
         fields = json.load(f)
     reader = PdfReader(input_pdf_path)
+    check_input_pdf(reader)
 
     has_error = False
     field_info = get_field_info(reader)

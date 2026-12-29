@@ -262,3 +262,22 @@ def test_read_only_field_is_identified_and_refused_by_name(tmp_path: Path, share
     assert "read-only" in message.lower() and "name" in message
     assert source.read_bytes() == original
     assert [f["read_only"] for f in _extract(source)] == [True] * (2 if shared else 1)
+
+
+@pytest.mark.parametrize("annotate", [False, True])
+@pytest.mark.parametrize("password", ["", "open-test-file"])
+def test_neither_writer_drops_encryption_even_when_the_input_opens_freely(
+    tmp_path: Path, annotate: bool, password: str
+) -> None:
+    source, output = tmp_path / "protected.pdf", tmp_path / "filled.pdf"
+    _text_form(source)
+    writer = PdfWriter(clone_from=source)
+    writer.encrypt(password, owner_password="test-owner", algorithm="AES-256")
+    writer.write(source)
+    original = source.read_bytes()
+    assert PdfReader(source).is_encrypted
+
+    result = _write_answer(source, output, annotate)
+    assert result.returncode != 0 and not output.exists()
+    assert "encrypted" in result.stderr.lower() and "Traceback" not in result.stderr
+    assert source.read_bytes() == original

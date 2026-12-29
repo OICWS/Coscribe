@@ -12,7 +12,7 @@ from pypdf.generic._appearance_stream import BaseStreamConfig, TextStreamAppeara
 from pypdf.generic._color import Color
 from pypdf.generic._font import Font
 
-from form_checks import check_text_appearance
+from form_checks import check_input_pdf, check_text_appearance
 
 
 
@@ -46,6 +46,7 @@ def fill_pdf_form(input_pdf_path, fields_json_path, output_pdf_path):
         fields_data = json.load(f)
     
     reader = PdfReader(input_pdf_path)
+    check_input_pdf(reader)
     writer = PdfWriter()
     
     writer.append(reader)
