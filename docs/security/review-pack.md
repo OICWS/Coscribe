@@ -130,6 +130,24 @@ send whatever headers it likes.
 Text the model reads (files, pages, messages from other conversations) is covered in
 [`prompt-injection.md`](prompt-injection.md).
 
+### Optional desktop update notice
+
+An explicitly stable Windows bundle with matching desktop/server version and
+channel may make one bounded, unauthenticated GET to
+`https://api.github.com/repos/OICWS/Coscribe/releases?per_page=100` after launch
+(`web/routes/settings/updates.py`). The saved update switch defaults on and can
+disable this request; unknown/legacy/preview builds and damaged or unreadable
+config never make it. Launcher identity is captured before editable .env loads.
+The check uses the same active saved proxy as the running
+server. Its request has a fixed product user agent and metadata accept header,
+with no account, version, chat, file name, installation identifier, cookie or
+provider key. Proxy authentication, when configured, belongs to that proxy,
+not the release host. No redirects, binary downloads or installation. Only
+ordered published versions are compared; release notes remain plain text.
+The native silent notice can be suppressed by the notification setting, and
+its link opens the project's fixed release page only after a person's click.
+`tests/test_desktop_updates.py` records the synthetic request and failure paths.
+
 ## 5. The script sandbox and what it leaves out (decisions 0002, 0021, 0022)
 
 - On Windows, where the machine's self-test passed, scripts and Node scripts run in an

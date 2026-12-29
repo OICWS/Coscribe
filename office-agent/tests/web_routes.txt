@@ -24,6 +24,8 @@ DELETE /api/threads/{thread_id}/rules
 DELETE /api/threads/{thread_id}/slides/comments/{comment_id}
 DELETE /api/threads/{thread_id}/subagents
 GET /
+GET /api/app-update
+GET /api/app-version
 GET /api/artifacts
 GET /api/artifacts/lookup
 GET /api/artifacts/{artifact}/content

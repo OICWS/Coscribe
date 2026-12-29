@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t, setLocale, type MessageKey } from "../../lib/i18n";
 import { findSettings } from "./searchIndex";
 
@@ -26,6 +26,8 @@ function rowLabels() {
 const finds = (query: string, label: string) => findSettings(query, 1000).some((entry) => entry.label === label);
 
 describe("settings search index", () => {
+  beforeEach(() => vi.stubGlobal("window", { coscribeDesktop: {} }));
+  afterEach(() => vi.unstubAllGlobals());
   const { translated, unread } = rowLabels();
 
   it("reads the label of every row of the settings tabs", () => {
@@ -36,6 +38,14 @@ describe("settings search index", () => {
   it("finds every row by its label", () => {
     const missing = translated.filter((key) => !finds(t(key), t(PROXY_FIELDS.includes(key) ? "proxy" : key)));
     expect(missing, "add these rows to searchIndex.ts").toEqual([]);
+  });
+
+  it("only finds desktop version and update rows in a desktop shell", () => {
+    expect(finds("version", "Version")).toBe(true);
+    expect(finds("update", "Check for updates")).toBe(true);
+    vi.stubGlobal("window", {});
+    expect(finds("version", "Version")).toBe(false);
+    expect(finds("update", "Check for updates")).toBe(false);
   });
 
   it("finds translated rows by both labels and English aliases in Chinese", () => {
