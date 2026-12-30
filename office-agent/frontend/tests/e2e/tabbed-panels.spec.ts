@@ -431,9 +431,14 @@ test("a narrow side panel can be expanded, emptied and reopened without trapping
   await expect(tabs(page)).toHaveCount(0);
   await expect(page.getByTestId("chat-log")).toBeVisible();
   await button(page, "Show side panel").click();
+  await expect(button(page, "Collapse side panel")).toHaveCount(0);
+  await button(page, "Hide side panel").click();
+  await expect(page.getByRole("menu", { name: "Panels" })).toBeHidden();
+  await button(page, "Show side panel").click();
   await page.getByRole("menuitem", { name: "Files", exact: true }).click();
   await expect(panel(page, "files")).toBeVisible();
-  await button(page, "Collapse side panel").click();
+  await expect(button(page, "Collapse side panel")).toHaveCount(0);
+  await button(page, "Hide side panel").click();
   await expect(panel(page, "files")).toBeHidden();
 });
 

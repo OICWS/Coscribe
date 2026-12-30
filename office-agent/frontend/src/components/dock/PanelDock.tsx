@@ -1,3 +1,4 @@
+import { APP_HEADER_HEIGHT, DRAWS_TITLE_BAR } from "../../lib/titleBar";
 import { panelsCopy } from "../../lib/panelsCopy";
 import {
   useCallback,
@@ -273,6 +274,15 @@ export function PanelDock({
   const resizable = !filled && !dragged;
   const side = tabs?.expanded ? sidePanelLayout(area, widths[tabs.threadId] ?? PREFERRED_WIDTH.browser, !!filled) : null;
 
+  // In narrow web windows the panel overlays chat. Keep the header toggle reachable.
+  const belowHeader = side && !side.gutter && !filled && !DRAWS_TITLE_BAR;
+  const panelStyle = (rect: Rect | undefined, extra?: CSSProperties) =>
+    boxStyle(rect, belowHeader && rect ? {
+      top: `calc(${rect.y}px + ${APP_HEADER_HEIGHT})`,
+      height: `calc(${rect.h}px - ${APP_HEADER_HEIGHT})`,
+      ...extra,
+    } : extra);
+
   return (
     <div ref={rootRef} className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
       <div
@@ -284,7 +294,7 @@ export function PanelDock({
       </div>
       {tabs && side && (
         <div key={tabs.threadId} className={`absolute z-20 flex flex-col rounded-t-xl border border-[var(--panel-edge)] bg-[var(--panel-bg)] ${tabs.active ? "" : "rounded-b-xl shadow-[var(--panel-shadow)]"}`}
-          style={boxStyle(side.strip, tabs.active ? { height: TAB_HEIGHT } : {})}>
+          style={panelStyle(side.strip, tabs.active ? { height: TAB_HEIGHT } : {})}>
           <SidePanelTabs tabs={tabs} actions={actions} />
         </div>
       )}
@@ -320,7 +330,7 @@ export function PanelDock({
             aria-label={titles[id]}
             hidden={!rect}
             className={`group/panel absolute flex flex-col overflow-hidden border bg-[var(--panel-bg)] ${tabs ? "rounded-b-xl border-t-0" : "rounded-xl"} ${look}`}
-            style={boxStyle(rect, isDragged && drag ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : undefined)}
+            style={panelStyle(rect, isDragged && drag ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : undefined)}
           >
             {!tabs && !filled && <MoveGrip onPointerDown={(e) => startDrag(id, e)} />}
             <DockPanelContext.Provider value={api}>{render(id)}</DockPanelContext.Provider>

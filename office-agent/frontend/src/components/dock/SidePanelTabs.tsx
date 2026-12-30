@@ -7,7 +7,7 @@ import { DRAWS_TITLE_BAR } from "../../lib/titleBar";
 import { useTabContextMenu } from "./TabContextMenu";
 import { ShortcutsItem } from "./ToolbarMenu";
 import { itemClass, menuClass } from "../menuStyle";
-import { BookOpenIcon, BrowserIcon, CheckIcon, CloseIcon, ExpandIcon, FileTextIcon, FolderIcon, LayoutRightIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, PlusIcon, ShrinkIcon, SubAgentsIcon } from "../icons";
+import { BookOpenIcon, BrowserIcon, CheckIcon, CloseIcon, ExpandIcon, FileTextIcon, FolderIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, PlusIcon, ShrinkIcon, SubAgentsIcon } from "../icons";
 import type { SidePanel } from "./conversationPanels";
 import { activityLabel, TaskCount, UnreadDot } from "./PanelActivity";
 import type { DockActions } from "./DockControls";
@@ -152,29 +152,22 @@ function TabList({ tabs, close }: { tabs: SidePanel; close: DockActions["close"]
 
 export function SidePanelTabs({ tabs, actions }: { tabs: SidePanel; actions: DockActions }) {
   const id = tabs.active;
+  if (!id) return <div className="m-auto w-64 max-w-full overflow-auto"><Tools tabs={tabs} dismiss={() => {}} /></div>;
   const Expand = actions.filled ? ShrinkIcon : ExpandIcon;
   return (
-    <>
-      <div className={`@container relative flex shrink-0 items-center gap-1 px-1.5 ${id ? "h-full" : "h-[46px]"}`}>
-        <TabList tabs={tabs} close={actions.close} />
-        {id && <AddPanel tabs={tabs} />}
-        <div className="flex-1" />
-        {id && actions.popOut && !STAYS_IN_MAIN_WINDOW.includes(id) && (
-          <button type="button" title={panelsCopy("detach")} className={button} onClick={() => actions.popOut?.(id)}>
-            <NewWindowIcon className="h-4 w-4" />
-          </button>
-        )}
-        {id && (
-          <button type="button" title={panelsCopy(actions.filled ? "restorePanel" : "expandPanel", { title: PANEL_TITLES[id] })}
-            className={button} onClick={() => actions.fill(actions.filled ? null : id)}>
-            <Expand className="h-4 w-4" />
-          </button>
-        )}
-        <button type="button" title={panelsCopy("tabCollapseSidePanel")} className={button} onClick={tabs.toggle}>
-          <LayoutRightIcon className="h-4 w-4" />
+    <div className="@container relative flex h-full shrink-0 items-center gap-1 px-1.5">
+      <TabList tabs={tabs} close={actions.close} />
+      <AddPanel tabs={tabs} />
+      <div className="flex-1" />
+      {actions.popOut && !STAYS_IN_MAIN_WINDOW.includes(id) && (
+        <button type="button" title={panelsCopy("detach")} className={button} onClick={() => actions.popOut?.(id)}>
+          <NewWindowIcon className="h-4 w-4" />
         </button>
-      </div>
-      {!id && <div className="m-auto w-64 max-w-full overflow-auto"><Tools tabs={tabs} dismiss={() => {}} /></div>}
-    </>
+      )}
+      <button type="button" title={panelsCopy(actions.filled ? "restorePanel" : "expandPanel", { title: PANEL_TITLES[id] })}
+        className={button} onClick={() => actions.fill(actions.filled ? null : id)}>
+        <Expand className="h-4 w-4" />
+      </button>
+    </div>
   );
 }
