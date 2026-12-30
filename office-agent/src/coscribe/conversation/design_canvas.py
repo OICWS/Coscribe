@@ -214,6 +214,14 @@ def with_pictures(page: Path, body: bytes) -> bytes:
     return _PICTURE_SRC.sub(fill, body)
 
 
+def placed_files(page: Path, body: bytes) -> list[Path]:
+    """The parts and pictures the page of a canvas folder is drawn with, as `with_parts` and
+    `with_pictures` fill them in."""
+    parts = (f"{m.group(1).decode()}{PART_SUFFIX}" for m in _PART_TAG.finditer(body))
+    pictures = (m.group(3).decode() for m in _PICTURE_SRC.finditer(with_parts(page, body)))
+    return [file for name in (*parts, *pictures) if (file := page.parent / name).is_file()]
+
+
 def placed_pictures(page: Path, body: bytes) -> set[str]:
     """The sha256 of each picture file `body` (a page of the canvas folder, its parts filled in)
     places, by the rule `with_pictures` fills them in by."""

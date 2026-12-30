@@ -33,9 +33,10 @@ _OFFICE_LOCK_REFUSAL = (
 )
 
 
-# What a page or a slide brings in: a tag's `src` or `href`, a style's `url(...)`.
+# What a slide's page brings in: a tag's `src` or `href`, a style's `url(...)`. A link to go to
+# brings nothing in.
 _BROUGHT_IN = re.compile(
-    r"""<[^<>]*?\s(?:src|(?:xlink:)?href)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^"'\s<>]+))"""
+    r"""<(?!(?:a|area)\s)[^<>]*?\s(?:src|(?:xlink:)?href)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^"'\s<>]+))"""
     r"""|\burl\(\s*["']?([^"')]+)"""
 )
 
@@ -364,19 +365,14 @@ class WorkspaceScope:
                     self._read_check(os.path.join(folder, name), Path(folder) / name)
         return path
 
-    def check_page(
-        self, page: Path, parts: re.Pattern[str] | None = None, ending: str = ""
-    ) -> None:
-        """The rules on reading, for a page a tool draws or builds a slide from: the page and the
-        files it brings in, which come out in what the tool makes. `parts` finds the names of
-        others it places, each a file beside it with this `ending`."""
+    def check_page(self, page: Path) -> None:
+        """The rules on reading, for a page a tool builds a slide from: the page and the files it
+        brings in, which come out in what the tool makes."""
         if self._read_check is None:
             return
         self._read_check(str(page), page)
         source = page.read_text(encoding="utf-8", errors="replace") if page.is_file() else ""
         named = {unquote("".join(found).strip()) for found in _BROUGHT_IN.findall(source)}
-        for name in parts.findall(source) if parts else ():
-            self.check_page(page.parent / f"{name}{ending}")  # its own pictures come in with it
         for name in named:
             file = page.parent / name
             with suppress(ValueError):  # what a script holds is no path

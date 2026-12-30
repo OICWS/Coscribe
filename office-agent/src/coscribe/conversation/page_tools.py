@@ -7,7 +7,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import re
 from collections.abc import Callable
 from contextlib import suppress
 from io import BytesIO
@@ -28,12 +27,12 @@ from ..tools import DesignSystemStore, WorkspaceScope
 from .design_canvas import (
     BOARD_INSPECTOR,
     BOARD_LINKS,
-    PART_SUFFIX,
     CanvasError,
     canvas_folder,
     canvas_of_page,
     in_scheme,
     is_canvas,
+    placed_files,
     placed_pictures,
     read_canvas,
     variables_style,
@@ -50,22 +49,23 @@ _PAGE_SIZE = (1280, 800)
 _LONGEST_PAGE = 4000
 
 
-_PARTS = re.compile(r"""<coscribe-part\s+name\s*=\s*["']?([\w-]+)""", re.IGNORECASE)
-
-
 def _check_page(scope: WorkspaceScope, page: Path) -> None:
     """The workspace's rules on reading, for all that a page is drawn from (decision 0106)."""
-    scope.check_page(page, _PARTS, PART_SUFFIX)
-    if canvas := canvas_of_page(page):  # its variables are in every board
-        scope.check_readable(canvas)
-    if not page.is_file() or not is_dashboard(page.read_bytes()):
+    scope.check_readable(page)
+    if not page.is_file():
+        return
+    body = page.read_bytes()
+    if canvas := canvas_of_page(page):
+        for file in (canvas, *placed_files(page, body)):
+            scope.check_readable(file)
+    if not is_dashboard(body):
         return
     folder = dashboard_folder(page)
     names: list[str] = []
     with suppress(DashboardDataError):  # the page then says what is wrong with its data
         names = list(read_dashboard_data(page)["datasets"])
     for data in (folder / "datasets.json", *(folder / "data" / f"{name}.json" for name in names)):
-        scope.check_page(data)
+        scope.check_readable(data)
 
 
 def served_page(page: Path, body: bytes, scheme: str | None = None) -> bytes:

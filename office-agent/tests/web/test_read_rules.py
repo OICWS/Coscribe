@@ -251,21 +251,31 @@ def test_looking_at_a_design_checks_the_parts_and_pictures_it_places(
     held: list[str] = []
     with WorkspaceScope.reading_under(lambda path, _file: held.append(Path(path).name)):
         scope = WorkspaceScope(tmp_path)
-    (tmp_path / "head.part.html").write_text("<img src='logo.png'>", encoding="utf-8")
-    (tmp_path / "logo.png").write_bytes(b"x")
-    (tmp_path / "a b.png").write_bytes(b"x")
-    (tmp_path / "said.txt").write_text("x", encoding="utf-8")
-    page = tmp_path / "home.html"
+    folder = tmp_path / "shop.design"
+    folder.mkdir()
+    board = {"id": "home", "file": "home.html", "width": 300, "height": 200}
+    (tmp_path / "shop.design.json").write_text(json.dumps({"boards": [board]}), encoding="utf-8")
+    (folder / "head.part.html").write_text('<img src="logo.png">', encoding="utf-8")
+    for name in ("logo.png", "a.png", "said.png", "next.html"):
+        (folder / name).write_bytes(b"x")
+    page = folder / "home.html"
     page.write_text(
-        "<coscribe-part name=head></coscribe-part><img alt='' src='a%20b.png'><p>\"said.txt\"</p>",
+        '<coscribe-part name="head"></coscribe-part><img alt="" src="a.png"><p>"said.png"</p>'
+        '<a class="go" href="next.html">Next</a>',
         encoding="utf-8",
     )
     monkeypatch.setattr(page_tools, "shoot_page", lambda *_, **__: pytest.skip("no browser here"))
     look = next(t for t in page_tools.build_page_tools(lambda: scope) if t.__name__ == "ViewPage")
     with contextlib.suppress(pytest.skip.Exception):
-        look("home.html")
-    names = {"home.html", "head.part.html", "logo.png", "a b.png"}
-    assert names <= set(held) and "said.txt" not in held
+        look("shop.design.json")
+    assert set(held) == {"shop.design.json", "home.html", "head.part.html", "logo.png", "a.png"}
+    held.clear()
+    alone = tmp_path / "alone.html"  # a page of its own is drawn without its pictures
+    alone.write_text(page.read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "a.png").write_bytes(b"x")
+    with contextlib.suppress(pytest.skip.Exception):
+        look("alone.html")
+    assert set(held) == {"alone.html"}
 
 
 def test_looking_at_a_dashboard_checks_the_data_it_is_drawn_from(tmp_path: Path) -> None:
