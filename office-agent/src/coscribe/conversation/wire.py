@@ -139,7 +139,7 @@ class OlderMessagesEvent(TypedDict):
     has_more: bool
 
 
-class AgentDeltaEvent(TypedDict):
+class AgentDeltaEvent(_receipts.ModelDelta):
     type: Literal["agent_delta"]
     text: str
 
@@ -507,7 +507,7 @@ class SaveOfferEvent(TypedDict):
     name: str
 
 
-class ErrorEvent(TypedDict):
+class ErrorEvent(_receipts.ModelFailure):
     type: Literal["error"]
     message: str
     stale_open_file: NotRequired[bool]

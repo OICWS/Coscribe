@@ -444,18 +444,29 @@ def test_narration_before_a_gated_tool_call_does_not_get_glued_onto_the_final_re
             ws.send_json({"type": "user_message", "text": "write hi to note.txt"})
 
             delta = ws.receive_json()
-            assert delta == {"type": "agent_delta", "text": "I'll write it now."}
+            attempt_id = delta["attempt_id"]
+            assert isinstance(attempt_id, str) and attempt_id
+            assert delta == {
+                "type": "agent_delta",
+                "text": "I'll write it now.",
+                "attempt_id": attempt_id,
+            }
             approval = ws.receive_json()
             assert approval["type"] == "approval_required"
 
             ws.send_json({"type": "approval_response", "id": approval["id"], "approved": True})
             messages = _receive_until(ws, "tasks_changed")
 
-    deltas = [m["text"] for m in messages if m["type"] == "agent_delta"]
-    assert deltas == ["Done, I wrote the file."]
+    deltas = [m for m in messages if m["type"] == "agent_delta"]
+    assert [m["text"] for m in deltas] == ["Done, I wrote the file."]
+    assert deltas[0]["attempt_id"] and deltas[0]["attempt_id"] != attempt_id
+    assert not deltas[0].get("reset")
     agent_message = next(m for m in messages if m["type"] == "agent_message")
     # The bug's exact shape: "I'll write it now.Done, I wrote the file."
     assert agent_message["text"] == "Done, I wrote the file."
+    assert (tmp_path / "workspace" / "note.txt").read_text(encoding="utf-8") == "hi"
+    results = [m for m in messages if m["type"] == "tool_result"]
+    assert len(results) == 1 and results[0]["tool_name"] == "Write"
 
 
 def test_narration_before_an_ungated_tool_call_does_not_get_glued_onto_the_final_reply(

@@ -18,6 +18,7 @@ from .events import EventSink, SendReceipts, TurnSocket
 from .stopped_turn import keep_stopped_turn
 from .turn_record import TurnRecorder
 from .turn_text import failed_turn_event, format_reply, usage_event
+from .wire import AgentDeltaEvent
 
 
 class TurnStreamHost(Protocol):
@@ -56,6 +57,30 @@ def _timing_scope(host: TurnStreamHost) -> WorkspaceScope | None:
         return host.workspace_scope()
     except (OSError, ValueError, RuntimeError):
         return None
+
+
+class _AttemptPresentation:
+    def __init__(self) -> None:
+        self.key: str | None = None
+        self.prefix = 0
+
+    async def receive(
+        self, event: chat_turn.ChatAttempt, text: list[str], drafts: DocDrafts, socket: EventSink
+    ) -> None:
+        if not event.reset:
+            self.key, self.prefix = event.key, len(text)
+            return
+        if event.key != self.key:
+            return
+        had_text = len(text) > self.prefix
+        del text[self.prefix :]
+        self.key = None
+        for call_id in event.draft_ids:
+            await drafts.finish(call_id)
+        if had_text:
+            await socket.send_json(
+                AgentDeltaEvent(type="agent_delta", text="", attempt_id=event.key, reset=True)
+            )
 
 
 class TurnStreamer:
@@ -142,6 +167,27 @@ class TurnStreamer:
             await websocket.send_json({"type": "agent_message", "text": shown})
             await websocket.send_json({"type": "tasks_changed"})
 
+    async def _show_update(self, event: chat_turn.ChatUpdate, websocket: EventSink) -> None:
+        host = self._host
+        if info := event.compacted:
+            host.reset_context_usage(info["tokens_saved"])
+            await websocket.send_json(
+                {
+                    "type": "compacted",
+                    "before": info["before"],
+                    "after": info["after"],
+                    "elapsed_ms": 0,
+                    "tokens_saved": info["tokens_saved"],
+                    "automatic": True,
+                    "retained_user_turns": info["retained_user_turns"],
+                }
+            )
+            if host._last_usage_metadata is not None:
+                await websocket.send_json(usage_event(host._last_usage_metadata))
+        for call in event.calls:
+            if call.tool not in host._gated_tool_risks:
+                await host._send_tool_started(call.tool, call.args, websocket)
+
     async def stream_turn(
         self, turn_input: chat_turn.ChatInput | chat_turn.ChatAnswer, websocket: EventSink
     ) -> str:
@@ -149,11 +195,13 @@ class TurnStreamer:
         host = self._host
         host._turn_websocket = websocket
         self.ended_at_tool = False
-        self.streamed = text_parts = []
+        text_parts: list[str] = []
+        self.streamed = text_parts
         runner = chat_turn.ChatPass(
             host.lg_agent, host.config, host._gated_tool_risks, turn_input, uuid4()
         )
         drafts = self.doc_drafts or DocDrafts(websocket)
+        attempt = _AttemptPresentation()
 
         async def finish_segment() -> None:
             # Keep argument IDs across an approval pause, and report the last
@@ -170,6 +218,11 @@ class TurnStreamer:
         stream = runner.events(self.record)
         try:
             async for event in stream:
+                if isinstance(event, chat_turn.ChatAttempt):
+                    await attempt.receive(event, text_parts, drafts, websocket)
+                    if host._stop_requested:
+                        break
+                    continue
                 if event.draft and not host.plan_mode:
                     await drafts.update(
                         event.draft,
@@ -177,29 +230,15 @@ class TurnStreamer:
                         force=isinstance(event, chat_turn.ChatUpdate),
                     )
                 if isinstance(event, chat_turn.ChatUpdate):
-                    if info := event.compacted:
-                        host.reset_context_usage(info["tokens_saved"])
-                        await websocket.send_json(
-                            {
-                                "type": "compacted",
-                                "before": info["before"],
-                                "after": info["after"],
-                                "elapsed_ms": 0,
-                                "tokens_saved": info["tokens_saved"],
-                                "automatic": True,
-                                "retained_user_turns": info["retained_user_turns"],
-                            }
-                        )
-                        if host._last_usage_metadata is not None:
-                            await websocket.send_json(usage_event(host._last_usage_metadata))
-                    for call in event.calls:
-                        if call.tool not in host._gated_tool_risks:
-                            await host._send_tool_started(call.tool, call.args, websocket)
+                    await self._show_update(event, websocket)
                     continue
                 self.ended_at_tool = event.ends_turn
                 if event.text:
                     text_parts.append(event.text)
-                    await websocket.send_json({"type": "agent_delta", "text": event.text})
+                    delta = AgentDeltaEvent(type="agent_delta", text=event.text)
+                    if event.attempt_id is not None:
+                        delta["attempt_id"] = event.attempt_id
+                    await websocket.send_json(delta)
                 if result := event.result:
                     await drafts.finish(result.call_id, not result.error)
                     await finish_segment()
