@@ -1,6 +1,6 @@
 import { panelsCopy } from "../../lib/panelsCopy";
 import { filesCopy } from "../../lib/filesCopy";
-import { type KeyboardEvent, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { ViewerAdopted } from "../../lib/useOpenFile";
 import { saveBlob } from "../../lib/slides";
 import { SCHEDULED_THREAD_PREFIX } from "../../lib/nav";
@@ -257,11 +257,9 @@ function ThreadFiles({ threadId, refreshKey, onView, onPreview }: FilesPanelProp
 // HTML and PDF clicks stay inside the frame. A focus change between two
 // frames doesn't blur the parent window a second time.
 function useFrameFocus(select: (() => void) | undefined) {
-  const pane = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!select) return;
-    const frame = pane.current?.querySelector("iframe");
-    if (!frame) return;
+  // PDF mounts its iframe after fetching the bytes, without a pane render.
+  return useCallback((frame: HTMLIFrameElement | null) => {
+    if (!frame || !select) return;
     const listen = () => frame.contentDocument?.defaultView?.addEventListener("focus", select);
     const onBlur = () => {
       if (document.activeElement === frame) select();
@@ -275,7 +273,6 @@ function useFrameFocus(select: (() => void) | undefined) {
       window.removeEventListener("blur", onBlur);
     };
   }, [select]);
-  return pane;
 }
 
 function PreviewPane({ threadId, file, roots, source, wrap, refreshKey, onView, selected, select }: FilesPanelProps & {
@@ -290,11 +287,10 @@ function PreviewPane({ threadId, file, roots, source, wrap, refreshKey, onView, 
   const availability = previewAvailability(kind, file.size);
   const path = roots ? appPath(roots, file) : undefined;
   const focus = selected ? undefined : select;
-  const pane = useFrameFocus(focus);
+  const frameRef = useFrameFocus(focus);
   const adopt = useContext(ViewerAdopted);
   return (
     <div
-      ref={pane}
       role={select ? "region" : undefined}
       aria-label={select ? panelsCopy("tabPreviewPath", { path: file.path }) : undefined}
       className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[var(--panel-bg)]"
@@ -322,6 +318,7 @@ function PreviewPane({ threadId, file, roots, source, wrap, refreshKey, onView, 
           // Changing the provider replays useViewerContent for the selected pane without remounting it.
           <ViewerAdopted.Provider value={selected ? adopt : undefined}>
             <FilePreview
+              frameRef={frameRef}
               threadId={threadId}
               file={file}
               kind={kind}

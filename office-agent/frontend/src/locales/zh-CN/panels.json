@@ -134,6 +134,8 @@
   "tabPreviewPath": "预览 {path}",
   "tabSelectPath": "选择 {path}",
   "taskStatus": "任务状态",
+  "backgroundActivity": "后台任务（{activity}）",
+  "backgroundBoth": "{waiting}，{running}",
   "waitingCount": "{count} 项等待审批",
   "runningCount": "{count} 项进行中"
 }

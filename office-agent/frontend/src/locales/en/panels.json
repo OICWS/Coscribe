@@ -134,6 +134,8 @@
   "tabPreviewPath": "Preview {path}",
   "tabSelectPath": "Select {path}",
   "taskStatus": "Task status",
+  "backgroundActivity": "Background tasks ({activity})",
+  "backgroundBoth": "{waiting}, {running}",
   "waitingCount": "{count} waiting for approval",
   "runningCount": "{count} running"
 }

@@ -7,9 +7,9 @@ import * as workspace from "../../lib/workspaceFiles";
 import { FilesPanel } from "./FilesPanel";
 
 vi.mock("../dock", async () => ({ ...await import("../dock/TabContextMenu"), PinIcon: () => null, useDockPanel: () => ({ tabbed: true, hidden: false }) }));
-const revisions: Record<string, string> = { "a.pdf": "aaa", "b.docx": "bbb" };
-vi.mock("./FilePreview", () => ({
-  FilePreview({ threadId, path }: { threadId: string; path: string }) {
+const revisions: Record<string, string> = { "a.pdf": "aabb", "b.docx": "bbb" };
+vi.mock("./WordPreview", () => ({
+  default: function WordPreview({ threadId, path }: { threadId: string; path: string }) {
     useViewerContent(threadId, path, revisions[path], revisions[path]);
     return <span data-preview={path} />;
   },
@@ -22,12 +22,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("restores the selected comparison revision without reloading either preview", async () => {
+it("selects the loaded PDF revision on frame focus and rejects a stale preview on re-selection", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   HTMLElement.prototype.scrollIntoView = vi.fn();
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  vi.stubGlobal("crypto", { subtle: { digest: async () => new Uint8Array([0xaa, 0xbb]).buffer } });
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL() { return "about:blank"; }
+    static revokeObjectURL() {}
+  });
   const disk = { ...revisions };
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.endsWith("/raw/a.pdf")) return pending.then(response => response.clone());
     const path = new URL(url, "http://localhost").searchParams.get("path")!;
     return Response.json({ path, revision: disk[path] });
   }));
@@ -43,6 +51,7 @@ it("restores the selected comparison revision without reloading either preview",
     </ViewerAdopted.Provider>;
   }
   const host = document.createElement("div");
+  document.body.append(host);
   const root = createRoot(host);
   const click = async (label: string) => act(async () => {
     host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
@@ -55,19 +64,22 @@ it("restores the selected comparison revision without reloading either preview",
       });
     }
     await click("Compare files");
-    const pdf = host.querySelector('[data-preview="a.pdf"]');
-    expect(pdf).not.toBeNull();
-    for (const path of Object.keys(revisions)) {
-      await click("Select " + path);
-      expect(opened.problem).toBeUndefined();
-      expect(opened.file).toMatchObject({ path, revision: revisions[path] });
-    }
-    expect(host.querySelector('[data-preview="a.pdf"]')).toBe(pdf);
+    expect(host.querySelector("iframe")).toBeNull();
+    await act(async () => finish(new Response("pdf")));
+    const pdf = host.querySelector("iframe")!;
+    expect(opened.file).toMatchObject({ path: "b.docx", revision: "bbb" });
+    await act(async () => { pdf.contentWindow!.dispatchEvent(new Event("focus")); });
+    expect(opened.problem).toBeUndefined();
+    expect(opened.file).toMatchObject({ path: "a.pdf", revision: "aabb" });
+    await click("Select b.docx");
+    expect(opened.file).toMatchObject({ path: "b.docx", revision: "bbb" });
+    expect(host.querySelector("iframe")).toBe(pdf);
     disk["a.pdf"] = "ccc";
     await click("Select a.pdf");
     expect(opened.file).toBeUndefined();
     expect(opened.problem).toMatch(/stale/);
   } finally {
     act(() => root.unmount());
+    host.remove();
   }
 });

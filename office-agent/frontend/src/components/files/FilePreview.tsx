@@ -36,7 +36,9 @@ async function loadText(url: string): Promise<Loaded> {
 const note = "flex h-full items-center justify-center px-6 text-center text-sm text-[var(--muted)]";
 const loading = () => <DocumentSkeleton label={filesCopy("loading")} />;
 
-function PdfPreview({ threadId, path, title, url }: { threadId: string; path?: string; title: string; url: string }) {
+type FrameProps = { frameRef?: React.Ref<HTMLIFrameElement> };
+
+function PdfPreview({ threadId, path, title, url, frameRef }: FrameProps & { threadId: string; path?: string; title: string; url: string }) {
   const [pdf, setPdf] = useState<{ src: string; revision: string } | null>();
   useViewerContent(threadId, path, pdf, pdf?.revision);
 
@@ -64,7 +66,7 @@ function PdfPreview({ threadId, path, title, url }: { threadId: string; path?: s
 
   if (pdf === undefined) return loading();
   if (!pdf) return <p role="alert" className={note}>{filesCopy("pdfError")}</p>;
-  return <iframe title={title} src={pdf.src} className="h-full w-full border-0" />;
+  return <iframe ref={frameRef} title={title} src={pdf.src} className="h-full w-full border-0" />;
 }
 
 /** One file as the panel shows it: drawn (`preview`) or as highlighted source. */
@@ -77,7 +79,8 @@ export function FilePreview({
   wrap,
   refreshKey,
   fallback,
-}: {
+  frameRef,
+}: FrameProps & {
   threadId: string;
   file: FileRef;
   kind: FileKind;
@@ -120,7 +123,7 @@ export function FilePreview({
     );
   }
   if (!source && kind === "html") {
-    return <iframe title={file.path} src={fresh} onLoad={ready} sandbox="allow-same-origin" className="h-full w-full border-0 bg-white" />;
+    return <iframe ref={frameRef} title={file.path} src={fresh} onLoad={ready} sandbox="allow-same-origin" className="h-full w-full border-0 bg-white" />;
   }
   if (kind === "pptx" && path) return <Suspense fallback={loading()}>
     <PresentationPreview threadId={threadId} path={path} revision={refreshKey} />
@@ -128,7 +131,7 @@ export function FilePreview({
   if (kind === "xlsx" && path) return <Suspense fallback={loading()}>
     <SpreadsheetPreview threadId={threadId} path={path} refreshKey={refreshKey} />
   </Suspense>;
-  if (kind === "pdf") return <PdfPreview key={url} threadId={threadId} path={path} title={file.path} url={url} />;
+  if (kind === "pdf") return <PdfPreview frameRef={frameRef} key={url} threadId={threadId} path={path} title={file.path} url={url} />;
   if (kind === "docx" && path) return <Suspense fallback={loading()}><WordPreview key={path} threadId={threadId} path={path} /></Suspense>;
   if (!readsText(kind)) return <div className={note}>{fallback}</div>;
   if (!loaded) return loading();

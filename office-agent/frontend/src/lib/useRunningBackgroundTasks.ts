@@ -1,5 +1,5 @@
 import { formatNumber } from "./i18n";
-import { navCopy } from "./navigationCopy";
+import { panelsCopy } from "./panelsCopy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type BackgroundEntry, backgroundRuns, isEntryActive, loadBackgroundEntries } from "./backgroundTasks";
 
@@ -44,7 +44,14 @@ export function useRunningBackgroundTasks(threadId: string, tick: number, enable
   const pending = enabled ? active.filter((t) => t.task.status === "needs_approval") : [];
   const waiting = pending.length;
   const running = enabled ? active.length - waiting : 0;
-  const activity = [waiting && `${waiting} waiting for approval`, running && `${formatNumber(running)} running`].filter(Boolean).join(", ");
-  const title = activity ? `Background tasks (${activity})` : navCopy("background");
+  const title = backgroundTaskTitle(waiting, running);
   return { statuses, runs, running, waiting, title, firstWaiting: pending[0]?.task.task_id };
+}
+
+export function backgroundTaskTitle(waitingCount: number, runningCount: number) {
+  if (!waitingCount && !runningCount) return panelsCopy("background");
+  const waiting = waitingCount ? panelsCopy("waitingCount", { count: formatNumber(waitingCount) }) : "";
+  const running = runningCount ? panelsCopy("runningCount", { count: formatNumber(runningCount) }) : "";
+  const activity = waiting && running ? panelsCopy("backgroundBoth", { waiting, running }) : waiting || running;
+  return panelsCopy("backgroundActivity", { activity });
 }
