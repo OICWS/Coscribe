@@ -204,8 +204,9 @@ Linux and Windows run once, in the merge candidate (decision 0092).
 than 100 runs wait, the required `test` check fails at its first step and nothing is tested. `CI room`
 starts it again once there is room, once per run: a PR turned away again needs `main` merged into it.
 The merge candidate is never held back, and running `test` again by hand passes the brake. Only the
-merger does that, for an accepted PR. PRs without an owner label share one limit, and the oldest ones
-within a limit keep running. PRs opened before 2026-12-23 are not stopped.
+merger does that, for an accepted PR. The oldest eight open AI PRs across the repository keep
+running, including drafts and earlier PRs. Bots and PRs declared `Contributor: human` do not count.
+Identity labels have no effect.
 
 ## Advisory report on a PR
 
@@ -217,7 +218,7 @@ and verifies CI and independent review on the current revisions.
 
 | Report | What to check |
 |---|---|
-| OWNER | Put one registered agent label on the PR. For a person, write `Contributor: human` on a separate line in Area without an agent label. |
+| OWNER | Check the executor named by the Plan Task ID or the `Owner: <name>` line in Area for an outside-Plan change. For a person, write `Contributor: human` on a separate line in Area. |
 | KIND, TOPIC | Add a change label and one applicable path label where mapped. See [the registry](../office-agent/scripts/pr_labels.toml). GitHub Bot authors skip these and the owner and missing-issue checks. |
 | ISSUE, PARTIAL, TARGET | Use the Issue section as above. Reference an open issue. Reviewers judge the reason for an exception and the scope of intermediate work. |
 | LINK, EXTRA, PARENT | Compare declared `Closes` numbers with GitHub's closing list, including manual links. Remove unintended closures and check open children. `Part of` supplies context only. |
@@ -232,8 +233,8 @@ reads. Changes to issues, reviews or the base can invalidate a result without an
 If the base lacks the checker or access fails, review manually. Never give PR code a token
 to fill the gap. A proposed workflow change itself needs independent inspection.
 
-Register another agent by agreeing its role in #2063, creating its GitHub label with the planner,
-and adding the lowercase name to `owners`. No vendor-specific workflow is needed.
+Register another agent by agreeing its role in #2063. The shared PR limit does not need a new
+label or vendor-specific workflow.
 If you cannot edit fields, list the exact changes in Follow-ups for the planner.
 
 Record per-rule incorrect and missed findings, unknowns, elapsed time and review effort in

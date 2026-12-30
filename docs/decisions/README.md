@@ -80,7 +80,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0068](0068-word-inserts-its-own-gallery-designs.md) | Word inserts its own gallery designs when it is installed (proposed; adds to 0012) |
 | [0069](0069-office-engines-are-packages-the-app-and-plugins-share.md) | Office engines are packages the app and its plugins share; MCP is an adapter (proposed; adds to 0058) |
 | [0070](0070-the-planner-merges-accepted-backend-pull-requests.md) | The planner merges accepted backend pull requests; the maintainer merges frontend ones (accepted; narrows 0006; changed by 0071; frontend merges changed by 0078; who merges changed by 0089) |
-| [0071](0071-github-is-the-shared-memory-between-sessions.md) | GitHub is the shared memory between sessions: issue fields, not comments or chats (proposed; claiming changed by 0101) |
+| [0071](0071-github-is-the-shared-memory-between-sessions.md) | GitHub is the shared memory between sessions: issue fields, not comments or chats (proposed; claiming changed by 0101; identity labels changed by 0092) |
 | [0072](0072-native-presentation-edits.md) | An imported presentation keeps its native slide parts (proposed, narrowed by 0105) |
 | [0073](0073-auto-mode-asks-the-person-before-it-takes-away-their-file.md) | Auto mode asks the person before it takes away their file, and no tool removes an Office lock file (proposed; narrows 0065) |
 | [0074](0074-recovering-an-approved-pdf-insertion.md) | Recover a single approved PDF insertion on retry (proposed, narrows 0035) |
@@ -98,7 +98,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0089](0089-one-agent-merges-and-any-agent-can-hold.md) | One agent merges, and any agent can hold a pull request (accepted; changes who merges in 0070, 0078, 0080 and 0081; who the merger is changed by 0101) |
 | [0090](0090-an-unmodelled-change-is-never-clean.md) | A change the comparison does not model is never clean (accepted; extends 0084) |
 | [0091](0091-plain-cell-values-are-patched-into-the-workbook.md) | Plain cell values are patched into the workbook (accepted for this kind of edit; narrows 0011, builds on 0090; extended by 0094) |
-| [0092](0092-full-checks-once-before-the-merge.md) | The full checks run once, before the merge, and CI limits what agents start (accepted; changes 0085) |
+| [0092](0092-full-checks-once-before-the-merge.md) | The full checks run once, before the merge, and CI limits what agents start (accepted; changes 0085 and 0071) |
 | [0093](0093-slide-edit-ownership.md) | Route slide edits by owner and share native operations (proposed) |
 | [0094](0094-formulas-looks-and-new-cells-are-patched-too.md) | Formulas, looks and new cells are patched into the workbook too (accepted; extends 0091; extended by 0097) |
 | [0095](0095-a-structure-change-takes-its-references-along.md) | A structure change takes its references along, or is refused (accepted; builds on 0084, 0090 and 0094) |
