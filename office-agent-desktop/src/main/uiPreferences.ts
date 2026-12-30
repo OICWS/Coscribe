@@ -15,6 +15,7 @@ const KEYS = new Set([
   "coscribe.doc.look",
   "coscribe.scheduledSort",
   "coscribe.taskView",
+  "coscribe.createdPlugins",
   "coscribe.recentModels",
   "coscribe.deleteChatFiles",
   "coscribe.closedDraftBars",

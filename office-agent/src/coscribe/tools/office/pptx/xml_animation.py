@@ -39,9 +39,6 @@ if TYPE_CHECKING:
     pass
 
 
-
-
-
 class XmlAnimationMixin(ToolkitBase):
     def list_pptx_transition_types(self) -> list[str]:
         """Every `transition` name `SetTransition` accepts, sorted --
@@ -188,15 +185,19 @@ class XmlAnimationMixin(ToolkitBase):
     ) -> dict[str, object]:
         if transition not in TRANSITIONS:
             raise ValueError(
-                f"Unknown transition {transition!r}. Use one of: "
-                f"{', '.join(sorted(TRANSITIONS))}"
+                f"Unknown transition {transition!r}. Use one of: {', '.join(sorted(TRANSITIONS))}"
             )
         edit, file_path, target_slide = self._edit_slide(path, slide)
-        set_slide_transition(target_slide.element, transition, duration)
+        # PowerPoint stores milliseconds. Derive the speed from the same
+        # rounded value as the page, including at 500 and 1500 ms.
+        duration_ms = 0 if transition == "none" else round(duration * 1000)
+        set_slide_transition(target_slide.element, transition, duration_ms / 1000)
         edit.check_schema(target_slide.part, "SetTransition")
         edit.scope.slide_field(slide, "transition")
+        from .engine.page_action import transition as save_transition
+
         return {
-            **edit.commit(edit.files),
+            **save_transition(edit, slide, transition, duration_ms),
             "path": self._scope.relative(file_path),
             "slide": slide,
             "transition": transition,
@@ -250,17 +251,20 @@ class XmlAnimationMixin(ToolkitBase):
                     f"AddAnimation: shape {shape_index} on slide {slide} has no "
                     "non-empty paragraphs to animate by_paragraph."
                 )
-            for paragraph_index in paragraph_indexes:
-                add_animation_step(
-                    target_slide.element, shape_id, animation, duration_ms, trigger, delay_ms,
-                    paragraph_index,
-                )
+
+        for paragraph_index in paragraph_indexes or (None,):
+            add_animation_step(
+                target_slide.element,
+                shape_id,
+                animation,
+                duration_ms,
+                trigger,
+                delay_ms,
+                paragraph_index,
+            )
+        if paragraph_indexes:
             timing = target_slide.element.find(f"{{{P_NS}}}timing")
             ensure_paragraph_build(timing, shape_id)
-        else:
-            add_animation_step(
-                target_slide.element, shape_id, animation, duration_ms, trigger, delay_ms, None
-            )
 
         edit.check_schema(target_slide.part, "AddAnimation")
 
@@ -268,7 +272,20 @@ class XmlAnimationMixin(ToolkitBase):
         edit.check_stage = lambda stage: verify_animation_readback(
             stage, slide, shape_id, animation, trigger, paragraph_indexes
         )
-        result = edit.commit(edit.files)
+        from coscribe_pptx import svg_animation
+
+        from .engine.page_action import commit
+
+        step = {
+            "shape": shape_id,
+            "name": shape.name,
+            "animation": animation,
+            "duration_ms": duration_ms,
+            "trigger": trigger,
+            "delay_ms": delay_ms,
+            "by_paragraph": by_paragraph,
+        }
+        result = commit(edit, slide, lambda root: svg_animation.append(root, step))
 
         preset = resolve_animation_preset(animation)
         actual_duration_ms = (

@@ -35,8 +35,10 @@ from ._page_scale import scale_charts, scale_drawing
 from .dashes import preset_dashes
 from .icons import expand_icons
 from .lines import native_lines
+from .retired_shapes import RETIRED, retired_ids
 from .template import Example, canvas, layout, open_template, renumber, start_from
 from .theme import apply_cjk_font_fix
+from .transitions import TRANSITIONS, set_slide_transition
 
 SVG_NS = "http://www.w3.org/2000/svg"
 EMU_PER_PX = utils.EMU_PER_PX
@@ -279,6 +281,7 @@ def _compile_page(
     defs, _duplicates = utils.project_definition_index(root)
     ctx = ConvertContext(
         defs=defs,
+        reserved_shape_ids=retired_ids(root.get(RETIRED, "")),
         svg_dir=svg_dir,
         resource_root=resource_root,
         inherited_styles=utils._extract_inheritable_styles(root),
@@ -319,6 +322,21 @@ def _compile_page(
     notes = _notes(root)
     if notes:
         slide.notes_slide.notes_text_frame.text = "\n".join(notes)
+    if "data-build-ins" in root.attrib:
+        from . import svg_animation
+
+        try:
+            svg_animation.apply(slide, root)
+        except (KeyError, OverflowError, TypeError, ValueError):
+            report.errors.append("invalid build-in, check the object, preset and timing")
+    if transition := root.get("data-transition"):
+        try:
+            duration_ms = int(root.get("data-transition-ms", "1000"))
+            if transition not in TRANSITIONS or duration_ms < 0:
+                raise ValueError
+            set_slide_transition(slide.element, transition, duration_ms / 1000)
+        except (OverflowError, ValueError):
+            report.errors.append("invalid slide transition or duration")
 
 
 _SVG_TEXT = "{http://www.w3.org/2000/svg}text"
@@ -460,12 +478,26 @@ def convert_element(
         return None
     try:
         result = converter(elem, ctx)
-        if result and tag == "text" and elem.get("data-shared-script") == "1":
-            _share_script(result, elem, ctx)
+        if result and tag == "text":
+            if elem.get("data-shared-script") == "1":
+                _share_script(result, elem, ctx)
+            if elem.get("data-boundary-spaces") == "implicit":
+                _boundary_spaces(result)
         return result
     except Exception as e:  # one bad element must not hide the rest of the page
         report.errors.append(f"{label}: {e}")
         return None
+
+
+def _boundary_spaces(result: ShapeResult) -> None:
+    """DrawingML a:t holds the actual spaces. The SVG emitter also adds
+    xml:space to a split run, which the PowerPoint schema disallows."""
+    tree = etree.fromstring(f"<p:wrap {NSDECL}>{result.xml}</p:wrap>")
+    space = "{http://www.w3.org/XML/1998/namespace}space"
+    for node in tree.iterfind(".//a:r/a:t", _NS):
+        if node.text and node.text != node.text.strip(" ") and node.get(space) == "preserve":
+            del node.attrib[space]
+    result.xml = "".join(etree.tostring(child, encoding="unicode") for child in tree)
 
 
 def _share_script(result: ShapeResult, elem: ET.Element, ctx: ConvertContext) -> None:

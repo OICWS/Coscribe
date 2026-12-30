@@ -1,6 +1,6 @@
 # 0082. An isolated grouped icon edit keeps its authored SVG
 
-Status: proposed for the approved #1542 pilot. Narrows 0016 for grouped icons and reversible plain text edits.
+Status: proposed for the approved #1542 pilot. Narrows 0016 for grouped icons and reversible plain text edits. Narrowed by 0105 for verified SVG edits.
 
 ## Context
 

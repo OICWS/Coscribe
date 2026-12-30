@@ -327,13 +327,15 @@ def _build_and_publish(
             f"build {failing} in a row with errors: stop repairing. The deck is written; tell the "
             "user which pages still have the problems above, so they can decide"
         )
+    # A generation replacing a file-owned state needs exact redo across that boundary.
+    replacement = candidate.read_bytes() if recorded_as and previous.get("file") else None
     if _output_digest(out) != expected:
         raise DeckChangedError(f"{out.name} changed during the build")
     replace_with_retry(candidate, out)
     write_manifest(pages_dir, manifest)
     if recorded_as is not None:
         try:
-            record_state(pages_dir, files, recorded_as)
+            record_state(pages_dir, files, recorded_as, replacement=replacement)
         except StateUnreadable as error:
             report.warnings.append(f"The deck is saved, but this build can't be undone: {error}")
     return report

@@ -4,8 +4,7 @@
 Owns PowerPoint tools and the app wrapper (`engine/`) around the `coscribe_pptx` builder, checks, inspection, native patching, SVG conversion and manifest.
 The app owns source reads, object and XML edits, review, QA (`qa.py`), locks, revision checks, publication and history.
 Word, Excel, PDF and the viewer's rendering belong elsewhere. `coscribe_pptx.slide_text` is the one reader of what a slide says (Read, Grep, the comparison and the checks): add a kind of content there, never a second walk.
-For picture redraws see `picture_measure.py`, `picture_reference.py` (text geometry), `picture_dashes.py`,
-`picture_strokes.py`, `picture_alike.py`, `picture_align.py` and `engine/picture_sizes.py` (compare text sizes).
+For picture redraws see `picture_measure.py`, `picture_reference.py` (text geometry), `picture_dashes.py`, `picture_strokes.py`, `picture_alike.py`, `picture_align.py` and `engine/picture_sizes.py` (compare text sizes).
 
 ## Public interface
 `NEW_DECK_INSTRUCTIONS`, `PresentationToolkit`, `build_legacy_presentation_tools` (the tools that still live in
@@ -15,15 +14,16 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 `coscribe.runtime`, `coscribe.state_files`, `coscribe.tools._changed_slides`, `coscribe.tools._chart_data`, `coscribe.tools._document_commit`, `coscribe.tools._panel_commit`, `coscribe.tools._file_locks`, `coscribe.tools._known_fields`,
 `coscribe_pptx` (compiler, checker, rendering, formula and converters), `coscribe_ooxml`, `coscribe.tools._office_com`, `coscribe.tools._output_truncation`, `coscribe.tools._pdfium`, `coscribe.tools._pptx_shapes`,
 `coscribe.tools._pptx_text`, `coscribe.tools._presentation_record`, `coscribe.tools._svg_slide`, `coscribe.tools._thumbnail`,
-`coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.design_systems` (the conversation's system a build checks against), `coscribe.tools.libreoffice`, `coscribe.tools.office.markdown_blocks`, `coscribe_pdf` (the PDF engine, for the checker's page text),
-`coscribe.tools.pptx_templates`.
+`coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.design_systems` (the conversation's system a build checks against), `coscribe.tools.libreoffice`, `coscribe.tools.office.markdown_blocks`, `coscribe_pdf` (the PDF engine, for the checker's page text), `coscribe.tools.pptx_templates`.
 
 ## Invariants
 - Use `convert_page` for SVG conversion. `inspect_page` maps each source object to emitted members.
   Request parts with `include_selection=true` for the tree and revision. PUT path, version,
   revision, key, action and arguments to the slide's `icon` route. `save_slide` keeps the SVG
   via `edit_page_icon` or `engine/svg_text.py`. Reopen parts after edits. Never index a child.
-- `engine/local_edit.py` writes a proved change of a generated SVG page into that slide's XML only: the frames, words and colours of objects (`engine/svg_objects.py`). It builds the page as it is and must get the saved slide, then takes from the edited build only what the request names. Before it returns, it checks that the staged package, sources, manifest and undo copy describe the same revision. Other changes rebuild the deck. `engine/retained_png.py` reuses the built slide's copy of the deck's only linked PNG when the file is gone. `UnsafeRebuild` names the slide and cause for the panel.
+- `engine/local_edit.py` verifies the saved slide against its page before writing object, text, formatting or transition changes to that slide's XML. Verify that the staged package, sources, manifest and undo copy describe one revision. Check the pictures and chart inputs on untouched slides.
+- The SVG root carries the transition and its duration in milliseconds. The panel edits the effect. `SetTransition` uses `engine/page_action.py` to check the compiled slide against the requested native change before publishing the page and file together. Refuse a conversion that drops an effect, animation or link.
+- For a full rebuild, `engine/retained_png.py` can recover the only linked PNG from the saved deck. `UnsafeRebuild` names the slide and cause for the panel.
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
 - For imported decks, `coscribe_pptx.inspect_deck` supplies the revision, IDs and actions. `engine/native_text.py` reads inherited styles for display only.
   Keep the preview, file lock, publication and conversation history in the app.
@@ -37,9 +37,9 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 - `EditSlideText` (`text_tools.py`) and `EditShape` take a single target or `edits` as a JSON array string. Paragraph and notes edits exist only as entries of `edits`, which keeps the schema short. A paragraph is named by its words, and a name that fits several is refused.
   Verify native edits with `DeckEdit` in `edit_commit.py`. For a page picture, bind the compiled page before save and verify it inside the panel commit.
 - Every write is validated against the OOXML schemas before the file is touched, for faults the edit brings in (`DeckEdit.check_schema`). Slides leave through `coscribe_pptx.slide_removal`, pictures enter through `coscribe_ooxml.upright_picture`.
-- Protect the entire generated PPTX, including themes, document settings and embedded data.
-  Compare package contents and slide hashes with the last build. Never adopt the current
-  file as proof for an older record. See `tests/test_deck_package.py` (#1408).
+- Protect the whole PPTX including themes, settings and embedded data. Check the package and slide hashes against the last build. Never use the current file as proof for an older record. See `tests/test_deck_package.py` (#1408).
+- After a PowerPoint save, choose the editor per slide (decision 0105). In `engine/file_edit.py`, reproduce the recorded build, project only the requested changes onto the actual file, then verify the schema, fields and package. A drawing match alone never permits a write.
+- `engine/file_revision.py` binds the exact file and verified pages to one history state. Undo stops at the latest external save. Replacing that save in a rebuild requires approval.
 - Slides panel edits, arrangement and history changes use `engine/panel_revision.py` under
   the deck lock. Preview and editor reads leave healthy builds untouched, including a
   renamed deck. The opaque page version carries the full deck revision and a deck-local
@@ -49,7 +49,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 - `WritePresentation` and `FillTemplate` bind destination and template before rendering. `WholeFileWrite` verifies the full replacement and reports the prior slide count.
 
 ## Tests
-`tests/test_verified_whole_file_writers.py`, `tests/test_office_revision_checks.py`, `tests/test_deck_native_edit.py`, `tests/test_local_slide_edit.py`, `tests/test_retained_slide_picture.py`, `tests/tools/office/pptx/` (the tool tests, one file per concern: layouts, charts, animation,
+`tests/test_svg_panel_transition.py`, `tests/test_svg_transition_tool.py`, `tests/test_verified_whole_file_writers.py`, `tests/test_office_revision_checks.py`, `tests/test_deck_native_edit.py`, `tests/test_local_slide_edit.py`, `tests/test_retained_slide_picture.py`, `tests/tools/office/pptx/` (the tool tests, one file per concern: layouts, charts, animation,
 templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 `tests/test_pptx_*.py`, `tests/test_office_golden.py` (XML goldens), `tests/test_evals_pptx.py`.
 
@@ -57,4 +57,4 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
-2026-12-24 (local moves, resizes, words and colours, #1786). 2026-12-22 (local title saves, staged revision check and retained pictures, #1786).
+2026-12-29 (SVG edits, transitions, per-slide ownership and verified history, #2083). 2026-12-24 (local moves, resizes, words and colours, #1786). 2026-12-22 (local title saves, staged revision check and retained pictures, #1786).

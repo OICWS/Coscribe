@@ -295,7 +295,9 @@ def _stage_page(
     # recorded since they were written.
     record_state(work, page_files(work, (".svg", ".html")), "coscribe")
     page = work / page.name
-    if svg is not None:
+    # A template can carry linked artwork into a section. Undo still restores
+    # the original generated SVG and its exact PowerPoint archive.
+    if svg is not None or (page.suffix.lower() == ".svg" and check.template_shapes):
         remember_archive(work, deck)
     target = page if svg is not None else page.with_suffix(".html")
     write_atomically(target, lambda tmp: tmp.write_text(svg or source, encoding="utf-8"))
@@ -325,12 +327,21 @@ def _bind_projection(
     candidate: Path,
     picture_edit: DeckEdit | None,
     *,
-    bound_text: bool,
+    removed_ids: list[str] | None,
 ) -> tuple[str | None, local_edit.Edit | None]:
     folder = page.parent
     if page.suffix.lower() == ".svg" and not manifest.get("template") and picture_edit is None:
-        if bound_text and not section.template_binding:
-            local = local_edit.plan(page, index, manifest, check, original, source, resource_root)
+        if removed_ids is not None and len(removed_ids) <= 1 and not section.template_binding:
+            local = local_edit.plan(
+                page,
+                index,
+                manifest,
+                check,
+                original,
+                source,
+                resource_root,
+                removed=removed_ids[0] if removed_ids else None,
+            )
             if local:
                 return local.svg, local
         svg = svg_text.edit_text(page, identity, original, source, resource_root)
@@ -349,7 +360,50 @@ def _bind_projection(
             else None
         ),
     )
+    if page.suffix.lower() == ".svg" and not check.section_keeps_actions(index):
+        raise SectionError(
+            "This edit would remove a transition, animation or link. Try one change at a time."
+        )
     return None, None
+
+
+def _bound_source(
+    page: Path,
+    identity: str,
+    manifest: dict[str, Any],
+    section: Section,
+    source: str,
+    resource_root: Path,
+    removed_ids: list[str] | None,
+) -> str:
+    if manifest.get("template") or section.template_binding:
+        old = ET.fromstring(page.read_bytes())
+        if any(
+            old.get(k) != section.template_binding.get(k)
+            for k in ("data-template-slide", "data-layout")
+        ):
+            raise TemplateEdit("an edit cannot change the template binding")
+    original = _editor_source(page, resource_root, bool(manifest.get("template")))
+    # The card edits named objects. Internal importers may still replace a whole section.
+    if removed_ids is not None:
+        original, ids = object_ids.identify(original, identity)
+        if not object_ids.matches(source, ids, removed_ids):
+            raise SlideChanged(page.name)
+    return original
+
+
+def _save_result(
+    deck: Path, index: int, resource_root: Path, receipt: dict[str, Any], problems: list[str]
+) -> dict[str, Any]:
+    page, base, identity, record = _page(deck, index)
+    proof = _saved_draft(deck, index, resource_root, page, identity, record)
+    return {
+        "receipt": receipt,
+        "name": page.name,
+        "version": page_version(base, identity),
+        **proof,
+        "problems": problems,
+    }
 
 
 def save_slide(
@@ -377,19 +431,22 @@ def save_slide(
     with file_lock(deck):
         page, base, identity, manifest = _page(deck, index, version)
         folder = page.parent
-        if manifest.get("template") or section.template_binding:
-            old = ET.fromstring(page.read_bytes())
-            if any(
-                old.get(k) != section.template_binding.get(k)
-                for k in ("data-template-slide", "data-layout")
-            ):
-                raise TemplateEdit("an edit cannot change the template binding")
-        original = _editor_source(page, resource_root, bool(manifest.get("template")))
-        # The card edits named objects. Internal importers may still replace a whole section.
-        if removed_ids is not None:
-            original, ids = object_ids.identify(original, identity)
-            if not object_ids.matches(source, ids, removed_ids):
-                raise SlideChanged(page.name)
+        original = _bound_source(
+            page, identity, manifest, section, source, resource_root, removed_ids
+        )
+        from . import file_edit
+        from .build import matches_build
+
+        if (
+            page.suffix == ".svg"
+            and removed_ids is not None
+            and picture_edit is None
+            and not matches_build(deck, folder, displayed=manifest)
+        ):
+            receipt, problems = file_edit.save(
+                deck, page, base, index, original, source, resource_root, removed_ids
+            )
+            return _save_result(deck, index, resource_root, receipt, problems)
         with panel_revision(deck, folder, base, template_pages=True) as (work, candidate):
             check = PanelCheck.page(
                 deck, len(manifest["pages"]), index, object_ids.changes(original, source, index + 1)
@@ -406,7 +463,7 @@ def save_slide(
                 resource_root,
                 candidate,
                 picture_edit,
-                bound_text=removed_ids == [],
+                removed_ids=removed_ids,
             )
             expected = page_size(check.prs, template=bool(manifest.get("template")))
             if section.page_size != TEMPLATE_SIZES.get(expected or ""):
@@ -440,16 +497,8 @@ def save_slide(
                     receipt = picture_edit.verify_picture_page(candidate)
                 else:
                     receipt = check.verify(candidate)
-        saved_page, saved_base, identity, saved_manifest = _page(deck, index)
-        proof = _saved_draft(deck, index, resource_root, saved_page, identity, saved_manifest)
-    built = next((p for p in report.pages if p.name == target.name), None)
-    return {
-        "receipt": receipt,
-        "name": target.name,
-        "version": page_version(saved_base, identity),
-        **proof,
-        "problems": built.errors if built else [],
-    }
+        built = next((p for p in report.pages if p.name == target.name), None)
+        return _save_result(deck, index, resource_root, receipt, built.errors if built else [])
 
 
 def _save_icon(

@@ -1,3 +1,4 @@
+import { markCreated, useCreatedPlugins } from "./createdPlugins";
 import { itemClass, menuClass } from "../../menuStyle";
 import { sk } from "../../../lib/skillsCopy";
 import { exportSkill } from "../../../lib/pluginRest";
@@ -8,6 +9,7 @@ import { MoreIcon } from "../../icons";
 /** "Off"/"On" for a skill or a plugin, Export as a .zip and, unless it ships with coscribe, Remove. */
 export function SkillMenu({
   label,
+  creationKey,
   identity,
   enabled,
   removable,
@@ -17,6 +19,7 @@ export function SkillMenu({
   onRemove,
 }: {
   label: string;
+  creationKey?: string | null;
   identity?: string;
   enabled: boolean;
   removable: boolean;
@@ -27,6 +30,7 @@ export function SkillMenu({
   onRemove: () => void;
 }) {
   const { open, close, trigger, container } = usePluginMenu();
+  const created = useCreatedPlugins();
   return (
     <div className="relative" {...container} onClick={(e) => e.stopPropagation()}>
       <button
@@ -66,6 +70,10 @@ export function SkillMenu({
           >
             {sk("export")}
           </button>
+          {creationKey && <button type="button" role="menuitem" className={itemClass}
+            onClick={() => { close(); markCreated(creationKey, !created.has(creationKey)); }}>
+            {sk(created.has(creationKey) ? "unmarkMine" : "markMine")}
+          </button>}
           {removable && (
             <button
               type="button"

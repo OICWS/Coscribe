@@ -14,7 +14,7 @@ from .editing import EditRefused
 from .filling import _day, box_mark
 from .forms import CHECK, DATE, LIST, Field, field_parts, iter_fields, local, result_text
 from .inspection import MAX_TEXT, inspect_package
-from .package import W14, Package, W
+from .package import W14, W15, Package, W
 from .walk import MC, paragraph_places
 
 MAX_FIELDS = 100
@@ -36,7 +36,7 @@ _PROPERTIES = {
         "label",
         "tabIndex",
     }
-} | {W14 + "checkbox"}
+} | {W14 + "checkbox", W15 + "color", W15 + "appearance"}
 _SWITCHES = {"1", "0", "true", "false", "on", "off"}
 
 

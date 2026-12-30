@@ -20,11 +20,12 @@ interface InstalledRow {
 }
 
 /** The marketplace shows a preview of this same list, including the same actions. */
-export function YoursSections({ entries, builtins, connectors, onConnector, onBuiltin, onOpen, onToggle, onRemove,
+export function YoursSections({ entries, builtins, connectors, allConnectors, onConnector, onBuiltin, onOpen, onToggle, onRemove,
   onReconnect, onDisconnect, foldIncluded, sorted, onShowAll }: {
   entries: ListEntry[];
   builtins: BuiltinPlugin[];
   connectors: ConnectorRow[];
+  allConnectors: ConnectorRow[];
   onConnector: (name: string) => void;
   onBuiltin: (id: BuiltinPlugin["id"]) => void;
   onOpen: (entry: ListEntry) => void;
@@ -58,10 +59,23 @@ export function YoursSections({ entries, builtins, connectors, onConnector, onBu
   }
   for (const entry of entries) {
     const plugin = entry.kind === "plugin";
-    const active = plugin ? entry.enabled || !!entry.info.components?.some((part) =>
-      connectors.some((row) => row.name === part.server && row.serverInfo?.connected)) : entry.skill.enabled;
+    // Search and type filters can hide a connected service without disconnecting it.
+    const services = plugin ? entry.info.components?.filter((part) => part.kind === "connector" || part.kind === "mcp") ?? [] : [];
+    const connected = (name?: string) => allConnectors.some((row) => row.name === name && row.serverInfo?.connected);
+    const hasConnection = services.some((part) => connected(part.server));
+    const active = hasConnection || (plugin ? entry.enabled : entry.skill.enabled);
+    const pending = services.filter((part) => part.setup || part.catalog ||
+      (part.server && allConnectors.some((row) => row.name === part.server && row.serverInfo && !row.serverInfo.connected)));
+    const setup = () => {
+      onOpen(entry);
+      // A package with several services needs the user's choice. For just one
+      // known service, keep the parent for Back but go straight to its page.
+      const target = pending.length === 1 && (pending[0].server || pending[0].catalog);
+      if (target && allConnectors.some((row) => row.name === target)) onConnector(target);
+    };
     rows.push({ title: plugin ? entry.info.name : entry.skill.name, active, included: isBuiltin(entry), element:
-      <SkillRow key={entryKey(entry)} entry={entry} onOpen={() => onOpen(entry)}
+      <SkillRow key={entryKey(entry)} entry={entry} hasConnection={hasConnection} onOpen={() => onOpen(entry)}
+        onSetup={pending.length ? setup : undefined}
         onToggle={() => onToggle(entry)} onRemove={() => onRemove(entry)} /> });
   }
   if (sorted) rows.sort((a, b) => a.title.localeCompare(b.title));

@@ -5,6 +5,7 @@ from __future__ import annotations
 import posixpath
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
@@ -156,6 +157,34 @@ def _carried(body: Any) -> tuple[Any, ...]:
     return tuple(found)
 
 
+def _formatted_carriers(body: Any) -> tuple[Any, ...]:
+    """Formatting can split a run, but each character must keep all its link actions."""
+    if not any(node.tag in _LINKS for node in body.iter()):
+        return _carried(body)
+    # Keep the original text intact for the format comparison. Compare fields,
+    # equations and links outside ordinary runs with the usual protection.
+    other = deepcopy(body)
+    spans: list[tuple[int, int, int, tuple[bytes, ...]]] = []
+    for line, paragraph in enumerate(other.iterfind(_A + "p")):
+        start = 0
+        for run in paragraph:
+            words = run.findtext(_A + "t") if run.tag == _A + "r" else None
+            if not words:
+                # A field, break or empty run retains its own actions.
+                if run.tag not in (_A + "pPr", _A + "endParaRPr"):
+                    start += 1
+                continue
+            end = start + len(words)
+            properties = run.findall(f"{_A}rPr/*")
+            actions = tuple(_take(child) for child in properties if child.tag in _LINKS)
+            if actions:
+                if spans and spans[-1][0] == line and spans[-1][2:] == (start, actions):
+                    start = spans.pop()[1]
+                spans.append((line, start, end, actions))
+            start = end
+    return _carried(other), tuple(spans)
+
+
 def _text_fields(text: Any, at: str, fields: dict[str, Any], asked: set[str]) -> None:
     if f"text_color {at}" in asked:
         looks = [
@@ -168,7 +197,7 @@ def _text_fields(text: Any, at: str, fields: dict[str, Any], asked: set[str]) ->
         fields[f"words {at}"] = [
             [node.text for node in line.iter(_A + "t")] for line in text.iterfind(_A + "p")
         ]
-        fields[f"links {at}"] = _carried(text)
+        fields[f"links {at}"] = _formatted_carriers(text)
         fields[f"text_format {at}"] = _take(text)
         return
     if f"text {at}" in asked:

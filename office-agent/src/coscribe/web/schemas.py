@@ -268,6 +268,11 @@ class ThreadRename(BaseModel):
     title: str
 
 
+class ThreadSearch(BaseModel):
+    query: str = Field(max_length=200, pattern=r"\S")
+    thread_ids: list[str]
+
+
 class ThreadFork(BaseModel):
     title: str
 

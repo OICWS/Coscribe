@@ -41,6 +41,7 @@ from coscribe_pptx.section_format import (
     CANVAS,
     PAGE_SIZES,
     TEMPLATE_SIZES,
+    TRANSITIONS,
     SectionError,
     TemplateEdit,
 )
@@ -134,6 +135,10 @@ def _convert(
         for key in ("data-template-slide", "data-layout"):
             if key in root.attrib:
                 attrs += f" {key}={quoteattr(root.attrib[key])}"
+    for name, effect in TRANSITIONS.items():
+        if effect == root.get("data-transition"):
+            attrs += f' data-transition="{name}"'
+            break
     parts = [f"<section{attrs}>"]
     if defs:
         parts.append(_defs_holder(defs))

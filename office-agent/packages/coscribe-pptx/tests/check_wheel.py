@@ -37,7 +37,7 @@ def test_inspect_an_imported_deck(tmp_path: Path) -> None:
     assert first.objects[0].id == second.objects[0].id == 2
     assert "text" in first.objects[0].refusals and "text" not in first.objects[0].actions
     assert second.objects[0].text == "Before"
-    assert second.objects[0].actions == ("text", "fill", "delete", "move", "resize")
+    assert second.objects[0].actions == ("text", "fill", "delete", "move", "resize", "format")
     assert second.actions == ("picture",)
     assert path.read_bytes() == original
 
@@ -84,9 +84,9 @@ def test_a_placeholder_placed_by_its_layout_is_checked(tmp_path: Path) -> None:
     original = path.read_bytes()
     report = check_file(path)
     assert path.read_bytes() == original
-    assert report.ok and any(
-        "may overlap" in warning for warning in report.pages[0].warnings
-    ), report.as_dict()
+    assert report.ok and any("may overlap" in warning for warning in report.pages[0].warnings), (
+        report.as_dict()
+    )
 
 
 def _edit_copy(command: str, folder: Path) -> None:
@@ -104,8 +104,10 @@ def _edit_copy(command: str, folder: Path) -> None:
     snapshot = call("inspect", path.name)
     page = snapshot["slides"][0]
     change = {
-        "slide_id": page["id"], "shape_id": page["objects"][0]["id"],
-        "action": "text", "value": "深圳",
+        "slide_id": page["id"],
+        "shape_id": page["objects"][0]["id"],
+        "action": "text",
+        "value": "深圳",
     }
     batch = folder / "changes.json"
     batch.write_text(json.dumps([change]), encoding="utf-8")
@@ -117,6 +119,24 @@ def _edit_copy(command: str, folder: Path) -> None:
     reopened = call("inspect", output.name)
     assert reopened["revision"] == result["revision"] != snapshot["revision"]
     assert reopened["slides"][0]["objects"][0]["text"] == "深圳"
+    change["action"] = "format"
+    change["value"] = json.dumps({"selection": [0, 1], "bold": True})
+    batch.write_text(json.dumps([change]), encoding="utf-8")
+    formatted = call(
+        "edit",
+        output.name,
+        "formatted.pptx",
+        "--operations",
+        batch.name,
+        "--revision",
+        reopened["revision"],
+    )
+    assert formatted["ok"]
+    slide = Presentation(folder / "formatted.pptx").slides[0]
+    runs = slide.shapes[0].text_frame.paragraphs[0].runs
+    assert [r.text for r in runs] == ["深", "圳"]
+    assert runs[0].font.bold and not runs[1].font.bold
+    assert call("inspect", output.name)["revision"] == reopened["revision"]
     output.write_bytes(b"keep")
     assert not call(*args, snapshot["revision"], code=2)["ok"]
     assert path.read_bytes() == original and output.read_bytes() == b"keep"
