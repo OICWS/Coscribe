@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { createPortal } from "react-dom";
 import type { BrowserTabAction } from "../../lib/electron";
 import { ChevronRightIcon } from "../icons";
+import { itemClass, menuClass } from "../menuStyle";
 
 type TabId = string | number;
 type Target<T> = { id: T; node: HTMLElement; keyboard: boolean };
@@ -51,8 +52,8 @@ export function useTabContextMenu<T extends TabId>(options: Options<T>) {
   return { trigger, popup };
 }
 
-const box = "max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 text-[14px] text-[var(--fg)] shadow-[var(--shadow)]";
-const item = "flex min-h-[35px] w-full cursor-default items-center justify-between gap-2 rounded-lg px-[11px] py-1.5 text-left leading-5 outline-none enabled:hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)] disabled:text-[var(--muted)] disabled:opacity-60";
+const box = `${menuClass} max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] overflow-y-auto text-[var(--fg)]`;
+const item = `${itemClass} min-h-[35px] cursor-default justify-between outline-none focus-visible:bg-[var(--card-bg)] disabled:text-[var(--muted)] disabled:opacity-60 disabled:hover:bg-transparent`;
 const divider = <div role="separator" className="mx-2 my-1 border-t border-[var(--border)]" />;
 
 function position(menu: HTMLElement, x: number, y: number, parent?: DOMRect) {
@@ -170,9 +171,9 @@ function TabMenu<T extends TabId>({ target, count, index, browserName, act, clos
       onClick={() => choose(action)}>{title}</button>
   );
   return createPortal(
-    <div ref={root} onKeyDown={key} onContextMenu={(event) => event.preventDefault()}>
+    <div ref={root} className="relative z-[70]" onKeyDown={key} onContextMenu={(event) => event.preventDefault()}>
       <div ref={main} role="menu" tabIndex={-1} aria-label={panelsCopy("tabTabActions")} data-native-overlay=""
-        className={`${box} fixed z-[70] w-56 outline-none`} onScroll={() => setFlyout(null)}>
+        className={`${box} fixed w-56 outline-none`} onScroll={() => setFlyout(null)}>
         {browserName && <>{row(name ? panelsCopy("tabOpenInName", { name }) : panelsCopy("tabOpenInDefaultBrowser"), "openExternal")}{divider}</>}
         {row(panelsCopy("closeTab"), "close")}
         {others && row(panelsCopy("tabCloseOtherTabs"), "closeOthers")}
