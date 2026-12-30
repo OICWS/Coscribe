@@ -59,11 +59,19 @@ assert saved.revision == result.revision and saved.cells[0].value == 16
   inputs, intermediate results and caches must stay within Excel's number range.
   Ambiguous XML numbers such as `1_1` are refused. A stale unrelated
   result or an unsupported formula anywhere in the workbook stops the copy.
-  Unsupported formulas include dynamic formulas, conditional expressions
-  and the shared formulas Excel often creates when filling down a column.
-  The app's registered spreadsheet
+  Unsupported formulas include array and dynamic formulas, conditional
+  expressions and formulas that return text. The app's registered spreadsheet
   tools can calculate some conditional totals. The copy API also needs a
   second calculation for every result, so it refuses those totals by cell.
+- Excel can store a formula filled down or across as one shared formula.
+  The copy API accepts the same numeric operations in a complete rectangular
+  group with one master at the top left. Relative references move on each
+  axis, including on other sheets. A `$` keeps its row or column fixed.
+  Calculation and verification use the translated formulas. The copy keeps
+  the master and follower XML byte for byte, including the shared range,
+  and updates only affected caches.
+  Missing or duplicate masters, gaps, invalid ranges and more than 100 MiB
+  of expanded shared formula text stop the copy at the named cell.
 - Chart values must have a single row or column of direct references, with
   verifiable saved points. The check preserves the point layout. It compares the
   saved values, worksheet and chart XML, all other part bytes and the field

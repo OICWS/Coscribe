@@ -45,15 +45,22 @@ CHANGE = CellReplacement(SHEET, "B2", 10, 11)
 
 
 def _change(data: bytes, part: str, action: Any) -> bytes:
+    def rewrite(content: bytes) -> bytes:
+        root = etree.fromstring(content)
+        action(root)
+        return etree.tostring(root, encoding="utf-8")
+
+    return _change_bytes(data, part, rewrite)
+
+
+def _change_bytes(data: bytes, part: str, action: Any) -> bytes:
     target = BytesIO()
     with ZipFile(BytesIO(data)) as src, ZipFile(target, "w") as dst:
         assert part in src.namelist()
         for info in src.infolist():
             content = src.read(info)
             if info.filename == part:
-                root = etree.fromstring(content)
-                action(root)
-                content = etree.tostring(root, encoding="utf-8")
+                content = action(content)
             dst.writestr(info, content)
     return target.getvalue()
 
@@ -215,7 +222,8 @@ def test_extension_cleanup_cannot_hide_broken_markup(excel_markup: bytes, damage
         _edit(_change(excel_markup, BOOK, invalid))
 
 
-def test_shared_formulas_are_still_refused_by_cell(excel_markup: bytes) -> None:
+@pytest.fixture(scope="module")
+def shared_sales(excel_markup: bytes) -> bytes:
     def fill_down(sheet: Any) -> None:
         top = _cell(sheet, "D2").find(S + "f")
         top.attrib.update({"t": "shared", "si": "0", "ref": "D2:D3"})
@@ -223,8 +231,163 @@ def test_shared_formulas_are_still_refused_by_cell(excel_markup: bytes) -> None:
         next_formula.attrib.update({"t": "shared", "si": "0"})
         next_formula.text = None
 
-    with pytest.raises(EditRefused, match="Formula unverified at Q1 Sales!D2.*Shared"):
-        _edit(_change(excel_markup, GRID, fill_down))
+    return _change(excel_markup, GRID, fill_down)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16le", "utf-16be"])
+def test_shared_formula_spelling_survives_a_cache_update(
+    shared_sales: bytes, encoding: str
+) -> None:
+    master = f"""<x:f xmlns:x="{S[1:-1]}" t='shared' si="0" ref='D2:D3'>B2&#42;C2</x:f>"""
+    follower = """<f t='shared' si="0"></f>"""
+    comment = """<!-- <f t="shared" si="0"/> -->"""
+
+    def spellings(content: bytes) -> bytes:
+        text = content.decode().replace('<f t="shared" si="0" ref="D2:D3">B2*C2</f>', master)
+        text = text.replace('<f t="shared" si="0"/>', follower)
+        xml = text.replace(master, comment + master)
+        return (f'<?xml version="1.0" encoding="{encoding}"?>' + xml).encode(encoding)
+
+    data = _change_bytes(shared_sales, GRID, spellings)
+    result = _edit(data, CellReplacement(SHEET, "B3", 20, 21))
+    with ZipFile(BytesIO(result.data)) as after:
+        xml = after.read(GRID)
+        assert (comment + master).encode(encoding) in xml
+        assert (follower + "<v>525</v>").encode(encoding) in xml
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (b"B2*C2", b"B2&#42;C2"),
+        (b' si="0"', b' si="7"'),
+        (b' ref="D2:D3"', b' ref="D2:D4"'),
+        (b'<f t="shared" si="0"/>', b'<f t="shared" si="0">B3*C3</f>'),
+    ],
+)
+def test_modified_shared_formula_blocks_publication(
+    shared_sales: bytes, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, old: bytes, new: bytes
+) -> None:
+    write = CellPatch.save
+
+    def inject(self: CellPatch, target: Path) -> Any:
+        report = write(self, target)
+        data = _change_bytes(target.read_bytes(), GRID, lambda b: b.replace(old, new))
+        target.write_bytes(data)
+        return report
+
+    monkeypatch.setattr(CellPatch, "save", inject)
+    source = tmp_path / "source.xlsx"
+    source.write_bytes(shared_sales)
+    with pytest.raises(EditRefused, match="Collateral"):
+        edit_copy(source, tmp_path / "copy.xlsx", sha256(shared_sales).hexdigest(), [CHANGE])
+    assert source.read_bytes() == shared_sales and list(tmp_path.iterdir()) == [source]
+
+
+@pytest.mark.parametrize(
+    ("edit", "sales", "board"),
+    [
+        (CHANGE, [132, 500, 632], [71, 312, 634, 102, 702]),
+        (CellReplacement(SHEET, "B3", 20, 21), [120, 525, 645], [69, 287, 647, 104, 716]),
+    ],
+)
+def test_shared_formulas_move_both_axes_and_keep_their_xml(
+    shared_sales: bytes, edit: CellReplacement, sales: list[int], board: list[int]
+) -> None:
+    def fill_rectangle(sheet: Any) -> None:
+        sheet.find(S + "dimension").set("ref", "A1:C2")
+        for at, value in [("B1", 69), ("C1", 287), ("B2", 102), ("C2", 690)]:
+            row = sheet.find(f"{S}sheetData/{S}row[@r='{at[1]}']")
+            cell = etree.SubElement(row, S + "c", r=at)
+            formula = etree.SubElement(cell, S + "f", t="shared", si="0")
+            if at == "B1":
+                formula.set("ref", "B1:C2")
+                formula.text = "SUM('Q1 Sales'!B2:C2)+'Q1 Sales'!$B2+'Q1 Sales'!C$2+'Q1 Sales'!$C$3"
+            etree.SubElement(cell, S + "v").text = str(value)
+
+    data = _change(shared_sales, SECOND, fill_rectangle)
+    result = _edit(data, edit)
+    assert set(result.changed_members) == {GRID, SECOND, CHART}
+    with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(result.data)) as saved:
+        for part in (GRID, SECOND):
+            original = etree.fromstring(before.read(part))
+            written = etree.fromstring(saved.read(part))
+            assert [etree.tostring(f) for f in original.iter(S + "f")] == [
+                etree.tostring(f) for f in written.iter(S + "f")
+            ]
+        chart = etree.fromstring(saved.read(CHART))
+        assert [int(v.text) for v in chart.findall(f".//{C}pt/{C}v")] == sales[:2]
+    wb = open_workbook(BytesIO(result.data), data_only=True)
+    assert [wb[SHEET][a].value for a in ("D2", "D3", "D4")] == sales
+    assert [wb["Board"][a].value for a in ("B1", "C1", "A2", "B2", "C2")] == board
+
+
+@pytest.mark.parametrize(
+    ("change", "at"),
+    [
+        (lambda master, follower: master.clear(), "D3"),
+        (lambda master, follower: setattr(master, "text", None), "D2"),
+        (lambda master, follower: master.attrib.pop("ref"), "D2"),
+        (lambda master, follower: master.set("ref", "C2:D3"), "D2"),
+        (lambda master, follower: master.set("ref", "D2:D1"), "D2"),
+        (lambda master, follower: master.set("ref", "D2:D4"), "D2"),
+        (lambda master, follower: master.set("ref", "D2:XFD1048576"), "D2"),
+        (lambda master, follower: master.set("ref", "D2:D1048577"), "D2"),
+        (lambda master, follower: master.set("ref", "D2: D3"), "D2"),
+        (lambda master, follower: master.set("ref", "Board!D2:D3"), "D2"),
+        (lambda master, follower: master.set("ref", "D2:D2"), "D3"),
+        (lambda master, follower: follower.set("si", "1"), "D3"),
+        (lambda master, follower: follower.attrib.pop("si"), "D3"),
+        (lambda master, follower: follower.set("si", "-1"), "D3"),
+        (lambda master, follower: follower.set("si", "4294967296"), "D3"),
+        (lambda master, follower: follower.set("bx", "1"), "D3"),
+        (lambda master, follower: follower.set("ref", "D3:D4"), "D3"),
+        (lambda master, follower: setattr(follower, "text", "B3*C3"), "D3"),
+        (lambda master, follower: setattr(master, "text", "SUMIF(A2:A3,1,B2)"), "D2"),
+        (lambda master, follower: setattr(master, "text", "A1048576"), "D3"),
+    ],
+)
+def test_unverified_shared_formulas_refuse_the_copy_by_cell(
+    shared_sales: bytes, tmp_path: Path, change: Any, at: str
+) -> None:
+    def damage(sheet: Any) -> None:
+        change(*(_cell(sheet, key).find(S + "f") for key in ("D2", "D3")))
+
+    source, output = tmp_path / "source.xlsx", tmp_path / "copy.xlsx"
+    data = _change(shared_sales, GRID, damage)
+    source.write_bytes(data)
+    with pytest.raises(EditRefused, match=f"Formula unverified at Q1 Sales!{at}"):
+        edit_copy(source, output, sha256(data).hexdigest(), [CHANGE])
+    assert source.read_bytes() == data and not output.exists()
+
+
+def test_unsupported_shared_precedent_names_the_formula_that_failed(shared_sales: bytes) -> None:
+    def indirect(sheet: Any) -> None:
+        link = etree.Element(S + "f")
+        link.text = "D2"
+        _cell(sheet, "C2").insert(0, link)
+        _cell(sheet, "D2").find(S + "f").text = "RAND()*B2"
+
+    with pytest.raises(EditRefused, match="Formula unverified at Q1 Sales!D2"):
+        _edit(_change(shared_sales, GRID, indirect))
+
+
+def test_shared_master_cannot_hide_a_function_after_a_comment(shared_sales: bytes) -> None:
+    def split(sheet: Any) -> None:
+        comment = etree.Comment("split")
+        _cell(sheet, "D2").find(S + "f").append(comment)
+        comment.tail = "+RAND()"
+
+    with pytest.raises(EditRefused, match="Formula unverified at Q1 Sales!D2"):
+        _edit(_change(shared_sales, GRID, split))
+
+
+def test_shared_formula_limit_counts_followers(
+    shared_sales: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("coscribe_xlsx.package._MAX_SHARED_BYTES", len(b"B2*C2"))
+    with pytest.raises(EditRefused, match="Formula unverified at Q1 Sales!D3.*limit"):
+        _edit(shared_sales)
 
 
 def test_bounded_anchors_include_formats_and_no_cache_as_an_input(native: bytes) -> None:

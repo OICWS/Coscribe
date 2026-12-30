@@ -29,6 +29,7 @@ from .package_parts import part_xml
 from .parts import NAMESPACE, REL_ID, rels_path, resolve_part, sheet_parts
 from .precedents import Fields
 from .references import vml_formulas
+from .shared_xml import shared_sheet_xml
 
 _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 # An error of the calculator's own says nothing about the value Excel would show.
@@ -160,7 +161,15 @@ class CellPatch:
 
     Made before the cells are written to the openpyxl workbook, and bound to it after."""
 
-    def __init__(self, path: Path, workbook: Any, blocks: list[Block], before: Fields) -> None:
+    def __init__(
+        self,
+        path: Path,
+        workbook: Any,
+        blocks: list[Block],
+        before: Fields,
+        *,
+        preserve_shared: Collection[str] = (),
+    ) -> None:
         self.path = path
         self.before = before
         self.workbook = workbook
@@ -183,6 +192,7 @@ class CellPatch:
         for name in self.added:
             self.infos.append(zipfile.ZipInfo(add_sheet(self.entries, name)))
         self.parts = sheet_parts(self.entries)
+        self._shared_sources = {name: self.entries[self.parts[name]] for name in preserve_shared}
 
     def bind(self) -> None:
         """Take over what the written workbook now has in those cells."""
@@ -275,7 +285,10 @@ class CellPatch:
         for cell in self.affected:
             put_result(sheets[cell[0]].node(cell), results[cell[0]][_address(cell)])
         for name, root in roots.items():
-            self._keep(name, root)
+            if original := self._shared_sources.get(name):
+                self.entries[self.parts[name]] = shared_sheet_xml(root, original)
+            else:
+                self._keep(name, root)
         self._charts({name: sheet.nodes for name, sheet in sheets.items()})
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
             for info in self.infos:
