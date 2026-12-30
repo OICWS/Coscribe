@@ -133,7 +133,7 @@ def image_bytes(node: ET.Element, folder: Path, resource_root: Path | None) -> b
 
 
 @contextmanager
-def checking_pictures(check: Callable[[Path], None]) -> Iterator[None]:
+def checking_pictures(check: Callable[[Path], object]) -> Iterator[None]:
     """Hand `check` each picture file a page places, found by the compiler itself, before it is
     read. What `check` raises ends the build."""
     token = PICTURE_CHECK.set(check)

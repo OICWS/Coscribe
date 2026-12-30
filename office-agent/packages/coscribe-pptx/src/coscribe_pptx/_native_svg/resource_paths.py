@@ -274,7 +274,7 @@ def external_image_reference_path(
 
 
 # What a caller has each picture file looked at by before the compiler reads it.
-PICTURE_CHECK: ContextVar[Callable[[Path], None] | None] = ContextVar(
+PICTURE_CHECK: ContextVar[Callable[[Path], object] | None] = ContextVar(
     'picture_check', default=None
 )
 
