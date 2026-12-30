@@ -21,6 +21,7 @@ from .. import tools
 from ..state_files import read_state, write_state
 from ..tools import SkillInfo, load_skills
 from .memory_turn import MemoryTurn as MemoryTurn
+from .read_rules import ReadRules
 from .workspace_memory import MemoryConflict, WorkspaceMemory
 from .workspace_permissions import WorkspacePermissions
 
@@ -241,21 +242,21 @@ class WorkspaceTrust:
     """The fingerprint of what the person last accepted, per folder."""
 
     def __init__(self, state_dir: Path) -> None:
-        self._path = Path(state_dir) / "workspace-trust.json"
+        self.path = Path(state_dir) / "workspace-trust.json"
 
     def _all(self, *, changing: bool = False) -> dict[str, str]:
-        return read_state(self._path, dict, changing=changing)
+        return read_state(self.path, dict, changing=changing)
 
     def trusted(self, folder: Path, current: str) -> bool:
         return bool(current) and self._all().get(str(folder)) == current
 
     def accept(self, folder: Path, *, expected: str | None = None) -> None:
-        with tools.document_files.reserve_files(self._path):
+        with tools.document_files.reserve_files(self.path):
             data = self._all(changing=True)
             if expected is not None and rule_snapshot(folder).current != expected:
                 raise ValueError("Workspace settings changed during the edit.")
             data[str(folder)] = fingerprint(folder) if expected is None else expected
-            write_state(self._path, data, indent=1)
+            write_state(self.path, data, indent=1)
 
 
 class WorkspaceFolders:
@@ -303,6 +304,21 @@ class WorkspaceFolders:
     def accepted_settings(self, folder: Path) -> dict[str, Any]:
         """The folder's `settings.json` once the person accepted it as it is now."""
         return self._accepted(folder, read_settings)
+
+    def read_rules(self, host: Any) -> ReadRules:
+        """The rules on reading (decision 0106) as `host`'s tools meet them."""
+
+        def sources(folder: Path) -> list[tuple[int, int] | None]:
+            found: list[tuple[int, int] | None] = []
+            for file in (folder / COSCRIBE_DIR / "settings.json", self.trust.path):
+                try:
+                    stat = file.stat()
+                    found.append((stat.st_mtime_ns, stat.st_size))
+                except OSError:
+                    found.append(None)
+            return found
+
+        return ReadRules(host, self.accepted_settings, sources)
 
     def accepted_env(self, folder: Path) -> dict[str, str]:
         """The variables the folder's accepted `settings.json` gives scripts and commands."""

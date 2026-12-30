@@ -659,23 +659,23 @@ class ChatSessionLG(PermissionModes):
         self.lg_agent, self._gated_tool_risks = agent, risks_of_gated_tools(lg_tools)
 
     def _build_agent(self) -> Any:
-        agent = build_coordinator_agent(
-            self.settings,
-            self.thread_id,
-            skill_names=self.enabled_skill_names,
-            workspace_root=self.workspace_root,
-            extra_folders=self.extra_folders,
-            conversation_source=CheckpointConversations(self._checkpointer, self._query_scope),
-            script_env=self._assembly.script_env,
-            on_move=self._assembly.on_move,
-            search_account=lambda: self._search_account.current(self.model, self.model_string),
-        )
+        with WorkspaceScope.reading_under(self._assembly.read_rules.check):
+            agent = build_coordinator_agent(
+                self.settings,
+                self.thread_id,
+                skill_names=self.enabled_skill_names,
+                workspace_root=self.workspace_root,
+                extra_folders=self.extra_folders,
+                conversation_source=CheckpointConversations(self._checkpointer, self._query_scope),
+                script_env=self._assembly.script_env,
+                on_move=self._assembly.on_move,
+                search_account=lambda: self._search_account.current(self.model, self.model_string),
+            )
         return self._assembly.held_to_capabilities(agent)
 
     @property
     def folders(self) -> list[Path]:
-        """The folders this conversation works in, the main one first;
-        empty while it uses the app's default workspace."""
+        """The folders it works in, the main one first; none in the app's default workspace."""
         return [self.workspace_root, *self.extra_folders] if self._workspace_explicit else []
 
     @cached_property

@@ -221,6 +221,12 @@ class ApprovalResumeHost(Protocol):
     @property
     def _turn_streamer(self) -> Any: ...
 
+    @property
+    def _reconfigurer(self) -> Any: ...
+
+    @property
+    def _assembly(self) -> Any: ...
+
 
 def _under_current_name(request: dict[str, Any]) -> dict[str, Any]:
     """A request checkpointed before a tool was renamed still carries the old id, which no
@@ -240,7 +246,10 @@ class ApprovalResumer:
         name = request["name"]
         if name in QUESTION_TOOL_NAMES or name in TASK_DRAFT_TOOL_NAMES:
             return True
-        if name not in host._gated_tool_risks or host.plan_mode:
+        ruled = host._assembly.read_rules.ruling(name, request["args"])
+        if name not in host._gated_tool_risks:
+            return ruled is None or ruled[0] == "deny"
+        if host.plan_mode:
             return True
         if host._auto_approves(name) is not None:
             return True
@@ -258,6 +267,11 @@ class ApprovalResumer:
         admit = getattr(socket, "admit_wake", None) if isinstance(socket, SilentSocket) else None
         if admit is None:
             async with host._turn_lock:
+                # A paused call must be found again as it was, so the change waits for it.
+                if host._assembly.read_rules.unwatched() and not await chat_turn.chat_pauses(
+                    host.lg_agent, host.config
+                ):
+                    host._reconfigurer.watch_reads()
                 yield True
             return
 
@@ -270,6 +284,7 @@ class ApprovalResumer:
             yield False
             return
         try:
+            host._reconfigurer.watch_reads()
             yield True
         finally:
             host._turn_lock.release()

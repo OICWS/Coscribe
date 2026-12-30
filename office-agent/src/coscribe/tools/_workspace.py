@@ -15,10 +15,11 @@ import json
 import os
 import re
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from contextvars import Context, ContextVar
 from copy import copy
 from pathlib import Path, PureWindowsPath
+from urllib.parse import unquote
 
 from ..needs_permission import NeedsPermission
 from ..runtime import current_agent
@@ -29,6 +30,11 @@ _OFFICE_LOCK_REFUSAL = (
     "goes away when the program closes the document. Don't delete, move or replace it. If a "
     "file can't be changed because it is open, ask the user to close it and tell you when to "
     "continue."
+)
+
+
+_NAMED_IN_A_PAGE = re.compile(
+    r"""["']([^"'<>]{1,300})["']|=\s*([^"'\s<>]{1,300})|url\(\s*([^"')]{1,300})"""
 )
 
 
@@ -88,6 +94,11 @@ _TURN_FOLDERS: ContextVar[tuple[set[Path], list[Path], _Access | None] | None] =
 )
 _PreviewOwner = tuple[str, Callable[[], "WorkspaceScope | None"]]
 _PREVIEW_OWNER: ContextVar[_PreviewOwner | None] = ContextVar("preview_owner", default=None)
+# (path as given, the file or folder it leads to) -> raises when a rule holds it back from reading.
+_ReadCheck = Callable[[str, Path], None]
+_READ_CHECK: ContextVar[_ReadCheck | None] = ContextVar("read_check", default=None)
+# The files the running call has made, which it may open again to check them.
+_MADE: ContextVar[set[Path] | None] = ContextVar("made", default=None)
 _TURN_SCRATCH: ContextVar[tuple[ExitStack, dict[Path, tuple[Path, str]]] | None] = ContextVar(
     "turn_scratch", default=None
 )
@@ -116,7 +127,34 @@ def _still_allowed(
     return any(_scope_folder(path) == folder for path in live)
 
 
+class HeldByRule(PermissionError):
+    """The workspace's rules on reading (decision 0106) keep a tool from this file."""
+
+
 class WorkspaceScope:
+    HeldByRule = HeldByRule
+
+    @staticmethod
+    @contextmanager
+    def reading_under(check: _ReadCheck) -> Iterator[None]:
+        """Every scope made inside keeps `check` for good: the tools a model calls are built here.
+        A scope the app makes for the person's own clicks has none."""
+        token = _READ_CHECK.set(check)
+        try:
+            yield
+        finally:
+            _READ_CHECK.reset(token)
+
+    @staticmethod
+    @contextmanager
+    def making() -> Iterator[None]:
+        """One call of a tool that writes a file and then looks at what it wrote."""
+        token = _MADE.set(set())
+        try:
+            yield
+        finally:
+            _MADE.reset(token)
+
     @staticmethod
     def allowed_extra_folders(folders: Sequence[Path], *, write: bool = False) -> list[Path]:
         """Only narrow a tool's cached grants when launching a new script."""
@@ -266,6 +304,7 @@ class WorkspaceScope:
     ) -> None:
         self.root = _scope_folder(root)
         self._current_access = current_access
+        self._read_check = _READ_CHECK.get()
         self.skill_reference = skill_reference
         self.preview_reference: Callable[[str], None] | None = None
         self.preview_generation: Callable[[str], str | None] | None = None
@@ -302,7 +341,42 @@ class WorkspaceScope:
         self, path: str, *, write: bool = False, delete: bool = False, image: bool = False
     ) -> Path:
         """`delete` covers removing, moving or renaming: only the root and the folders set to
-        "Read, write and delete" allow it."""
+        "Read, write and delete" allow it. A file a rule keeps from being read can't be changed
+        either, as an edit shows or carries what it holds; removing one shows nothing."""
+        resolved = self._allowed(path, write=write, delete=delete, image=image)
+        if self._read_check is not None and not delete:
+            made = _MADE.get()
+            if made is not None and write and not resolved.exists():
+                made.add(resolved)
+            elif made is None or resolved not in made:
+                self._read_check(path, resolved)
+        return resolved
+
+    def check_readable(self, path: Path) -> Path:
+        """The rules on reading, for a file a tool opens without `resolve`, or every file of a
+        folder it opens or moves whole."""
+        if self._read_check is not None:
+            self._read_check(str(path), path)
+            for folder, _, names in os.walk(path):
+                for name in names:
+                    self._read_check(os.path.join(folder, name), Path(folder) / name)
+        return path
+
+    def check_page(self, page: Path, endings: Sequence[str] = ("",)) -> None:
+        """The rules on reading, for a page a tool draws or builds a slide from: the page and the
+        pictures and parts it names, which come out in what the tool makes."""
+        if self._read_check is None:
+            return
+        self._read_check(str(page), page)
+        source = page.read_text(encoding="utf-8", errors="replace") if page.is_file() else ""
+        for name in {"".join(found) for found in _NAMED_IN_A_PAGE.findall(source)}:
+            for ending in endings:
+                file = page.parent / f"{unquote(name.strip())}{ending}"
+                with suppress(ValueError):  # what a script holds is no path
+                    if os.path.isfile(file):
+                        self._read_check(str(file), file.resolve())
+
+    def _allowed(self, path: str, *, write: bool, delete: bool, image: bool) -> Path:
         _check_path_parts(path)
         # Replacing an existing lock file takes it away as surely as deleting it.
         if _is_office_lock_file(path) and (

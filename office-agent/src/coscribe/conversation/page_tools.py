@@ -12,7 +12,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from coscribe_dashboard import is_dashboard, render_dashboard
+from coscribe_dashboard import dashboard_folder, is_dashboard, render_dashboard
 
 from .. import tools
 from ..runtime import tool_metadata
@@ -20,6 +20,7 @@ from ..tools import DesignSystemStore, WorkspaceScope
 from .design_canvas import (
     BOARD_INSPECTOR,
     BOARD_LINKS,
+    PART_SUFFIX,
     CanvasError,
     canvas_folder,
     canvas_of_page,
@@ -214,6 +215,8 @@ def build_page_tools(
         images: list[dict[str, Any]] = []
         for target in targets:
             page: Path = target["page"]
+            scope().check_page(page, ("", PART_SUFFIX))
+            scope().check_readable(dashboard_folder(page))
             if not page.is_file():
                 pages.append({"board": target["id"], "problem": f"{page.name} does not exist"})
                 continue

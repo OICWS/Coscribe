@@ -19,7 +19,7 @@ from .file_moves import FileMoves
 
 
 def user_edits_note(session: Any, history: list[BaseMessage]) -> str:
-    catalog, scope = session.tool_catalog(), session.workspace_scope()
+    catalog, scope = session.tool_catalog(), session._assembly.tool_scope()
     state_dir = session.settings.state_dir
     return (
         deck_edits_note(history, catalog, scope, FileMoves(state_dir))

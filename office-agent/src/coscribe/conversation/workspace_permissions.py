@@ -7,7 +7,8 @@ or either with a pattern of its main argument in brackets: `RunCommandInBackgrou
 `Read` also names Grep and Glob, `Edit` also Write and MultiEdit, and a path pattern may start
 with `./` or use `**` (decision 0063). Claude Code's `Bash` and its `:*` prefix syntax mean
 nothing here. Rules decide only the calls that would otherwise wait for an approval, in a
-conversation or a workflow's step (decision 0103). Deny wins over ask, ask over allow.
+conversation or a workflow's step (decision 0103), and `reading`, for the deny and ask rules on
+`Read` wherever a file tool opens a file (decision 0106). Deny wins over ask, ask over allow.
 """
 
 from __future__ import annotations
@@ -175,6 +176,11 @@ class _Rule:
                 return True
         return False
 
+    def reads(self) -> bool:
+        """Whether this is a rule about `Read`, which stands for every file tool that opens a
+        file: by that name, the one it had before (decision 0063) or a pattern of names."""
+        return any(fnmatchcase(name, self.tool) for name in ("Read", "read_file"))
+
     def shown(self) -> str:
         return self.tool if self.argument is None else f"{self.tool}({self.argument})"
 
@@ -206,6 +212,38 @@ class WorkspacePermissions:
     def listed(self) -> dict[str, list[str]]:
         """The rules that apply, by list, as the "Use them" card shows them."""
         return {verdict: [rule.shown() for rule in self._lists[verdict]] for verdict in _ORDER}
+
+    def limits_reading(self) -> bool:
+        return any(rule.reads() for verdict in _ORDER[:2] for rule in self._lists[verdict])
+
+    def reading(self, value: str, *, inside: bool = False) -> tuple[FolderVerdict, str] | None:
+        """The deny or ask rule on reading the file or folder there is at `value`, under whatever
+        name a tool is given it (decision 0106); with `inside`, also on a file a folder holds."""
+        rules = [
+            (verdict, rule)
+            for verdict in _ORDER[:2]
+            for rule in self._lists[verdict]
+            if rule.reads()
+        ]
+        folder = self._root / Path(value).expanduser()
+        if not rules or not os.path.exists(folder):
+            return None
+        for verdict, rule in rules:
+            if rule.argument is None or _matches_file_scope(
+                value, self._root, rule.argument, verdict
+            ):
+                return verdict, rule.shown()
+        if not folder.is_dir():
+            return None
+        for verdict, rule in rules:
+            if any(
+                _path_matches(f"{_normalized_path(str(each), root)}/", str(rule.argument))
+                for each, root in ((folder, self._root), (folder.resolve(), self._root.resolve()))
+            ):
+                return verdict, rule.shown()
+        files = (os.path.join(at, name) for at, _, names in os.walk(folder) for name in names)
+        held = [found for file in files if inside and (found := self.reading(file))]
+        return min(held, key=lambda found: _ORDER.index(found[0]), default=None)
 
     def decide(
         self, name: str, args: dict[str, Any], risk: str | None = None

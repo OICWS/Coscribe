@@ -111,3 +111,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0103](0103-a-persons-rules-hold-in-workflows.md) | A person's own rules hold for a workflow's steps as they hold in a conversation (proposed; narrows 0028, applies 0048 and 0062) |
 | [0104](0104-a-site-level-holds-wherever-a-steps-page-goes.md) | A site's level holds wherever a step's page goes, and a chosen level is kept (proposed; extends 0050) |
 | [0105](0105-choose-the-editor-for-each-slide.md) | Choose the editor for each slide (proposed, narrows 0072 and 0082, extends 0016 and 0093) |
+| [0106](0106-a-rule-on-reading-holds-in-the-file-tools.md) | A workspace's rule on reading holds in the file tools (proposed; extends 0048 and 0063) |

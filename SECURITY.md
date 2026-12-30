@@ -42,6 +42,10 @@ coscribe runs on your own computer.
   If another writer prevents protection, the run is refused. This covers the workspace at launch,
   not extra folders or files created later. Outside isolation the host reports changed documents
   as unverified. A digest comparison cannot tell who wrote them or undo a change.
+- **A workspace's deny or ask rule on `Read`** holds in every file tool of coscribe, also for the
+  source of a copy, a move or a conversion and for a file you attach (decision 0106). Scripts,
+  commands, the code agent and connectors open files themselves and are not covered: deny those
+  tools by name, or keep the file out of the workspace.
 - **Bypass mode** runs every action without asking. It is off the mode menu until you turn on
   "Allow bypass permissions mode" in Settings › General; hooks, exec policy's forbidden rules, the
   workspace's deny and ask rules and the sandbox still hold, and the audit log keeps every call.

@@ -137,6 +137,7 @@ rules and the sandbox still hold, and a card can allow similar calls (a command'
 program, another tool's name) for the rest of the conversation (decision 0062).
 Scheduled runs have their own approval tiers. A workflow's steps meet the same hooks,
 script policy and workspace rules, whatever saving them allowed (decision 0103).
+A workspace rule on `Read` holds in the file tools themselves (decision 0106).
 Every decision goes to an audit log, and Hooks (`PreToolUse`,
 `PostToolUse`, `SessionStart`/`End`, `UserPromptSubmit`, compaction and
 interrupt events) let a user add their own checks. How each turn went (its model

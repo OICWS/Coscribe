@@ -423,7 +423,9 @@ permissions and updates its record. Under every tier, your own blocking
 rules still win: a PreToolUse hook veto, an exec-policy `forbidden`
 rule or a workspace `deny` rule rejects the call, and a workspace `ask`
 rule waits for you. A workflow's steps meet the same rules, though saving
-one lets its steps run without asking (decision 0103). Every automatic approval is recorded in the audit
+one lets its steps run without asking (decision 0103). A `deny` or `ask` rule
+on `Read` covers every file tool, not scripts, commands or connectors
+(decision 0106). Every automatic approval is recorded in the audit
 log (`approval_mode_auto` / `approval_mode_skip`, `auto_review` / `auto_review_block`). If Coscribe exits
 mid-run, that run is marked `failed` on the next start.
 

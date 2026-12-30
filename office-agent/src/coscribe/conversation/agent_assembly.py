@@ -159,6 +159,7 @@ class AssemblyHost(Protocol):
     async def send_state(self, websocket: EventSink, *, with_turn: bool = False) -> None: ...
 
     _live_websocket: EventSink | None
+    _gated_tool_risks: dict[str, str]
 
     def _subagent_host(self, model: Any) -> SubAgentHost: ...
 
@@ -197,6 +198,15 @@ class AgentAssembly:
     @cached_property
     def on_move(self) -> Callable[[Path, Path], None]:
         return artifact_mover(self._host.settings.state_dir)
+
+    @cached_property
+    def read_rules(self) -> Any:
+        return self.workspace_folders.read_rules(self._host)
+
+    def tool_scope(self) -> WorkspaceScope:
+        """The conversation's folders as its tools may use them: under the rules on reading."""
+        with WorkspaceScope.reading_under(self.read_rules.check):
+            return self._host.workspace_scope()
 
     @cached_property
     def connector_files(self) -> ConnectorFiles:
@@ -367,9 +377,9 @@ class AgentAssembly:
                 else []
             ),
             *build_http_tools(self._host.settings.state_dir, self._host.thread_id),
-            *build_artifact_tools(self._host.settings, self._host.workspace_scope),
+            *build_artifact_tools(self._host.settings, self.tool_scope),
             *build_page_tools(
-                self._host.workspace_scope,
+                self.tool_scope,
                 self._host.settings.state_dir,
                 self._host.thread_id,
                 self._host.history_scope,
@@ -398,11 +408,14 @@ class AgentAssembly:
         # through the same interrupt point -- not just the ones that
         # already require human approval -- so a hook gets the chance to
         # veto a low-risk tool too, not just a gated one.
+        # So is every call while the workspace has a rule on reading (decision 0106).
         # A read whose address can carry data out is held too, for Auto mode's provenance check.
         extra_interrupt_names = [
             tool_name(t)
             for t in lg_tools
-            if self._host.hooks_config["PreToolUse"] or current_tool_name(tool_name(t)) in CARRIERS
+            if self._host.hooks_config["PreToolUse"]
+            or self.read_rules.watching
+            or current_tool_name(tool_name(t)) in CARRIERS
         ]
         # `model_string` is taken as its own parameter rather than read from
         # self._host._model_string -- switch_model (below) calls this *before*
