@@ -171,6 +171,8 @@ async function tabActions() {
   const other = panel.createTab('https://other.example/', 'unrelated');
   const second = panel.createTab('https://two.example/path');
   const third = panel.createTab('http://three.example/');
+  // The mocked request gate completes the initial navigations asynchronously.
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(name(first), '');
   assert.equal(name(second), 'Secure browser');
   assert.equal(name(third), 'Web browser');
