@@ -30,7 +30,14 @@ runtime folder; commenters disagreed whether every install, Windows included, ge
   Foundation into coscribe's data folder (no administrator rights: the MSI is extracted into
   that folder, not installed system-wide), checks its published SHA-256, and records the
   action in the audit log. Nothing is downloaded unless the person presses it. The version and
-  the download address are pinned in code and checked live before each release, not guessed.
+  the download addresses are pinned in code and checked live before each release, not guessed.
+  For the 26.8.1.1 Windows MSI only, a temporary second official source serves the same verified
+  bytes: after two transient network failures from the canonical archive, the third and final
+  existing attempt may fetch from the LibreOffice development server. An explicit mirror, HTTP
+  authorization or other unclassified request refusal, disk failure or integrity mismatch never
+  selects this fallback. All size, SHA-256, extraction and conversion checks still apply. Remove
+  this temporary source at the next stable pin; the development server is not a long-term
+  distribution mirror.
 - **Where it is used, when present:**
   - render a Word, Excel or PowerPoint file to PDF, then to page images (pypdfium2): the
     preview of any Office file, the reviewer's page images and the page-level check of a

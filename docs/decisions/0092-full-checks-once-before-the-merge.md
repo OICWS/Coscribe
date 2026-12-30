@@ -1,6 +1,6 @@
 # 0092: The full checks run once, before the merge, and CI limits what agents start
 
-Status: accepted (2026-12-22, maintainer). Changes 0085 (when E2E runs).
+Status: accepted (2026-12-22; shared limit updated 2026-12-30, maintainer). Changes 0085 (E2E). Changes 0071 (identity labels).
 
 ## Context
 On 2026-12-22 about 1,000 workflow runs waited and 100 PRs were open, most of them opened that
@@ -15,10 +15,9 @@ again on `main` before the merge. Every agent posts as one GitHub account.
   be once all of them have merged.
 - The merge candidate puts its result on the PR's head commit as the `full-checks` status, which
   becomes required. A new push has no such status, so GitHub refuses the merge until it runs again.
-- An agent has at most 5 open PRs, counted by owner label (8 for Codex and
-  Planner since 2026-12-24, for dots since 2026-12-25, maintainer;
-  dots temporarily had 16 during Batch 48). From Batch 49 (2026-12-28, maintainer), Codex has 16,
-  dots returns to 8 and Planner stays at 8. One more fails `test` at once.
+- The repository has one shared limit of eight open AI PRs, including drafts and earlier PRs.
+  The oldest eight keep running; the ninth and later fail `test` at once. Human contributors
+  (`Contributor: human`) and bots are exempt. The Plan Task ID or PR description records the owner.
 - While more than 100 runs wait, a push fails `test` at once instead of testing. Nobody pushes
   then. The merge candidate and a second attempt of `test` still run, so merging goes on.
 
@@ -31,10 +30,11 @@ Windows leave pushes.
 - A skipped required job counts as passed on GitHub, so the slow workflows lose their trigger
   instead of gaining an `if`. A check that never ran keeps the PR closed to merging.
 - No PR merges without a merge candidate, docs-only ones included.
-- The limits go by labels, which every agent can set: they stop carelessness, not intent.
+- The shared limit does not need identity labels; the human declaration is self-reported, so it
+  stops carelessness, not intent.
 - Inside a group only the last state of `main` had the full checks. Each PR passed its own Linux
   checks, and a group that stops halfway is tested again.
 - A backed-up queue empties fast. A scheduled job starts the turned-away PRs again.
 - Upgrading the GitHub plan would raise the number of jobs, not remove the cause.
 
-Retired wording: "Branch protection does not require this path-filtered check", "This advisory run never merges"
+Retired wording: "Branch protection does not require this path-filtered check", "This advisory run never merges", "The owner label on a PR says whose it is", "open PRs per agent", "PRs without an owner label share one limit"
