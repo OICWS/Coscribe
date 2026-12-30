@@ -339,6 +339,8 @@ class WorkspaceScope:
                 f"{path} holds the folder's notes or settings; only the user changes them, or "
                 "saves a note you offer with the Remember tool."
             )
+        if delete:
+            self._keep_in_place(path, resolved, _spelled_out(candidate))
         if self._under(resolved, self.root):
             return _without_office_lock_file(resolved, delete)
         if image and not write and (turn := _TURN_SCRATCH.get()):
@@ -377,6 +379,20 @@ class WorkspaceScope:
         )
         raise NeedsPermission("folder", folder, message, hint)
 
+    def _keep_in_place(self, path: str, *places: Path) -> None:
+        """The person's accepted rules and notes are looked for in the workspace's `.coscribe`, so
+        neither that folder nor the workspace that holds it is moved, renamed or removed."""
+        if any(_is_coscribe_folder(place) for place in places):
+            raise PermissionError(
+                f"{path} is where the folder's settings, notes and skills are kept, so it stays "
+                "where it is; only the user moves or renames it."
+            )
+        if self._under(self.root, places[0]):
+            raise PermissionError(
+                f"{path} is or holds the workspace folder, so it stays where it is; only the user "
+                "moves or renames it. Move the files in it instead."
+            )
+
     def relative(self, path: Path) -> str:
         for candidate_root in (self.root, *self._extra_readable):
             try:
@@ -398,6 +414,15 @@ class WorkspaceScope:
 
 
 _FOLDER_INSTRUCTIONS = ("memory.md", "settings.json", "settings.local.json", "mcp.json")
+
+
+def _is_coscribe_folder(path: Path) -> bool:
+    return path.name.casefold() == ".coscribe"
+
+
+def _spelled_out(path: Path) -> Path:
+    """The path as written, without `.` and `..`: resolving would follow a link of that name."""
+    return Path(os.path.normpath(path))
 
 
 def _is_folder_instructions(path: Path) -> bool:
