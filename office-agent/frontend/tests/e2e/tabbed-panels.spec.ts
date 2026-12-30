@@ -615,3 +615,45 @@ test("Files compares two previews, adapts to the panel width and keeps pinned ta
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test("the picker follows plus and the whole tab group moves, resizes and restores", async ({ page }) => {
+  await setLayout(page, "tabbed");
+  await page.goto(freshThreadPath("placement"));
+  await waitForConnected(page);
+  await firstPanel(page, "Files");
+  const plus = button(page, "Open panel");
+  await plus.click();
+  const picker = page.getByRole("menu", { name: "Panels" });
+  await expect(picker).toBeVisible();
+  const trigger = (await plus.boundingBox())!;
+  const menu = (await picker.boundingBox())!;
+  expect(Math.abs(trigger.x - menu.x)).toBeLessThan(2);
+  expect(menu.y).toBeGreaterThanOrEqual(trigger.y + trigger.height);
+  await picker.getByRole("menuitem", { name: "Side chat" }).click();
+  const draft = page.getByLabel("Side question");
+  await draft.fill("Keep this draft");
+  const expand = button(page, "Expand Side chat");
+  const divider = page.getByRole("separator", { name: /Resize/ });
+  for (const edge of ["bottom", "left", "top", "right"]) {
+    await expand.hover();
+    await page.getByRole("menuitem", { name: "Move to the " + edge }).click();
+    const stacked = edge === "top" || edge === "bottom";
+    await expect(divider).toHaveAttribute("aria-orientation", stacked ? "horizontal" : "vertical");
+    const before = edge === "top" || edge === "left";
+    const axis = stacked ? "y" : "x";
+    const pos = (await divider.boundingBox())![axis];
+    expect((await panel(page, "side").boundingBox())![axis] < pos).toBe(before);
+    await divider.press(stacked ? "ArrowDown" : "ArrowRight");
+    await expect.poll(async () => (await divider.boundingBox())![axis]).toBe(pos + 24);
+    await expect(draft).toHaveValue("Keep this draft");
+    await expect(tabs(page).getByRole("tab")).toHaveCount(2);
+    if (edge === "bottom") {
+      await expand.hover();
+      await page.getByRole("menuitem", { name: "Expand", exact: true }).click();
+      await expect(divider).toBeHidden();
+      await button(page, "Restore Side chat").click();
+      await expect(divider).toHaveAttribute("aria-orientation", "horizontal");
+      expect((await divider.boundingBox())!.y).toBe(pos + 24);
+    }
+  }
+});

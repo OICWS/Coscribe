@@ -1,4 +1,7 @@
 {
+  "moveTo": "移到",
+  "expand": "展开",
+  "moveWindow": "移到新窗口",
   "left": "移到左侧",
   "right": "移到右侧",
   "top": "移到上方",

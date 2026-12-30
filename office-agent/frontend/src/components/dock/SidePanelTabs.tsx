@@ -1,17 +1,17 @@
 import { panelsCopy } from "../../lib/panelsCopy";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { PANEL_IDS, PANEL_TITLES, STAYS_IN_MAIN_WINDOW, type PanelId } from "../../lib/dockLayout";
+import { PANEL_IDS, PANEL_TITLES, type PanelId } from "../../lib/dockLayout";
 import { useAppearance } from "../../lib/appearance";
 import { useClickOutside } from "../../lib/useClickOutside";
 import { DRAWS_TITLE_BAR } from "../../lib/titleBar";
 import { useTabContextMenu } from "./TabContextMenu";
 import { ShortcutsItem } from "./ToolbarMenu";
 import { itemClass, menuClass } from "../menuStyle";
-import { BookOpenIcon, BrowserIcon, CheckIcon, CloseIcon, ExpandIcon, FileTextIcon, FolderIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, PlusIcon, ShrinkIcon, SubAgentsIcon } from "../icons";
+import { BookOpenIcon, BrowserIcon, CheckIcon, CloseIcon, FileTextIcon, FolderIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, PlusIcon, SubAgentsIcon } from "../icons";
 import type { SidePanel } from "./conversationPanels";
 import { activityLabel, TaskCount, UnreadDot } from "./PanelActivity";
-import type { DockActions } from "./DockControls";
-import { NewWindowIcon } from "./windowIcons";
+import { DockControls, type DockActions } from "./DockControls";
+
 
 const button = "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]";
 
@@ -51,6 +51,28 @@ function AddPanel({ tabs }: { tabs: SidePanel }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const menu = popup.current;
+    const anchor = root.current;
+    const strip = anchor?.parentElement;
+    if (!menu || !anchor || !strip) return;
+    const align = () => {
+      const { top, bottom } = strip.getBoundingClientRect();
+      const below = window.innerHeight - bottom - 8;
+      const flip = below < menu.scrollHeight && top - 8 > below;
+      menu.style.left = Math.max(0, Math.min(anchor.offsetLeft, strip.clientWidth - menu.offsetWidth - 4)) + "px";
+      menu.style.top = flip ? "auto" : "100%";
+      menu.style.bottom = flip ? "100%" : "auto";
+      menu.style.maxHeight = Math.max(0, flip ? top - 8 : below) + "px";
+    };
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(strip);
+    if (anchor.previousElementSibling) observer.observe(anchor.previousElementSibling);
+    window.addEventListener("resize", align);
+    return () => { observer.disconnect(); window.removeEventListener("resize", align); };
+  }, [open]);
   useClickOutside(root, () => setOpen(false), open);
   useEffect(() => {
     if (!open) return;
@@ -70,7 +92,7 @@ function AddPanel({ tabs }: { tabs: SidePanel }) {
         <PlusIcon className="h-4 w-4" />
       </button>
       {open && (
-        <div data-native-overlay="" className={`${menuClass} absolute right-2 top-full z-10! max-h-[calc(100dvh-8rem)] w-64 max-w-[calc(100%-1rem)] overflow-auto`}>
+        <div ref={popup} data-native-overlay="" className={`${menuClass} absolute z-10! w-52 max-w-[calc(100%-0.5rem)] overflow-auto`}>
           <Tools tabs={tabs} dismiss={() => setOpen(false)} />
         </div>
       )}
@@ -87,7 +109,7 @@ function TabList({ tabs, close }: { tabs: SidePanel; close: DockActions["close"]
   useLayoutEffect(() => {
     const row = list.current;
     if (!row?.parentElement) return;
-    // Labels, badges and the pop-out button all affect what fits. Measure the
+    // Labels, badges and the layout button all affect what fits. Measure the
     // strip itself and observe its parent so hiding a label cannot cause a loop.
     const fit = () => {
       row.dataset.labels = "all";
@@ -153,21 +175,12 @@ function TabList({ tabs, close }: { tabs: SidePanel; close: DockActions["close"]
 export function SidePanelTabs({ tabs, actions }: { tabs: SidePanel; actions: DockActions }) {
   const id = tabs.active;
   if (!id) return <div className="m-auto w-64 max-w-full overflow-auto"><Tools tabs={tabs} dismiss={() => {}} /></div>;
-  const Expand = actions.filled ? ShrinkIcon : ExpandIcon;
   return (
     <div className="@container relative flex h-full shrink-0 items-center gap-1 px-1.5">
       <TabList tabs={tabs} close={actions.close} />
       <AddPanel tabs={tabs} />
       <div className="flex-1" />
-      {actions.popOut && !STAYS_IN_MAIN_WINDOW.includes(id) && (
-        <button type="button" title={panelsCopy("detach")} className={button} onClick={() => actions.popOut?.(id)}>
-          <NewWindowIcon className="h-4 w-4" />
-        </button>
-      )}
-      <button type="button" title={panelsCopy(actions.filled ? "restorePanel" : "expandPanel", { title: PANEL_TITLES[id] })}
-        className={button} onClick={() => actions.fill(actions.filled ? null : id)}>
-        <Expand className="h-4 w-4" />
-      </button>
+      <DockControls tabbed id={id} title={PANEL_TITLES[id]} actions={actions} />
     </div>
   );
 }

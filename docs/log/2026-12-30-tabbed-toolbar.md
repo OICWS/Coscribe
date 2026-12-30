@@ -13,5 +13,10 @@
 - On a new conversation, the diagnostic card uses the space between the
   header and the input. Scroll the checks without moving the input.
 
+- The tool picker follows the plus button. The Expand menu moves the tab group
+  left, right, above or below chat. Width and height are separate preferences
+  for each conversation during the session. Desktop users can detach a
+  supported active tool from the same menu.
+
 ## Not verified
 - Windows desktop rendering and physical display scaling.

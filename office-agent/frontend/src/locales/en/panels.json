@@ -1,4 +1,7 @@
 {
+  "moveTo": "Move to",
+  "expand": "Expand",
+  "moveWindow": "Move to new window",
   "left": "Move to the left",
   "right": "Move to the right",
   "top": "Move to the top",

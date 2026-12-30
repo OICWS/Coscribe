@@ -36,7 +36,7 @@ import { DockControls, type DockActions } from "./DockControls";
 import { DockPanelContext, type DockPanelApi } from "./dockContext";
 import { type SidePanel } from "./conversationPanels";
 import { SidePanelTabs } from "./SidePanelTabs";
-import { CHAT_MIN, sidePanelLayout, TAB_HEIGHT } from "./sidePanelLayout";
+import { CHAT_MIN, sidePanelLayout, TAB_HEIGHT, type PanelPlacement } from "./sidePanelLayout";
 
 /** The conversation keeps at least CHAT_MIN beside the panels, else they lie
  * over it; a newly opened panel gets its own column while it keeps CHAT_ROOMY. The composer's
@@ -121,7 +121,12 @@ export function PanelDock({
   chat: ReactNode;
 }) {
   const [dock, setDock] = useDockLayout();
-  const [widths, setWidths] = useState<Record<string, number>>({});
+  const [placements, setPlacements] = useState<Record<string, PanelPlacement>>({});
+  const placement = tabs && placements[tabs.threadId];
+  const edge = placement?.edge ?? "right";
+  const updatePlacement = (change: PanelPlacement) => {
+    if (tabs) setPlacements((prev) => ({ ...prev, [tabs.threadId]: { ...prev[tabs.threadId], ...change } }));
+  };
   const tabbed = Boolean(tabs);
   const [fill, setFill] = useState<{ id: PanelId; thread?: string } | null>(null);
   const setFilled = (id: PanelId | null) => setFill(id ? { id, thread: tabs?.threadId } : null);
@@ -175,9 +180,10 @@ export function PanelDock({
   const actions: DockActions = {
     filled,
     panelCount: shown.length,
-    edgeOf: (id) => (filled ? null : (columnOf(arrangement, id)?.side ?? null)),
+    edgeOf: (id) => tabs ? edge : (filled ? null : (columnOf(arrangement, id)?.side ?? null)),
     move: (id, edge) => {
       setFilled(null);
+      if (tabs) return updatePlacement({ edge });
       setArrangement((a) => movePanel(a, id, edge, widthIn(a, id)));
     },
     fill: setFilled,
@@ -272,7 +278,10 @@ export function PanelDock({
   const dragged = drag?.live ? drag.id : null;
   const fillRect: Rect = { x: area.x + GAP, y: GAP, w: Math.max(0, area.w - 2 * GAP), h: Math.max(0, area.h - 2 * GAP) };
   const resizable = !filled && !dragged;
-  const side = tabs?.expanded ? sidePanelLayout(area, widths[tabs.threadId] ?? PREFERRED_WIDTH.browser, !!filled) : null;
+  const preferred = edge === "top" || edge === "bottom"
+    ? placement?.height ?? Math.round(area.h / 2) - GAP
+    : placement?.width ?? PREFERRED_WIDTH.browser;
+  const side = tabs?.expanded ? sidePanelLayout(area, preferred, !!filled, edge) : null;
 
   // In narrow web windows the panel overlays chat. Keep the header toggle reachable.
   const belowHeader = side && !side.gutter && !filled && !DRAWS_TITLE_BAR;
@@ -298,7 +307,7 @@ export function PanelDock({
           <SidePanelTabs tabs={tabs} actions={actions} />
         </div>
       )}
-      {tabs && side?.gutter && <SideResize side={side} resize={(w) => setWidths((prev) => ({ ...prev, [tabs.threadId]: w }))} />}
+      {tabs && side?.gutter && <SideResize side={side} resize={(size) => updatePlacement(side.stacked ? { height: size } : { width: size })} />}
       {shown.map((id) => {
         let rect: Rect | undefined;
         if (tabs) rect = tabs.active === id ? side?.panel : undefined;
@@ -396,24 +405,28 @@ function track(e: ReactPointerEvent<HTMLDivElement>, onMove: (ev: PointerEvent) 
 }
 
 function SideResize({ side, resize }: { side: ReturnType<typeof sidePanelLayout>; resize: (width: number) => void }) {
-  const width = side.panel.w;
-  const set = (w: number) => resize(Math.max(COLUMN_MIN, Math.min(side.max, Math.round(w))));
+  const { stacked, size, min, max, before } = side;
+  const shift = (delta: number) => resize(Math.max(min, Math.min(max, Math.round(size + (before ? delta : -delta)))));
+  const axis = stacked ? "clientY" : "clientX";
   return (
-    <div role="separator" aria-label={panelsCopy("tabResizeSidePanel")} aria-orientation="vertical" tabIndex={0}
-      aria-valuemin={COLUMN_MIN} aria-valuemax={side.max} aria-valuenow={width}
-      className="group/gutter absolute z-20 flex touch-none cursor-col-resize items-center justify-center"
+    <div role="separator" aria-label={panelsCopy("tabResizeSidePanel")} aria-orientation={stacked ? "horizontal" : "vertical"} tabIndex={0}
+      aria-valuemin={min} aria-valuemax={max} aria-valuenow={size}
+      className={`group/gutter absolute z-20 flex touch-none items-center justify-center ${stacked ? "cursor-row-resize" : "cursor-col-resize"}`}
       style={boxStyle(side.gutter ?? undefined)}
       onKeyDown={(e) => {
-        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        const [back, forward] = stacked ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
+        if (e.key !== back && e.key !== forward) return;
         e.preventDefault();
-        set(width + (e.key === "ArrowLeft" ? 24 : -24));
+        shift(e.key === back ? -24 : 24);
       }}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
-        const from = e.clientX;
-        track(e, (ev) => set(width + from - ev.clientX));
+        const from = e[axis];
+        track(e, (ev) => shift(ev[axis] - from));
       }}>
-      <span className="h-10 w-0.5 rounded-full bg-[var(--border)] group-hover/gutter:h-full group-hover/gutter:bg-[var(--accent)] group-focus-visible/gutter:h-full group-focus-visible/gutter:bg-[var(--accent)] group-active/gutter:h-full group-active/gutter:bg-[var(--accent)]" />
+      <span className={`rounded-full bg-[var(--border)] group-hover/gutter:bg-[var(--accent)] group-focus-visible/gutter:bg-[var(--accent)] group-active/gutter:bg-[var(--accent)] ${stacked
+        ? "w-10 h-0.5 group-hover/gutter:w-full group-focus-visible/gutter:w-full group-active/gutter:w-full"
+        : "h-10 w-0.5 group-hover/gutter:h-full group-focus-visible/gutter:h-full group-active/gutter:h-full"}`} />
     </div>
   );
 }

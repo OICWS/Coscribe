@@ -1438,10 +1438,13 @@ engine.
 
 **Panel layout** in Settings → General → Appearance offers two ways to work.
 **Flexible** is the default. Drag panel headers or dividers to arrange multiple tools
-around the conversation. **Tabbed** shares one right panel between tools. Use **Show side panel**
+around the conversation. **Tabbed** shares one panel between tools. Use **Show side panel**
 and select a tool, or open a file to see it in Viewer. Select a tab
 to return to it. The browser's own pages stay inside Browser. Drag the divider to
-resize the panel, or expand it temporarily for a large document.
+resize the panel. Hover over **Expand** or focus it and press Down to move the
+tab group to any edge of the conversation. Click **Expand** to fill the workspace
+and **Restore** to return. On desktop, **Move to new window** detaches the
+active tool if it supports a separate window.
 
 In Tabbed, **Show side panel** opens the tool list when you have no tabs.
 Use **+** to add another tool. The side panel button shows unread replies
