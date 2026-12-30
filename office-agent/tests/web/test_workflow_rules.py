@@ -189,6 +189,22 @@ def test_testing_a_workflow_in_a_conversation_meets_the_rules(
     assert "The workspace's settings" in (held["error"] or held["output"])
 
 
+def test_a_rule_holds_for_a_step_while_a_skill_waits_for_the_person(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Decision 0107."""
+    place = Place(tmp_path, monkeypatch)
+    place.rules(deny=["Write(kept/**)"])
+    skill = place.workspace / ".coscribe" / "skills" / "new" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: New\ndescription: d\n---\nText\n", encoding="utf-8")
+    with place.open() as client:
+        _task, run = _run(client, TOOL_STEP)
+
+    assert run["status"] == "failed" and "deny this (Write(kept/**))" in run["error"]
+    assert not place.made.exists()
+
+
 @pytest.mark.parametrize("held", ["deny", "ask"])
 def test_a_rule_stops_an_insertion_the_person_approved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: str

@@ -71,7 +71,7 @@
   "uses": "使用",
   "fromCoscribe": "来自 .coscribe",
   "thisFolderBringsItsOwn": "这个文件夹自带",
-  "whoeverCanChangeTheFolderWrote": "这些内容由有权修改文件夹的人编写。你同意后才会生效。",
+  "whoeverCanChangeTheFolderWrote": "这些内容由有权修改文件夹的人编写。你同意后才会生效。设置文件没有变时，你之前接受的询问和禁止规则仍然有效。",
   "useThem": "允许使用",
   "couldnTSaveThat": "未能保存，请重试",
   "coscribeReadsOnlyTheFileNames": "Coscribe 只读取文件名来了解目录结构，这样就不必在每次对话中列出所有文件。",
