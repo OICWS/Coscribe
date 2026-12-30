@@ -228,13 +228,31 @@ def test_a_folder_is_not_walked_to_look_at_the_folder(
     assert rules.reading("a") is None
 
 
+@pytest.mark.parametrize("verdict", ["deny", "ask"])
+def test_a_preview_is_kept_back_with_the_file_it_was_drawn_from(place: Place, verdict: str) -> None:
+    write = _calls(("WritePdf", {"path": "private/new.pdf", "content": MARK}))
+    place.model.responses = [write, AIMessage(content="ok")]
+    with place.open() as client, client.websocket_connect("/ws/t1") as ws:
+        _receive_until(ws, "history")
+        (made,), _ = _say(ws, "write it", answer=True)
+        look = _calls(("ViewImage", {"path": json.loads(made)["preview_path"]}))
+        place.model.responses += [look, AIMessage(content="ok")]
+        (seen,), _ = _say(ws, "look")
+        place.rules(**{verdict: RULES})
+        place.model.responses += [look, AIMessage(content="ok")]
+        (kept,), _ = _say(ws, "look again")
+    assert '"pictures": 1' in seen
+    assert '"pictures"' not in kept and "settings" in kept
+
+
 def test_looking_at_a_design_checks_the_parts_and_pictures_it_places(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     held: list[str] = []
     with WorkspaceScope.reading_under(lambda path, _file: held.append(Path(path).name)):
         scope = WorkspaceScope(tmp_path)
-    (tmp_path / "head.part.html").write_text("x", encoding="utf-8")
+    (tmp_path / "head.part.html").write_text("<img src='logo.png'>", encoding="utf-8")
+    (tmp_path / "logo.png").write_bytes(b"x")
     (tmp_path / "a b.png").write_bytes(b"x")
     (tmp_path / "said.txt").write_text("x", encoding="utf-8")
     page = tmp_path / "home.html"
@@ -246,7 +264,8 @@ def test_looking_at_a_design_checks_the_parts_and_pictures_it_places(
     look = next(t for t in page_tools.build_page_tools(lambda: scope) if t.__name__ == "ViewPage")
     with contextlib.suppress(pytest.skip.Exception):
         look("home.html")
-    assert {"home.html", "head.part.html", "a b.png"} <= set(held) and "said.txt" not in held
+    names = {"home.html", "head.part.html", "logo.png", "a b.png"}
+    assert names <= set(held) and "said.txt" not in held
 
 
 def test_looking_at_a_dashboard_checks_the_data_it_is_drawn_from(tmp_path: Path) -> None:

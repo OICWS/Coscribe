@@ -56,6 +56,8 @@ _PARTS = re.compile(r"""<coscribe-part\s+name\s*=\s*["']?([\w-]+)""", re.IGNOREC
 def _check_page(scope: WorkspaceScope, page: Path) -> None:
     """The workspace's rules on reading, for all that a page is drawn from (decision 0106)."""
     scope.check_page(page, _PARTS, PART_SUFFIX)
+    if canvas := canvas_of_page(page):  # its variables are in every board
+        scope.check_readable(canvas)
     if not page.is_file() or not is_dashboard(page.read_bytes()):
         return
     folder = dashboard_folder(page)
@@ -203,6 +205,18 @@ def _logo_note(file: Path, state_dir: str | Path, thread_id: str) -> str | None:
     )
 
 
+def _look_at_preview(
+    state: Path, name: str, scope_for: Callable[[str], WorkspaceScope | None]
+) -> list[dict[str, Any]]:
+    try:
+        (png,) = tools.document_files.preview_bytes(state, [name], scope_for)
+        return _preview_blocks(png, name)
+    except WorkspaceScope.HeldByRule:
+        raise
+    except OSError:
+        raise ValueError(f"File does not exist: {name}") from None
+
+
 def build_page_tools(
     scope: Callable[[], WorkspaceScope],
     state_dir: str | Path | None = None,
@@ -279,15 +293,11 @@ def build_page_tools(
             and Path(path).name == path
             and not (workspace.root / path).exists()
         ):
-            try:
-                (png,) = tools.document_files.preview_bytes(
-                    Path(state_dir),
-                    [path],
-                    lambda owner: (preview_scope or scope)() if owner == thread_id else None,
-                )
-                return _preview_blocks(png, path)
-            except OSError:
-                raise ValueError(f"File does not exist: {path}") from None
+            return _look_at_preview(
+                Path(state_dir),
+                path,
+                lambda owner: (preview_scope or scope)() if owner == thread_id else None,
+            )
         file = workspace.resolve(path, image=True)
         if not file.is_file():
             raise ValueError(f"File does not exist: {path}")

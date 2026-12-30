@@ -208,6 +208,11 @@ class AgentAssembly:
         with WorkspaceScope.reading_under(self.read_rules.check):
             return self._host.workspace_scope()
 
+    def preview_scope(self) -> WorkspaceScope | None:
+        """The same rules for what a preview was drawn from."""
+        with WorkspaceScope.reading_under(self.read_rules.check):
+            return self._host.history_scope()
+
     @cached_property
     def connector_files(self) -> ConnectorFiles:
         host = self._host
@@ -382,7 +387,7 @@ class AgentAssembly:
                 self.tool_scope,
                 self._host.settings.state_dir,
                 self._host.thread_id,
-                self._host.history_scope,
+                self.preview_scope,
             ),
             *build_plan_mode_entry_tools(
                 lambda: self._host.permission_mode, self._enter_plan_mode, self._unattended

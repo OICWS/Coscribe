@@ -375,7 +375,8 @@ class WorkspaceScope:
         self._read_check(str(page), page)
         source = page.read_text(encoding="utf-8", errors="replace") if page.is_file() else ""
         named = {unquote("".join(found).strip()) for found in _BROUGHT_IN.findall(source)}
-        named |= {f"{name}{ending}" for name in (parts.findall(source) if parts else ())}
+        for name in parts.findall(source) if parts else ():
+            self.check_page(page.parent / f"{name}{ending}")  # its own pictures come in with it
         for name in named:
             file = page.parent / name
             with suppress(ValueError):  # what a script holds is no path
