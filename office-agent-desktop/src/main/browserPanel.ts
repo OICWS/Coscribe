@@ -713,7 +713,12 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
       },
       { type: "separator" },
       { label: t("clearData"), click: () => void clearBrowsingData(menuWindow) },
-    ]).popup({ window: menuWindow, x: Math.round(Number(position?.x) || 0), y: Math.round(Number(position?.y) || 0) });
+    ]).popup({
+      window: menuWindow,
+      // The toolbar reports CSS pixels. Electron places menus in host window units.
+      x: Math.round((Number(position?.x) || 0) * zoom),
+      y: Math.round((Number(position?.y) || 0) * zoom),
+    });
   });
 }
 
