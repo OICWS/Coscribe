@@ -26,6 +26,7 @@ from ..tools import (
     WorkspaceScope,
     parse_run_thread_id,
 )
+from . import sent_pictures
 from .approval_scope import similar_call
 from .events import EventSink
 from .turn_lock import TurnLock
@@ -292,6 +293,13 @@ class ApprovalResumer:
             yield True
         finally:
             host._turn_lock.release()
+
+    async def pictures(self, images: list[str] | None, socket: EventSink) -> tuple[list[str], str]:
+        """What a turn's own message brings: its pictures, once the rules on reading allow them."""
+        return await sent_pictures.message_pictures(self._host, images, socket)
+
+    async def steers(self) -> list[tuple[str, list[str], str]]:
+        return await sent_pictures.take_steers(self._host)
 
     async def resolve_pending_approvals(
         self, websocket: EventSink, *, pending_turn: list[Any] | None = None

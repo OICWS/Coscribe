@@ -127,6 +127,22 @@ class ReadRules:
     def _said_yes(self, file: Path) -> bool:
         return not self._approved.isdisjoint((file, *file.parents))
 
+    def on_picture(self, saved: list[str], name: str) -> tuple[FolderVerdict, str, str] | None:
+        """The rule on a picture the person attached, with the path it is about: one of the files
+        it is `saved` in, or, when it is in none, its bare `name`."""
+        permissions = self._permissions()
+        if permissions is None:
+            return None
+        found = [(permissions.reading(path), path) for path in saved] or [
+            (permissions.naming(name), name)
+        ]
+        held = [
+            (*ruling, path)
+            for ruling, path in found
+            if ruling and not (ruling[0] == "ask" and self._said_yes(self._file(path)))
+        ]
+        return next((each for each in held if each[0] == "deny"), held[0] if held else None)
+
     def ruling(self, name: str, args: dict[str, Any]) -> tuple[FolderVerdict, str] | None:
         """The rule that decides this call: the first list holding one about the call itself or
         about reading a file it names. A tool that needs no approval meets the second only."""

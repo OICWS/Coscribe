@@ -19,7 +19,9 @@ whichever tool opens it, so it belongs where the file is opened.
 - **Deny refuses the call and names the rule. Ask shows the usual approval card**, or makes a saved
   workflow or an unattended run wait. A yes counts for the files that call names, until the turn or the
   run ends. A file a call doesn't name outright is refused, and the model is told to read it by name.
-- **An attachment is a file like any other.** The rule holds for what the person attaches too.
+- **An attachment is a file like any other.** A picture goes to the model with the message or the note,
+  so `conversation/sent_pictures.py` looks at the rules first: a denied one stays back and the person
+  sees why, and one a rule asks about waits for their answer.
 - **It holds the same from every way in**: a conversation, a sub-agent, the reviewer, a scheduled run,
   each kind of workflow step and a test. Bypass mode and "Never ask" don't lift it.
 - A pattern of tool names that matches `Read`, `*` included, is a rule on reading. An `allow` rule on
@@ -32,5 +34,6 @@ whichever tool opens it, so it belongs where the file is opened.
   looked at, as they do with hooks. A rule accepted in an open conversation refuses at once and can ask
   from the next turn.
 - A new tool that opens files builds its `WorkspaceScope` with the others and names its file arguments
-  in `read_rules.py`. One that draws a page checks what the page names (`check_page`).
+  in `read_rules.py`. One that draws a page checks the files
+  its own renderer finds in it.
 - What a conversation read before the rule was accepted stays in it.

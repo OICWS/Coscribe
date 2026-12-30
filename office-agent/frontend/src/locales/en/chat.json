@@ -68,6 +68,7 @@
   "attach": "Attach a file or photo",
   "pasted": "Pasted ({size} chars)",
   "attachFailure": "couldn't attach {file} -- {reason}",
+  "pictureHeld": "{file} wasn’t sent to the model. This workspace’s settings don’t let it be read ({rule}).",
   "keepsChanges": " Files changed and commands run after it stay as they are.",
   "rewindHelp": "Takes this message and everything after it out of the conversation.",
   "editHelp": "Saving sends this as your latest message and restarts from here.",

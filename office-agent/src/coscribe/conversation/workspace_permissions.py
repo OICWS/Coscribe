@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -216,26 +217,28 @@ class WorkspacePermissions:
     def limits_reading(self) -> bool:
         return any(rule.reads() for verdict in _ORDER[:2] for rule in self._lists[verdict])
 
-    def reading(self, value: str, *, inside: bool = False) -> tuple[FolderVerdict, str] | None:
-        """The deny or ask rule on reading the file or folder there is at `value`, under whatever
-        name a tool is given it (decision 0106); with `inside`, also on a file a folder holds."""
-        rules = [
-            (verdict, rule)
-            for verdict in _ORDER[:2]
-            for rule in self._lists[verdict]
-            if rule.reads()
-        ]
-        folder = self._root / Path(value).expanduser()
-        if not rules or not os.path.exists(folder):
-            return None
-        for verdict, rule in rules:
+    def _on_reading(self) -> Iterator[tuple[FolderVerdict, _Rule]]:
+        for verdict in _ORDER[:2]:
+            yield from ((verdict, rule) for rule in self._lists[verdict] if rule.reads())
+
+    def naming(self, value: str) -> tuple[FolderVerdict, str] | None:
+        """The deny or ask rule on reading that names `value`, whether or not it is there."""
+        for verdict, rule in self._on_reading():
             if rule.argument is None or _matches_file_scope(
                 value, self._root, rule.argument, verdict
             ):
                 return verdict, rule.shown()
-        if not folder.is_dir():
+        return None
+
+    def reading(self, value: str, *, inside: bool = False) -> tuple[FolderVerdict, str] | None:
+        """The deny or ask rule on reading the file or folder there is at `value`, under whatever
+        name a tool is given it (decision 0106); with `inside`, also on a file a folder holds."""
+        folder = self._root / Path(value).expanduser()
+        if not self.limits_reading() or not os.path.exists(folder):
             return None
-        for verdict, rule in rules:
+        if (found := self.naming(value)) is not None or not folder.is_dir():
+            return found
+        for verdict, rule in self._on_reading():
             if any(
                 _path_matches(f"{_normalized_path(str(each), root)}/", str(rule.argument))
                 for each, root in ((folder, self._root), (folder.resolve(), self._root.resolve()))

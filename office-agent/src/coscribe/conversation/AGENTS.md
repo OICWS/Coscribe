@@ -39,12 +39,12 @@ still reach into `session` for private helpers and to patch it; do not copy that
 - The approval precedence lives in `approvals.py` only, but for the part a workflow's step can't skip,
   which `step_rules.py` asks for in the same order (decision 0103); the session keeps the pending futures
   and their resolution (`tests/test_approval_decisions.py`).
-- A model's tools are built inside `WorkspaceScope.reading_under` (`AgentAssembly.tool_scope`), so rules on reading hold in them.
+- A model's tools are built inside `WorkspaceScope.reading_under` (`AgentAssembly.tool_scope`), so rules on reading hold in them; an attached picture meets them in `sent_pictures.py`.
 - Imports go downward: `conversation` sits under `web` and `cli` and above `coordinator` and
   `runtime_lg` (layers contract, `lint-imports`).
 
 ## Tests
-`tests/web/test_chat_websearch.py`, `tests/test_approval_decisions.py`, `tests/web/test_workflow_rules.py`, `tests/web/test_read_rules.py`, `tests/test_static_gate.py`, `tests/test_provenance.py`, `tests/test_capability_guard.py`, `tests/web/test_chat.py` and its `test_chat_<topic>.py`
+`tests/web/test_chat_websearch.py`, `tests/test_approval_decisions.py`, `tests/web/test_workflow_rules.py`, `tests/web/test_read_rules.py`, `tests/web/test_sent_pictures.py`, `tests/test_static_gate.py`, `tests/test_provenance.py`, `tests/test_capability_guard.py`, `tests/web/test_chat.py` and its `test_chat_<topic>.py`
 siblings (questions, stop, modes, history, hooks, policy, events, task drafts, messaging, trace),
 `tests/web/test_prompt_injection.py`, `tests/web/test_threads.py` and its `test_thread_<topic>.py` siblings (approval preview, history,
 uploads, folders, activity, files),

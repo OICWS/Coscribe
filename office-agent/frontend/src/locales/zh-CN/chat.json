@@ -68,6 +68,7 @@
   "attach": "添加文件或照片",
   "pasted": "已粘贴 {size} 个字符",
   "attachFailure": "无法添加 {file}，请检查文件后重试。{reason}",
+  "pictureHeld": "没有把 {file} 发给模型：这个工作区的设置不允许读取它（{rule}）。",
   "keepsChanges": "已经修改的文件和运行过的命令不会撤销。",
   "rewindHelp": "从对话中移除这条消息及之后的所有消息。",
   "editHelp": "保存后，助手会从修改后的消息开始重新回复。",

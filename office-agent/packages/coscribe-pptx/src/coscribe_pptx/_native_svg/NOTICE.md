@@ -66,7 +66,10 @@ The app also imports the conversion helpers for viewing and editing.
 10. `svg_to_pptx/native_objects/table.py` refuses an object or a list where a cell's text belongs
     and names the cell (`_reject_structured_text`); upstream showed its Python source as the text.
     `semantic_table.py` hands such a list on instead of turning it into text.
-11. Nothing else. Docstrings still show upstream's usage examples with top-level imports.
+11. `resource_paths.py` has `PICTURE_CHECK` and `check_picture`, which `elements.py`'s
+   `load_project_image_source` calls: a caller looks at each picture file before it is read
+   (`compiler.checking_pictures`, decision 0106).
+12. Nothing else. Docstrings still show upstream's usage examples with top-level imports.
 
 The upstream project checks its own attribution (SKILL.md metadata, LICENSE, SPONSORS) at its
 script entry points; none of those entry points is in this copy. The MIT licence below is kept

@@ -159,10 +159,7 @@ export interface DocDraftFinishedEvent {
   committed: boolean;
 }
 
-/**
- * A call about to run; its tool_result follows. Not sent for a call waiting on approval
- * (approval_required shows that one).
- */
+/** A call about to run; its tool_result follows. One to approve sends approval_required. */
 export interface ToolStartedEvent {
   type: "tool_started";
   tool_name: string;
@@ -482,10 +479,7 @@ export interface TasksChangedEvent {
   type: "tasks_changed";
 }
 
-/**
- * The server started a turn of its own (a background sub-agent reporting how it ended)
- * with `text` as the turn's message.
- */
+/** A turn the server started (a sub-agent reporting back), with `text` as its message. */
 export interface TurnStartedEvent {
   type: "turn_started";
   text: string;
@@ -503,10 +497,7 @@ export interface PromptSuggestionEvent {
   text: string;
 }
 
-/**
- * A turn did a job someone would do again: offer to save it as a workflow or a skill.
- * `steps` is how many steps the turn took, `name` a short name for the job.
- */
+/** A turn of `steps` steps did a job someone would do again: offer to save it under `name`. */
 export interface SaveOfferEvent {
   type: "save_offer";
   steps: number;
@@ -553,14 +544,18 @@ export interface MessageSavedEvent {
   message_id: string;
 }
 
-/**
- * /create-skill's success confirmation. `slug` is the skill's directory name and its
- * /<slug> force-load token.
- */
+/** /create-skill succeeded. `slug` is the skill's folder and its /<slug> force-load token. */
 export interface SkillSavedEvent {
   type: "skill_saved";
   name: string;
   slug: string;
+}
+
+/** A workspace `rule` on reading kept an attached picture from the model. */
+export interface PictureHeldEvent {
+  type: "picture_held";
+  path: string;
+  rule: string;
 }
 
 /** Notes the user added mid-turn, now read by the model. */
@@ -611,6 +606,7 @@ export type ServerEvent =
   | RewoundEvent
   | MessageSavedEvent
   | SkillSavedEvent
+  | PictureHeldEvent
   | SteersDeliveredEvent
   | SteersRequeuedEvent;
 

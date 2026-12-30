@@ -241,22 +241,24 @@ def test_a_deck_is_built_beside_a_file_its_pages_do_not_name(place: Place) -> No
 @pytest.mark.parametrize(
     "image",
     [
-        '<image href="../private/{name}" {box}/>',
-        '<image href="../private/{escaped}" {box}/>',
-        '<image href="../private/{quoted}" {box}/>',
-        '<image data-note="a > b" src="x" href="../private/{name}" {box}/>',
-        '<image xmlns:link="http://www.w3.org/1999/xlink" link:href="../private/{name}" {box}/>',
-        "<image href = '../slides/../private/{name}' {box}></image>",
-        '<img src="../private/{name}" alt="x" style="{css}"/>',
-        '<img alt="a > b" style="{css}" src="../private/{escaped}"/>',
+        '<image href="art/{name}" {box}/>',
+        '<image href="art/{escaped}" {box}/>',
+        '<image href="art/{quoted}" {box}/>',
+        '<image data-note="a > b" src="x" href="art/{name}" {box}/>',
+        '<image xmlns:link="http://www.w3.org/1999/xlink" link:href="art/{name}" {box}/>',
+        "<image href = '../slides/art/{name}' {box}></image>",
+        '<img src="art/{name}" alt="x" style="{css}"/>',
+        '<img alt="a > b" style="{css}" src="art/{name}"/>',
     ],
 )
 @pytest.mark.parametrize("verdict", ["deny", "ask"])
 def test_a_deck_is_not_built_with_a_picture_a_rule_names(
     place: Place, image: str, verdict: str
 ) -> None:
-    slides, name = place.workspace / "slides", "R&D plan.png"
-    Image.new("RGB", (30, 20), "red").save(place.workspace / "private" / name)
+    slides, rule = place.workspace / "slides", "Read(slides/art/**)"
+    (slides / "art").mkdir()
+    for name in ("a.png", "R&D plan.png"):
+        Image.new("RGB", (30, 20), "red").save(slides / "art" / name)
     drawn = image.format(
         name="a.png",
         escaped="R&amp;D plan.png",
@@ -281,9 +283,9 @@ def test_a_deck_is_not_built_with_a_picture_a_rule_names(
         shapes = [s for slide in Presentation(str(deck)).slides for s in slide.shapes]
         assert [s for s in shapes if s.shape_type == MSO_SHAPE_TYPE.PICTURE]
         deck.unlink()
-        place.rules(**{verdict: RULES})
+        place.rules(**{verdict: [rule]})
         _say(ws, "again", answer=True)
-    assert not deck.exists() and RULES[1] in str(place.model.received[-1][-1].content)
+    assert not deck.exists() and rule in str(place.model.received[-1][-1].content)
 
 
 def test_a_folder_is_not_walked_to_look_at_the_folder(
