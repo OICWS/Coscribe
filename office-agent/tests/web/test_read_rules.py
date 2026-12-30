@@ -3,6 +3,7 @@ conversation, a sub-agent and a workflow (decision 0106)."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,8 @@ from openpyxl import Workbook
 from PIL import Image
 from pptx import Presentation
 
-from coscribe.conversation import WorkspacePermissions
+from coscribe.conversation import WorkspacePermissions, page_tools
+from coscribe.tools import WorkspaceScope
 
 from ..test_pdf_edit import _pdf
 from .helpers import _receive_until, _tool_call
@@ -158,13 +160,14 @@ def test_a_rule_on_reading_holds_in_every_file_tool(place: Place, call: Call, ve
 def test_a_yes_counts_for_the_file_until_the_turn_ends(place: Place) -> None:
     place.rules(ask=RULES)
     read, find = _calls(("Read", {"path": ENV})), _calls(("Grep", {"query": "KEY"}))
-    place.model.responses = [read, find, AIMessage(content="ok"), find, AIMessage(content="ok")]
+    ok = AIMessage(content="ok")
+    place.model.responses = [read, read, find, ok, find, read, ok]
     with place.open() as client, client.websocket_connect("/ws/t1") as ws:
         _receive_until(ws, "history")
         first, asked = _say(ws, "go", answer=True)
-        later, not_asked = _say(ws, "again")
-    assert len(asked) == 1 and not not_asked
-    assert MARK in first[0] and MARK in first[1] and MARK not in later[0]
+        later, asked_again = _say(ws, "again")
+    assert len(asked) == 1 and len(asked_again) == 1
+    assert all(MARK in result for result in first) and MARK not in "".join(later)
     assert ("Read", "approve", "human") in place.audited()
 
 
@@ -201,7 +204,9 @@ def test_a_deck_is_built_beside_a_file_its_pages_do_not_name(place: Place) -> No
     slides = place.workspace / "slides"
     (slides / "notes.env").write_text("KEY=1", encoding="utf-8")
     page = slides / "1.svg"
-    page.write_text(page.read_text().replace("../private/a.png", "../open.png"), encoding="utf-8")
+    drawn = page.read_text(encoding="utf-8").replace("../private/a.png", "../open.png")
+    text = '<text x="80" y="500" font-size="30">"notes.env"</text></svg>'
+    page.write_text(drawn.replace("</svg>", text), encoding="utf-8")
     Image.new("RGB", (30, 20), "red").save(place.workspace / "open.png")
     build = ("BuildPresentation", {"pages_dir": "slides", "path": "deck.pptx"})
     place.model.responses = [_calls(build), AIMessage(content="ok")]
@@ -221,6 +226,27 @@ def test_a_folder_is_not_walked_to_look_at_the_folder(
     assert rules.reading("a", inside=True) == ("deny", "Read(**/*.env)")
     monkeypatch.setattr(os, "walk", lambda *_: pytest.fail("walked the folder"))
     assert rules.reading("a") is None
+
+
+def test_looking_at_a_design_checks_the_parts_and_pictures_it_places(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held: list[str] = []
+    with WorkspaceScope.reading_under(lambda path, _file: held.append(Path(path).name)):
+        scope = WorkspaceScope(tmp_path)
+    (tmp_path / "head.part.html").write_text("x", encoding="utf-8")
+    (tmp_path / "a b.png").write_bytes(b"x")
+    (tmp_path / "said.txt").write_text("x", encoding="utf-8")
+    page = tmp_path / "home.html"
+    page.write_text(
+        "<coscribe-part name=head></coscribe-part><img alt='' src='a%20b.png'><p>\"said.txt\"</p>",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(page_tools, "shoot_page", lambda *_, **__: pytest.skip("no browser here"))
+    look = next(t for t in page_tools.build_page_tools(lambda: scope) if t.__name__ == "ViewPage")
+    with contextlib.suppress(pytest.skip.Exception):
+        look("home.html")
+    assert {"home.html", "head.part.html", "a b.png"} <= set(held) and "said.txt" not in held
 
 
 def test_an_attached_file_is_held_too_and_the_person_still_opens_it(place: Place) -> None:

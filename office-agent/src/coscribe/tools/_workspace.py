@@ -33,8 +33,10 @@ _OFFICE_LOCK_REFUSAL = (
 )
 
 
-_NAMED_IN_A_PAGE = re.compile(
-    r"""["']([^"'<>]{1,300})["']|=\s*([^"'\s<>]{1,300})|url\(\s*([^"')]{1,300})"""
+# What a page or a slide brings in: a tag's `src` or `href`, a style's `url(...)`.
+_BROUGHT_IN = re.compile(
+    r"""<[^<>]*?\s(?:src|(?:xlink:)?href)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^"'\s<>]+))"""
+    r"""|\burl\(\s*["']?([^"')]+)"""
 )
 
 
@@ -362,19 +364,23 @@ class WorkspaceScope:
                     self._read_check(os.path.join(folder, name), Path(folder) / name)
         return path
 
-    def check_page(self, page: Path, endings: Sequence[str] = ("",)) -> None:
+    def check_page(
+        self, page: Path, parts: re.Pattern[str] | None = None, ending: str = ""
+    ) -> None:
         """The rules on reading, for a page a tool draws or builds a slide from: the page and the
-        pictures and parts it names, which come out in what the tool makes."""
+        files it brings in, which come out in what the tool makes. `parts` finds the names of
+        others it places, each a file beside it with this `ending`."""
         if self._read_check is None:
             return
         self._read_check(str(page), page)
         source = page.read_text(encoding="utf-8", errors="replace") if page.is_file() else ""
-        for name in {"".join(found) for found in _NAMED_IN_A_PAGE.findall(source)}:
-            for ending in endings:
-                file = page.parent / f"{unquote(name.strip())}{ending}"
-                with suppress(ValueError):  # what a script holds is no path
-                    if os.path.isfile(file):
-                        self._read_check(str(file), file.resolve())
+        named = {unquote("".join(found).strip()) for found in _BROUGHT_IN.findall(source)}
+        named |= {f"{name}{ending}" for name in (parts.findall(source) if parts else ())}
+        for name in named:
+            file = page.parent / name
+            with suppress(ValueError):  # what a script holds is no path
+                if os.path.isfile(file):
+                    self._read_check(str(file), file.resolve())
 
     def _allowed(self, path: str, *, write: bool, delete: bool, image: bool) -> Path:
         _check_path_parts(path)

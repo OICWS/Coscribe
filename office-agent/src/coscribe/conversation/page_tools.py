@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
@@ -40,6 +41,9 @@ _ICON_SIZES = (16, 24, 32, 48, 64, 128, 256)
 _MAX_SIDE = 1568
 _PAGE_SIZE = (1280, 800)
 _LONGEST_PAGE = 4000
+
+
+_PARTS = re.compile(r"""<coscribe-part\s+name\s*=\s*["']?([\w-]+)""", re.IGNORECASE)
 
 
 def served_page(page: Path, body: bytes, scheme: str | None = None) -> bytes:
@@ -215,7 +219,7 @@ def build_page_tools(
         images: list[dict[str, Any]] = []
         for target in targets:
             page: Path = target["page"]
-            scope().check_page(page, ("", PART_SUFFIX))
+            scope().check_page(page, _PARTS, PART_SUFFIX)
             scope().check_readable(dashboard_folder(page))
             if not page.is_file():
                 pages.append({"board": target["id"], "problem": f"{page.name} does not exist"})

@@ -103,7 +103,7 @@ class ReadRules:
             raise WorkspaceScope.HeldByRule(
                 f"The workspace's settings don't let {path} be read or changed ({rule})."
             )
-        if not self._approved.intersection((resolved, *resolved.parents)):
+        if not self._said_yes(resolved):
             raise WorkspaceScope.HeldByRule(
                 f"The workspace's settings ask before {path} is read ({rule}). Read it by its "
                 "own path, so the user is asked first."
@@ -117,8 +117,15 @@ class ReadRules:
             return
         for value in _named(args):
             # A folder moves with its files.
-            if found := permissions.reading(value, inside=name == "MoveFile"):
+            found = permissions.reading(value, inside=name == "MoveFile")
+            if found and not (found[0] == "ask" and self._said_yes(self._file(value))):
                 yield (*found, value)
+
+    def _file(self, value: str) -> Path:
+        return (Path(self._host.workspace_root) / Path(value).expanduser()).resolve()
+
+    def _said_yes(self, file: Path) -> bool:
+        return not self._approved.isdisjoint((file, *file.parents))
 
     def ruling(self, name: str, args: dict[str, Any]) -> tuple[FolderVerdict, str] | None:
         """The rule that decides this call: the first list holding one about the call itself or
@@ -142,6 +149,5 @@ class ReadRules:
         permissions = self._permissions()
         if permissions is None:
             return
-        root = Path(self._host.workspace_root)
-        for *_, value in self._held(permissions, name, args):
-            self._approved.add((root / Path(value).expanduser()).resolve())
+        for *_, value in list(self._held(permissions, name, args)):
+            self._approved.add(self._file(value))
