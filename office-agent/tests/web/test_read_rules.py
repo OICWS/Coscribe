@@ -171,6 +171,27 @@ def test_a_yes_counts_for_the_file_until_the_turn_ends(place: Place) -> None:
     assert ("Read", "approve", "human") in place.audited()
 
 
+def test_a_yes_still_counts_when_the_turn_goes_on_after_a_reconnect(place: Place) -> None:
+    place.rules(ask=RULES)
+    read, other = _calls(("Read", {"path": ENV})), _calls(("Read", {"path": XLS}))
+    place.model.responses = [read, other, read, AIMessage(content="ok")]
+    with place.open() as client:
+        with client.websocket_connect("/ws/t1") as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "go"})
+            card = _receive_until(ws, "approval_required")[-1]
+            ws.send_json({"type": "approval_response", "id": card["id"], "approved": True})
+            _receive_until(ws, "approval_required")
+        with client.websocket_connect("/ws/t1") as ws:
+            card = _receive_until(ws, "approval_required")[-1]
+            ws.send_json({"type": "approval_response", "id": card["id"], "approved": True})
+            seen, results = ws.receive_json(), []
+            while seen["type"] not in ("approval_required", "tasks_changed"):
+                results += [str(seen["result"])] if seen["type"] == "tool_result" else []
+                seen = ws.receive_json()
+    assert seen["type"] == "tasks_changed" and MARK in results[-1]
+
+
 @pytest.mark.parametrize(
     "call",
     [

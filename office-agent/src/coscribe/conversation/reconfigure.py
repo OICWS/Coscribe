@@ -71,7 +71,6 @@ class SessionReconfigurer:
         """Keep the turn on its own list, including any independent chat grant."""
         host = self._host
         folders = host.extra_folders
-        host._assembly.read_rules.new_turn()
         environments = Environments(host.settings.state_dir)
 
         def access(folder: Path) -> str | None:

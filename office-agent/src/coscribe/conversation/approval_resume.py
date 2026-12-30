@@ -269,6 +269,7 @@ class ApprovalResumer:
         admit = getattr(socket, "admit_wake", None) if isinstance(socket, SilentSocket) else None
         if admit is None:
             async with host._turn_lock:
+                host._assembly.read_rules.new_turn()
                 # A paused call must be found again as it was, so the change waits for it.
                 if host._assembly.read_rules.unwatched() and not await chat_turn.chat_pauses(
                     host.lg_agent, host.config
@@ -286,6 +287,7 @@ class ApprovalResumer:
             yield False
             return
         try:
+            host._assembly.read_rules.new_turn()
             host._reconfigurer.watch_reads()
             yield True
         finally:
