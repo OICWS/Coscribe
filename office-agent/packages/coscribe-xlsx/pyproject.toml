@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "coscribe-xlsx"
+version = "0.2.1"
+description = "Read, edit and verify Excel workbook cells"
+readme = "README.md"
+requires-python = ">=3.11.5"
+license = "MIT"
+dependencies = [
+    "lxml",
+    "openpyxl>=3.1.0",
+    # Native formula evaluator pinned to the version measured against LibreOffice (0012).
+    "ironcalc==0.9.1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/coscribe_xlsx"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.hatch.build.hooks.custom]

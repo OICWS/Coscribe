@@ -32,7 +32,7 @@ GALLERIES = {
 # the header, beside what it holds. A cover page replaces the gallery cover already there (a
 # building block gallery control, type 5, of cover pages), as the ribbon does: the object model
 # runs none of the ribbon's placement for us.
-_PLACES = {
+PLACES = {
     "header": "header-replace",
     "page_number_top": "header-replace",
     "page_number_margin": "header-keep",
@@ -210,7 +210,7 @@ def insert_design(
     env = {
         "COSCRIBE_GALLERY": str(GALLERIES[gallery]),
         "COSCRIBE_NAME": name,
-        "COSCRIBE_PLACE": _PLACES[gallery],
+        "COSCRIBE_PLACE": PLACES[gallery],
         "COSCRIBE_NEAR": near_text,
         "COSCRIBE_SOURCE": str(document.resolve()),
         "COSCRIBE_FIELDS": json.dumps(fields),

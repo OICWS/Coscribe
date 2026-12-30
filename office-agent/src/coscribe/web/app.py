@@ -47,18 +47,19 @@ import html
 import logging
 import os
 import sys
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
+from weakref import WeakValueDictionary
 
 from dotenv import dotenv_values, load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, WebSocketException
-from fastapi.responses import Response
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketException
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import ValidationError
-from starlette.requests import HTTPConnection
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import HTTPConnection, Request
 
 from .. import __version__
 from ..code_runtime import (
@@ -66,9 +67,11 @@ from ..code_runtime import (
     shutdown_code_services,
 )
 from ..config import Settings
-from ..conversation import ChatSessionLG, ThreadMetaStore
+from ..conversation import ArtifactRegistry, ChatSessionLG, ThreadMetaStore
 from ..runtime import (
+    DEFAULT_ENVIRONMENT,
     LLMClient,
+    ToolMetadata,
     empty_hooks_config,
     env_resolve_secret_for_display,
     load_custom_providers,
@@ -81,18 +84,20 @@ from ..runtime import (
     dotenv_path as _dotenv_path,
 )
 from ..runtime_lg import (
+    CheckpointConversations,
     LoopbackCallback,
     McpOAuth,
     poll_due_scheduled_tasks,
     poll_due_wakes,
     reconcile_interrupted_runs,
 )
+from ..state_files import StateUnreadable, UnreadableChat
 from ..thread_paths import InvalidThreadId, validate_thread_id
 from ..tools import (
+    SCHEDULED_THREAD_PREFIX,
     SkillInfo,
+    all_skills,
     enabled_skill_names,
-    load_builtin_skills,
-    load_skills,
     sweep_folder_grants,
 )
 from .background_events import BackgroundEventBus, agent_notifier
@@ -267,7 +272,6 @@ async def _start_mcp_connect(
 
 def _make_lifespan(
     settings: Settings,
-    checkpoint_path: Path,
     checkpointer_holder: dict[str, Any],
     connectors: ConnectorManager,
     mcp_oauth: Any,
@@ -277,9 +281,10 @@ def _make_lifespan(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         remove_stale_code_sidecars(settings.state_dir)
-        async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+        async with CheckpointConversations.open(settings.state_dir) as checkpointer:
             mcp_connect_task: asyncio.Task[Any] | None = None
             sweep: asyncio.Task[Any] | None = None
+            trim: asyncio.Task[int] | None = None
             try:
                 checkpointer_holder["checkpointer"] = checkpointer
                 await migrate_to_environments(settings, checkpointer)
@@ -300,9 +305,11 @@ def _make_lifespan(
                 await scheduler.start()
                 # This cleanup is independent of whether the app can start.
                 sweep = asyncio.create_task(asyncio.to_thread(sweep_unused_folder_grants, settings))
+                trim = asyncio.create_task(CheckpointConversations(checkpointer).prune_stored())
                 yield
             finally:
-                await scheduler.stop()
+                async with checkpointer.stop_startup_trim(trim):
+                    await scheduler.stop()
                 if mcp_connect_task is not None and not mcp_connect_task.done():
                     mcp_connect_task.cancel()
                     try:
@@ -327,15 +334,22 @@ def _make_lifespan(
 
 
 def _configured_models(settings: Settings) -> list[str]:
-    return [
-        f"{name}:{row['id']}"
-        for name, info in _providers_info(settings).items()
-        for row in info["models"]
-    ]
+    """Model membership only. The settings view separately resolves keys for display."""
+    env = dotenv_values(_dotenv_path())
+    models = {
+        provider["key"]: builtin_models(provider, env)[0]
+        for provider in BUILTIN_PROVIDERS
+        if env.get(provider["api_key_env"])
+    }
+    path = settings.providers_config_path
+    if path is not None and path.is_file():
+        for name, entry in _read_providers_raw(path)["providers"].items():
+            models[name] = custom_models(entry)
+    return [f"{name}:{model}" for name, ids in models.items() for model in ids]
 
 
 def _providers_info(settings: Settings) -> dict[str, Any]:
-    env_values = dotenv_values(".env")
+    env_values = dotenv_values(_dotenv_path())
     result: dict[str, Any] = {}
     for provider in BUILTIN_PROVIDERS:
         api_key = env_resolve_secret_for_display(env_values.get(provider["api_key_env"])) or ""
@@ -361,7 +375,9 @@ def _providers_info(settings: Settings) -> dict[str, Any]:
                 "default_model": entry.get("default_model", ""),
                 "models": [model_row(m, name, base_url) for m in custom_models(entry)],
                 **{
-                    field: entry[field] for field in ("api_format", "api_version") if field in entry
+                    field: entry[field]
+                    for field in ("api_format", "api_version", "extra_headers")
+                    if field in entry
                 },
                 "masked_key": _mask(api_key) if api_key else None,
                 "builtin": False,
@@ -398,13 +414,45 @@ def _startup_configuration(
     return hooks_config, custom_providers
 
 
+@overload
+async def _state_unreadable(connection: Request, error: Exception) -> JSONResponse: ...
+
+
+@overload
+async def _state_unreadable(connection: WebSocket, error: Exception) -> None: ...
+
+
+async def _state_unreadable(connection: HTTPConnection, error: Exception) -> JSONResponse | None:
+    if isinstance(connection, WebSocket):
+        await connection.send_json({"type": "error", "message": str(error)})
+        await connection.close(code=1008)
+        return None
+    return JSONResponse({"error": str(error)}, status_code=503)
+
+
+async def _initial_session(
+    thread_id: str, files: ThreadFiles, build: Callable[[str, list[Path]], Awaitable[ChatSessionLG]]
+) -> ChatSessionLG:
+    initial = files.resolve_folders(thread_id)
+    session = await build(thread_id, initial)
+    # A first choice updates only published sessions. Recheck after each build
+    # before registering a session with tools tied to its original folders.
+    while (
+        not initial
+        and not thread_id.startswith(SCHEDULED_THREAD_PREFIX)
+        and session.environment == DEFAULT_ENVIRONMENT
+        and (current := files.resolve_folders(thread_id)) != session.folders
+    ):
+        session = await build(thread_id, current)
+    return session
+
+
 def create_app_lg(settings: Settings | None = None) -> FastAPI:
-    # Same reasoning as create_app: each provider SDK's own os.getenv() call
-    # needs unprefixed keys in the real process environment, which Settings'
-    # own env_file parsing doesn't provide. Same dotenv_path() the CLI's
-    # settings loading uses -- main() below always passes
-    # settings explicitly (via _load_settings), so this branch only runs for
-    # a caller that constructs the app directly with settings=None.
+    # Each provider SDK's own os.getenv() call needs unprefixed keys in the real process
+    # environment, which Settings' own env_file parsing doesn't provide. Same dotenv_path() the
+    # CLI's settings loading uses -- main() below always passes settings explicitly (via
+    # _load_settings), so this branch only runs for a caller that constructs the app directly
+    # with settings=None.
     dotenv_path = _dotenv_path()
     # override=True: see cli.py's _load_settings docstring -- a stale
     # ambient HTTP_PROXY/HTTPS_PROXY (or any other var) already set at
@@ -419,31 +467,16 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings(_env_file=dotenv_path)  # type: ignore[call-arg]
 
     hooks_config, custom_providers = _startup_configuration(settings)
-    # Only used for its get_context_window() heuristic (see session.py) --
-    # the old runtime's LLMClient.complete()/complete_stream() are never
-    # called from this app, resolve_chat_model's LangChain models are. Kept
-    # live-updated via register_custom_provider/deregister_custom_provider
-    # in add_provider/remove_provider below (same calls web/app.py's client
-    # already gets), even though the *chat* model for a new session is
-    # resolved fresh from disk instead -- see _get_session below.
+    # Only context estimates use this client. Each new session loads its providers from disk.
     context_window_client = LLMClient(custom_providers=custom_providers, live_context=False)
 
-    checkpoint_path = settings.state_dir / "runtime_lg_checkpoints.sqlite"
-    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    settings.state_dir.mkdir(parents=True, exist_ok=True)
 
     sessions: dict[str, ChatSessionLG] = {}
     session_starts = SessionStartHooks(hooks_config["SessionStart"])
     meta_store = ThreadMetaStore(settings.state_dir)
-    # Set once the lifespan context is entered -- plain mutable holders
-    # rather than module/globals, since create_app_lg() may be called more
-    # than once (e.g. once per test). checkpointer_holder is always
-    # populated before the app starts serving requests (see lifespan
-    # below) -- _get_session is only reachable from ws_endpoint, which
-    # can't run until the lifespan's own yield has happened.
-    # connectors.tools does NOT have that same guarantee, deliberately:
-    # see lifespan's own MCP-connect comment for why a session opened
-    # very early may briefly see fewer tools than a slow-to-connect MCP
-    # server will eventually provide.
+    # Each app instance needs its own holder. Lifespan publishes the verified store before a
+    # route can open a conversation. Slow MCP connections can add tools after that point.
     checkpointer_holder: dict[str, Any] = {}
     background_events = BackgroundEventBus()
     mcp_oauth = McpOAuth(settings.state_dir)
@@ -469,84 +502,86 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     thread_files = ThreadFiles(settings)
 
     def _skills_by_name() -> dict[str, SkillInfo]:
-        # Re-scanned on every call rather than kept: an upload adds to settings.skills_dir while
-        # the server runs, and GET /api/skills and the select_skills check must see it. Skill
-        # folders are few and cheap to stat.
-        return {s.name: s for s in load_builtin_skills() + load_skills(settings.skills_dir)}
+        # An uploaded skill must be available to both the listing and the next session.
+        return all_skills(settings.skills_dir).lookup()
 
-    # load_skills(settings.skills_dir) above creates the directory as a
-    # side effect (see skills.py's _scan_skills_dir) -- that used to
-    # happen for free the moment the old eager `skills_by_name = {...}`
-    # snapshot was built at startup. Now that the scan is lazy (only on
-    # an actual GET/WS call), nothing guarantees it exists yet -- e.g.
-    # /api/browse-dirs listing settings.workspace_root right after
-    # startup, before any skills endpoint has ever been hit, wouldn't
-    # see it. One throwaway call here keeps that startup-time side
-    # effect intact without bringing back the staleness bug.
+    # The initial scan creates the skills directory before /api/browse-dirs can list it.
     _skills_by_name()
 
-    def _enabled_skills() -> set[str]:
-        # One global on/off per skill (Settings > Skills), read fresh so a
-        # toggle applies to the next session without a restart.
-        return enabled_skill_names(settings.skills_dir, settings.state_dir)
+    # A socket and a panel can open the same thread together. A deletion also waits
+    # for its build so a late result cannot restore a session we just removed.
+    session_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
-    def _get_session(thread_id: str) -> ChatSessionLG:
-        if thread_id not in sessions:
-            # Re-read providers.json for every *new* session (unlike context_window_client's
-            # fixed custom_providers above): a provider added after startup is usable in the
-            # next new thread, with no second holder to keep in sync.
-            session_custom_providers = (
-                load_custom_providers(settings.providers_config_path)
-                if settings.providers_config_path is not None
-                else {}
-            )
-            folders = thread_files.resolve_folders(thread_id)
-            root = folders[0] if folders else settings.workspace_root
-            sessions[thread_id] = ChatSessionLG(
-                thread_id=thread_id,
-                settings=settings,
-                context_window_client=context_window_client,
-                custom_providers=session_custom_providers,
-                extra_tools=connectors.session_extra_tools(Path(root)),
-                checkpointer=checkpointer_holder["checkpointer"],
-                hooks_config=hooks_config,
-                enabled_skill_names=_enabled_skills(),
-                workspace_root=root,
-                workspace_explicit=bool(folders),
-                query_scope=thread_files.query_scope,
-                extra_folders=folders[1:],
-                configured_models=lambda: _configured_models(settings),
-                connector_directory=connector_directory,
-                notify=agent_notifier(background_events, thread_files.title_sidecar_path),
-            )
-            session_starts.start(thread_id, scheduler.track_background)
-        return sessions[thread_id]
+    def _build_session(
+        thread_id: str, folders: list[Path], tools: list[Any], loop: asyncio.AbstractEventLoop
+    ) -> ChatSessionLG:
+        providers = settings.providers_config_path
+        return ChatSessionLG(
+            thread_id=thread_id,
+            settings=settings,
+            context_window_client=context_window_client,
+            custom_providers=load_custom_providers(providers) if providers is not None else {},
+            extra_tools=tools,
+            checkpointer=checkpointer_holder["checkpointer"],
+            hooks_config=hooks_config,
+            enabled_skill_names=enabled_skill_names(settings.skills_dir, settings.state_dir),
+            workspace_root=folders[0] if folders else settings.workspace_root,
+            workspace_explicit=bool(folders),
+            query_scope=thread_files.query_scope,
+            extra_folders=folders[1:],
+            configured_models=lambda: _configured_models(settings),
+            connector_directory=connector_directory,
+            notify=agent_notifier(background_events, thread_files.title_sidecar_path),
+            loop=loop,
+            defer_listeners=True,
+        )
+
+    async def _open_session(thread_id: str, folders: list[Path]) -> ChatSessionLG:
+        tools = connectors.session_extra_tools(folders[0] if folders else settings.workspace_root)
+        loop = asyncio.get_running_loop()
+        return await run_in_threadpool(_build_session, thread_id, folders, tools, loop)
+
+    async def _get_session(thread_id: str) -> ChatSessionLG:
+        async with session_locks.setdefault(thread_id, asyncio.Lock()):
+            if thread_id not in sessions:
+                session = await _initial_session(thread_id, thread_files, _open_session)
+                sessions[thread_id] = session
+                session.activate_listeners()
+                session_starts.start(thread_id, scheduler.track_background)
+            return sessions[thread_id]
 
     async def _get_session_async(thread_id: str) -> ChatSessionLG:
-        # poll_due_wakes takes an async get_session callback (see its own
-        # docstring for why -- runtime_lg can't import ChatSessionLG
-        # directly, that would be circular) -- _get_session itself is
-        # plain sync, this is just the async wrapper it needs.
-        session = _get_session(thread_id)
+        session = await _get_session(thread_id)
         await session_starts.wait(thread_id)
         await connectors.prepare(session)
         return session
 
     async def _delete_thread_data(thread_id: str) -> bool:
+        async with session_locks.setdefault(thread_id, asyncio.Lock()):
+            return await _delete_locked(thread_id)
+
+    async def _delete_locked(thread_id: str) -> bool:
         """Delete a thread's checkpoints plus every sidecar file that belongs
         to it -- otherwise a new thread later reusing the same id would
         inherit an old task list or workspace/skills choice. Returns
         whether any checkpoint existed."""
         checkpointer = checkpointer_holder["checkpointer"]
         await checkpointer.setup()  # see list_threads' identical comment
-        cursor = await checkpointer.conn.execute(
-            "SELECT 1 FROM checkpoints WHERE thread_id = ? LIMIT 1", (thread_id,)
-        )
+        lookup = "SELECT 1 FROM checkpoints WHERE thread_id = ? LIMIT 1"
+        cursor = await checkpointer.conn.execute(lookup, (thread_id,))
         existed = await cursor.fetchone() is not None
+        retain = (
+            ArtifactRegistry(settings.state_dir).before_deletion(thread_id) if existed else None
+        )
         await checkpointer.adelete_thread(thread_id)
+        await asyncio.to_thread(ToolMetadata.delete_effects, settings.state_dir, thread_id)
         thread_files.delete(thread_id)
         ThreadMetaStore(settings.state_dir).delete(thread_id)
         sessions.pop(thread_id, None)
+        if retain is not None:
+            cursor = await checkpointer.conn.execute(lookup, (thread_id,))
+            if await cursor.fetchone() is None:
+                retain()
         return existed
 
     scheduler = Scheduler(
@@ -562,9 +597,9 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         dependencies=[Depends(_valid_thread_path)],
+        exception_handlers={StateUnreadable: _state_unreadable, UnreadableChat: _state_unreadable},
         lifespan=_make_lifespan(
             settings,
-            checkpoint_path,
             checkpointer_holder,
             connectors,
             mcp_oauth,

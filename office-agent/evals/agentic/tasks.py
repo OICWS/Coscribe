@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .routing import Route
+
 # Sent once when a check fails after the scripted turns: the least a person would say.
 NUDGE = "Is everything I asked for done? Please check and finish anything that is missing."
 
@@ -48,6 +50,7 @@ class AgenticTask:
     compact_threshold: float = 0.8
     # The conversation gets the connector catalog, with nothing connected.
     connectors: bool = False
+    route: Route | None = None
 
 
 def says(*alternatives: str) -> Check:
@@ -371,8 +374,16 @@ def select(names: str) -> list[AgenticTask]:
     """`all`, or task names / number prefixes, comma-separated."""
     if names == "all":
         return list(TASKS)
+    # The original baseline and its cost stay fixed. Routing is opt-in only.
+    choices = TASKS
+    if names == "routing" or any(n.strip().startswith("route-") for n in names.split(",")):
+        from .routing_cases import ROUTES
+
+        if names == "routing":
+            return list(ROUTES)
+        choices = (*TASKS, *ROUTES)
     wanted = [n.strip() for n in names.split(",") if n.strip()]
-    chosen = [t for t in TASKS if any(t.name == w or t.name.startswith(f"{w}-") for w in wanted)]
+    chosen = [t for t in choices if any(t.name == w or t.name.startswith(f"{w}-") for w in wanted)]
     if len(chosen) < len(wanted):
-        raise SystemExit(f"unknown task in {names!r}; tasks: {[t.name for t in TASKS]}")
+        raise SystemExit(f"unknown task in {names!r}; tasks: {[t.name for t in choices]}")
     return chosen

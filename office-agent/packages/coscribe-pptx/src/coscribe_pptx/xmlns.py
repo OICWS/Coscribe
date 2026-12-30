@@ -18,7 +18,7 @@ P14_NS = "http://schemas.microsoft.com/office/powerpoint/2010/main"
 # Confirmed live against `_ooxml_schemas/`: `CT_SlideTransition`/`CT_Slide`
 # have no `xsd:anyAttribute` wildcard, so `p14:dur` genuinely doesn't
 # validate against the bare ECMA-376 schema without this declaration --
-# `_ooxml_validate.py` implements the matching strip-before-validate side.
+# `coscribe_ooxml` implements the matching strip-before-validate side.
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
 # AddFormula's own pair: the PowerPoint-2010 DrawingML extension
@@ -30,7 +30,7 @@ MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 # m:oMath"), not guessed. Same foreign-namespace-extension-content shape as
 # `p14:dur` above -- `<a:p>`'s base ECMA-376 content model has no slot for
 # either `a14:m` or `m:oMath`, so this needs the exact same `mc:Ignorable`
-# treatment (`mark_mce_ignorable`/`_ooxml_validate.py`'s strip-before-
+# treatment (`mark_mce_ignorable`/`coscribe_ooxml`'s strip-before-
 # validate side), reused unmodified rather than duplicated.
 A14_NS = "http://schemas.microsoft.com/office/drawing/2010/main"
 M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"

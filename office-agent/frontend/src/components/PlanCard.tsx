@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { useEffect, useState } from "react";
 import { planTitleOf, type PlanChoice, type PlanItem } from "../lib/planState";
 import { usePlanTaskDraft, draftEdits } from "../lib/planTaskDraft";
@@ -6,12 +7,12 @@ import { PlanDiff } from "./PlanDiff";
 
 export type { PlanChoice, PlanItem };
 
-const OUTCOME: Record<Exclude<PlanItem["status"], "pending">, string> = {
-  auto: "Accepted. Carrying it out in auto mode",
-  manual: "Accepted",
-  revise: "Sent back with your feedback",
-  reject: "Rejected. Nothing will be done",
-};
+const OUTCOME = {
+  auto: "acceptedAuto",
+  manual: "accepted",
+  revise: "revising",
+  reject: "rejected",
+} as const;
 
 /** Ctrl/Cmd+Enter typed into a field is the field's own (a new line in the message box). */
 function inField(target: EventTarget | null): boolean {
@@ -37,8 +38,8 @@ function ReviseForm({ onBack, onRevise }: { onBack: () => void; onRevise: (feedb
       }}
     >
       <textarea
-        aria-label="What should change?"
-        placeholder="What should change? (optional)"
+        aria-label={chat("change")}
+        placeholder={chat("feedback")}
         rows={3}
         autoFocus
         className="w-full resize-none rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[15px] outline-none focus:border-[var(--accent)]"
@@ -47,10 +48,10 @@ function ReviseForm({ onBack, onRevise }: { onBack: () => void; onRevise: (feedb
       />
       <div className="flex items-center justify-between">
         <button type="button" className={buttons} onClick={onBack}>
-          Back
+          {chat("back")}
         </button>
         <button type="submit" className={primary}>
-          Revise
+          {chat("revise")}
         </button>
       </div>
     </form>
@@ -89,38 +90,38 @@ export function PlanCard({
       {item.previous !== undefined && <PlanDiff before={item.previous} after={item.plan} />}
       <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 py-3.5">
         <div className="flex items-baseline justify-between gap-3">
-          <p className="text-[15px] font-medium">Claude proposed a plan</p>
+          <p className="text-[15px] font-medium">{chat("proposal")}</p>
           {onOpenPlan && (
             <button type="button" className="cursor-pointer text-[14px] text-[var(--accent)] underline-offset-2 transition-colors hover:text-[color-mix(in_srgb,var(--accent)_85%,var(--bg))] hover:underline focus-visible:underline" onClick={onOpenPlan}>
-              Open plan
+              {chat("openPlan")}
             </button>
           )}
         </div>
         {title && <p className="mt-0.5 truncate text-[14px] text-[var(--muted)]">{title}</p>}
-        {pending && edited && <p className="mt-1 text-[13px] text-[var(--accent)]">You changed the task list; Accept carries out your version.</p>}
-        {item.status !== "pending" && <p className="mt-1 text-[13px] text-[var(--muted)]">{OUTCOME[item.status]}</p>}
+        {pending && edited && <p className="mt-1 text-[13px] text-[var(--accent)]">{chat("editedPlan")}</p>}
+        {item.status !== "pending" && <p className="mt-1 text-[13px] text-[var(--muted)]">{chat(OUTCOME[item.status])}</p>}
         {pending && onAnswer && !revising && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <button type="button" className={buttons} onClick={() => onAnswer(item, "reject", "")}>
-                Reject
+                {chat("reject")}
               </button>
               <button type="button" className={buttons} onClick={() => setRevising(true)}>
-                Revise…
+                {chat("requestRevision")}
               </button>
             </div>
             <div className="flex items-center gap-2">
               <button type="button" className={buttons} onClick={() => onAnswer(item, "manual", "")}>
-                Accept
+                {chat("accept")}
               </button>
               <button
                 type="button"
-                aria-label="Accept and use auto mode"
+                aria-label={chat("acceptAuto")}
                 aria-keyshortcuts="Control+Enter"
                 className={`${primary} inline-flex items-center gap-2`}
                 onClick={() => onAnswer(item, "auto", "")}
               >
-                Accept and use auto mode
+                {chat("acceptAuto")}
                 <kbd className="rounded border border-current/30 px-1 font-sans text-[12px] opacity-80">Ctrl ⏎</kbd>
               </button>
             </div>
@@ -137,7 +138,7 @@ export function PlanCard({
           className="inline-flex max-w-full items-center gap-1 text-left text-[var(--muted)] hover:text-[var(--fg)]"
           onClick={() => setSource(!source)}
         >
-          Proposing plan
+          {chat("proposing")}
           <Disclosure open={source} />
         </button>
         {source && (

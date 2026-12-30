@@ -8,6 +8,7 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
@@ -119,6 +120,17 @@ def test_only_the_scratch_access_carries_delete(
     assert FolderGrants(tmp_path / "state").entries() == []
 
 
+def test_failed_input_grant_refuses_launch_without_granting_the_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_icacls: list[tuple[str, ...]]
+) -> None:
+    scratch = isolation.new_scratch_dir(tmp_path, "run_")
+    spec = Isolation(tmp_path).with_run_inputs(scratch)
+    monkeypatch.setattr(isolation, "_icacls", lambda *args: False)
+    with pytest.raises(IsolationRefused, match="this run"):
+        isolation.capabilities_for(spec)
+    assert FolderGrants(tmp_path).entries() == []
+
+
 def test_a_run_holds_its_scratch_folder_with_delete_and_its_folders_without(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_icacls: list[tuple[str, ...]]
 ) -> None:
@@ -130,11 +142,14 @@ def test_a_run_holds_its_scratch_folder_with_delete_and_its_folders_without(
     monkeypatch.setattr(isolation, "available", lambda: True)
     monkeypatch.setattr(isolation, "self_test", lambda *a, **k: SelfTest(True, "", ""))
     monkeypatch.setattr(isolation, "venv_runtime", lambda venv: ())
+    run = isolation.new_scratch_dir(state, "run_")
     spec = isolation.for_scripts(state, writable=[work])
     assert spec is not None
     assert spec.writable == (work,)
     assert spec.scratch == (isolation.scratch_root(state),)
-    names, _ = isolation.capabilities_for(spec)
+    names, _ = isolation.capabilities_for(spec.with_run_inputs(run))
+    assert isolation.capability_name(Isolation.script_inputs(run), "read") in names
+    assert isolation.capability_name(state / "script-inputs", "read") not in names
     assert names[:2] == [
         isolation.capability_name(work, "write"),
         isolation.capability_name(isolation.scratch_root(state), "scratch"),
@@ -352,7 +367,8 @@ def test_a_script_is_held_to_its_folders(folders: tuple[Path, ...], tmp_path: Pa
     spec = Isolation(
         state, writable=(work,), readable=(ref,), runtime=(*_runtime(), probe), network=False
     )
-    argv = [sys.executable, str(probe / "probe.py"), str(work), str(ref), str(outside)]
+    # No site packages needed. Editable .pth files point outside the container.
+    argv = [sys.executable, "-S", str(probe / "probe.py"), str(work), str(ref), str(outside)]
     command = RunningCommand(argv, str(work), dict(os.environ), spec)
     assert command.wait(120) == "exited"
     rows: dict[str, bool] = {}
@@ -371,15 +387,13 @@ def test_a_script_is_held_to_its_folders(folders: tuple[Path, ...], tmp_path: Pa
         "child writes outside": False,
         "network": False,
     }, command.stderr_text()
-    assert command.stderr_text().strip() == "to stderr"
+    assert isolation.quiet_stderr(command.stderr_text()).strip() == "to stderr"
     assert command.returncode == 0
     assert sorted(p.name for p in outside.iterdir()) == ["secret.txt"]
 
 
 _TEMP_USER = r"""
 import os, sys, tempfile
-if len(sys.argv) > 1:
-    tempfile.tempdir = sys.argv[1]
 with tempfile.NamedTemporaryFile() as fh:
     fh.write(b"x")
 with tempfile.TemporaryDirectory() as folder:
@@ -396,9 +410,16 @@ def test_temp_files_work_in_the_scratch_folder_and_none_land_in_the_workspace(
     scratch = isolation.scratch_root(state)
     run_dir = scratch / "run"
     run_dir.mkdir()
-    spec = Isolation(state, writable=(work,), scratch=(scratch,), runtime=_runtime())
-    env = dict(os.environ)
-    argv = [sys.executable, "-I", "-c", _TEMP_USER, str(run_dir)]
+    from coscribe.tools.exec import write_python_wrapper
+
+    # Exercise the same tempfile setup as a contained run, with this interpreter.
+    probe = tmp_path / "probe"
+    wrapper, config = write_python_wrapper(probe, [str(run_dir)])
+    script = probe / "temp.py"
+    script.write_text(_TEMP_USER, encoding="utf-8")
+    spec = Isolation(state, writable=(work,), scratch=(scratch,), runtime=(*_runtime(), probe))
+    env = {**os.environ, "TEMP": str(run_dir), "TMP": str(run_dir)}
+    argv = [sys.executable, "-I", str(wrapper), str(config), str(script)]
     command = RunningCommand(argv, str(work), env, spec)
     assert command.wait(120) == "exited"
     assert command.returncode == 0, command.stderr_text()
@@ -446,14 +467,173 @@ def test_a_stop_ends_the_container_and_its_children(folders: tuple[Path, ...]) -
     assert str(child) not in listed
 
 
+def test_pre_mutex_probe_result_is_rechecked_once_and_failure_still_blocks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    python = isolation.venv_python(tmp_path / "script-env")
+    python.parent.mkdir(parents=True)
+    python.touch()
+    monkeypatch.setattr(isolation, "available", lambda: True)
+    monkeypatch.setattr(isolation, "_tested", {})
+    old = {**isolation._machine_key(python), "probe": "1"}
+    cached = {"key": old, "result": vars(SelfTest(False, "start a script in isolation"))}
+    (tmp_path / "isolation-self-test.json").write_text(json.dumps(cached), encoding="utf-8")
+    calls = []
+
+    def probe(state: Path, executable: Path, runtime: list[Path]) -> SelfTest:
+        calls.append(executable)
+        return SelfTest(False, "read outside")
+
+    monkeypatch.setattr(isolation, "_run_self_test", probe)
+    for _ in range(2):
+        with pytest.raises(IsolationRefused):
+            isolation.for_scripts(tmp_path, writable=[tmp_path])
+    assert calls == [python]
+    assert isolation_status(tmp_path)["failed"] == "read outside"
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr", "neither"])
+def test_a_test_process_that_never_ends_fails_the_test_in_time(
+    stream: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It hangs with a pipe open, or after closing both."""
+    close = {"stdout": "os.close(2)", "stderr": "os.close(1)", "neither": "os.close(1);os.close(2)"}
+    started: list[subprocess.Popen[bytes]] = []
+
+    def hang(*_: object) -> subprocess.Popen[bytes]:
+        code = f"import os,time;{close[stream]};time.sleep(60)"
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        started.append(proc)
+        return proc
+
+    stopped = []
+
+    def stop(argv: list[str], **_: object) -> None:
+        stopped.append(argv)
+        started[0].kill()
+
+    monkeypatch.setattr(isolation, "start", hang)
+    monkeypatch.setattr(isolation, "_SELF_TEST_SECONDS", 1.0)
+    monkeypatch.setattr(isolation.subprocess, "run", stop)
+    before = time.monotonic()
+    result = isolation._run_self_test(tmp_path, Path(sys.executable), [])
+    assert time.monotonic() - before < 20
+    assert (result.ok, result.failed) == (False, "start a script in isolation")
+    assert "timed out" in result.detail
+    assert stopped == [["taskkill", "/F", "/T", "/PID", str(started[0].pid)]]
+    assert not list(tmp_path.glob("isolation-test-*"))
+
+
+def test_profile_lock_fails_closed_and_releases_only_owned_handles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import ctypes
+    import runpy
+    from unittest.mock import Mock
+
+    from coscribe.tools.exec import _appcontainer
+
+    # Exercise the Win32 failure paths without holding a real user's mutex
+    # or corrupting their profile. Load a private copy with fake DLLs.
+    kernel, user = Mock(), Mock()
+    dlls = {"kernel32": kernel, "userenv": user}
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "platform", "win32")
+        patch.setitem(sys.modules, "msvcrt", Mock())
+        patch.setattr(ctypes, "WinDLL", lambda name, **kw: dlls.get(name, Mock()), raising=False)
+        module = runpy.run_path(_appcontainer.__file__)
+
+    sid = module["_container_sid"]
+    failed = module["ContainerUnavailable"]
+    kernel.CreateMutexW.return_value = 41
+    kernel.WaitForSingleObject.return_value = 258
+    with pytest.raises(failed, match="Timed out"):
+        sid()
+    user.CreateAppContainerProfile.assert_not_called()
+    kernel.ReleaseMutex.assert_not_called()
+    kernel.CloseHandle.assert_called_once_with(41)
+
+    # After an abandoned mutex we own the lock, but an invalid profile
+    # still prevents launch. Release it even when the API fails.
+    kernel.WaitForSingleObject.return_value = 0x80
+    user.CreateAppContainerProfile.return_value = -1
+    with pytest.raises(failed, match="HRESULT"):
+        sid()
+    kernel.ReleaseMutex.assert_called_once_with(41)
+    assert kernel.CloseHandle.call_count == 2
+
+    def derive(name: str, target: object) -> int:
+        ctypes.cast(target, ctypes.POINTER(ctypes.c_void_p))[0] = 123
+        return 0
+
+    kernel.WaitForSingleObject.return_value = 0
+    user.CreateAppContainerProfile.return_value = module["_ALREADY_EXISTS"]
+    user.DeriveAppContainerSidFromAppContainerName.side_effect = derive
+    assert sid() == sid() == 123
+    assert kernel.CreateMutexW.call_count == kernel.CloseHandle.call_count == 3
+    assert kernel.ReleaseMutex.call_count == 2
+
+
+def _probe_worker(state: Path, profile: str, barrier: Barrier) -> None:
+    from coscribe.tools.exec import _appcontainer
+
+    # Each child has its own memo and state folder. Meet after the ACL grants,
+    # just before all four workers try the same unused profile name.
+    _appcontainer.PROFILE = profile
+    original = _appcontainer._container_sid
+
+    def together() -> int:
+        barrier.wait(60)
+        return original()
+
+    _appcontainer._container_sid = together
+    result = self_test(state, Path(sys.executable), _runtime())
+    assert result.ok, result
+
+
 @windows
-def test_the_self_test_passes_and_is_cached(tmp_path: Path) -> None:
+def test_concurrent_first_probes_share_one_appcontainer_profile(tmp_path: Path) -> None:
+    import ctypes
+    import multiprocessing
+    import uuid
+
+    profile = "coscribe.test." + uuid.uuid4().hex
+    ctx = multiprocessing.get_context("spawn")
+    barrier = ctx.Barrier(4)
+    workers = [
+        ctx.Process(target=_probe_worker, args=(tmp_path / str(i), profile, barrier))
+        for i in range(4)
+    ]
+    try:
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(120)
+        assert [worker.exitcode for worker in workers] == [0] * len(workers)
+    finally:
+        for worker in workers:
+            if worker.is_alive():
+                worker.kill()
+                worker.join()
+        ctypes.WinDLL("userenv").DeleteAppContainerProfile(profile)
+
+
+@windows
+def test_the_self_test_passes_and_is_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The process memo is keyed by machine, not state directory. Start cold even if
+    # another test with the same interpreter already warmed this worker.
+    monkeypatch.setattr(isolation, "_tested", {})
     state = tmp_path / "state"
     try:
         result = self_test(state, Path(sys.executable), _runtime())
         assert result.ok, result
         cached = json.loads((state / "isolation-self-test.json").read_text(encoding="utf-8"))
         assert cached["result"]["ok"] is True
+        isolation._tested.clear()  # Read the file on the second call.
         assert self_test(state, Path(sys.executable), _runtime()) == result
         # Only the runtime folders stay granted; the test's own folders are revoked.
         assert {access for _path, access in FolderGrants(state).entries()} == {"read"}
@@ -623,3 +803,212 @@ def test_the_container_gets_its_temp_folder_under_a_name_windows_leaves_alone(
     isolation.start(["python.exe", "s.py"], str(tmp_path), {"TEMP": "S"}, Isolation(tmp_path))
     isolation.start(["python.exe", "s.py"], str(tmp_path), {}, Isolation(tmp_path))
     assert envs == [{"TEMP": "S", "COSCRIBE_SCRATCH_TEMP": "S"}, {}]
+
+
+def _prepared_python(state: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[list[Path], Path]:
+    from coscribe.tools.bookkeeping import background_tasks
+
+    monkeypatch.setattr(background_tasks, "ensure_script_env", lambda _: Path(sys.prefix))
+    argv, _, scratch, _ = background_tasks._prepare_script("python", "print(42)", state, [], {})
+    return [Path(arg) for arg in argv[1:]], scratch
+
+
+def test_a_runs_script_wrapper_and_config_are_outside_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inputs, scratch = _prepared_python(tmp_path, monkeypatch)
+    assert {p.name for p in inputs} == {"script.py", "guard_runner.py", "guard.json"}
+    assert all(p.is_file() and not p.is_relative_to(scratch.parent) for p in inputs)
+    assert not list(scratch.iterdir())
+    assert str(scratch) in json.loads((inputs[0].parent / "guard.json").read_text())["write"]
+    Isolation.remove_run_dirs(scratch)
+    assert not scratch.exists() and not inputs[0].parent.exists()
+
+
+@windows
+def test_container_reads_only_its_own_run_inputs_and_cannot_change_either(
+    folders: tuple[Path, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, work, *_ = folders
+    inputs, scratch = _prepared_python(state, monkeypatch)
+    other, sibling = _prepared_python(state, monkeypatch)
+    original = {p: p.read_bytes() for p in inputs + other}
+    monkeypatch.setattr(isolation, "venv_python", lambda _: Path(sys.executable))
+    monkeypatch.setattr(isolation, "self_test", lambda *a: SelfTest(True, "", ""))
+    spec = isolation.for_scripts(state, writable=[work], runtime=_runtime())
+    assert spec is not None
+    # Give the sibling a real read grant before the probe tries its files.
+    isolation.capabilities_for(spec.with_run_inputs(sibling))
+    spec = spec.with_run_inputs(scratch)
+    # No Python folder guard here. Windows itself must enforce both limits.
+    probe = """
+import sys
+from pathlib import Path
+from threading import Barrier
+temp = Path(sys.argv[1]) / 'temp'
+temp.write_bytes(b'temporary')
+temp.unlink()
+own, other = sys.argv[2:5], sys.argv[5:]
+for name in own:
+    assert Path(name).read_bytes()
+for name in other:
+    try:
+        Path(name).read_bytes()
+    except PermissionError:
+        continue
+    raise AssertionError(name)
+for name in own + other:
+    path = Path(name)
+    try:
+        path.write_bytes(b'changed')
+    except PermissionError:
+        continue
+    raise AssertionError(path.name)
+print('denied')
+"""
+    argv = [sys.executable, "-I", "-c", probe, str(scratch), *map(str, inputs + other)]
+    command = RunningCommand(argv, str(work), dict(os.environ), spec)
+    assert command.wait(120) == "exited"
+    assert "denied" in command.stdout_text(), command.stderr_text()
+    assert {p: p.read_bytes() for p in original} == original
+
+
+def test_scoped_grants_are_private_and_ephemeral(
+    tmp_path: Path, fake_icacls: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scratch = isolation.new_scratch_dir(tmp_path, "edit_", private=True)
+    spec = Isolation(tmp_path, scratch=(scratch,), network=False, edit_job=1)
+    names, failed = isolation.capabilities_for(spec.with_run_inputs(scratch))
+    assert names == [
+        isolation.capability_name(scratch, "scratch"),
+        isolation.capability_name(Isolation.script_inputs(scratch), "read"),
+    ]
+    assert not failed and not FolderGrants(tmp_path).entries()
+    monkeypatch.setattr(isolation, "_icacls", lambda *_: False)
+    with pytest.raises(IsolationRefused):
+        isolation.capabilities_for(spec)
+
+
+@windows
+def test_edit_container_denies_a_direct_write_to_the_live_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openpyxl import Workbook, load_workbook
+
+    from coscribe.tools.exec import build_script_tools, scripts
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(isolation, "venv_runtime", lambda _: _runtime())
+    for module in (isolation, scripts):
+        monkeypatch.setattr(module, "venv_python", lambda _: Path(sys.executable))
+    state, workspace = tmp_path / "state", tmp_path / "ws"
+    workspace.mkdir()
+    live = workspace / "live.xlsx"
+    book = Workbook()
+    book.active["A1"] = 1
+    book.save(live)
+    (run,) = build_script_tools(workspace, state, extra_writable=[tmp_path])
+    result = run(
+        script=f"""import openpyxl, subprocess, sys
+child = subprocess.run([sys.executable, '-S', '-c', "open(" + repr({str(live)!r}) + ", 'r+b')"],
+                       capture_output=True)
+assert b'PermissionError' in child.stderr, child.stderr
+book = openpyxl.load_workbook('live.xlsx')
+book.active['A1'] = 2
+book.save('live.xlsx')
+""",
+        path="live.xlsx",
+        scope=[dict(sheet="Sheet", cell="A1", field="value", expected=2)],
+        description="Update the private copy only",
+    )
+    assert result.get("files_written") == [live.name], result
+    assert load_workbook(live).active["A1"].value == 2
+
+
+@windows
+def test_node_container_denies_the_live_file_and_publishes_the_private_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from base64 import b64encode
+    from io import BytesIO
+
+    from openpyxl import Workbook, load_workbook
+
+    from coscribe.tools.exec import build_node_script_tools, node_scripts
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(isolation, "venv_runtime", lambda _: _runtime())
+    monkeypatch.setattr(isolation, "venv_python", lambda _: Path(sys.executable))
+    # Exercise the installed Node and real AppContainer without an npm install.
+    monkeypatch.setattr(node_scripts, "ensure_node_env", lambda state: state / "node-env")
+    state, workspace = tmp_path / "state", tmp_path / "ws"
+    workspace.mkdir()
+    live = workspace / "live.xlsx"
+    book = Workbook()
+    book.active["A1"] = 1
+    book.save(live)
+    book.active["A1"] = 2
+    edited = BytesIO()
+    book.save(edited)
+    (run,) = build_node_script_tools(workspace, state, extra_writable=[tmp_path])
+    result = run(
+        script=f"""
+const fs = require('fs')
+try {{
+    fs.openSync({json.dumps(str(live))}, 'r+')
+    throw new Error('live document was writable')
+}} catch (error) {{
+    if (!['ERR_ACCESS_DENIED', 'EACCES', 'EPERM'].includes(error.code)) throw error
+}}
+fs.writeFileSync('live.xlsx', Buffer.from('{b64encode(edited.getvalue()).decode()}', 'base64'))
+""",
+        path=live.name,
+        scope=[dict(sheet="Sheet", cell="A1", field="value", expected=2)],
+        description="Update the private copy only",
+    )
+    assert result.get("files_written") == [live.name], result
+    assert result["receipt"]["outcome"] == "verified"
+    assert load_workbook(live).active["A1"].value == 2
+
+
+@windows
+@pytest.mark.parametrize("language", ["python", "node"])
+def test_ordinary_script_can_read_and_create_but_not_overwrite_documents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, language: str
+) -> None:
+    from coscribe.tools.exec import (
+        build_node_script_tools,
+        build_script_tools,
+        node_scripts,
+        scripts,
+    )
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(isolation, "venv_runtime", lambda _: _runtime())
+    for module in (isolation, scripts):
+        monkeypatch.setattr(module, "venv_python", lambda _: Path(sys.executable))
+    monkeypatch.setattr(node_scripts, "ensure_node_env", lambda state: state / "node-env")
+    monkeypatch.setattr(scripts, "ensure_script_env", lambda state: state / "script-env")
+    state, workspace = tmp_path / "state", tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "docs").mkdir()
+    live = workspace / "docs/report.PDF"
+    live.write_bytes(b"keep")
+    other = workspace / "other.xlsx"
+    other.write_bytes(b"original")
+    if language == "python":
+        (run,) = build_script_tools(workspace, state)
+        create = "open('new.pdf', 'wb').write(open('docs/report.PDF', 'rb').read())"
+        overwrite = "open('other.xlsx', 'wb').write(b'wrong')"
+    else:
+        (run,) = build_node_script_tools(workspace, state)
+        create = "require('fs').copyFileSync('docs/report.PDF', 'new.pdf')"
+        overwrite = "require('fs').writeFileSync('other.xlsx', 'wrong')"
+    result = run(script=create, description="Copy the report")
+    assert result["exit_code"] == 0 and result["files_created"] == ["new.pdf"], result
+    assert (workspace / "new.pdf").read_bytes() == b"keep"
+    refused = run(script=overwrite, description="Overwrite without a scope")
+    assert refused["exit_code"] != 0, refused
+    assert "path and scope" in refused["stderr"]
+    assert live.read_bytes() == b"keep" and other.read_bytes() == b"original"
+    other.write_bytes(b"released")

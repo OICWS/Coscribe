@@ -196,7 +196,9 @@ def test_exec_policy_forbidden_rule_rejects_without_approval_lg(
     types = [m["type"] for m in messages]
     assert "approval_required" not in types
     tool_result = next(m for m in messages if m["type"] == "tool_result")
-    assert "no bulk deletes" in json.dumps(tool_result)
+    assert tool_result["is_error"] is True
+    assert tool_result["result"] == "Auto mode blocked this: no bulk deletes"
+    assert fake_model.received[-1][-1].content == tool_result["result"]
 
     entries = AuditLog(tmp_path / "state").read_all()
     assert len(entries) == 1

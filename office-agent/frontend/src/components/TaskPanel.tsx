@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { deliverables, EMPTY_OUTPUTS, type DeliveryEvidence } from "../lib/taskDeliverables";
+import { panelsCopy } from "../lib/panelsCopy";
+import { panelsText } from "../lib/taskPanelsCopy";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { taskReferences, deliverables, EMPTY_OUTPUTS, type DeliveryEvidence } from "../lib/taskDeliverables";
 import { useDockPanel } from "./dock";
-import { TaskPanelSection as Section } from "./TaskPanelSection";
 import {
   acceptWorkspaceNotes,
   getThreadActivity,
@@ -13,15 +14,10 @@ import { formatRunTime, runSourceLabel } from "../lib/runLabels";
 import { toolLabel } from "../lib/toolLabels";
 import { primaryButton } from "../lib/formStyles";
 import { ruleSentence } from "../lib/folderRules";
+import { TaskPanelSection as Section } from "./dock";
 import type { ScheduledRun, ScheduledTask } from "../types/settings";
 import { ApprovalCounts, Chip, ContextGroup, hasApprovals } from "./contextParts";
-import type {
-  ActivityFile,
-  ActivityToolUse,
-  FolderBrief,
-  ThreadActivity,
-  WorkspaceNotes,
-} from "../types/session";
+import type { ActivityFile, ActivityToolUse, FolderBrief, ThreadActivity, WorkspaceNotes } from "../types/session";
 import type { ProgressItem, ProgressStatus } from "../lib/workflowProgress";
 import {
   CheckIcon,
@@ -62,11 +58,19 @@ interface TaskPanelProps {
 }
 
 /** What the conversation did, fetched again a moment after each signal. */
-function useThreadActivity(threadId: string, refreshSignal: string) {
+function useThreadActivity(threadId: string, refreshSignal: string, busy: boolean) {
+  const [finished, setFinished] = useState<ThreadActivity | null>(null);
   const [activity, setActivity] = useState<ThreadActivity | null>(null);
-  const [failed, setFailed] = useState(false);
   const [briefPoll, setBriefPoll] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const retry = () => { setFailed(false); setBriefPoll(n => n + 1); };
   const requestRef = useRef(0);
+
+  useEffect(() => {
+    setFailed(false);
+    setActivity(null);
+    setFinished(null);
+  }, [threadId]);
 
   useEffect(() => {
     const request = ++requestRef.current;
@@ -74,15 +78,18 @@ function useThreadActivity(threadId: string, refreshSignal: string) {
       getThreadActivity(threadId)
         .then((next) => {
           if (request !== requestRef.current) return;
-          setActivity(next);
           setFailed(false);
+          setActivity(next);
+          // Progress updates while tools run. A workflow's outputs already come from completed steps.
+          if (!busy || next.run_files !== undefined) setFinished(next);
         })
         .catch(() => {
           if (request === requestRef.current) setFailed(true);
+          // Keep showing the last good snapshot; the next signal retries.
         });
     }, REFRESH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [threadId, refreshSignal, briefPoll]);
+  }, [threadId, refreshSignal, briefPoll, busy]);
 
   const briefWriting = activity?.folders?.some((folder) => folder.writing) ?? false;
   useEffect(() => {
@@ -109,53 +116,89 @@ function useThreadActivity(threadId: string, refreshSignal: string) {
     },
     [threadId],
   );
-  const retry = () => {
-    setFailed(false);
-    setBriefPoll((n) => n + 1);
-  };
-  return { activity, failed, retry, rereadBrief, acceptNotes };
+  return { activity, finished, rereadBrief, acceptNotes, failed, retry };
 }
 
-/** A late activity response or file action belongs to its original conversation. */
-export function TaskPanel(props: TaskPanelProps) {
-  return <ThreadTaskPanel key={props.threadId} {...props} />;
-}
-
-function ThreadTaskPanel(props: TaskPanelProps) {
-  const { threadId, workflowSteps, refreshSignal, delivery, onSaveAsWorkflow, busy = false, onView, onOpenPlan } = props;
-  const { activity, failed, retry, rereadBrief, acceptNotes } = useThreadActivity(threadId, refreshSignal);
-  const [fileError, setFileError] = useState<string | null>(null);
+/** The right-hand panel beside a conversation: what the model planned, which files it produced, and what it drew on. */
+export function TaskPanel({
+  threadId,
+  title,
+  task,
+  run,
+  workflowSteps,
+  refreshSignal,
+  delivery,
+  onOpenTask,
+  onSaveAsWorkflow,
+  busy = false,
+  onView,
+  onOpenPlan,
+}: TaskPanelProps) {
+  const { activity, finished, rereadBrief, acceptNotes, failed, retry } = useThreadActivity(threadId, refreshSignal, busy);
+  // Kept with its conversation, so switching to another one doesn't show it there.
+  const [fileErrorOf, setFileErrorOf] = useState<{ threadId: string; text: string | null } | null>(null);
+  const fileError = fileErrorOf?.threadId === threadId ? fileErrorOf.text : null;
 
   useEffect(() => {
     if (!fileError) return;
-    const timer = window.setTimeout(() => setFileError(null), 6000);
+    const timer = window.setTimeout(() => setFileErrorOf(null), 6000);
     return () => window.clearTimeout(timer);
   }, [fileError]);
 
   const openFile = useCallback(
     async (file: ActivityFile, reveal: boolean) => {
       if (!reveal && onView?.(file.path)) return;
-      const error = await openThreadFile(threadId, file.path, reveal).catch(() => `Couldn't open ${file.name}.`);
-      setFileError(error);
+      setFileErrorOf({ threadId, text: await openThreadFile(threadId, file.path, reveal).catch(() => file.name) });
     },
     [threadId, onView],
   );
 
-  const { tabbed } = useDockPanel();
+  const dock = useDockPanel();
+  const tabbed = dock.tabbed;
   const progressItems = workflowSteps ?? activity?.tasks;
-  const outputs = activity && deliverables(activity, delivery);
-  const context = activity ? contextCount(activity) : undefined;
+
+  const outputs = finished && deliverables(finished, delivery);
+  const context = activity && { ...activity, references: taskReferences(activity, delivery) };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <TaskHeader {...props} />
-      <div className="min-h-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]">
+      <div hidden={dock.tabbed} className="px-4 pb-3 pt-3.5" {...dock.headerProps}>
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">
+            {task ? (
+              <button
+                type="button"
+                className="group flex max-w-full items-center gap-1 text-left text-sm font-medium"
+                onClick={() => onOpenTask(task)}
+                title={panelsText("taskDetails")}
+              >
+                <span className="truncate">{task.name}</span>
+                <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-[var(--muted)] transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
+              </button>
+            ) : (
+              <div className="truncate text-sm font-medium">{title}</div>
+            )}
+          </div>
+          <div className="-my-1 -mr-2 flex shrink-0 items-center gap-0.5">{dock.controls}</div>
+        </div>
+        {run && (
+          <div className="mt-2.5 flex items-center gap-2 rounded-lg bg-[var(--card-bg)] px-2.5 py-2 text-[13px]">
+            <RunStatusIcon status={run.status} />
+            <span className="min-w-0 truncate">
+              {panelsText("run")} {formatRunTime(run.started_at)}
+              <span className="text-[var(--muted)]"> · {runSourceLabel(run)}</span>
+            </span>
+          </div>
+        )}
+      </div>
+
+      <div key={threadId} className="min-h-0 flex-1 overflow-y-auto">
         {tabbed && failed ? (
           <div role="alert" className="flex items-center justify-between gap-2 border-t border-[var(--border)] px-4 py-2 text-xs">
-            {activity ? "Couldn’t refresh task details." : "Couldn’t load task details."}
-            <button type="button" onClick={retry} className="rounded px-2 py-1 font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-soft)]">Retry</button>
+            {activity ? panelsCopy("tabCouldnTRefreshTaskDetails") : panelsCopy("tabCouldnTLoadTaskDetails")}
+            <button type="button" onClick={retry} className="rounded px-2 py-1 font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-soft)]">{panelsCopy("tabRetry")}</button>
           </div>
-        ) : tabbed && !activity && <p role="status" className="px-4 pb-3 text-xs text-[var(--muted)]">Loading task details…</p>}
+        ) : tabbed && !activity && <p role="status" className="px-4 pb-3 text-xs text-[var(--muted)]">{panelsCopy("tabLoadingTaskDetails")}</p>}
         <Section id="progress" count={progressItems?.length} done={progressItems?.filter((t) => t.status === "completed").length}>
           <ProgressSection tasks={progressItems?.length ? progressItems : null} steps={workflowSteps} onOpenPlan={onOpenPlan} />
         </Section>
@@ -171,31 +214,30 @@ function ThreadTaskPanel(props: TaskPanelProps) {
             <EmptyState art={<OutputsArt />} text={EMPTY_OUTPUTS} />
           )}
         </Section>
-
-        <Section id="context" count={context}>
-          {activity && context ? (
-            <ContextView activity={activity} threadId={threadId} onOpen={openFile} onReread={rereadBrief} onAcceptNotes={acceptNotes} />
+        <Section id="context" count={context ? contextCount(context) : undefined}>
+          {context && contextCount(context) > 0 ? (
+            <ContextView activity={context} threadId={threadId} onOpen={openFile} onReread={rereadBrief} onAcceptNotes={acceptNotes} />
           ) : (
-            <EmptyState art={<ContextArt />} text="Track tools and referenced files used in this task." />
+            <EmptyState art={<ContextArt />} text={panelsText("trackToolsAndReferencedFilesUsed")} />
           )}
         </Section>
       </div>
 
-      {fileError && <p role="alert" className="px-4 py-2 text-xs text-[var(--danger)] [overflow-wrap:anywhere]">{fileError}</p>}
+      {fileError && <p role="alert" className="px-4 py-2 text-xs text-[var(--danger)]">{fileError}</p>}
       {onSaveAsWorkflow && activity && activity.tools.length > 0 && (
         <div className="border-t border-[var(--border)] px-4 py-3">
           <button
             type="button"
             disabled={busy}
-            title={busy ? "Wait for the reply to finish" : undefined}
+            title={busy ? panelsText("waitForTheReplyToFinish") : undefined}
             className="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-medium hover:border-[var(--border-hover)] hover:bg-[var(--card-bg)] disabled:pointer-events-none disabled:opacity-50"
             onClick={onSaveAsWorkflow}
           >
             <WorkflowIcon className="h-4 w-4 text-[var(--muted)]" />
-            Save as workflow
+            {panelsText("saveAsWorkflow")}
           </button>
           <p className="mt-1.5 text-center text-xs text-[var(--muted)]">
-            Turn what this conversation did into fixed steps you can rerun.
+            {panelsText("turnWhatThisConversationDidInto")}
           </p>
         </div>
       )}
@@ -203,43 +245,7 @@ function ThreadTaskPanel(props: TaskPanelProps) {
   );
 }
 
-function TaskHeader({ title, task, run, onOpenTask }: TaskPanelProps) {
-  const dock = useDockPanel();
-  return (
-    <div className="px-4 pb-3 pt-3.5" {...dock.headerProps}>
-      <div className="flex items-center gap-1">
-        <div className="min-w-0 flex-1">
-          {task ? (
-            <button
-              type="button"
-              className="group flex max-w-full items-center gap-1 text-left text-sm font-medium"
-              onClick={() => onOpenTask(task)}
-              title="Task details"
-            >
-              <span className="truncate">{task.name}</span>
-              <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-[var(--muted)] transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
-            </button>
-          ) : (
-            <div className="truncate text-sm font-medium">{title}</div>
-          )}
-        </div>
-        <div className="-my-1 -mr-2 flex shrink-0 items-center gap-0.5">{dock.controls}</div>
-      </div>
-      {run && (
-        <div className="mt-2.5 flex items-center gap-2 rounded-lg bg-[var(--card-bg)] px-2.5 py-2 text-[13px]">
-          <RunStatusIcon status={run.status} />
-          <span className="min-w-0 truncate">
-            Run · {formatRunTime(run.started_at)}
-            <span className="text-[var(--muted)]"> · {runSourceLabel(run)}</span>
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function EmptyState({ art, text }: { art: ReactNode; text: string }) {
-  if (useDockPanel().tabbed) return <p className="text-[13px] text-[var(--muted)]">{text}</p>;
   return (
     <div>
       {art}
@@ -303,14 +309,15 @@ function ProgressSection({ tasks, steps, onOpenPlan }: { tasks: ProgressItem[] |
       >
         <span className="mt-0.5"><StepDot status={current?.status ?? "completed"} size="sm" /></span>
         <span className="min-w-0 flex-1">
-          {current && <span className="sr-only">{current.status === "in_progress" ? "In progress" : "Up next"} </span>}
-          <span className="line-clamp-2 font-medium" title={current?.content}>{current?.content ?? "Plan complete"}</span>
+          {current && <span className="sr-only">{current.status === "in_progress" ? panelsCopy("tabInProgress") : panelsCopy("tabUpNext")} </span>}
+          <span className="line-clamp-2 font-medium" title={current?.content}>{current?.content ?? panelsCopy("tabPlanComplete")}</span>
           <span className="mt-1 flex items-center gap-0.5 text-xs text-[var(--accent-ink)]">
-            Open plan <ChevronRightIcon className="h-3 w-3" />
+            {panelsText("openPlan")} <ChevronRightIcon className="h-3 w-3" />
           </span>
         </span>
       </button>
     );
+
     return (
       <button
         type="button"
@@ -318,53 +325,40 @@ function ProgressSection({ tasks, steps, onOpenPlan }: { tasks: ProgressItem[] |
         onClick={onOpenPlan}
       >
         <span className="tabular-nums text-[var(--muted)]">
-          {tasks.filter((t) => t.status === "completed").length} of {tasks.length} done
+          {panelsText("completedCount", { done: tasks.filter((t) => t.status === "completed").length, total: tasks.length })}
         </span>
-        <span>Open plan</span>
+        <span>{panelsText("openPlan")}</span>
       </button>
     );
   }
-  if (tasks) return <ProgressView tasks={tasks} unit={steps ? "steps" : undefined} />;
-  return <EmptyState art={<ProgressArt />} text="See task progress for longer tasks." />;
+  if (tasks) return <ProgressView tasks={tasks} showSteps={!!steps} />;
+  return <EmptyState art={<ProgressArt />} text={panelsText("seeTaskProgressForLongerTasks")} />;
 }
 
-function ProgressView({ tasks, unit }: { tasks: ProgressItem[]; unit?: string }) {
-  const { tabbed, hidden } = useDockPanel();
+function ProgressView({ tasks, showSteps }: { tasks: ProgressItem[]; showSteps: boolean }) {
   const done = tasks.filter((t) => t.status === "completed").length;
   const stopped = tasks.some((t) => t.status === "failed");
-  const list = useRef<HTMLOListElement>(null);
-  const current = tasks.findIndex((task) => task.status === "in_progress" || task.status === "failed");
-  useLayoutEffect(() => {
-    // Follow a new step inside this list without scrolling Outputs out of view.
-    const box = list.current;
-    if (!box || !tabbed || hidden || current < 0) return;
-    const row = box.children[current] as HTMLElement;
-    if (row.offsetTop < box.scrollTop || row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight) {
-      box.scrollTop = row.offsetTop - Math.max(0, (box.clientHeight - row.offsetHeight) / 2);
-    }
-  }, [current, tabbed, hidden]);
   return (
     <div>
-      {!tabbed && <div className="flex flex-wrap items-center gap-y-2" aria-hidden="true">
+      <div className="flex flex-wrap items-center gap-y-2" aria-hidden="true">
         {tasks.map((task, index) => (
           <span key={task.id} className="flex items-center">
             {index > 0 && <span className="h-px w-2.5 bg-[var(--border-hover)]" />}
             <StepDot status={task.status} />
           </span>
         ))}
-      </div>}
-      <p hidden={tabbed && !stopped} className="mt-2.5 text-xs tabular-nums text-[var(--muted)]">
-        {done} of {tasks.length} {unit ?? "done"}
-        {stopped && " · stopped"}
+      </div>
+      <p className="mt-2.5 text-xs tabular-nums text-[var(--muted)]">
+        {panelsText(showSteps ? "stepsCount" : "completedCount", { done, total: tasks.length })}
+        {stopped && panelsText("stopped")}
       </p>
-      <ol ref={list} className={`flex flex-col gap-1.5 ${tabbed ? "relative max-h-48 overflow-y-auto" : "mt-2"}`}>
+      <ol className="mt-2 flex flex-col gap-1.5">
         {tasks.map((task) => (
           <li key={task.id} aria-current={task.status === "in_progress" ? "step" : undefined} className="flex items-start gap-2 text-[13px] leading-5">
             <span className="mt-0.5">
-              <span className="sr-only">{task.status.replace("_", " ")} </span>
               <StepDot status={task.status} size="sm" />
             </span>
-            <span className={`min-w-0 ${STEP_TEXT_CLASS[task.status]}`}>{task.content}</span>
+            <span className={STEP_TEXT_CLASS[task.status]}>{task.content}</span>
           </li>
         ))}
       </ol>
@@ -396,7 +390,7 @@ function FileBadge({ name, small }: { name: string; small?: boolean }) {
       className={`flex shrink-0 items-center justify-center rounded-md font-semibold uppercase tracking-wide ${small ? "h-6 w-6 text-[8px]" : "h-8 w-8 text-[9px]"}`}
       style={{ color, backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)` }}
     >
-      {ext.slice(0, 4) || "file"}
+      {ext.slice(0, 4) || panelsText("file")}
     </span>
   );
 }
@@ -417,10 +411,10 @@ function FileRow({
   onOpen: (file: ActivityFile, reveal: boolean) => void;
   compact?: boolean;
 }) {
-  const parts = [file.action === "read" ? "Read" : "", folderOf(file.path)];
-  if (!file.exists) parts.push("No longer on disk");
+  const parts = [file.action === "read" ? panelsText("read") : "", folderOf(file.path)];
+  if (!file.exists) parts.push(panelsText("noLongerOnDisk"));
   else if (file.modified_at && !compact) {
-    parts.push(`${file.action === "created" ? "Created" : "Edited"} ${formatRunTime(file.modified_at)}`);
+    parts.push(`${file.action === "created" ? panelsText("created") : panelsText("edited")} ${formatRunTime(file.modified_at)}`);
   }
   const subtitle = parts.filter(Boolean).join(" · ");
   const iconButton =
@@ -430,7 +424,7 @@ function FileRow({
       <button
         type="button"
         disabled={!file.exists}
-        title={file.openable ? `Open ${file.name}` : `Show ${file.name} in its folder`}
+        title={file.openable ? panelsText("open", { v1: file.name }) : panelsText("showInItsFolder", { v1: file.name })}
         className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)] disabled:opacity-50 disabled:hover:bg-transparent"
         onClick={() => onOpen(file, !file.openable)}
       >
@@ -445,8 +439,8 @@ function FileRow({
           <button
             type="button"
             className={iconButton}
-            title="Show in folder"
-            aria-label={`Show ${file.name} in folder`}
+            title={panelsText("showInFolder")}
+            aria-label={panelsText("showInFolder70", { v1: file.name })}
             onClick={() => onOpen(file, true)}
           >
             <FolderIcon className="h-3.5 w-3.5" />
@@ -455,8 +449,8 @@ function FileRow({
             className={iconButton}
             href={threadFileDownloadUrl(threadId, file.path)}
             download={file.name}
-            title="Download"
-            aria-label={`Download ${file.name}`}
+            title={panelsText("download")}
+            aria-label={panelsText("download72", { v1: file.name })}
           >
             <DownloadIcon className="h-3.5 w-3.5" />
           </a>
@@ -478,18 +472,18 @@ function shownBriefs(activity: ThreadActivity): FolderBrief[] {
   return (activity.folders ?? []).filter((folder) => folder.brief || folder.writing || folder.workspace);
 }
 
-function count(n: number, noun: string): string {
-  return n === 1 ? `1 ${noun}` : `${n} ${noun}s`;
+function count(n: number, noun: "skill" | "connector"): string {
+  return panelsText(noun, { count: n });
 }
 
 function notesSummary(notes: WorkspaceNotes): string {
   const parts = [
-    notes.notes && "its own notes",
+    notes.notes && panelsText("itsOwnNotes"),
     notes.skills.length > 0 && count(notes.skills.length, "skill"),
-    notes.settings && "settings",
+    notes.settings && panelsText("settings"),
     notes.connectors.length > 0 && count(notes.connectors.length, "connector"),
   ].filter((part): part is string => Boolean(part));
-  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : (parts[0] ?? "settings");
+  return parts.length > 1 ? panelsText("and", { v1: parts.slice(0, -1).join(", "), v2: parts[parts.length - 1] }) : (parts[0] ?? panelsText("settings"));
 }
 
 interface DetailItem {
@@ -511,13 +505,13 @@ function ruleItems(rules: string[]): DetailItem[] {
 function NotesDetail({ notes }: { notes: WorkspaceNotes }) {
   const plain = (names: string[]) => names.map((name) => ({ key: name, text: name, code: false }));
   const groups: [string, DetailItem[]][] = [
-    ["Skills", plain(notes.skills)],
-    ["Connectors", plain(notes.connectors)],
-    ["Runs without asking", ruleItems(notes.rules.allow)],
-    ["Always asks first", ruleItems(notes.rules.ask)],
-    ["Never runs", ruleItems(notes.rules.deny)],
+    [panelsText("skills"), plain(notes.skills)],
+    [panelsText("connectors"), plain(notes.connectors)],
+    [panelsText("runsWithoutAsking"), ruleItems(notes.rules.allow)],
+    [panelsText("alwaysAsksFirst"), ruleItems(notes.rules.ask)],
+    [panelsText("neverRuns"), ruleItems(notes.rules.deny)],
     [
-      "Variables for scripts",
+      panelsText("variablesForScripts"),
       Object.entries(notes.variables).map(([name, value]) => ({ key: name, text: name, title: value, code: true })),
     ],
   ];
@@ -549,11 +543,11 @@ function NotesDetail({ notes }: { notes: WorkspaceNotes }) {
  * they wait for the person's "Use them" before a conversation reads them. */
 function FolderNotes({ notes, onAccept }: { notes: WorkspaceNotes; onAccept: () => Promise<void> }) {
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
-  const title = notes.skills.length ? `Skills: ${notes.skills.join(", ")}` : undefined;
+  const title = notes.skills.length ? panelsText("skills83", { v1: notes.skills.join(", ") }) : undefined;
   if (notes.trusted) {
     return (
       <p className="mt-1 text-xs text-[var(--muted)]" title={title}>
-        Uses {notesSummary(notes)} from .coscribe
+        {panelsText("uses")} {notesSummary(notes)} {panelsText("fromCoscribe")}
       </p>
     );
   }
@@ -565,16 +559,16 @@ function FolderNotes({ notes, onAccept }: { notes: WorkspaceNotes; onAccept: () 
   };
   return (
     <div className="mt-2 rounded-lg border border-[var(--border-hover)] bg-[var(--bg)] p-3 text-xs" title={title}>
-      <p className="text-[13px] font-medium">This folder brings its own {notesSummary(notes)}</p>
+      <p className="text-[13px] font-medium">{panelsText("thisFolderBringsItsOwn")} {notesSummary(notes)}</p>
       <p className="mt-0.5 text-[var(--muted)]">
-        Whoever can change the folder wrote them, so they apply only once you say so.
+        {panelsText("whoeverCanChangeTheFolderWrote")}
       </p>
       <NotesDetail notes={notes} />
       <div className="mt-3 flex items-center gap-2">
         <button type="button" disabled={state === "busy"} className={primaryButton} onClick={accept}>
-          Use them
+          {panelsText("useThem")}
         </button>
-        {state === "failed" && <span className="text-[var(--danger)]">Couldn't save that</span>}
+        {state === "failed" && <span className="text-[var(--danger)]">{panelsText("couldnTSaveThat")}</span>}
       </div>
     </div>
   );
@@ -609,10 +603,10 @@ function FolderBriefs({
         aria-expanded={open}
         className="-mx-1 flex items-center gap-1 rounded px-1 text-left text-[13px] text-[var(--muted)] hover:text-[var(--fg)]"
         onClick={() => setOpen((v) => !v)}
-        title="Coscribe reads only the file names, so it knows how the folder is laid out without listing it in every conversation."
+        title={panelsText("coscribeReadsOnlyTheFileNames")}
       >
         {open ? <ChevronDownIcon className="h-3.5 w-3.5 shrink-0" /> : <ChevronRightIcon className="h-3.5 w-3.5 shrink-0" />}
-        {several ? "What Coscribe knows about these folders" : "What Coscribe knows about this folder"}
+        {several ? panelsText("whatCoscribeKnowsAboutTheseFolders") : panelsText("whatCoscribeKnowsAboutThisFolder")}
       </button>
       {folders.map((folder) => {
         const busy = folder.writing || rereading === folder.path;
@@ -627,7 +621,7 @@ function FolderBriefs({
             )}
             {open &&
               (busy && !folder.brief ? (
-                <p className="text-[var(--muted)]">Reading the file names…</p>
+                <p className="text-[var(--muted)]">{panelsText("readingTheFileNames")}</p>
               ) : (
                 folder.brief && <p>{folder.brief}</p>
               ))}
@@ -639,11 +633,11 @@ function FolderBriefs({
                   disabled={busy}
                   className="underline-offset-2 hover:text-[var(--fg)] hover:underline disabled:pointer-events-none disabled:opacity-60"
                   onClick={() => reread(folder.path)}
-                  title="Write this again from the folder's current file names"
+                  title={panelsText("writeThisAgainFromTheFolder")}
                 >
-                  {busy ? "Reading…" : "Read again"}
+                  {busy ? panelsText("reading") : panelsText("readAgain")}
                 </button>
-                {failed === folder.path && <span className="text-[var(--danger)]">Couldn't read it again</span>}
+                {failed === folder.path && <span className="text-[var(--danger)]">{panelsText("couldnTReadItAgain")}</span>}
               </div>
             )}
           </div>
@@ -672,7 +666,7 @@ function ContextView({
     <div className="flex flex-col gap-4">
       {briefs.length > 0 && <FolderBriefs folders={briefs} onReread={onReread} onAcceptNotes={onAcceptNotes} />}
       {activity.references.length > 0 && (
-        <ContextGroup label="Files read">
+        <ContextGroup label={panelsText("filesRead")}>
           <ul className="-mx-2 flex flex-col">
             {activity.references.map((file) => (
               <FileRow key={file.path} file={file} threadId={threadId} onOpen={onOpen} compact />
@@ -681,7 +675,7 @@ function ContextView({
         </ContextGroup>
       )}
       {activity.skills.length > 0 && (
-        <ContextGroup label="Skills">
+        <ContextGroup label={panelsText("skills")}>
           <div className="flex flex-wrap gap-1.5">
             {activity.skills.map((skill) => (
               <Chip key={skill} label={skill} />
@@ -690,7 +684,7 @@ function ContextView({
         </ContextGroup>
       )}
       {activity.connectors.length > 0 && (
-        <ContextGroup label="Connectors">
+        <ContextGroup label={panelsText("connectors")}>
           <div className="flex flex-wrap gap-1.5">
             {activity.connectors.map((connector) => (
               <Chip
@@ -704,7 +698,7 @@ function ContextView({
       )}
       {activity.approvals && hasApprovals(activity) && <ApprovalCounts approvals={activity.approvals} />}
       {tools.length > 0 && (
-        <ContextGroup label="Tools">
+        <ContextGroup label={panelsText("tools")}>
           <div className="flex flex-wrap gap-1.5">
             {tools.map((tool) => (
               <Chip key={tool.name} label={toolLabel(tool.name)} count={tool.count} />

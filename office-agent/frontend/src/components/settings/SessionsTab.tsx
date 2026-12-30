@@ -1,3 +1,4 @@
+import { t } from "../../lib/i18n";
 import { ToggleSwitch } from "../ToggleSwitch";
 import { isElectron } from "../../lib/electron";
 import {
@@ -22,26 +23,28 @@ export function SessionsTab({ values, onChange }: SessionsTabProps) {
   const toggle = (key: string) => onChange(key, on(key) ? "false" : "true");
   const suggestions = on(PROMPT_SUGGESTIONS_KEY);
   return (
-    <SettingsSection title="Conversations">
+    <SettingsSection title={t("conversations")}>
       <SettingRows>
         <SettingRow
-          label="Prompt suggestions"
-          description="Show a suggested next prompt in the message box after a reply: Enter sends it, Tab puts it in the box to edit. Suggestions add a little to your usage."
-          control={<ToggleSwitch label="Prompt suggestions" on={suggestions} onClick={() => onChange(PROMPT_SUGGESTIONS_KEY, suggestions ? "false" : "true")} />}
+          label={t("suggestions")}
+          description={t("suggestionsInfo")}
+          control={<ToggleSwitch label={t("suggestions")} on={suggestions} onClick={() => onChange(PROMPT_SUGGESTIONS_KEY, suggestions ? "false" : "true")} />}
         />
         <SettingRow
-          label="Background agents"
-          description="Let Coscribe hand work to sub-agents that run in the background while you keep chatting. They can use a lot of your usage."
-          control={<ToggleSwitch label="Background agents" on={on(BACKGROUND_AGENTS_KEY)} onClick={() => toggle(BACKGROUND_AGENTS_KEY)} />}
+          label={t("agents")}
+          description={t("agentsInfo")}
+          control={<ToggleSwitch label={t("agents")} on={on(BACKGROUND_AGENTS_KEY)} onClick={() => toggle(BACKGROUND_AGENTS_KEY)} />}
         />
         <SettingRow
-          label="Archive inactive conversations"
-          description="Archive conversations after a period of no activity. A conversation that is open or has work running is never archived, and one you take out of the archive stays out."
+          label={t("archive")}
+          description={t("archiveInfo")}
           control={
             <SelectMenu
-              ariaLabel="Archive inactive conversations"
+              ariaLabel={t("archive")}
               value={values[ARCHIVE_INACTIVE_DAYS_KEY] ?? ""}
-              options={ARCHIVE_INACTIVE_OPTIONS}
+              options={ARCHIVE_INACTIVE_OPTIONS.map((value) => ({
+                value, label: value ? t("archiveAfter", { count: Number(value) }) : t("never"),
+              }))}
               onChange={(v) => onChange(ARCHIVE_INACTIVE_DAYS_KEY, v)}
             />
           }
@@ -49,19 +52,19 @@ export function SessionsTab({ values, onChange }: SessionsTabProps) {
         {isElectron() && (
           <>
             <SettingRow
-              label="Draw attention when Coscribe needs you"
-              description="Flash the taskbar button when a reply finishes or Coscribe is waiting for you, and the window isn't in front."
-              control={<ToggleSwitch label="Draw attention when Coscribe needs you" on={on(FLASH_ON_ATTENTION_KEY)} onClick={() => toggle(FLASH_ON_ATTENTION_KEY)} />}
+              label={t("attention")}
+              description={t("attentionInfo")}
+              control={<ToggleSwitch label={t("attention")} on={on(FLASH_ON_ATTENTION_KEY)} onClick={() => toggle(FLASH_ON_ATTENTION_KEY)} />}
             />
             <SettingRow
-              label="Keep computer awake while Coscribe works"
-              description="Stop your computer from sleeping while a reply is being worked on, so long tasks can finish. The display can still turn off, and closing the laptop lid still sleeps it."
-              control={<ToggleSwitch label="Keep computer awake while Coscribe works" on={on(KEEP_AWAKE_KEY)} onClick={() => toggle(KEEP_AWAKE_KEY)} />}
+              label={t("awake")}
+              description={t("awakeInfo")}
+              control={<ToggleSwitch label={t("awake")} on={on(KEEP_AWAKE_KEY)} onClick={() => toggle(KEEP_AWAKE_KEY)} />}
             />
             {on(KEEP_AWAKE_KEY) && (
               <SettingRow
-                label="Keep awake on battery power"
-                control={<ToggleSwitch label="Keep awake on battery power" on={on(KEEP_AWAKE_ON_BATTERY_KEY)} onClick={() => toggle(KEEP_AWAKE_ON_BATTERY_KEY)} />}
+                label={t("battery")}
+                control={<ToggleSwitch label={t("battery")} on={on(KEEP_AWAKE_ON_BATTERY_KEY)} onClick={() => toggle(KEEP_AWAKE_ON_BATTERY_KEY)} />}
               />
             )}
           </>

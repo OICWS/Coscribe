@@ -22,7 +22,8 @@ from pathlib import Path
 from typing import Any
 
 from ...runtime import tool_metadata
-from .._file_locks import read_text_with_retry, replace_with_retry
+from ...state_files import write_state
+from .._file_locks import read_text_with_retry
 from .background_tasks import BackgroundTaskStore, stop_background_task
 
 VALID_STATUSES = ("running", "needs_approval", "succeeded", "failed", "stopped")
@@ -49,8 +50,10 @@ class SubAgentTask:
     model: str = ""
     tokens: int = 0
     tool_uses: int = 0
-    # The latest call, {"tool_name", "arguments"}, for "what is it doing".
+    # The latest call, {"tool_name", "arguments"}, kept once it has returned.
     last_tool: dict[str, Any] | None = None
+    # The call it's waiting on now, same shape; None while the model thinks.
+    current_tool: dict[str, Any] | None = None
     # The approval_required payload it's waiting on, if any.
     pending_approval: dict[str, Any] | None = None
     # Whether the parent is waiting on the result (Agent) or went
@@ -84,6 +87,7 @@ class SubAgentTask:
             "tokens": self.tokens,
             "tool_uses": self.tool_uses,
             "last_tool": self.last_tool,
+            "current_tool": self.current_tool,
             "pending_approval": self.pending_approval,
             "background": self.background,
             "reported": self.reported,
@@ -114,6 +118,7 @@ class SubAgentTask:
             tokens=data.get("tokens", 0),
             tool_uses=data.get("tool_uses", 0),
             last_tool=data.get("last_tool"),
+            current_tool=data.get("current_tool"),
             pending_approval=data.get("pending_approval"),
             background=data.get("background", False),
             reported=data.get("reported", False),
@@ -137,12 +142,7 @@ class SubAgentTaskStore:
             self._write(task)
 
     def _write(self, task: SubAgentTask) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self._path_for(task.task_id)
-        tmp_path = path.with_suffix(".tmp")
-        with tmp_path.open("w", encoding="utf-8") as handle:
-            json.dump(task.to_dict(), handle, ensure_ascii=False, indent=2)
-        replace_with_retry(tmp_path, path)
+        write_state(self._path_for(task.task_id), task.to_dict(), indent=2)
 
     def load(self, task_id: str) -> SubAgentTask | None:
         if not _SAFE_ID.fullmatch(task_id):
@@ -179,6 +179,7 @@ class SubAgentTaskStore:
                 return fresh
             fresh.status = "stopped"
             fresh.pending_approval = None
+            fresh.current_tool = None
             fresh.error = fresh.error or "The app restarted while it was running."
             fresh.finished_at = fresh.finished_at or _now_iso()
             self._write(fresh)
@@ -284,7 +285,8 @@ def build_subagent_task_tools(thread_id: str, state_dir: str | Path) -> list[Cal
         if task.status in FINISHED_STATUSES and not task.reported:
             task.reported = True
             store.save(task)
-        return task.to_dict()
+        # The panel's field: for a running task it repeats last_tool's arguments.
+        return {k: v for k, v in task.to_dict().items() if k != "current_tool"}
 
     def list_subagent_tasks() -> list[dict[str, Any]]:
         """List this conversation's sub-agents, running or finished."""

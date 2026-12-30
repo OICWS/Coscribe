@@ -1,5 +1,9 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { filesCopy } from "../../lib/filesCopy";
+import { formatNumber } from "../../lib/i18n";
+import { lazy, Suspense, useContext, useEffect, useState } from "react";
+import { useViewerContent, ViewerAdopted } from "../../lib/useOpenFile";
 import { type FileKind, type FileRef, looksBinary, MAX_TEXT_BYTES, rawUrl, readsText, splitCsv } from "../../lib/workspaceFiles";
+import { DocumentSkeleton } from "../Skeleton";
 
 type MarkdownModule = typeof import("../Markdown");
 // Held once loaded so a later file renders it directly: React.lazy suspends on every new mount,
@@ -14,12 +18,14 @@ const PresentationPreview = lazy(() => import("./PresentationPreview"));
 const DocFileReading = lazy(() => import("../doc").then((m) => ({ default: m.DocFileReading })));
 const WordPreview = lazy(() => import("./WordPreview"));
 
-type Loaded = { text: string } | { error: string } | { tooBig: true } | { binary: true } | null;
+type Loaded = { text: string } | { error: "missing" | "readError" } | { tooBig: true } | { binary: true } | null;
 
 async function loadText(url: string): Promise<Loaded> {
   const res = await fetch(url);
-  if (!res.ok) return { error: res.status === 404 ? "This file is no longer there." : "Couldn't read this file." };
-  if (Number(res.headers.get("content-length") ?? 0) > MAX_TEXT_BYTES) {
+  if (res.status === 415) return { binary: true };
+  if (!res.ok) return { error: res.status === 404 ? "missing" : "readError" };
+  // Converted text can be longer than its file, which the server has already found short enough.
+  if (!res.headers.has("X-Decoded-From") && Number(res.headers.get("content-length") ?? 0) > MAX_TEXT_BYTES) {
     void res.body?.cancel();
     return { tooBig: true };
   }
@@ -28,7 +34,38 @@ async function loadText(url: string): Promise<Loaded> {
 }
 
 const note = "flex h-full items-center justify-center px-6 text-center text-sm text-[var(--muted)]";
-const loading = <p className="px-5 py-4 text-sm text-[var(--muted)]">Loading...</p>;
+const loading = () => <DocumentSkeleton label={filesCopy("loading")} />;
+
+function PdfPreview({ threadId, path, title, url }: { threadId: string; path?: string; title: string; url: string }) {
+  const [pdf, setPdf] = useState<{ src: string; revision: string } | null>();
+  useViewerContent(threadId, path, pdf, pdf?.revision);
+
+  // Keep the iframe and composer on the same response until the tab is reopened.
+  // Looking up the path on iframe load can already see a replacement file.
+  useEffect(() => {
+    const request = new AbortController();
+    let src: string | undefined;
+    async function load() {
+      const response = await fetch(url, { signal: request.signal, cache: "no-store" });
+      if (!response.ok) throw new Error("PDF unavailable");
+      const bytes = await response.arrayBuffer();
+      const hash = await crypto.subtle.digest("SHA-256", bytes);
+      if (request.signal.aborted) return;
+      const revision = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+      src = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      setPdf({ src, revision });
+    }
+    void load().catch(() => { if (!request.signal.aborted) setPdf(null); });
+    return () => {
+      request.abort();
+      if (src) URL.revokeObjectURL(src);
+    };
+  }, [url]);
+
+  if (pdf === undefined) return loading();
+  if (!pdf) return <p role="alert" className={note}>{filesCopy("pdfError")}</p>;
+  return <iframe title={title} src={pdf.src} className="h-full w-full border-0" />;
+}
 
 /** One file as the panel shows it: drawn (`preview`) or as highlighted source. */
 export function FilePreview({
@@ -52,8 +89,11 @@ export function FilePreview({
   /** What to offer for a file that has no preview here. */
   fallback: React.ReactNode;
 }) {
+  const adopt = useContext(ViewerAdopted);
+  const ready = () => { if (path) adopt?.(threadId, path); };
   const url = rawUrl(threadId, file);
   const [loaded, setLoaded] = useState<Loaded>(null);
+  useViewerContent(threadId, path, loaded && "text" in loaded ? loaded : undefined);
   const needsText = readsText(kind) && (source || kind !== "html" && kind !== "svg");
 
   useEffect(() => {
@@ -61,8 +101,9 @@ export function FilePreview({
     // The renderer's chunk loads beside the text, so the page appears once, already rendered.
     const renderer = kind === "markdown" && !source && !markdownModule ? loadMarkdown().catch(() => undefined) : undefined;
     let cancelled = false;
-    void Promise.all([loadText(url), renderer]).then(([text]) => text)
-      .catch(() => ({ error: "Couldn't read this file." }))
+    // Excel saves a CSV in the system's own encoding, which only the server reads as the app does.
+    void Promise.all([loadText(kind === "csv" ? `${url}?decoded=true` : url), renderer]).then(([text]) => text)
+      .catch((): Loaded => ({ error: "readError" }))
       .then((result) => !cancelled && setLoaded(result));
     return () => {
       cancelled = true;
@@ -74,25 +115,25 @@ export function FilePreview({
   if (!source && (kind === "image" || kind === "svg")) {
     return (
       <div className="files-checker flex h-full items-center justify-center overflow-auto p-6">
-        <img src={fresh} alt={file.path} className="max-h-full max-w-full object-contain" />
+        <img src={fresh} onLoad={ready} alt={file.path} className="max-h-full max-w-full object-contain" />
       </div>
     );
   }
   if (!source && kind === "html") {
-    return <iframe title={file.path} src={fresh} sandbox="allow-same-origin" className="h-full w-full border-0 bg-white" />;
+    return <iframe title={file.path} src={fresh} onLoad={ready} sandbox="allow-same-origin" className="h-full w-full border-0 bg-white" />;
   }
-  if (kind === "pptx" && path) return <Suspense fallback={loading}>
+  if (kind === "pptx" && path) return <Suspense fallback={loading()}>
     <PresentationPreview threadId={threadId} path={path} revision={refreshKey} />
   </Suspense>;
-  if (kind === "xlsx" && path) return <Suspense fallback={loading}>
+  if (kind === "xlsx" && path) return <Suspense fallback={loading()}>
     <SpreadsheetPreview threadId={threadId} path={path} refreshKey={refreshKey} />
   </Suspense>;
-  if (kind === "pdf") return <iframe title={file.path} src={fresh} className="h-full w-full border-0" />;
-  if (kind === "docx" && path) return <Suspense fallback={loading}><WordPreview key={path} threadId={threadId} path={path} /></Suspense>;
+  if (kind === "pdf") return <PdfPreview key={url} threadId={threadId} path={path} title={file.path} url={url} />;
+  if (kind === "docx" && path) return <Suspense fallback={loading()}><WordPreview key={path} threadId={threadId} path={path} /></Suspense>;
   if (!readsText(kind)) return <div className={note}>{fallback}</div>;
-  if (!loaded) return loading;
-  if ("error" in loaded) return <div className={note}>{loaded.error}</div>;
-  if ("tooBig" in loaded) return <div className={note}>{fallback}<br />This file is too large to show here.</div>;
+  if (!loaded) return loading();
+  if ("error" in loaded) return <div className={note}>{filesCopy(loaded.error)}</div>;
+  if ("tooBig" in loaded) return <div className={note}>{fallback}<br />{filesCopy("tooLarge")}</div>;
   if ("binary" in loaded) return <div className={note}>{fallback}</div>;
   if (!source && kind === "markdown") {
     const markdown = <div className="h-full overflow-auto px-8 py-6">
@@ -101,12 +142,12 @@ export function FilePreview({
       </Suspense>}
     </div>;
     return path && /^\uFEFF?[ \t]*---[ \t]*\r?\n/.test(loaded.text)
-      ? <Suspense fallback={loading}><DocFileReading threadId={threadId} path={path} revision={refreshKey} markdown={markdown} /></Suspense>
+      ? <Suspense fallback={loading()}><DocFileReading threadId={threadId} path={path} revision={refreshKey} markdown={markdown} /></Suspense>
       : markdown;
   }
   if (!source && kind === "csv") return <CsvTable text={loaded.text} tabs={/\.tsv$/i.test(file.path)} />;
   return (
-    <Suspense fallback={loading}>
+    <Suspense fallback={loading()}>
       <CodeView text={loaded.text} name={file.path} wrap={wrap} />
     </Suspense>
   );
@@ -114,7 +155,7 @@ export function FilePreview({
 
 function CsvTable({ text, tabs }: { text: string; tabs: boolean }) {
   const [head, ...rows] = splitCsv(text, tabs ? "\t" : ",");
-  if (!head) return <div className={note}>This file is empty.</div>;
+  if (!head) return <div className={note}>{filesCopy("emptyFile")}</div>;
   const cell = "max-w-[320px] truncate border-b border-r border-[var(--border)] px-3 py-1.5";
   return (
     <div className="h-full overflow-auto">
@@ -124,11 +165,12 @@ function CsvTable({ text, tabs }: { text: string; tabs: boolean }) {
         </thead>
         <tbody>
           {rows.map((row, r) => (
-            <tr key={r}>{head.map((_, i) => <td key={i} title={row[i]} className={cell}>{row[i] ?? ""}</td>)}</tr>
+            <tr key={r}>{Array.from({ length: Math.max(head.length, row.length) }, (_, i) =>
+              <td key={i} title={row[i]} className={cell}>{row[i] ?? ""}</td>)}</tr>
           ))}
         </tbody>
       </table>
-      {rows.length >= 999 && <p className="px-3 py-2 text-xs text-[var(--muted)]">Showing the first 1,000 rows.</p>}
+      {rows.length >= 999 && <p className="px-3 py-2 text-xs text-[var(--muted)]">{filesCopy("firstRows", { limit: formatNumber(1000) })}</p>}
     </div>
   );
 }

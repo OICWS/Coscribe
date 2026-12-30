@@ -7,10 +7,11 @@ import logging
 from secrets import token_hex
 from typing import Any
 
+from langchain_core.exceptions import IncompleteStreamError
 from langchain_core.messages import HumanMessage, ToolMessage, message_chunk_to_message
 from openai import APIConnectionError, APIError, APIStatusError, APITimeoutError
 
-from ....runtime_lg import extract_text, resolve_chat_model
+from ....runtime_lg import extract_text, for_conversation, resolve_chat_model
 
 logger = logging.getLogger(__name__)
 
@@ -35,14 +36,21 @@ async def _stream_message(model: Any, messages: list[Any]) -> Any:
     return result
 
 
-async def check_provider_connection(config: dict[str, str], model_id: str) -> str | None:
+async def check_provider_connection(
+    config: dict[str, str], model_id: str, effort: str = "medium"
+) -> str | None:
     """Return an error safe to display, or None when the model called a tool and used its result.
 
     One check covers both, because a model that replies but cannot call tools cannot do the
     agent's work."""
     stage = "connection"
     try:
-        model = resolve_chat_model(f"probe:{model_id}", {"probe": config}).bind_tools([_TOOL])
+        model_string = f"probe:{model_id}"
+        custom = {"probe": config}
+        model, _, _ = for_conversation(
+            resolve_chat_model(model_string, custom), None, effort, model_string, custom
+        )
+        model = model.bind_tools([_TOOL])
         prompt = HumanMessage("Call connection_check once, then reply with its verification code.")
         call_message = await _stream_message(model, [prompt])
         stage = "tool call"
@@ -78,6 +86,12 @@ async def check_provider_connection(config: dict[str, str], model_id: str) -> st
         if status == 429:
             return "The provider rate-limited the request or the account is out of quota."
         return f"The provider returned HTTP {status} during the {stage}."
+    except IncompleteStreamError:
+        logger.debug("Provider reply ended early during the %s", stage, exc_info=True)
+        return (
+            f"The provider ended the reply early during the {stage}. "
+            "Check the API format and model ID."
+        )
     except (APIError, ValueError, TypeError, RuntimeError, KeyError, AttributeError):
         # The message stays generic so a provider body never reaches the page; the log keeps
         # the cause, which may be a bug here rather than a wrong setting.

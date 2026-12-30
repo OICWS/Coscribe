@@ -135,10 +135,18 @@ def test_browser_host_is_closed_when_not_started_by_the_desktop_app(
         assert client.get("/internal/browser-host", headers=headers).status_code == 403
 
 
-@pytest.mark.parametrize("font", ["inter", "default", "dyslexic", "simplified-chinese", "system"])
-@pytest.mark.parametrize("layout", ["flexible", "tabbed"])
+@pytest.mark.parametrize(
+    ("font", "stored"),
+    [
+        ("default", "default"),
+        ("system", "system"),
+        ("segoe-ui", "system"),
+        ("dyslexic", "default"),
+        ("simplified-chinese", "default"),
+    ],
+)
 def test_appearance_settings_save_to_env_and_come_back_without_a_restart(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, font: str, layout: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, font: str, stored: str
 ) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("", encoding="utf-8")
@@ -148,17 +156,38 @@ def test_appearance_settings_save_to_env_and_come_back_without_a_restart(
         "COSCRIBE_INTERFACE_FONT": font,
         "COSCRIBE_MOTION": "reduced",
         "COSCRIBE_CONVERSATION_VIEW": "simple",
-        "COSCRIBE_PANEL_LAYOUT": layout,
     }
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
-        assert client.get("/api/config").json()["COSCRIBE_INTERFACE_FONT"] is None
-        assert "COSCRIBE_INTERFACE_FONT" not in dotenv_values(tmp_path / ".env")
         body = client.post("/api/config", json={"updates": updates}).json()
         config = client.get("/api/config").json()
 
     assert body == {"restart_required": False, "rejected": {}}
-    assert dotenv_values(tmp_path / ".env")["COSCRIBE_INTERFACE_FONT"] == font
-    assert {key: config[key] for key in updates} == updates
+    expected = {**updates, "COSCRIBE_INTERFACE_FONT": stored}
+    assert {key: config[key] for key in updates} == expected
+    assert {key: dotenv_values(tmp_path / ".env")[key] for key in updates} == expected
+
+
+@pytest.mark.parametrize(
+    ("stored", "shown"),
+    [
+        ("segoe-ui", "system"),
+        ("dyslexic", "default"),
+        ("simplified-chinese", "default"),
+        ("unknown", "unknown"),
+    ],
+)
+def test_appearance_reads_legacy_fonts_without_rewriting_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stored: str, shown: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    env = tmp_path / ".env"
+    env.write_text(f"COSCRIBE_INTERFACE_FONT={stored}\nCOSCRIBE_THEME=dark\n", encoding="utf-8")
+    before = env.read_bytes()
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        config = client.get("/api/config").json()
+        assert config["COSCRIBE_INTERFACE_FONT"] == shown
+        assert config["COSCRIBE_THEME"] == "dark"
+    assert env.read_bytes() == before
 
 
 def test_appearance_settings_refuse_values_the_app_does_not_know(
@@ -168,15 +197,13 @@ def test_appearance_settings_refuse_values_the_app_does_not_know(
     (tmp_path / ".env").write_text("", encoding="utf-8")
     fake_model = FakeToolCallingChatModel(responses=[])
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
-        invalid = {
-            "COSCRIBE_THEME": "purple",
-            "COSCRIBE_PANEL_LAYOUT": "unknown",
-            "COSCRIBE_INTERFACE_FONT": "unknown",
-        }
-        body = client.post("/api/config", json={"updates": invalid}).json()
+        body = client.post(
+            "/api/config",
+            json={"updates": {"COSCRIBE_THEME": "purple", "COSCRIBE_INTERFACE_FONT": "unknown"}},
+        ).json()
 
-    assert set(body["rejected"]) == set(invalid)
-    assert set(invalid).isdisjoint(dotenv_values(tmp_path / ".env"))
+    assert set(body["rejected"]) == {"COSCRIBE_THEME", "COSCRIBE_INTERFACE_FONT"}
+    assert not set(body["rejected"]) & set(dotenv_values(tmp_path / ".env"))
 
 
 def test_push_notification_reaches_the_desktop_app_with_the_conversation_title(

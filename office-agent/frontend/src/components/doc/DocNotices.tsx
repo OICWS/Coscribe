@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import type { Step } from "./DocPanel";
 import type { SaveState } from "./useDocSave";
 import type { DraftEdit, useDocRecovery } from "./useDocRecovery";
@@ -28,16 +29,16 @@ export function DocNotices({
         <div className={`${bar} text-[var(--danger)]`} role="alert">
           <span className="flex-1">{problem}</span>
           <button type="button" className={small} onClick={onDismissProblem}>
-            Dismiss
+            {copy("dismiss")}
           </button>
         </div>
       )}
       {(state.kind === "conflict" || state.kind === "error") && (
         <div className={`${bar} text-[var(--danger)]`}>
-          <span className="flex-1">{state.kind === "conflict" ? "This document changed in the workspace. Load the latest version to review your draft." : state.message}</span>
+          <span className="flex-1">{state.kind === "conflict" ? copy("thisDocumentChangedInTheWorkspaceLoad") : state.message}</span>
           {state.kind === "conflict" && (
             <button type="button" className={small} onClick={onReload}>
-              Load latest version
+              {copy("loadLatestVersion")}
             </button>
           )}
         </div>
@@ -46,19 +47,19 @@ export function DocNotices({
       {recovery.offers.map((draft) => (
         <details key={draft.id} className="shrink-0 border-b border-[var(--border)] bg-[var(--card-bg)] px-4 py-3 text-xs">
           <summary className="cursor-pointer font-medium">
-            <span>Your unsaved changes ({draft.edits.length})</span>
-            <span className="ml-3 font-normal text-[var(--muted)]">Review draft</span>
+            <span>{copy("draftChanges", { count: draft.edits.length })}</span>
+            <span className="ml-3 font-normal text-[var(--muted)]">{copy("reviewDraft")}</span>
           </summary>
           <p className="mt-2 text-[var(--muted)]">{draft.version === version
-            ? "This private draft has not been applied to the open document."
-            : "The saved version has changed. Copy the edits you still need into the current document."}</p>
-          <ul aria-label="Your unsaved changes" className="mt-2 max-h-60 space-y-2 overflow-y-auto">
+            ? copy("thisPrivateDraftHasNotBeenApplied")
+            : copy("theSavedVersionHasChangedCopyThe")}</p>
+          <ul aria-label={copy("yourUnsavedChanges")} className="mt-2 max-h-60 space-y-2 overflow-y-auto">
             {draft.edits.map((edit, i) => <DraftEntry key={i} edit={edit} />)}
           </ul>
           <div className="mt-2 flex gap-2">
             {draft.version === version && state.kind === "saved" && <button type="button" disabled={recovery.busy}
-              className="rounded-md bg-[var(--fg)] px-3 py-1 text-[var(--bg)]" onClick={() => void recovery.finish(draft, true)}>Apply draft</button>}
-            <button type="button" disabled={recovery.busy} className={small} onClick={() => void recovery.finish(draft, false)}>Discard</button>
+              className="rounded-md bg-[var(--fg)] px-3 py-1 text-[var(--bg)]" onClick={() => void recovery.finish(draft, true)}>{copy("applyDraft")}</button>}
+            <button type="button" disabled={recovery.busy} className={small} onClick={() => void recovery.finish(draft, false)}>{copy("discard")}</button>
           </div>
         </details>
       ))}
@@ -66,7 +67,7 @@ export function DocNotices({
   );
 }
 
-const DRAFT_LABEL = { replace: "Changed", insert: "Added", delete: "Removed" } as const;
+const DRAFT_LABEL = { replace: "changed", insert: "added", delete: "removed" } as const;
 
 function DraftEntry({ edit }: { edit: DraftEdit }) {
   const text = edit.op === "delete" ? edit.expected : edit.text;
@@ -74,11 +75,11 @@ function DraftEntry({ edit }: { edit: DraftEdit }) {
     <li className="rounded border border-[var(--border)] p-2">
       <div className="mb-1 flex items-center gap-2 text-[var(--muted)]">
         <span className="min-w-0 flex-1 truncate">
-          {DRAFT_LABEL[edit.op]}
-          {edit.op === "insert" && (edit.afterText ? ` after “${firstLine(edit.afterText)}”` : " at the start")}
+          {copy(DRAFT_LABEL[edit.op])}
+          {edit.op === "insert" && (edit.afterText ? copy("insertAfter", { text: firstLine(edit.afterText) }) : copy("atTheStart"))}
         </span>
         {edit.op !== "delete" && (
-          <button type="button" className={small} onClick={() => void navigator.clipboard.writeText(text)}>Copy</button>
+          <button type="button" className={small} onClick={() => void navigator.clipboard.writeText(text)}>{copy("copy")}</button>
         )}
       </div>
       <p className={`whitespace-pre-wrap ${edit.op === "delete" ? "line-through text-[var(--muted)]" : ""}`}>{text}</p>
@@ -97,10 +98,10 @@ export function DocStepControl({ step, onStep, onDismiss }: {
   onStep: (taken: Extract<Step, { to: string }>) => void;
   onDismiss: () => void;
 }) {
-  const label = step.kind === "undo" ? "Undo the last document change" : "Redo the last document change";
-  return <div className="flex min-w-0 shrink items-center gap-1 text-xs" role="group" aria-label="Change to this document">
+  const label = step.kind === "undo" ? copy("undoTheLastDocumentChange") : copy("redoTheLastDocumentChange");
+  return <div className="flex min-w-0 shrink items-center gap-1 text-xs" role="group" aria-label={copy("changeToThisDocument")}>
     {step.kind === "failed" ? <span className="truncate text-[var(--danger)]" title={step.message}>{step.message}</span> :
-      <button type="button" title={label} className={small} onClick={() => onStep(step)}>{step.kind === "undo" ? "Undo" : "Redo"}</button>}
-    <button type="button" aria-label="Dismiss document change" className="rounded px-1.5 py-1 text-[var(--muted)] hover:bg-[var(--card-bg)]" onClick={onDismiss}>×</button>
+      <button type="button" title={label} className={small} onClick={() => onStep(step)}>{step.kind === "undo" ? copy("undo") : copy("redo")}</button>}
+    <button type="button" aria-label={copy("dismissDocumentChange")} className="rounded px-1.5 py-1 text-[var(--muted)] hover:bg-[var(--card-bg)]" onClick={onDismiss}>×</button>
   </div>;
 }

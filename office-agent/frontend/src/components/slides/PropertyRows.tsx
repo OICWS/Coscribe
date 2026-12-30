@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useState, type ReactNode } from "react";
 import { ChevronDownIcon } from "../icons";
 import { ColourPicker } from "./SlideFormatBar";
@@ -121,10 +122,10 @@ export function ColourField({
     <>
       <button type="button" aria-label={label} className={field} onClick={(e) => setAnchor(e.currentTarget.getBoundingClientRect())}>
         <span className="h-[18px] w-[18px] shrink-0 rounded border border-[var(--border)]" style={{ background: value ?? "transparent" }} />
-        <span className="flex-1 truncate text-left font-mono text-[13px]">{value ?? "None"}</span>
+        <span className="flex-1 truncate text-left font-mono text-[13px]">{value ?? copy("none")}</span>
       </button>
       {onClear && value && (
-        <button type="button" aria-label={`Remove ${label.toLowerCase()}`} className="px-1 text-[var(--muted)] hover:text-[var(--fg)]" onClick={onClear}>
+        <button type="button" aria-label={copy("remove", { label: label.toLowerCase() })} className="px-1 text-[var(--muted)] hover:text-[var(--fg)]" onClick={onClear}>
           −
         </button>
       )}

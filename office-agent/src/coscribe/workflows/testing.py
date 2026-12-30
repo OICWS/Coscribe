@@ -25,8 +25,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from langgraph.checkpoint.memory import InMemorySaver
-
 from ..tool_titles import is_browser_tool
 from ..tools import browser_run
 from ..workflow_spec import (
@@ -42,6 +40,7 @@ from ..workflow_spec import (
     failure_policy,
     walk,
 )
+from . import graph_runner as runner
 from .engine import StepContext, StepRecord, WorkflowNotRunnable, WorkflowRun
 from .step_work import preview
 
@@ -95,9 +94,9 @@ def _table_shape(path: Path) -> dict[str, int]:
     """Rows and columns of a spreadsheet's first sheet, or {} if it can't be read."""
     try:
         if path.suffix.lower() in {".xlsx", ".xlsm"}:
-            from openpyxl import load_workbook
+            from coscribe_xlsx import open_workbook
 
-            book = load_workbook(path, read_only=True)
+            book = open_workbook(path, read_only=True)
             try:
                 sheet = book.worksheets[0]
                 return {"rows": sheet.max_row or 0, "columns": sheet.max_column or 0}
@@ -243,7 +242,9 @@ async def run_test(
                                   record=None, keeps=False)  # fmt: skip
     ctx = replace(ctx, max_retry_wait=min(ctx.max_retry_wait, _TEST_RETRY_WAIT_SECONDS),
                   waits=False, tasks=tasks)  # fmt: skip
-    run = WorkflowRun(workflow, ctx, InMemorySaver(), f"test-{uuid.uuid4().hex[:8]}", record_step)
+    run = WorkflowRun(
+        workflow, ctx, runner.transient_store(), f"test-{uuid.uuid4().hex[:8]}", record_step
+    )
     started = time.monotonic()
     # Whole seconds: some file systems keep coarse modification times.
     started_at = int(time.time())

@@ -12,9 +12,12 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from ._native_svg.svg_to_pptx.drawingml.utils import (
+    detect_text_lang,
     estimate_text_cluster_widths,
     is_cjk_char,
     split_project_text_clusters,
+    text_has_rtl_characters,
+    text_uses_rtl,
 )
 
 # Our advances are PowerPoint's within a few percent, not exactly: breaking a little short of the
@@ -23,6 +26,8 @@ _WIDTH_MARGIN = 0.97
 # Line-break rules (kinsoku) shared by Chinese and Japanese: these never start or end a line.
 _NO_LINE_START = set("，。、；：？！）」』》〉】〕’”…—%‰,.;:?!)]}")
 _NO_LINE_END = set("（「『《〈【〔‘“([{")
+# Spaces and joiners that tie what stands on both sides of them to one line.
+_NO_BREAK = set("\u00a0\u2007\u202f\u2060\ufeff")
 
 
 # PowerPoint's single line spacing is the face's own height: 1.32 em for Microsoft YaHei, the
@@ -70,8 +75,9 @@ class _Unit:
 Line = list[tuple[str, Run]]
 
 
-def line_count(paragraph: Paragraph, width: float) -> int:
-    available = (width - paragraph.indent) * _WIDTH_MARGIN
+def line_count(paragraph: Paragraph, width: float, margin: float = _WIDTH_MARGIN) -> int:
+    """`margin` 1 is the likeliest count, for a text that is described and not laid out."""
+    available = (width - paragraph.indent) * margin
     lines, used = 1, 0.0
     for unit in _units(paragraph.runs):
         if unit.newline:
@@ -85,6 +91,18 @@ def line_count(paragraph: Paragraph, width: float) -> int:
             unit = _Unit(unit.width - available, unit.trailing_space)
         used += unit.width + unit.trailing_space
     return lines
+
+
+def natural_width(paragraph: Paragraph) -> float:
+    """The width of the paragraph's longest line when only its own breaks end one."""
+    widths = [0.0]
+    for run in paragraph.runs:
+        for cluster, advance in _clusters(run):
+            if cluster == "\n":
+                widths.append(0.0)
+            else:
+                widths[-1] += advance
+    return paragraph.indent + max(widths)
 
 
 def lines(paragraph: Paragraph, width: float) -> list[Line]:
@@ -113,7 +131,7 @@ def lines(paragraph: Paragraph, width: float) -> list[Line]:
 
 
 def _merged(line: list[tuple[str, float, Run]]) -> Line:
-    while line and line[-1][0].isspace():
+    while line and _is_space(line[-1][0]):
         line.pop()
     merged: Line = []
     for text, _advance, run in line:
@@ -149,7 +167,7 @@ def _units(runs: Sequence[Run]) -> Iterator[_Unit]:
                 width, space, last = 0.0, 0.0, ""
                 pieces, spaces = [], []
                 continue
-            if cluster.isspace():
+            if _is_space(cluster):
                 space += advance
                 spaces.append((cluster, advance, run))
                 continue
@@ -182,13 +200,28 @@ def _clusters(run: Run) -> Iterator[tuple[str, float]]:
             yield from ((c, w + font.tracking) for c, w in zip(clusters, widths, strict=True))
 
 
+def _is_space(cluster: str) -> bool:
+    """A space a line can end at."""
+    return cluster.isspace() and _NO_BREAK.isdisjoint(cluster)
+
+
 def _breaks_between(before: str, after: str, spaced: bool) -> bool:
     if after[0] in _NO_LINE_START or (before and before[-1] in _NO_LINE_END):
         return False
     if spaced:
         return True
+    if after[0] in _NO_BREAK or (before and before[-1] in _NO_BREAK):
+        return False
     return _is_cjk(before) or _is_cjk(after)
 
 
 def _is_cjk(cluster: str) -> bool:
     return any(is_cjk_char(ch) for ch in cluster)
+
+
+def line_profile(text: str) -> tuple[str, bool, bool, set[bool]]:
+    """The converter's inputs, besides the glyphs, that place a line's first baseline."""
+    # Even a space can bring a second font into the ascent calculation without
+    # changing the language.
+    slots = {is_cjk_char(char) for char in text}
+    return detect_text_lang(text), text_uses_rtl(text), text_has_rtl_characters(text), slots

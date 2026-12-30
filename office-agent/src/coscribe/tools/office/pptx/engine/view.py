@@ -9,27 +9,37 @@ built .pptx, so the panel shows what the user will get.
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
+import math
 import mimetypes
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
 from coscribe_pptx.compiler import EMU_PER_PX, SVG_NS
 from coscribe_pptx.icons import expand_icons
+from coscribe_pptx.manifest import slide_digest
 from coscribe_pptx.native import native_kind
+from coscribe_pptx.section_format import PAGE_SIZES, TEMPLATE_SIZES
+from coscribe_pptx.slide_drawing import drawing_digest
+from coscribe_pptx.template import canvas
 from coscribe_pptx.text_box import EMU_PER_PX as SECTION_EMU_PER_PX
+from lxml import etree
 from pptx import Presentation
 
 from ...._file_locks import file_lock
 from ...._presentation_record import MANIFEST, read_manifest
 from ...._presentation_record import pages_folder as pages_folder
-from .build import _source_hash, matches_build
+from . import retained_png
+from .build import DeckChangedError, _source_hash, matches_build
 from .history import COMMENTS, actions, read_log, slide_id
 from .panel_revision import deck_version
 from .section_view import section_drawing
 from .view_native import native_drawings
-from .view_template import template_shapes, underlay
+from .view_template import effective_background, template_shapes, underlay
 
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -43,6 +53,11 @@ _SNIPPET = 32
 _IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"}
 
 
+# An affine map, as SVG's matrix(a b c d e f).
+_Place = tuple[float, float, float, float, float, float]
+_SAME_PLACE: _Place = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+
+
 class NotBuiltFromPages(ValueError):
     """The .pptx was not written by a build of a pages folder next to it."""
 
@@ -54,7 +69,7 @@ def page_version(base: str, identity: str) -> str:
     return f"{base[:64]}.{identity}"
 
 
-def read_deck(deck: Path) -> dict[str, Any]:
+def read_deck(deck: Path, resource_root: Path | None = None) -> dict[str, Any]:
     """The deck's slides for the panel. `changed` says the .pptx or a page differs from what the
     last build saw, so what the panel shows may not be what the file holds."""
     with file_lock(deck):
@@ -62,33 +77,64 @@ def read_deck(deck: Path) -> dict[str, Any]:
         if folder is None:
             raise NotBuiltFromPages(f"{deck.name} was not built from pages")
         with file_lock(folder / COMMENTS):
-            return _read_deck(deck, folder)
+            return _read_deck(deck, folder, resource_root)
 
 
-def _read_deck(deck: Path, folder: Path) -> dict[str, Any]:
+def page_size(prs: Any, *, template: bool = False) -> str | None:
+    """Only non-default section sizes need an explicit marker."""
+    size = canvas(prs)
+    sizes = TEMPLATE_SIZES if template else PAGE_SIZES
+    return next((key for key, page in sizes.items() if page == size), None)
+
+
+def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str, Any]:
+    from .import_preview import draft_pages
+
     manifest = read_manifest(folder / MANIFEST)
     entries = manifest["pages"]
     log = read_log(folder)
     pages = [folder / entry["page"] for entry in entries]
     version = deck_version(deck, folder, pages, log)
     prs = Presentation(str(deck))
+    size = page_size(prs, template=bool(manifest.get("template")))
     changed = not matches_build(deck, folder, displayed=manifest)
-    slides = []
+    slides: list[dict[str, Any]] = []
+    fingerprints = draft_pages(deck) if resource_root is not None and not changed else ()
+    shared: dict[Any, str] = {}
     for entry, slide in zip(entries, prs.slides, strict=False):
         page = folder / entry["page"]
         text = page.read_text(encoding="utf-8") if page.is_file() else None
-        if text is None or _source_hash(text) != entry["source"]:
+        source_matches = text is not None and _source_hash(text) == entry["source"]
+        if not source_matches:
             changed = True
         identity = slide_id(manifest, page.stem)
+        picture = None
+        if text is not None and resource_root is not None:
+            inputs = _picture_inputs(text, page, resource_root)
+            if inputs is not None:
+                try:
+                    picture = _picture_revision(
+                        prs, slide, manifest, entry, page, text, inputs, shared
+                    )
+                except (AttributeError, KeyError, OSError, ValueError):
+                    # A picture identity is only an optimization. Keep the readable preview.
+                    pass
+        fingerprint = _draft_fingerprint(manifest, len(slides), identity, picture, fingerprints)
         slides.append(
             {
                 "name": entry["page"],
+                "drawingMatchesPage": source_matches
+                and entry.get("drawing") == drawing_digest(slide),
+                **({"draftFingerprint": fingerprint} if fingerprint else {}),
+                **({"pageSize": size} if size else {}),
                 "slide_id": identity,
                 "version": page_version(version, identity) if text is not None else None,
+                **({"pictureRevision": picture} if resource_root is not None else {}),
                 "kind": "page" if page.suffix.lower() == ".svg" else "section",
                 "notes": _notes(slide),
                 "transition": _transition(slide),
                 "background": _background(slide),
+                "effective_background": effective_background(slide),
                 "elements": slide_elements(slide, prs.slide_width or 1, prs.slide_height or 1),
             }
         )
@@ -102,7 +148,87 @@ def _read_deck(deck: Path, folder: Path) -> dict[str, Any]:
     }
 
 
-def slide_svg(deck: Path, index: int, resource_root: Path | None) -> str:
+def _draft_fingerprint(
+    manifest: dict[str, Any], index: int, identity: str, picture: str | None, pages: tuple[str, ...]
+) -> str | None:
+    if not picture or not identity or index >= len(pages):
+        return None
+    page = manifest["pages"][index]["page"]
+    basis = [identity, page, picture, pages[index], manifest.get("template")]
+    return hashlib.sha256(json.dumps(basis, sort_keys=True).encode()).hexdigest()
+
+
+def _picture_inputs(text: str, page: Path, resource_root: Path) -> dict[str, str] | None:
+    """Capture exactly the authorized external image bytes, not the last build's record.
+
+    Missing pictures may be recovered using the whole package/manifest: no reusable identity
+    in that case. Section pictures retain their source hrefs when converted to SVG.
+    """
+    try:
+        root = ET.fromstring(text)
+        _make_safe(root)
+        inputs: dict[str, str] = {}
+        section = page.suffix.lower() != ".svg"
+        for node in root.iter():
+            tag = node.tag.rsplit("}", 1)[-1]
+            if section and tag == "img":
+                href = node.get("src", "")
+            elif tag == "image" and (section or node.tag == f"{{{SVG_NS}}}image"):
+                href = node.get("href", node.get(_XLINK, ""))
+            else:
+                continue
+            if href.startswith("data:") or href in inputs:
+                continue
+            uri = _image_uri(href, page.parent, resource_root.resolve())
+            if uri is None:
+                return None
+            inputs[href] = uri
+        return inputs
+    except (OSError, ET.ParseError, ValueError, RuntimeError):
+        return None
+
+
+def _picture_revision(
+    prs: Any,
+    slide: Any,
+    manifest: dict[str, Any],
+    entry: dict[str, Any],
+    page: Path,
+    text: str,
+    inputs: dict[str, str],
+    shared: dict[Any, str],
+) -> str:
+    # slide_svg reads the slide's native charts/tables, its layout/master underlay and the
+    # latter's theme/pictures. Their direct relationship blobs cover those reads; slide
+    # dimensions and the manifest's template shape count are separate drawing inputs.
+    def common(part_owner: Any) -> str:
+        if part_owner.part not in shared:
+            shared[part_owner.part] = slide_digest(part_owner)
+        return shared[part_owner.part]
+
+    layout = slide.slide_layout
+    # The native presentation's default text styles are shared across slides. Conservatively
+    # invalidate on their change even where the source-page renderer has its own font defaults.
+    defaults = prs.element.find(f"{_P}defaultTextStyle")
+    style = hashlib.sha256(etree.tostring(defaults)).hexdigest() if defaults is not None else ""
+    dependencies = [
+        page.suffix.lower(),
+        prs.slide_width,
+        prs.slide_height,
+        style,
+        bool(manifest.get("template")),
+        entry.get("template_shapes", 0),
+        slide_digest(slide),
+        common(layout),
+        common(layout.slide_master),
+        sorted((href, hashlib.sha256(uri.encode()).hexdigest()) for href, uri in inputs.items()),
+    ]
+    return hashlib.sha256(text.encode() + b"\0" + json.dumps(dependencies).encode()).hexdigest()
+
+
+def slide_svg(
+    deck: Path, index: int, resource_root: Path | None, picture_revision: str | None = None
+) -> str:
     """Slide `index` (from 0) as one SVG with nothing outside it: icons drawn, pictures inlined,
     native charts and tables drawn from the built deck. With `resource_root` None the pictures
     keep their hrefs, for a renderer that reads them from the pages folder itself. Raises
@@ -111,7 +237,8 @@ def slide_svg(deck: Path, index: int, resource_root: Path | None) -> str:
     folder = pages_folder(deck)
     if folder is None:
         raise NotBuiltFromPages(f"{deck.name} was not built from pages")
-    entries = read_manifest(folder / MANIFEST)["pages"]
+    manifest = read_manifest(folder / MANIFEST)
+    entries = manifest["pages"]
     if not 0 <= index < len(entries):
         raise IndexError(f"no slide {index + 1}")
     page = folder / entries[index]["page"]
@@ -119,12 +246,42 @@ def slide_svg(deck: Path, index: int, resource_root: Path | None) -> str:
     ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
     text = page.read_text(encoding="utf-8")
     section = page.suffix.lower() != ".svg"
-    root = section_drawing(text) if section else ET.fromstring(text)
+    prs = Presentation(str(deck))
+    inputs = None
+    if picture_revision is not None:
+        inputs = _picture_inputs(text, page, resource_root) if resource_root is not None else None
+        actual = None
+        if inputs is not None and index < len(prs.slides):
+            try:
+                actual = _picture_revision(
+                    prs, prs.slides[index], manifest, entries[index], page, text, inputs, {}
+                )
+            except (AttributeError, KeyError, OSError, ValueError):
+                pass
+        if actual != picture_revision:
+            raise DeckChangedError("The slide picture changed before it could be drawn.")
+    root = (
+        section_drawing(
+            text,
+            page_size=page_size(prs, template=bool(manifest.get("template"))),
+            template=bool(manifest.get("template")),
+        )
+        if section
+        else ET.fromstring(text)
+    )
     _make_safe(root)
     expand_icons(root)
     if resource_root is not None:
-        _inline_images(root, page.parent, resource_root.resolve())
-    slides = Presentation(str(deck)).slides
+        _inline_images(
+            root,
+            page.parent,
+            resource_root.resolve(),
+            lambda href: retained_png.recover(
+                deck, manifest, index, page, page.parent, resource_root, href
+            ),
+            inputs=inputs,
+        )
+    slides = prs.slides
     if index < len(slides):
         scale = SECTION_EMU_PER_PX if section else EMU_PER_PX
         copied = template_shapes(slides[index], entries[index].get("template_shapes", 0))
@@ -139,42 +296,71 @@ def slide_elements(slide: Any, width: int, height: int) -> list[dict[str, Any]]:
     """What a comment can be put on: every shape, inside groups too, with its box as fractions of
     the slide and a label that names it ("Title", 'Text "Q3 at a glance"', "Chart")."""
     found: list[dict[str, Any]] = []
-    _collect(slide.shapes._spTree, (0.0, 0.0, 1.0, 1.0), width, height, found)
+    _collect(slide.shapes._spTree, _SAME_PLACE, width, height, found)
     return found
 
 
-def _collect(
-    tree: Any, place: tuple[float, float, float, float], width: int, height: int, found: list[Any]
-) -> None:
-    """`place` maps the tree's child coordinates to the slide: (offset x, offset y, scale x,
-    scale y), in EMU, as a group's chOff/chExt to off/ext says."""
-    ox, oy, sx, sy = place
+def _collect(tree: Any, place: _Place, width: int, height: int, found: list[Any]) -> None:
+    """`place` maps the tree's child coordinates, in EMU, to the slide."""
     for el in tree:
         tag = el.tag.rsplit("}", 1)[-1] if isinstance(el.tag, str) else ""
         if tag not in _SHAPES:
             continue
         xfrm = el.find(f"{_P}grpSpPr/{_A}xfrm") if tag == "grpSp" else _xfrm(el)
-        if xfrm is None:
+        rect = _rect(xfrm) if xfrm is not None else None
+        if rect is None:
             continue
-        x, y, w, h = _rect(xfrm)
-        box = (ox + x * sx, oy + y * sy, w * sx, h * sy)
+        x, y, w, h = rect
+        turned = _then(_turn(xfrm, rect), place)
         if tag == "grpSp":
-            ch_off, ch_ext = xfrm.find(f"{_A}chOff"), xfrm.find(f"{_A}chExt")
-            if ch_off is None or ch_ext is None:
+            child = _rect(xfrm, "chOff", "chExt")
+            if child is None:
                 continue
-            cx, cy = int(ch_off.get("x", 0)), int(ch_off.get("y", 0))
-            cw, ch = int(ch_ext.get("cx", 1)) or 1, int(ch_ext.get("cy", 1)) or 1
-            gx, gy = box[2] / cw, box[3] / ch
-            _collect(el, (box[0] - cx * gx, box[1] - cy * gy, gx, gy), width, height, found)
+            cx, cy, cw, ch = child
+            sx, sy = w / (cw or 1), h / (ch or 1)
+            inside = _then((sx, 0.0, 0.0, sy, x - cx * sx, y - cy * sy), turned)
+            _collect(el, inside, width, height, found)
             continue
         cnv = el.find(f".//{_P}cNvPr")
+        corners = [_at(turned, a, b) for a in (x, x + w) for b in (y, y + h)]
+        (left, top), (right, bottom) = (
+            [pick(axis) for axis in zip(*corners, strict=True)] for pick in (min, max)
+        )
         found.append(
             {
                 "id": cnv.get("id") if cnv is not None else "",
                 "label": _label(el, tag),
-                "box": [box[0] / width, box[1] / height, box[2] / width, box[3] / height],
+                "box": [
+                    left / width,
+                    top / height,
+                    (right - left) / width,
+                    (bottom - top) / height,
+                ],
             }
         )
+
+
+def _at(place: _Place, x: float, y: float) -> tuple[float, float]:
+    a, b, c, d, e, f = place
+    return a * x + c * y + e, b * x + d * y + f
+
+
+def _then(first: _Place, second: _Place) -> _Place:
+    a, b, c, d, e, f = first
+    p, q, r, s, _e, _f = second
+    x, y = _at(second, e, f)
+    return a * p + b * r, a * q + b * s, c * p + d * r, c * q + d * s, x, y
+
+
+def _turn(xfrm: Any, rect: tuple[float, float, float, float]) -> _Place:
+    """The flips and the rotation of a shape or group, about the middle of its box."""
+    x, y, w, h = rect
+    turn = math.radians(int(xfrm.get("rot", 0)) / 60000)
+    flip_x, flip_y = (-1 if xfrm.get(n) in ("1", "true") else 1 for n in ("flipH", "flipV"))
+    a, b = math.cos(turn) * flip_x, math.sin(turn) * flip_x
+    c, d = -math.sin(turn) * flip_y, math.cos(turn) * flip_y
+    mx, my = x + w / 2, y + h / 2
+    return a, b, c, d, mx - a * mx - c * my, my - b * mx - d * my
 
 
 def _xfrm(el: Any) -> Any:
@@ -184,10 +370,13 @@ def _xfrm(el: Any) -> Any:
     return found
 
 
-def _rect(xfrm: Any) -> tuple[float, float, float, float]:
-    off, ext = xfrm.find(f"{_A}off"), xfrm.find(f"{_A}ext")
+def _rect(
+    xfrm: Any, place: str = "off", size: str = "ext"
+) -> tuple[float, float, float, float] | None:
+    """None where the shape leaves its position or its size to the layout."""
+    off, ext = xfrm.find(f"{_A}{place}"), xfrm.find(f"{_A}{size}")
     if off is None or ext is None:
-        return 0.0, 0.0, 0.0, 0.0
+        return None
     return (
         float(off.get("x", 0)),
         float(off.get("y", 0)),
@@ -230,14 +419,29 @@ def _make_safe(root: ET.Element) -> None:
         del root.attrib[name]
 
 
-def _inline_images(root: ET.Element, folder: Path, resource_root: Path) -> None:
+def _inline_images(
+    root: ET.Element,
+    folder: Path,
+    resource_root: Path,
+    fallback: Callable[[str], bytes | None] | None = None,
+    *,
+    inputs: dict[str, str] | None = None,
+) -> None:
     """A picture becomes a data URI: an SVG drawn as an image loads nothing from outside it."""
     for image in root.iter(f"{{{SVG_NS}}}image"):
         key = "href" if "href" in image.attrib else _XLINK
         href = image.get(key, "")
         if href.startswith("data:"):
             continue
-        data = _image_uri(href, folder, resource_root)
+        if inputs is None:
+            data = _image_uri(href, folder, resource_root)
+        elif href not in inputs:
+            # Never bind a revision to a picture the captured dependencies did not cover.
+            raise DeckChangedError("The slide picture inputs could not be matched.")
+        else:
+            data = inputs[href]
+        if data is None and fallback and (picture := fallback(href)):
+            data = f"data:image/png;base64,{base64.b64encode(picture).decode()}"
         image.attrib.pop("href", None)
         image.attrib.pop(_XLINK, None)
         if data:
@@ -272,7 +476,9 @@ def _draw_natives(root: ET.Element, slide: Any, emu_per_px: float, copied: list[
 def _notes(slide: Any) -> str:
     if not slide.has_notes_slide:
         return ""
-    return str(slide.notes_slide.notes_text_frame.text or "")
+    frame = slide.notes_slide.notes_text_frame
+    # A notes page can hold only the slide's picture and a page number.
+    return str(frame.text or "") if frame is not None else ""
 
 
 def _transition(slide: Any) -> str | None:

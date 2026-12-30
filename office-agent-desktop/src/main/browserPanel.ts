@@ -30,10 +30,12 @@ import {
 } from "electron";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { t } from "./uiLanguage";
 import { browserOperation, runningSteps, tabHasWork } from "./browserAgentSteps";
 import { existingCdp } from "./browserCdp";
 import { CONTENT_SIGNED_IN_CHANNEL, LOGIN_OFFER_EVENT, loginOffer } from "./browserLoginOffer";
 import { browserSettings, desktopLayoutFor, normalizeSite, setDesktopLayout, updateBrowserSettings } from "./browserPermissions";
+import { nativeBounds, setBoundsReliably, forgetBounds } from "./browserBounds";
 import { openTabExternally, registerTabActions } from "./browserTabActions";
 
 // preload/index.ts repeats these strings: a sandboxed preload can only
@@ -254,17 +256,6 @@ export function waitForPanelOpen(timeoutMs: number): Promise<boolean> {
   });
 }
 
-const appliedBounds = new WeakMap<WebContentsView, PanelRect>();
-function setBoundsReliably(view: WebContentsView, rect: PanelRect): void {
-  const previous = appliedBounds.get(view);
-  if (previous && previous.x === rect.x && previous.y === rect.y && previous.width === rect.width && previous.height === rect.height) return;
-  appliedBounds.set(view, { ...rect });
-  // electron/electron#39993: one setBounds can leave the view painting at
-  // its old size, stretched and blurry; the second call forces the layout.
-  view.setBounds(rect);
-  view.setBounds(rect);
-}
-
 const activityIdleTimers = new Map<number, ReturnType<typeof setTimeout>>();
 export function setTabActivity(id: number, activity?: "working" | "waiting"): void {
   clearTimeout(activityIdleTimers.get(id));
@@ -293,16 +284,6 @@ export function setViewHidden(hidden: boolean): void {
   layout();
 }
 
-// The host reports CSS pixels. Round the scaled edges independently so the
-// native page ends on the same pixel as the rest of the UI at fractional zoom.
-function nativeBounds(rect: PanelRect, zoom: number): Rectangle {
-  const x = Math.round(rect.x * zoom);
-  const y = Math.round(rect.y * zoom);
-  const width = Math.max(1, Math.round((rect.x + rect.width) * zoom) - x);
-  const height = Math.max(1, Math.round((rect.y + rect.height) * zoom) - y);
-  return { x, y, width, height };
-}
-
 // A host zoom change can leave the CSS rectangle unchanged.
 export function refreshBrowserPanelBounds(): void {
   if (panelRect && !viewHidden) layout();
@@ -316,7 +297,7 @@ function layout(): void {
     const show = panelRect !== null && tab.group === viewedGroup && isActive && !tab.blank && !viewHidden;
     const attached = children.includes(tab.view);
     if (show) {
-      if (!attached) { appliedBounds.delete(tab.view); win.contentView.addChildView(tab.view); }
+      if (!attached) { forgetBounds(tab.view); win.contentView.addChildView(tab.view); }
       const bounds = nativeBounds(panelRect!, win.webContents.getZoomFactor());
       setBoundsReliably(tab.view, bounds);
       lastPanelSize = { width: bounds.width, height: bounds.height };
@@ -327,7 +308,7 @@ function layout(): void {
       // The AI may be working in it with the panel closed. Detached, the
       // page takes no clicks; off-window it takes them but gets no
       // viewport, which the agent then sets (tabShown, hiddenTabSize).
-      if (!attached) { appliedBounds.delete(tab.view); win.contentView.addChildView(tab.view); }
+      if (!attached) { forgetBounds(tab.view); win.contentView.addChildView(tab.view); }
       setBoundsReliably(tab.view, { x: -(lastPanelSize.width + 10_000), y: 0, ...lastPanelSize });
     } else if (attached) {
       win.contentView.removeChildView(tab.view);
@@ -626,20 +607,7 @@ function registerContentMessages(): void {
   });
 }
 
-export function registerBrowserPanelHandlers(window: BrowserWindow): void {
-  win = window;
-  // A reload of the app page starts it with the panel closed; the tab
-  // view, a native layer, would otherwise stay painted over whatever the
-  // page shows next.
-  window.webContents.on("did-start-navigation", (details) => {
-    if (details.isMainFrame && !details.isSameDocument && panelRect && win === window) closePanel();
-  });
-  registerContentMessages();
-  registerTabActions({
-    host: () => panelRect && win && !win.isDestroyed() ? win.webContents : undefined,
-    current: () => groupTabs(viewedGroup), tabs, close: closeTabs, send: sendTabs,
-  });
-  ipcMain.handle("browser-panel:take-over", (_event, id: number, enabled: boolean) => userControl(id, enabled));
+function registerPanelPlacement(): void {
   ipcMain.handle(BROWSER_PANEL_OPEN_CHANNEL, (event, rect: PanelRect) => {
     const host = BrowserWindow.fromWebContents(event.sender);
     if (host) openPanel(host, rect);
@@ -654,6 +622,23 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
   ipcMain.handle(BROWSER_PANEL_CLOSE_CHANNEL, (event) => {
     if (isHost(event.sender)) closePanel();
   });
+}
+
+export function registerBrowserPanelHandlers(window: BrowserWindow): void {
+  win = window;
+  // A reload of the app page starts it with the panel closed; the tab
+  // view, a native layer, would otherwise stay painted over whatever the
+  // page shows next.
+  window.webContents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument && panelRect && win === window) closePanel();
+  });
+  registerContentMessages();
+  registerTabActions({
+    host: () => panelRect && win && !win.isDestroyed() ? win.webContents : undefined,
+    current: () => groupTabs(viewedGroup), tabs, close: closeTabs, send: sendTabs,
+  });
+  ipcMain.handle("browser-panel:take-over", (_event, id: number, enabled: boolean) => userControl(id, enabled));
+  registerPanelPlacement();
   ipcMain.handle(BROWSER_PANEL_NAVIGATE_CHANNEL, (_event, url: string) => {
     const tab = ensureActiveTab();
     tab.userTouched = true;
@@ -683,6 +668,12 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
   });
   ipcMain.handle(BROWSER_PANEL_CLOSE_TAB_CHANNEL, (_event, id: number) => closeTab(Number(id)));
   ipcMain.handle(BROWSER_PANEL_OPEN_EXTERNAL_CHANNEL, () => openTabExternally(activeTab()));
+  // Same preference as the panel menu. Site grants never cross this channel.
+  ipcMain.handle("browser-panel:open-links", async (_event, enabled: unknown) => {
+    if (enabled === undefined) return browserSettings().openLinksInBuiltIn;
+    if (typeof enabled !== "boolean") throw new TypeError("Expected a boolean");
+    return (await updateBrowserSettings({ openLinksInBuiltIn: enabled })).openLinksInBuiltIn;
+  });
   ipcMain.handle("browser-panel:clear-data", (event) => clearBrowsingData(BrowserWindow.fromWebContents(event.sender) ?? window));
   ipcMain.handle(BROWSER_PANEL_CAPTURE_CHANNEL, async () => {
     const tab = activeTab();
@@ -699,10 +690,10 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
     const zoom = menuWindow.webContents.getZoomFactor();
     const tab = activeTab();
     Menu.buildFromTemplate([
-      { label: "Save screenshot…", enabled: Boolean(tab && !tab.blank), click: () => void saveScreenshot(menuWindow) },
+      { label: t("saveScreenshot"), enabled: Boolean(tab && !tab.blank), click: () => void saveScreenshot(menuWindow) },
       desktopLayoutItem(tab),
       {
-        label: "Close other tabs",
+        label: t("closeOthers"),
         enabled: groupTabs(viewedGroup).length > 1,
         click: () => {
           const group = groupTabs(viewedGroup);
@@ -711,18 +702,18 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
       },
       { type: "separator" },
       {
-        label: "Open links in built-in browser",
+        label: t("openLinks"),
         type: "checkbox",
         checked: browserSettings().openLinksInBuiltIn,
         click: (item) => void updateBrowserSettings({ openLinksInBuiltIn: item.checked }),
       },
       {
-        label: "Manage allowed sites…",
+        label: t("manageSites"),
         click: () => menuWindow.webContents.send(BROWSER_PANEL_SHOW_ALLOWED_SITES_EVENT),
       },
       { type: "separator" },
-      { label: "Clear browsing data…", click: () => void clearBrowsingData(menuWindow) },
-    ]).popup({ window: menuWindow, x: Math.round((Number(position?.x) || 0) * zoom), y: Math.round((Number(position?.y) || 0) * zoom) });
+      { label: t("clearData"), click: () => void clearBrowsingData(menuWindow) },
+    ]).popup({ window: menuWindow, x: Math.round(Number(position?.x) || 0), y: Math.round(Number(position?.y) || 0) });
   });
 }
 
@@ -730,7 +721,7 @@ function desktopLayoutItem(tab: Tab | undefined): MenuItemConstructorOptions {
   const url = tab && !tab.blank ? tab.view.webContents.getURL() : "";
   const site = /^https?:/i.test(url) ? normalizeSite(url) : null;
   return {
-    label: site ? `AI works on ${site} at desktop width` : "AI works on this site at desktop width",
+    label: site ? t("desktopSite").replace("{site}", site) : t("desktop"),
     type: "checkbox",
     enabled: site !== null,
     checked: site !== null && desktopLayoutFor(url),
@@ -751,10 +742,12 @@ async function saveScreenshot(window: BrowserWindow): Promise<void> {
   const tab = activeTab();
   if (!tab || tab.blank) return;
   const image = await tab.view.webContents.capturePage();
-  const name = (tab.view.webContents.getTitle() || "screenshot").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 80);
+  const name = tab.view.webContents.getTitle().replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 80);
   const { canceled, filePath } = await dialog.showSaveDialog(window, {
-    defaultPath: join(app.getPath("downloads"), `${name || "screenshot"}.png`),
-    filters: [{ name: "PNG image", extensions: ["png"] }],
+    title: t("saveAs"),
+    buttonLabel: t("save"),
+    defaultPath: join(app.getPath("downloads"), `${name || t("screenshot")}.png`),
+    filters: [{ name: t("png"), extensions: ["png"] }],
   });
   if (!canceled && filePath) await writeFile(filePath, image.toPNG());
 }
@@ -787,11 +780,11 @@ export function openLinkFromApp(url: string): void {
 async function clearBrowsingData(window: BrowserWindow): Promise<boolean> {
   const { response } = await dialog.showMessageBox(window, {
     type: "question",
-    buttons: ["Clear", "Cancel"],
+    buttons: [t("clear"), t("cancel")],
     defaultId: 1,
     cancelId: 1,
-    message: "Clear Coscribe's browsing data?",
-    detail: "This signs you out of every site in Coscribe's browser by clearing its cookies and site data. Your own browser isn't affected.",
+    message: t("clearQuestion"),
+    detail: t("clearDetail"),
   });
   if (response !== 0) return false;
   await tabSession().clearStorageData();

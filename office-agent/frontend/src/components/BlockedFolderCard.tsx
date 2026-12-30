@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { useContext } from "react";
 import type { BlockedWrite } from "../lib/transcriptGrouping";
 import { FolderActionsContext } from "./folderActions";
@@ -20,23 +21,23 @@ export function BlockedFolderCard({ blocked }: { blocked: BlockedWrite }) {
       data-testid="blocked-folder"
     >
       <div>
-        <div className="font-medium">The script couldn’t save to a folder this conversation doesn’t have</div>
+        <div className="font-medium">{chat("noAccess")}</div>
         <div className="mt-0.5 break-all text-[13px] text-[var(--muted)]">{blocked.path}</div>
       </div>
       {folder === null ? (
         <div className="text-[13px] text-[var(--muted)]">
-          Use Add folder under the message box to pick the folder, then ask it to try again.
+          {chat("chooseFolder")}
         </div>
       ) : added ? (
         <div className="flex items-center gap-3">
-          <span className="text-[13px] text-[var(--success)]">Added {shortName(folder)}</span>
+          <span className="text-[13px] text-[var(--success)]">{chat("addedFolder", { folder: shortName(folder) })}</span>
           <button
             type="button"
             disabled={actions.busy}
             className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[13px] hover:bg-[var(--bg)] disabled:opacity-50"
             onClick={actions.onTryAgain}
           >
-            Try again
+            {chat("retry")}
           </button>
         </div>
       ) : (
@@ -48,11 +49,10 @@ export function BlockedFolderCard({ blocked }: { blocked: BlockedWrite }) {
             className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-[13px] text-[var(--accent-fg)] disabled:opacity-50"
             onClick={() => actions.onAddFolder(folder)}
           >
-            Add “{shortName(folder)}”
+            {chat("addFolder", { folder: shortName(folder) })}
           </button>
           <span className="text-[13px] text-[var(--muted)]">
-            It joins this conversation’s workspace, so its conversations can read and change files there. On Default,
-            this conversation gets a workspace of its own.
+            {chat("shareFolder")}
           </span>
         </div>
       )}

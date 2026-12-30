@@ -1,3 +1,5 @@
+import { cap } from "../../lib/capabilitiesCopy";
+import { t } from "../../lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import type { Capabilities, CommandSandbox } from "../../types/settings";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -8,16 +10,16 @@ import type { useCommandSandbox } from "./useCommandSandbox";
 
 type SandboxChoice = "none" | "basic" | "full";
 
-const SANDBOX_OPTIONS: { value: SandboxChoice; label: string }[] = [
-  { value: "basic", label: "Basic sandbox" },
-  { value: "full", label: "Full sandbox" },
-  { value: "none", label: "No sandbox" },
+const SANDBOX_OPTIONS: { value: SandboxChoice; label: Parameters<typeof cap>[0] }[] = [
+  { value: "basic", label: "basic" },
+  { value: "full", label: "full" },
+  { value: "none", label: "none" },
 ];
 
-const SANDBOX_TEXT: Record<SandboxChoice, string> = {
-  basic: "A command can write only its workspace's folders, but can read your files. No administrator needed.",
-  full: "A command runs as a separate Windows user: it can write only its workspace's folders and can't read your private folders. Needs an administrator once.",
-  none: "A command runs as you and can change any of your files.",
+const SANDBOX_TEXT: Record<SandboxChoice, Parameters<typeof cap>[0]> = {
+  basic: "basicHint",
+  full: "fullHint",
+  none: "noneHint",
 };
 
 function sandboxChoice(sandbox: CommandSandbox | null): SandboxChoice {
@@ -46,9 +48,10 @@ function useSandboxChoice(control: ReturnType<typeof useCommandSandbox>) {
       control.setUp(wanted === "full" ? "elevated" : "unelevated");
     } else {
       const back = previous.current === wanted ? "none" : previous.current;
-      setNotice(
-        `${wanted === "full" ? "Windows didn't give an administrator's approval, so the full sandbox wasn't set up" : "The basic sandbox couldn't be set up"}. Still using: ${SANDBOX_OPTIONS.find((o) => o.value === back)?.label.toLowerCase()}.`,
-      );
+      setNotice(cap("failed", {
+        name: cap(wanted === "full" ? "fullFailed" : "basicFailed"),
+        detail: cap(SANDBOX_OPTIONS.find((o) => o.value === back)?.label ?? "none").toLowerCase(),
+      }));
       attempted.current = null;
       previous.current = back;
       setWanted(back === "none" ? null : back);
@@ -68,16 +71,16 @@ function useSandboxChoice(control: ReturnType<typeof useCommandSandbox>) {
 // each confirmed once (decision 0022).
 const CONFIRMATIONS = {
   commands: {
-    title: "Turn on commands?",
+    title: "enable",
     description:
-      "Coscribe sets up the basic command sandbox, where a command can write only its workspace's folders. You approve each command.",
-    confirmLabel: "Turn on",
+      "enableHint",
+    confirmLabel: "turnOn",
   },
   commands_without_sandbox: {
-    title: "Run commands without the sandbox?",
+    title: "disable",
     description:
-      "A command would run as you, with nothing to hold it to its folders: one you approve can change or delete any of your files and reach the internet. Coscribe asks before each command, in every mode, and never lets Auto mode approve one.",
-    confirmLabel: "Allow",
+      "disableHint",
+    confirmLabel: "allow",
   },
 } as const;
 
@@ -109,33 +112,33 @@ export function CommandRows({ capabilities, set, control, onOpenEnvironments, on
   return (
     <>
       <SettingRow
-        label="Run commands"
-        description="Command lines in cmd or PowerShell, for what a script can't do: git, build tools, installers. You approve each one."
-        control={<ToggleSwitch label="Run commands" on={capabilities.commands} onClick={() => (capabilities.commands ? set("commands", false) : setConfirm("commands"))} />}
+        label={t("commands")}
+        description={cap("commands")}
+        control={<ToggleSwitch label={t("commands")} on={capabilities.commands} onClick={() => (capabilities.commands ? set("commands", false) : setConfirm("commands"))} />}
       />
       {capabilities.commands && (
         <SubRows>
           <SettingRow
-            label="Command sandbox"
+            label={t("sandbox")}
             description={
               sandbox?.state === "unsupported" ? (
-                "Only available on Windows. Here a command runs as you, and you approve each one."
+                cap("unsupported")
               ) : (
                 <>
-                  {SANDBOX_TEXT[choice.value]}
-                  {choice.working && <span className="mt-1 block">Setting it up… If Windows asks for an administrator, check the taskbar.</span>}
+                  {cap(SANDBOX_TEXT[choice.value])}
+                  {choice.working && <span className="mt-1 block">{cap("setup")}</span>}
                   {choice.notice && <span className="mt-1 block text-[var(--danger)]">{choice.notice}</span>}
                 </>
               )
             }
-            control={supported ? <SelectMenu ariaLabel="Command sandbox" value={choice.value} options={SANDBOX_OPTIONS} onChange={pickSandbox} /> : null}
+            control={supported ? <SelectMenu ariaLabel={t("sandbox")} value={choice.value} options={SANDBOX_OPTIONS.map(({ value, label }) => ({ value, label: cap(label) }))} onChange={pickSandbox} /> : null}
           />
           <SettingRow
-            label="Private folders"
-            description="In the full sandbox a command can't read Documents, Desktop, Downloads, Pictures, OneDrive or the Users folder of another drive. The rest of another drive stays readable. To let commands read a folder there, add it to a workspace or to Allowed folders."
+            label={t("privateFolders")}
+            description={cap("folders")}
             control={
               <button type="button" className={secondaryButtonClass} onClick={onOpenEnvironments}>
-                Manage
+                {cap("manage")}
               </button>
             }
           />
@@ -143,8 +146,9 @@ export function CommandRows({ capabilities, set, control, onOpenEnvironments, on
       )}
       {confirm && (
         <ConfirmDialog
-          {...CONFIRMATIONS[confirm]}
-          description={<>{CONFIRMATIONS[confirm].description}{confirm === "commands" && <> Turning this on is recorded in <button type="button" className="text-[var(--accent-ink)] underline" onClick={onOpenActivity}>Activity</button>.</>}</>}
+          title={cap(CONFIRMATIONS[confirm].title)}
+          confirmLabel={cap(CONFIRMATIONS[confirm].confirmLabel)}
+          description={<>{cap(CONFIRMATIONS[confirm].description)}{confirm === "commands" && <> {cap("recorded")} <button type="button" className="text-[var(--accent-ink)] underline" onClick={onOpenActivity}>{cap("activity")}</button>{cap("end")}</>}</>}
           onCancel={() => setConfirm(null)}
           onConfirm={() => confirmed(confirm)}
         />

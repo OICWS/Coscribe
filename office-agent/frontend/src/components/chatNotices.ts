@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { sentPaths } from "../lib/madeOutputs";
 import type { WorkflowDraftEntry } from "../lib/transcriptGrouping";
 import type { LogItem } from "../state/reducer";
 import type { Notice } from "./NoticeStack";
@@ -30,7 +29,7 @@ export function useChatNotices(
   on: ChatNoticeActions,
 ): { notices: Notice[]; overlay: ReactNode } {
   const { threadId, refreshKey, items, turnInFlight } = conversation;
-  const made = useOutputNotices(threadId, refreshKey, turnInFlight, sentPaths(items), { view: on.viewFile });
+  const made = useOutputNotices(threadId, refreshKey, turnInFlight, items, { view: on.viewFile });
   const drafts = useDraftNotices(items, turnInFlight, cards, { save: on.saveDraft, review: on.reviewDraft });
   const waiting = useWaitingNotice(items);
   const offer =

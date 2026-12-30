@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { useState } from "react";
 import type { PlanComment } from "../lib/planComments";
 import { CloseIcon, PlusIcon } from "./icons";
@@ -15,8 +16,8 @@ export function CommentBox({ top, onAdd, onCancel }: { top: number; onAdd: (text
     >
       <input
         autoFocus
-        aria-label="Add a comment"
-        placeholder="Add a comment"
+        aria-label={chat("addComment")}
+        placeholder={chat("addComment")}
         className="min-w-0 flex-1 bg-transparent py-1.5 text-[15px] outline-none placeholder:text-[var(--muted)]"
         value={text}
         onChange={(event) => setText(event.target.value)}
@@ -27,7 +28,7 @@ export function CommentBox({ top, onAdd, onCancel }: { top: number; onAdd: (text
       />
       <button
         type="button"
-        title="Add comment"
+        title={chat("submitComment")}
         disabled={!text.trim()}
         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--muted)] enabled:hover:text-[var(--fg)] disabled:opacity-50"
         onClick={submit}
@@ -42,7 +43,7 @@ export function CommentBox({ top, onAdd, onCancel }: { top: number; onAdd: (text
 export function CommentList({ comments, onRemove }: { comments: PlanComment[]; onRemove: (id: string) => void }) {
   return (
     <section className="mt-6">
-      <h2 className="mb-3 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">Comments</h2>
+      <h2 className="mb-3 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">{chat("comments")}</h2>
       <ul className="flex flex-col gap-3">
         {comments.map((comment) => (
           <li key={comment.id} className="flex items-start gap-2 text-[15px] leading-6">
@@ -52,7 +53,7 @@ export function CommentList({ comments, onRemove }: { comments: PlanComment[]; o
             </div>
             <button
               type="button"
-              title="Remove comment"
+              title={chat("removeComment")}
               className="mt-0.5 shrink-0 rounded-md p-1 text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
               onClick={() => onRemove(comment.id)}
             >

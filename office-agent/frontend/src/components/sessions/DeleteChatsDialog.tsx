@@ -1,8 +1,12 @@
+import { readStored, writeStored } from "../../lib/storage";
+import { formatNumber } from "../../lib/i18n";
+import { navCopy } from "../../lib/navigationCopy";
 import { useEffect, useState } from "react";
 import { getOwnFiles, type OwnFile } from "../../lib/rest";
 import { threadLabel } from "../../lib/threadStatus";
 import type { ThreadSummary } from "../../types/session";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { ToggleRow } from "../ToggleSwitch";
 
 const TRASH_FILES_KEY = "coscribe.deleteChatFiles";
 
@@ -39,44 +43,39 @@ export function DeleteChatsDialog({
   const many = targets.length > 1;
   const listing = useOwnFiles(targets);
   const files = listing?.items ?? null;
-  const [trashFiles, setTrashFiles] = useState(() => localStorage.getItem(TRASH_FILES_KEY) === "1");
+  const [trashFiles, setTrashFiles] = useState(() => readStored(TRASH_FILES_KEY) === "1");
   const choose = (on: boolean) => {
     setTrashFiles(on);
-    localStorage.setItem(TRASH_FILES_KEY, on ? "1" : "0");
+    writeStored(TRASH_FILES_KEY, on ? "1" : "0");
   };
   const count = files?.length ?? 0;
   return (
     <ConfirmDialog
-      title={many ? `Delete ${targets.length} chats?` : "Delete chat?"}
+      confirmLabel={navCopy("delete")}
+      cancelLabel={navCopy("cancel")}
+      title={many ? navCopy("deleteChats", { amount: formatNumber(targets.length) }) : navCopy("deleteChat")}
       description={
         <>
           {many ? (
-            <span className="block">{targets.length} chats and their history will be permanently removed.</span>
+            <span className="block">{navCopy("removeChats", { amount: formatNumber(targets.length) })}</span>
           ) : (
             <span className="block truncate" title={threadLabel(targets[0])}>
-              "{threadLabel(targets[0])}" and its history will be permanently removed.
+              {navCopy("removeChat", { name: threadLabel(targets[0]) })}
             </span>
           )}
           {files === null ? (
-            <span className="mt-3 block text-xs">Looking for files from {many ? "these chats" : "this chat"}…</span>
+            <span className="mt-3 block text-xs">{navCopy(many ? "lookingMany" : "lookingOne")}</span>
           ) : count === 0 ? (
-            <span className="mt-3 block text-xs">Files in your folders are kept.</span>
+            <span className="mt-3 block text-xs">{navCopy("kept")}</span>
           ) : (
             <span className="mt-3 block text-[var(--fg)]">
-              <label className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  className="mt-0.5"
-                  checked={trashFiles}
-                  onChange={(e) => choose(e.target.checked)}
-                />
-                <span>
-                  Also move {count === 1 ? "the file" : `the ${count} files`} {many ? "these chats" : "this chat"}{" "}
-                  created or uploaded to the Recycle Bin
-                </span>
-              </label>
-              <details className="mt-1.5 pl-6 text-xs text-[var(--muted)]">
-                <summary className="cursor-pointer">Show {count === 1 ? "file" : "files"}</summary>
+              <ToggleRow
+                label={navCopy(many ? "trashMany" : "trashOne", { count, amount: formatNumber(count) })}
+                on={trashFiles}
+                onChange={choose}
+              />
+              <details className="mt-1.5 text-xs text-[var(--muted)]">
+                <summary className="cursor-pointer">{navCopy("showFiles", { count })}</summary>
                 <ul className="mt-1 max-h-32 overflow-y-auto">
                   {files.map((f) => (
                     <li key={f.absolute_path} className="truncate" title={f.absolute_path}>

@@ -7,6 +7,8 @@ from collections.abc import Iterator
 from copy import copy
 from typing import TYPE_CHECKING, Any
 
+from coscribe_xlsx.blocks import set_value
+
 from .blocks import Block, Cell
 
 if TYPE_CHECKING:
@@ -19,6 +21,10 @@ def sheet_for(workbook: Workbook, name: str) -> Worksheet:
     if name in workbook.sheetnames:
         found: Worksheet = workbook[name]
         return found
+    for other in workbook.sheetnames:
+        # openpyxl would add a number to the name, and the caller would not know.
+        if other.casefold() == name.casefold():
+            raise ValueError(f"The workbook has a sheet {other!r}; use that name")
     created: Worksheet = workbook.create_sheet(name)
     return created
 
@@ -119,9 +125,7 @@ def _put(sheet: Worksheet, row: int, col: int, cell: Cell, block: Block) -> Any:
     from openpyxl.comments import Comment
 
     target = sheet.cell(row, col)
-    target.value = cell.value
-    if cell.text:
-        target.data_type = "s"
+    set_value(target, cell)
     if block.like_row is not None:
         _copy_look(sheet.cell(block.like_row, col), target)
     elif block.like is not None:

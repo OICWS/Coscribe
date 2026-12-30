@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as workspace from "../../lib/workspaceFiles";
 import { FilesPanel } from "./FilesPanel";
 
-vi.mock("../dock", () => ({ PinIcon: () => null, useDockPanel: () => ({ tabbed: true, hidden: false }) }));
+vi.mock("../dock", async () => ({ ...await import("../dock/TabContextMenu"), PinIcon: () => null, useDockPanel: () => ({ tabbed: true, hidden: false }) }));
 const scrollIntoView = HTMLElement.prototype.scrollIntoView;
 let host: HTMLDivElement;
 let root: Root;

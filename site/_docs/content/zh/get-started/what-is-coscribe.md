@@ -1,35 +1,32 @@
 ---
-title: Coscribe 是什么
-description: 一个运行在你电脑上的办公助手，直接做出可以编辑的 Word、Excel 和 PPT 文件。
+title: Coscribe 能做什么
+description: 用笔记、表格和 PDF 做出可以继续编辑的 Word 文档、Excel 表格和 PPT。
 ---
 
-Coscribe 是一个装在 Windows 电脑上的 AI 办公助手。你用一句话说清楚要什么，它会读你的表格和文档，然后做出真正的成品文件：带修订和批注的合同、有图表的汇报 PPT、对好账的 Excel 表格。
+Coscribe 是 Windows 上的 AI 办公助手。把文件拖进对话，告诉它你想要什么结果。比如，给它一份订单明细，请它按供应商汇总销售额，另存为一份 Excel 表格。
 
-它是开源软件（MIT 许可），免费使用。你只需要为自己选的模型服务付费。
+## 试试这些日常任务 {#what-it-can-do}
 
-## 它能做什么 {#what-it-can-do}
+- **Excel**　核对两份流水，标出差异，加上图表或公式。
+- **Word**　用修订模式改合同，在需要同事确认的地方加批注。
+- **PowerPoint**　把报告做成汇报用的幻灯片，沿用团队的模板和配色。
+- **PDF**　查找条款、提取表格，或调整页面顺序。
+- **浏览器**　打开网站、填写表单，或保存网页上的表格。
+- **工作流**　把经常要做的事存成一组步骤，下次手动运行或按时运行。
 
-- **Excel**：读取、清洗、汇总、对账，写公式和图表。
-- **Word**：起草和修改文档，用修订和批注标出改动，方便别人审阅。
-- **PPT**：把数据和材料做成汇报，可以套用你公司的模板和配色。
-- **PDF**：查找、摘录、整理内容。
-- **网页**：在内置浏览器里打开网站、填表、把表格保存下来。
-- **固定工作流**：一次对话做成的事，可以存成固定步骤，以后一键重跑或定时运行。
+## 哪些事由你决定 {#how-it-differs-from-other-ai-tools}
 
-## 和其他 AI 工具有什么不同 {#how-it-differs-from-other-ai-tools}
+**让哪个 AI 读文件。** 你可以[选择 AI 服务](providers.md)。在线服务会收到你的消息、相关文件内容和工具返回的结果。本地模型在电脑上处理请求，但[联网工具仍可能向外发送数据](../help/privacy-and-safety.md#what-leaves-your-computer)。
 
-**文件留在你的电脑上。** Coscribe 没有自己的云端服务。只有模型需要读的内容会发给你选的模型服务商；如果用 Ollama 在本机跑模型，数据完全不离开电脑。
+**什么时候先问你。** [权限模式](first-conversation.md#permission-modes)决定 Coscribe 何时请你批准操作。[脚本隔离](../workspaces/workspaces.md#scripts-and-isolation)限制脚本能访问的文件。关闭隔离后，脚本会以你的 Windows 账户权限运行。
 
-**模型随你选。** Claude、GPT、Gemini 直接支持；DeepSeek、Kimi、GLM、通义千问、豆包等任何兼容 OpenAI 接口的服务，填上地址和 API Key 就能用。详见 [添加模型服务商](providers.md)。
+**哪些内容可以交给别人。** Coscribe 可以检查文档排版。发给同事前，打开文件再核对一下措辞、数字和格式。
 
-**改文件之前先问你。** 有四种权限模式，从“每一步都先问我”到“让审核模型替我批准日常操作”。无论哪种模式，它都只能写入你允许的文件夹。详见 [第一次对话](first-conversation.md#permission-modes)。
+## 开始前要准备什么 {#system-requirements}
 
-**做出来的是成品，不是草稿。** 每份文件写完后，Coscribe 会把它渲染出来“看一眼”，检查排版和内容，而不只是交给你一段文字。
+- 一台运行 Windows 10 或 11 的电脑。桌面应用目前仅支持 Windows。
+- 在线 AI 服务提供的密钥（API key），或通过 Ollama、LM Studio 在电脑上运行的模型。
 
-## 系统要求 {#system-requirements}
+Coscribe 免费开源，采用 MIT 许可。你选的 AI 服务可能按用量收费。
 
-- Windows 10 或 Windows 11。
-- 一个模型服务的 API Key，或者在本机运行的 Ollama / LM Studio。
-
-> [!NOTE]
-> 目前只有 Windows 版，暂不支持 Mac 和 Linux。
+[下载并打开 Coscribe](install.md)

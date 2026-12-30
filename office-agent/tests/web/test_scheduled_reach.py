@@ -111,3 +111,21 @@ def test_a_folder_input_is_checked_against_the_tasks_reach(
         )
         assert unsaved.json()["inside"] is None
         assert client.post("/api/reach/check", json={"path": " "}).status_code == 422
+
+
+def test_step_write_failures_do_not_return_private_exception_details(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.web.routes import task_reach
+
+    def unavailable(*_args: object) -> None:
+        raise OSError("private task storage details")
+
+    monkeypatch.setattr(task_reach.TaskSource, "edit_write", unavailable)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        response = client.put(
+            f"/api/scheduled-tasks/{_task(client)}/step-write",
+            json={"step": "summary", "version": 1, "path": "out.txt", "overwrite": True},
+        )
+        assert response.status_code == 409
+        assert "private task storage details" not in response.text

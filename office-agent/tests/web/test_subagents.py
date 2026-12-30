@@ -57,6 +57,7 @@ def test_concurrent_sub_agents_ask_for_approval_in_the_panel_independently(
             while len(approvals) < 2:
                 message = ws.receive_json()
                 messages.append(message)
+                assert message["type"] not in {"error", "tasks_changed"}, messages
                 if message["type"] == "approval_required":
                     approvals.append(message)
             for approval in approvals:

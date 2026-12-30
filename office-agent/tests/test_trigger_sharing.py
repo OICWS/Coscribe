@@ -8,7 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from coscribe.tools import ScheduledTriggerStore, _file_locks, create_trigger
+from coscribe import state_files
+from coscribe.tools import ScheduledTriggerStore, create_trigger
 
 
 @pytest.fixture
@@ -47,7 +48,7 @@ def test_trigger_sharing(saved, operation, denials, monkeypatch):
             assert [task.trigger_id for task in store.list_all()] == [task_id]
 
     with monkeypatch.context() as patch:
-        patch.setattr(_file_locks, "sys", SimpleNamespace(platform="win32"))
+        patch.setattr(state_files, "sys", SimpleNamespace(platform="win32"))
         if operation == "replace":
             patch.setattr(os, "replace", sometimes_busy)
         else:

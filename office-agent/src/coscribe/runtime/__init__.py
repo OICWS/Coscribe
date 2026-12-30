@@ -2,17 +2,16 @@ from .compaction import COMPACT_INSTRUCTIONS
 from .dotenv_file import app_data_dir, dotenv_path, prepare_env
 from .environments import DEFAULT_ID as DEFAULT_ENVIRONMENT
 from .environments import EnvironmentRefused, Environments
-from .hooks import HookResult, empty_hooks_config, load_hooks_config, run_hook
+from .hooks import empty_hooks_config, load_hooks_config, run_hook
 from .llm_client import LLMClient
 from .network_access import NetworkAccess, NetworkError, NetworkGuard
-from .provider_config import load_custom_providers
+from .provider_config import HEADER_PREFIX, load_custom_providers, request_headers
 from .proxy import (
     DEFAULT_BYPASS,
     PROXY_ENV_VARS,
     PROXY_MODES,
     ProxyError,
     ProxySetting,
-    clean_bypass,
     configured_proxy,
     parse_address,
     proxy_env,
@@ -33,10 +32,10 @@ from .secret_store import (
     substitute,
 )
 from .secrets import (
+    EnvSaveError,
     delete_secret,
-    env_delete_secret_if_ref,
+    edit_env,
     env_resolve_secret_for_display,
-    env_value_for_storage,
     harden_file_permissions,
     resolve_env_keyring_refs,
     resolve_secret,
@@ -61,7 +60,6 @@ __all__ = [
     "Environments",
     "MIN_VALUE",
     "Agent",
-    "HookResult",
     "KeychainUnavailable",
     "LLMClient",
     "NetworkAccess",
@@ -79,22 +77,23 @@ __all__ = [
     "PROXY_MODES",
     "ProxyError",
     "ProxySetting",
-    "clean_bypass",
     "parse_address",
     "proxy_env",
     "proxy_url",
     "try_connection",
     "without_credentials",
+    "EnvSaveError",
     "delete_secret",
+    "edit_env",
     "empty_hooks_config",
-    "env_delete_secret_if_ref",
     "env_resolve_secret_for_display",
-    "env_value_for_storage",
     "get_tool_metadata",
     "harden_file_permissions",
     "host_allowed",
     "keychain_available",
     "load_custom_providers",
+    "request_headers",
+    "HEADER_PREFIX",
     "load_hooks_config",
     "placeholders_in",
     "redactor",

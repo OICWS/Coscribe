@@ -1,6 +1,6 @@
 RunNode
 found through ToolSearch
 EXEC | scripts
-parameters: description:string, script:string, timeout?:number
-parameter schema: 468 chars, sha256 065ecc5ab1
-description: 1907 chars, sha256 6de7a923ef
+parameters: description:string, path?:string|null, scope?:array|null, script:string, timeout?:number
+parameter schema: 2479 chars, sha256 19bc987ab1
+description: 1078 chars, sha256 8345c88563

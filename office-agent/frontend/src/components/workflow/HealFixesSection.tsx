@@ -1,3 +1,5 @@
+import { controlsText } from "../../lib/controlsCopy";
+import { valuesText } from "../../lib/valuesCopy";
 import { useState } from "react";
 import { patchScheduledTask } from "../../lib/rest";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
@@ -52,10 +54,10 @@ export function HealFixesSection({
 
   return (
     <div className="mt-2 flex flex-col gap-1.5" data-testid="heal-fixes">
-      {savedNow && <div className="text-[13px]" data-testid="heal-fixes-saved">Saved into the task.</div>}
+      {savedNow && <div className="text-[13px]" data-testid="heal-fixes-saved">{controlsText("savedIntoTheTask")}</div>}
       {revision && (
         <>
-          <div className="text-[13px]">Keep these fixes so the next run doesn't need healing:</div>
+          <div className="text-[13px]">{valuesText("keepTheseFixesSoTheNext")}</div>
           {fixes.fixes.map((fix) => (
             <div key={`${fix.step_id}:${fix.name}`} className="text-[13px] text-[var(--muted)]">
               {fix.title}: {fix.name} <code className={VALUE}>{fix.was}</code> →{" "}
@@ -64,7 +66,7 @@ export function HealFixesSection({
           ))}
           <div>
             <button type="button" className={primaryButton} disabled={saving} onClick={save}>
-              {saving ? "Saving…" : "Save into the task"}
+              {saving ? valuesText("saving") : controlsText("saveIntoTheTask")}
             </button>
           </div>
         </>
@@ -72,13 +74,13 @@ export function HealFixesSection({
       {fixes.left.length > 0 && (
         <>
           <div className="text-[13px] text-[var(--muted)]">
-            Not saved, because the heal changed more than a setting of the step:{" "}
+            {valuesText("notSavedBecauseTheHealChanged")}{" "}
             {fixes.left.map((item) => item.title).join(", ")}.
           </div>
           {!revising && onRevise && (
             <div>
               <button type="button" className={secondaryButton} disabled={saving} onClick={revise}>
-                Ask for a revision
+                {valuesText("askForARevision")}
               </button>
             </div>
           )}

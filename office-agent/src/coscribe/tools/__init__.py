@@ -150,9 +150,9 @@ from .office.doc import (
     add_doc_asset,
     add_doc_comment,
     delete_doc_comment,
+    doc_body,
     doc_edits_since_told,
     doc_side_folder,
-    docx_markdown,
     edit_doc_comment,
     mark_doc_comment_sent,
     read_doc_asset,
@@ -166,7 +166,7 @@ from .office.doc import (
     save_doc_edits,
 )
 from .office.document_tools import DocumentToolkit, build_document_tools
-from .office.docx import docx_from_markdown
+from .office.docx import docx_from_doc
 from .office.pptx import (
     NEW_DECK_INSTRUCTIONS,
     CommentNotFound,
@@ -307,9 +307,9 @@ __all__ = [
     "add_doc_asset",
     "add_doc_comment",
     "delete_doc_comment",
-    "docx_from_markdown",
+    "docx_from_doc",
     "doc_side_folder",
-    "docx_markdown",
+    "doc_body",
     "edit_doc_comment",
     "doc_edits_since_told",
     "read_doc_asset",

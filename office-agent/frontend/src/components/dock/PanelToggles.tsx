@@ -1,10 +1,12 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { panelsCopy } from "../../lib/panelsCopy";
+import { useState, useLayoutEffect, useRef } from "react";
 import type { PanelId } from "../../lib/dockLayout";
 import { showArtifacts } from "../../lib/nav";
 import { CONVERSATION_ITEMS, type Toolbar, type ToolbarItem } from "../../lib/toolbarItems";
 import { DRAWS_TITLE_BAR, TITLE_BAR_ICON } from "../../lib/titleBar";
 import { ArtifactsIcon } from "../artifacts";
-import { BrowserIcon, FolderIcon, LayoutRightIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, SidebarIcon, SubAgentsIcon } from "../icons";
+import { BookOpenIcon, BrowserIcon, FolderIcon, ListChecksIcon, PanelRightIcon, SidebarIcon, SubAgentsIcon } from "../icons";
+import { MessagesIcon, LayoutRightIcon } from "../icons";
 import type { SidePanel } from "./conversationPanels";
 import { activityLabel, TaskCount, UnreadDot } from "./PanelActivity";
 import { ToolbarDialog, ToolbarMenu, type ToolbarEntry } from "./ToolbarMenu";
@@ -36,6 +38,7 @@ export function PanelToggles({
   open,
   onToggle,
   inConversation,
+  inWorkspace = false,
   onStartScreen,
   toolbar,
   sidebar,
@@ -49,6 +52,7 @@ export function PanelToggles({
   onToggle: (panel: PanelId) => void;
   /** Panels belong to a conversation; elsewhere only the other items are offered. */
   inConversation: boolean;
+  inWorkspace?: boolean;
   /** The empty New session page, before the first message. */
   onStartScreen: boolean;
   toolbar: Toolbar;
@@ -63,16 +67,17 @@ export function PanelToggles({
   const task = open("task");
   const background = open("background");
   const entries: ToolbarEntry[] = [
-    { id: "sidebar", label: "Sidebar", menuLabel: sidebar.open ? "Hide sidebar" : "Show sidebar", Icon: SidebarIcon, active: sidebar.open, onSelect: sidebar.toggle },
-    { id: "artifacts", label: "Artifacts", Icon: ArtifactsIcon, active: artifactsOpen, onSelect: showArtifacts },
-    { id: "task", label: "Task details", title: tabs ? "Task details" : task ? "Hide task details" : "Show task details", Icon: PanelRightIcon, active: task, onSelect: () => onToggle("task") },
-    { id: "plan", label: "Plan", Icon: ListChecksIcon, active: open("plan"), onSelect: () => onToggle("plan") },
-    { id: "files", label: "Files", Icon: FolderIcon, active: open("files"), onSelect: () => onToggle("files") },
-    { id: "side", label: "Side chat", Icon: MessagesIcon, active: open("side"), onSelect: () => onToggle("side"), badge: tabs?.sideUnread && <UnreadDot /> },
-    { id: "browser", label: "Browser", Icon: BrowserIcon, active: open("browser"), onSelect: () => onToggle("browser") },
+    { id: "sidebar", label: panelsCopy("sidebar"), menuLabel: sidebar.open ? panelsCopy("hideSidebar") : panelsCopy("showSidebar"), Icon: SidebarIcon, active: sidebar.open, onSelect: sidebar.toggle },
+    { id: "artifacts", label: panelsCopy("artifacts"), Icon: ArtifactsIcon, active: artifactsOpen, onSelect: showArtifacts },
+    { id: "task", label: panelsCopy("task"), title: task ? panelsCopy("hideTask") : panelsCopy("showTask"), Icon: PanelRightIcon, active: task, onSelect: () => onToggle("task") },
+    { id: "plan", label: panelsCopy("plan"), Icon: ListChecksIcon, active: open("plan"), onSelect: () => onToggle("plan") },
+    { id: "files", label: panelsCopy("files"), Icon: FolderIcon, active: open("files"), onSelect: () => onToggle("files") },
+    { id: "memory", label: panelsCopy("memory"), Icon: BookOpenIcon, active: open("memory"), onSelect: () => onToggle("memory") },
+    { id: "side", label: panelsCopy("side"), Icon: MessagesIcon, badge: tabs?.sideUnread && <UnreadDot />, active: open("side"), onSelect: () => onToggle("side") },
+    { id: "browser", label: panelsCopy("browser"), Icon: BrowserIcon, active: open("browser"), onSelect: () => onToggle("browser") },
     {
       id: "background",
-      label: "Background tasks",
+      label: panelsCopy("background"),
       title: backgroundTitle,
       menuLabel: backgroundTitle,
       Icon: SubAgentsIcon,
@@ -81,7 +86,7 @@ export function PanelToggles({
       badge: (waiting > 0 || running > 0) && <TaskCount waiting={waiting} running={running} />,
     },
   ];
-  const offered = entries.filter((e) => inConversation || !CONVERSATION_ITEMS.includes(e.id));
+  const offered = entries.filter((e) => e.id === "memory" ? inWorkspace : inConversation || !CONVERSATION_ITEMS.includes(e.id));
   const shown = (id: ToolbarItem) => {
     if (tabs && id === "background" && waiting > 0) return !tabs.expanded || !tabs.ids.includes("background");
     if (tabs?.expanded && CONVERSATION_ITEMS.includes(id)) return false;
@@ -100,7 +105,7 @@ export function PanelToggles({
           <button
             key={id}
             type="button"
-            title={id === "side" && tabs?.sideUnread ? "Side chat · Unread reply" : title ?? label}
+            title={id === "side" && tabs?.sideUnread ? panelsCopy("tabSideChatUnreadReply") : title ?? label}
             aria-label={tabs ? label : undefined}
             aria-description={activityLabel(id, tabs)}
             aria-pressed={active}
@@ -112,15 +117,15 @@ export function PanelToggles({
           </button>
         ))}
       {/* Tabbed conversations put these actions in the panel picker, even before the first tab. */}
-      {!tabs && !onStartScreen && <ToolbarMenu entries={offered.filter((e) => !shown(e.id))} toolbar={toolbar} />}
+      {!tabs && (!onStartScreen || (inWorkspace && !pinned.includes("memory"))) && <ToolbarMenu entries={offered.filter((e) => !shown(e.id))} toolbar={toolbar} />}
       {tabs && (
-        <button ref={ref} type="button" title={tabs.expanded ? "Hide side panel" : "Show side panel"}
+        <button ref={ref} type="button" title={tabs.expanded ? panelsCopy("tabHideSidePanel") : panelsCopy("tabShowSidePanel")}
           aria-expanded={tabs.expanded} onClick={tabs.toggle}
           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${tabs.expanded ? on : off}`}>
           <LayoutRightIcon {...icon} />
         </button>
       )}
-      {editing && <ToolbarDialog entries={entries} pinned={pinned} onChange={onPinnedChange} onClose={() => setEditing(false)} tabbed={!!tabs} />}
+      {editing && <ToolbarDialog entries={entries} pinned={pinned} onChange={onPinnedChange} onClose={() => setEditing(false)} />}
     </>
   );
 }

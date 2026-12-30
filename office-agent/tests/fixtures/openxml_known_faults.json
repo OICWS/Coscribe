@@ -1,0 +1,9 @@
+[
+ {
+  "kind": "pptx",
+  "part": "/ppt/slides/slide.xml",
+  "id": "Sch_InvalidChildinLeafElement",
+  "node": "/p:sld/p:cSld/p:spTree/p:sp/p:txBody/a:p/a14:m",
+  "why": "An equation. The SDK does not know that a14:m holds one, which is how PowerPoint writes it. Nothing to fix."
+ }
+]

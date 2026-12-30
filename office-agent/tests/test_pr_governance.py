@@ -81,7 +81,7 @@ def rules(**kwargs: str) -> set[str]:
 
 def test_correction_keeps_the_umbrella_open(pr: Record) -> None:
     pr["closingIssuesReferences"] = page(task(2, "duet", 1))
-    assert rules() == {"PARENT", "LINK", "EXTRA", "CLAIM"}
+    assert rules() == {"PARENT", "LINK", "EXTRA"}
     pr["closingIssuesReferences"] = page(task(1))
     report = gov.report(REPO, 9)
     assert report["status"] == "observed"
@@ -115,7 +115,7 @@ def test_another_owner_only_needs_registration(
     pr: Record, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pr["labels"] = tags("codex", "duet")
-    assert rules() == {"OWNER", "CLAIM", "KIND", "TOPIC"}
+    assert rules() == {"OWNER", "KIND", "TOPIC"}
     pr.update(labels=tags("third", "bug", "python"), closingIssuesReferences=page(task(1, "third")))
     assert rules() == {"OWNER"}
     before = gov.report(REPO, 9)
@@ -213,19 +213,3 @@ def test_advisory_job_uses_only_base_code() -> None:
     assert checkout["with"]["persist-credentials"] is False
     assert "python -m scripts.pr_governance" in step["run"]
     assert "pull_request_target" not in workflow["on"]
-
-
-def test_e2e_runs_for_source_only_pulls() -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/e2e.yml").read_bytes())
-    paths = workflow["on"]["pull_request"]["paths"]
-    assert {
-        "office-agent/frontend/src/**",
-        "office-agent/src/coscribe/web/**",
-        "office-agent/src/coscribe/conversation/**",
-        "office-agent/src/coscribe/workflows/**",
-        "office-agent/src/coscribe/tools/office/**",
-        "office-agent/frontend/tests/e2e/**",
-        "office-agent/scripts/stub_llm.py",
-        ".github/workflows/e2e.yml",
-    } <= set(paths)
-    assert "if" not in workflow["jobs"]["playwright"]

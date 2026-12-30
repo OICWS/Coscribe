@@ -41,6 +41,21 @@ config = json.load(open(sys.argv[1], encoding="utf-8"))
 scratch = os.environ.get("@@SCRATCH_VAR@@")
 if scratch:
     tempfile.tempdir = os.environ["TEMP"] = os.environ["TMP"] = scratch
+# On Windows 3.13+ tempfile asks for an owner-only ACL. That excludes the
+# AppContainer itself. In this run's TEMP only, inherit its scratch grant.
+if scratch and sys.platform == "win32" and sys.version_info >= (3, 13):
+    _scratch = os.path.normcase(os.path.realpath(scratch)) + os.sep
+    _mkdir = os.mkdir
+
+    def mkdir(path, mode=0o777, *, dir_fd=None):
+        if mode == 0o700 and dir_fd is None:
+            real = os.path.normcase(os.path.realpath(os.fsdecode(path)))
+            if real.startswith(_scratch):
+                mode = 0o777
+        return _mkdir(path, mode, dir_fd=dir_fd)
+
+    os.mkdir = mkdir
+
 script = sys.argv[2]
 roots = [os.path.normcase(os.path.realpath(p)) for p in config["write"]]
 blocked = []
@@ -199,17 +214,22 @@ def blocked_write(stderr: str) -> tuple[str | None, str]:
 
 
 _NODE_GUARD_WARNING = re.compile(
-    r"^\(node:\d+\) (?:\[PERM(?:0001|0002|0006)\] )?SecurityWarning: The flag --allow-.*\n"
-    r"|^\(node:\d+\) ExperimentalWarning: Permission is an experimental feature.*\n"
-    r"|^\(Use `node --trace-warnings.*\n",
+    r"^\(node:\d+\) (?:"
+    r"(?:\[PERM(?:0001|0002|0006)\] )?SecurityWarning: The flag --allow-.*"
+    r"|ExperimentalWarning: Permission is an experimental feature.*)\r?\n"
+    r"(?:\(Use `(?i:node(?:\.exe)?) --trace-warnings \.\.\.` "
+    r"to show where the warning was created\)\r?\n)?",
     re.MULTILINE,
 )
 
 
 def without_guard_warnings(stderr: str) -> str:
-    """Node prints a warning for each `--allow-*` flag it was given, and
-    Nodes before 22 one more for the experimental permission switch; they
-    say nothing about the script."""
+    """Remove permission-switch startup warnings and their adjacent trace hint.
+
+    Node's hint uses the executable basename (node.EXE on some Windows
+    installations). Other warnings and their trace hints describe the script
+    and must remain in stderr.
+    """
     return _NODE_GUARD_WARNING.sub("", stderr)
 
 

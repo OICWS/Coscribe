@@ -1,3 +1,4 @@
+import { filesCopy } from "../lib/filesCopy";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowToolIcon, CheckIcon, ChevronDownIcon, CloseIcon, EllipseToolIcon, LineToolIcon, PencilIcon, RectangleToolIcon, RedoIcon, TextToolIcon, TrashIcon, UndoIcon } from "./icons";
 import { ANNOTATION_COLORS, STROKE_WIDTH, STROKE_WIDTHS, TEXT_SIZE, drawShapes, isNegligible, renderAnnotated, type AnnotationTool, type Shape } from "../lib/annotation";
@@ -20,14 +21,14 @@ const RedactToolIcon: IconType = ({ className }) => (
   </svg>
 );
 
-const SHAPES: Array<{ id: AnnotationTool; label: string; icon: IconType }> = [
-  { id: "line", label: "Line", icon: LineToolIcon },
-  { id: "arrow", label: "Arrow", icon: ArrowToolIcon },
-  { id: "rectangle", label: "Rectangle", icon: RectangleToolIcon },
-  { id: "ellipse", label: "Ellipse", icon: EllipseToolIcon },
-  { id: "step", label: "Step", icon: StepToolIcon },
-  { id: "redact", label: "Redact", icon: RedactToolIcon },
-];
+const SHAPES = [
+  { id: "line", icon: LineToolIcon },
+  { id: "arrow", icon: ArrowToolIcon },
+  { id: "rectangle", icon: RectangleToolIcon },
+  { id: "ellipse", icon: EllipseToolIcon },
+  { id: "step", icon: StepToolIcon },
+  { id: "redact", icon: RedactToolIcon },
+] as const satisfies ReadonlyArray<{ id: AnnotationTool; icon: IconType }>;
 
 const toolbarButton =
   "flex h-8 items-center justify-center gap-1 rounded-lg px-1.5 text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-35 disabled:hover:bg-transparent";
@@ -131,49 +132,49 @@ function AnnotatorToolbar({
   return (
     <div
       role="toolbar"
-      aria-label="Annotate"
+      aria-label={filesCopy("annotate")}
       className={`${fill ? "absolute bottom-3" : "fixed bottom-6"} left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 shadow-[var(--shadow)]`}
     >
-      <button type="button" title="Pen" aria-label="Pen" aria-pressed={tool === "pen"} className={`${toolbarButton} ${tool === "pen" ? activeButton : ""}`} onClick={() => onTool("pen")}>
+      <button type="button" title={filesCopy("pen")} aria-label={filesCopy("pen")} aria-pressed={tool === "pen"} className={`${toolbarButton} ${tool === "pen" ? activeButton : ""}`} onClick={() => onTool("pen")}>
         <PencilIcon className="h-4 w-4" />
       </button>
       <PickerMenu
-        label="Shape"
+        label={filesCopy("shape")}
         active={shape !== undefined}
         button={shape ? <shape.icon className="h-4 w-4" /> : <RectangleToolIcon className="h-4 w-4" />}
-        options={SHAPES.map((s) => ({ id: s.id, label: s.label, leading: <s.icon className="h-4 w-4 text-[var(--muted)]" /> }))}
+        options={SHAPES.map((s) => ({ id: s.id, label: filesCopy(s.id), leading: <s.icon className="h-4 w-4 text-[var(--muted)]" /> }))}
         selected={shape?.id ?? null}
         onSelect={onTool}
       />
-      <button type="button" title="Text" aria-label="Text" aria-pressed={tool === "text"} className={`${toolbarButton} ${tool === "text" ? activeButton : ""}`} onClick={() => onTool("text")}>
+      <button type="button" title={filesCopy("text")} aria-label={filesCopy("text")} aria-pressed={tool === "text"} className={`${toolbarButton} ${tool === "text" ? activeButton : ""}`} onClick={() => onTool("text")}>
         <TextToolIcon className="h-4 w-4" />
       </button>
       <span className="mx-1 h-5 w-px bg-[var(--border)]" />
       <PickerMenu
-        label="Color"
+        label={filesCopy("color")}
         button={<Swatch color={color} />}
-        options={ANNOTATION_COLORS.map((c) => ({ id: c.value, label: c.name, leading: <Swatch color={c.value} /> }))}
+        options={ANNOTATION_COLORS.map((c) => ({ id: c.value, label: filesCopy(c.name), leading: <Swatch color={c.value} /> }))}
         selected={color}
         onSelect={onColor}
       />
       <PickerMenu
-        label="Line width"
+        label={filesCopy("width")}
         button={<span className="block w-6 rounded-full bg-current" style={{ height: width }} />}
         options={STROKE_WIDTHS.map((w) => ({ id: w, label: `${w} px`, leading: <span className="block w-8 rounded-full bg-current text-[var(--fg)]" style={{ height: w }} /> }))}
         selected={width}
         onSelect={onWidth}
       />
       <span className="mx-1 h-5 w-px bg-[var(--border)]" />
-      <button type="button" title="Undo" aria-label="Undo" disabled={!undo.enabled} className={toolbarButton} onClick={undo.run}>
+      <button type="button" title={filesCopy("undo")} aria-label={filesCopy("undo")} disabled={!undo.enabled} className={toolbarButton} onClick={undo.run}>
         <UndoIcon className="h-4 w-4" />
       </button>
-      <button type="button" title="Redo" aria-label="Redo" disabled={!redo.enabled} className={toolbarButton} onClick={redo.run}>
+      <button type="button" title={filesCopy("redo")} aria-label={filesCopy("redo")} disabled={!redo.enabled} className={toolbarButton} onClick={redo.run}>
         <RedoIcon className="h-4 w-4" />
       </button>
-      <button type="button" title="Clear drawing" aria-label="Clear drawing" disabled={!clear.enabled} className={toolbarButton} onClick={clear.run}>
+      <button type="button" title={filesCopy("clear")} aria-label={filesCopy("clear")} disabled={!clear.enabled} className={toolbarButton} onClick={clear.run}>
         <TrashIcon className="h-4 w-4" />
       </button>
-      <button type="button" title="Stop annotating" aria-label="Stop annotating" className={`${toolbarButton} ml-1`} onClick={onClose}>
+      <button type="button" title={filesCopy("stop")} aria-label={filesCopy("stop")} className={`${toolbarButton} ml-1`} onClick={onClose}>
         <CloseIcon className="h-4 w-4" />
       </button>
       <button
@@ -189,6 +190,24 @@ function AnnotatorToolbar({
   );
 }
 
+function useDrawingSize(fill: boolean) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0, drawingWidth: 0 });
+  const displayScale = size.drawingWidth && size.width ? size.width / size.drawingWidth : 1;
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width), height = Math.round(entry.contentRect.height);
+      // A fitted attachment changes display scale as the window changes; its marks stay in one space.
+      setSize((prev) => ({ width, height, drawingWidth: fill ? width : prev.drawingWidth || width }));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [fill]);
+  return { boxRef, size, displayScale };
+}
+
 /** What is drawn over a picture: pen, line, arrow, rectangle, ellipse, numbered steps, a box that
  * blacks out what is under it, and text. `fill` stretches the picture over its parent (the browser
  * screenshot, drawn at the page's own size); otherwise it sits in the middle of the window at the size
@@ -196,7 +215,7 @@ function AnnotatorToolbar({
 export function ImageAnnotator({
   src,
   fill = false,
-  saveLabel = "Save",
+  saveLabel = filesCopy("save"),
   onClose,
   onSave,
 }: {
@@ -206,10 +225,9 @@ export function ImageAnnotator({
   onClose: () => void;
   onSave: (dataUrl: string, notes: string[]) => void;
 }) {
-  const boxRef = useRef<HTMLDivElement>(null);
+  const { boxRef, size, displayScale } = useDrawingSize(fill);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const draftRef = useRef<Shape | null>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
   const [tool, setTool] = useState<AnnotationTool>("pen");
   const [color, setColor] = useState(ANNOTATION_COLORS[0].value);
   const [width, setWidth] = useState(STROKE_WIDTH);
@@ -244,16 +262,8 @@ export function ImageAnnotator({
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    drawShapes(ctx, draftRef.current ? [...shapes, draftRef.current] : shapes, dpr);
+    drawShapes(ctx, draftRef.current ? [...shapes, draftRef.current] : shapes, dpr * displayScale);
   };
-
-  useEffect(() => {
-    const el = boxRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) => setSize({ width: Math.round(entry.contentRect.width), height: Math.round(entry.contentRect.height) }));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
 
   useEffect(redraw);
 
@@ -266,7 +276,14 @@ export function ImageAnnotator({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (textDraft) return;
+      if (textDraft) {
+        if (e.key !== "Escape") return;
+        // Gives up the words being typed, not the marks already made. During composition the key is
+        // the input method's; either way the dialogs behind don't get it.
+        e.stopImmediatePropagation();
+        if (!e.isComposing) setTextDraft(null);
+        return;
+      }
       const mod = e.ctrlKey || e.metaKey;
       if (e.key === "Escape") {
         // The annotator is opened over a dialog that also closes on Escape: only this one goes.
@@ -286,7 +303,7 @@ export function ImageAnnotator({
 
   const pointAt = (e: React.PointerEvent) => {
     const box = canvasRef.current!.getBoundingClientRect();
-    return { x: e.clientX - box.left, y: e.clientY - box.top };
+    return { x: (e.clientX - box.left) / displayScale, y: (e.clientY - box.top) / displayScale };
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -325,7 +342,7 @@ export function ImageAnnotator({
   const save = async () => {
     setSaving(true);
     try {
-      const dataUrl = await renderAnnotated(src, shapes, size.width || 1);
+      const dataUrl = await renderAnnotated(src, shapes, size.drawingWidth || 1);
       onSave(dataUrl, shapes.flatMap((s) => (s.kind === "text" ? [`"${s.text}"`] : [])));
     } catch {
       // The drawing stays open, so nothing is lost and Save can be retried.
@@ -340,7 +357,7 @@ export function ImageAnnotator({
       <img src={src} alt="" draggable={false} className={fill ? "pointer-events-none absolute inset-0 h-full w-full select-none" : "pointer-events-none block max-h-[78vh] max-w-[92vw] select-none rounded-lg"} />
       <canvas
         ref={canvasRef}
-        aria-label="Drawing area"
+        aria-label={filesCopy("area")}
         width={Math.round(size.width * dpr)}
         height={Math.round(size.height * dpr)}
         style={{ width: size.width, height: size.height }}
@@ -353,15 +370,14 @@ export function ImageAnnotator({
       {textDraft && (
         <input
           autoFocus
-          aria-label="Annotation text"
+          aria-label={filesCopy("annotation")}
           className="absolute min-w-24 border-b border-dashed bg-transparent p-0 font-semibold outline-none"
-          style={{ left: textDraft.x, top: textDraft.y, color, borderColor: color, fontSize: TEXT_SIZE, lineHeight: 1.2, width: Math.max(96, (textDraft.value.length + 2) * TEXT_SIZE * 0.6) }}
+          style={{ left: textDraft.x * displayScale, top: textDraft.y * displayScale, transform: `scale(${displayScale})`, transformOrigin: "top left", color, borderColor: color, fontSize: TEXT_SIZE, lineHeight: 1.2, width: Math.max(96, (textDraft.value.length + 2) * TEXT_SIZE * 0.6) }}
           value={textDraft.value}
           onChange={(e) => setTextDraft({ ...textDraft, value: e.target.value })}
           onBlur={commitText}
           onKeyDown={(e) => {
-            if (e.key === "Enter") commitText();
-            if (e.key === "Escape") setTextDraft(null);
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) commitText();
           }}
         />
       )}
@@ -398,8 +414,8 @@ export function AnnotateEntry({ src, onSaved }: { src: string; onSaved: (dataUrl
     <>
       <button
         type="button"
-        title="Annotate image"
-        aria-label="Annotate image"
+        title={filesCopy("markImage")}
+        aria-label={filesCopy("markImage")}
         className="ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] hover:bg-[var(--card-bg)]"
         onClick={() => setOpen(true)}
       >

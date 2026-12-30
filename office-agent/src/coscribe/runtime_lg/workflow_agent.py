@@ -14,8 +14,6 @@ checkpoint."""
 from __future__ import annotations
 
 import asyncio
-import contextvars
-import json
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
@@ -27,6 +25,8 @@ from langchain_core.tools import BaseTool
 from langgraph.types import Command
 
 from ..runtime import get_tool_metadata, redactor
+from ..state_files import read_state, write_state
+from ..tools import WorkspaceScope
 from ..workflows import (
     SUB_AGENT_TOOL,
     AgentCall,
@@ -34,6 +34,7 @@ from ..workflows import (
     AgentOutput,
     AgentReply,
     AgentRequest,
+    PersonRules,
 )
 from .agent import build_langgraph_agent, tool_name
 from .agent_stream import MODEL_STALL_SECONDS, ModelStalled, RunRecord, no_record, stream_turn
@@ -70,15 +71,11 @@ class _Answers:
         self.path = state_dir / "workflow_agents" / f"{key}.json"
 
     def load(self) -> dict[str, dict[str, Any]]:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+        # Every load is followed by a save of what it returned.
+        return read_state(self.path, dict, changing=True)
 
     def save(self, answers: dict[str, dict[str, Any]]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(answers), encoding="utf-8")
+        write_state(self.path, answers)
 
     def clear(self) -> None:
         self.path.unlink(missing_ok=True)
@@ -100,14 +97,15 @@ class WorkflowAgentRunner:
     core_tool_names: frozenset[str] = frozenset()
     fixed_tool_names: frozenset[str] = frozenset()
     keeps_tool_list_fixed: Callable[[str], bool] = lambda _model: False
-    # The person's PreToolUse hooks: a reason to refuse the call, or None.
-    pre_tool_use: Callable[[str, dict[str, Any]], Awaitable[str | None]] | None = None
+    # The person's hooks, script policy and workspace rules (decision 0103).
+    rules: PersonRules | None = None
     model_stall_seconds: float = MODEL_STALL_SECONDS
     # A record of how each pass of a step went, from what the pass is (its step and model).
     record_run: Callable[[dict[str, Any]], RunRecord] = no_record
     # Auto mode's reviewer on a call, weighed against what the step was saved to do
     # (`AgentRequest.review_as`); None when it gave no verdict.
     review: Callable[[AgentCall, str], Awaitable[Verdict | None]] | None = None
+    executor: str = "langgraph"
 
     def __post_init__(self) -> None:
         self._tools = workflow_agent_tools(self.tools)
@@ -126,10 +124,17 @@ class WorkflowAgentRunner:
         # A fresh context: run inside a workflow node, the agent's graph
         # would otherwise be taken for a subgraph of the workflow's, and its
         # interrupts would stop the workflow with the agent's payload.
-        return await asyncio.create_task(self._run(request), context=contextvars.Context())
+        return await asyncio.create_task(
+            self._run(request), context=WorkspaceScope.workflow_context(self.thread_id)
+        )
 
     async def _run(self, request: AgentRequest) -> AgentReply:
         model_string, chat_model = self.resolve_model(request.model)
+        from .python_step import python_runner
+
+        selected = await python_runner(self, request, model_string, chat_model)
+        if selected is not None:
+            return await selected(request)
         agent = self._build(request, model_string, chat_model)
         config = {"configurable": {"thread_id": request.key}}
         answers = _Answers(self.state_dir, request.key)
@@ -225,14 +230,16 @@ class WorkflowAgentRunner:
             max_tokens=None if request.max_tokens is None else (request.max_tokens, _GO_ON),
             defer_tools=self.defer_tools,
             core_tool_names=core_names,
+            effect_state=self.state_dir,
             redact=redactor(self.state_dir),
         )
 
     def _sub_agents(self, request: AgentRequest, model_string: str, chat_model: Any) -> SubAgents:
         async def decide(call: AgentCall) -> dict[str, Any]:
-            outcome = await request.authorize(call, None, 0, self.pre_tool_use, self._reviewed)
-            if outcome is None:
-                outcome = AgentDecision("reject", "workflow_step", NEEDS_A_PERSON)
+            outcome = await request.authorize(call, None, 0, self.rules, self._reviewed)
+            if isinstance(outcome, AgentCall):
+                asked = f"{outcome.rule} " if outcome.rule else ""
+                outcome = AgentDecision("reject", "workflow_step", asked + NEEDS_A_PERSON)
             if outcome.reason is not None:
                 self._audit(call, outcome)
             return _wire(outcome)
@@ -288,14 +295,14 @@ class WorkflowAgentRunner:
                         call,
                         given.get(call.call_id),
                         sub_agents_left,
-                        self.pre_tool_use,
+                        self.rules,
                         self._reviewed,
                     )
-                    if starts and outcome is not None and outcome.action == "approve":
-                        sub_agents_left -= 1
-                    if outcome is None:
-                        waiting = waiting or call
+                    if isinstance(outcome, AgentCall):
+                        waiting = waiting or outcome
                         continue
+                    if starts and outcome.action == "approve":
+                        sub_agents_left -= 1
                     decided.append((call, outcome))
                     decisions.append(_wire(outcome))
                 resume[pending.id] = {"decisions": decisions}
@@ -360,6 +367,8 @@ def _wire(outcome: AgentDecision) -> dict[str, Any]:
     value: dict[str, Any] = {"type": outcome.action}
     if outcome.message is not None:
         value["message"] = outcome.message
+        if outcome.action == "reject" and outcome.reason != "human":
+            value["automatic"] = True
     return value
 
 

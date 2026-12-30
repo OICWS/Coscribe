@@ -1,210 +1,51 @@
-"""Formula values without Excel or LibreOffice (decision 0012): IronCalc evaluates the saved
-workbook in-process, and each formula cell gets its computed value written into the file.
-
-openpyxl writes a formula with no cached value, so a viewer that does not calculate (a file
-preview, a phone, a script reading values) saw blanks; the values written here fill that, and
-the file keeps `fullCalcOnLoad`, so Excel still recalculates on open."""
+"""Host-only recalculation for a workbook already on the App's private stage."""
 
 from __future__ import annotations
 
-import re
-import tempfile
 import zipfile
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from coscribe_xlsx.calc import (
+    _ERRORS_LISTED,
+    _UNCHECKED,
+    _split,
+    as_cached,
+    evaluate,
+    put_result,
+    report_errors,
+)
+from coscribe_xlsx.calc import NO_PREDICTIONS as NO_PREDICTIONS
+from coscribe_xlsx.parts import NAMESPACE as _NAMESPACE
+from coscribe_xlsx.parts import located_cells, sheet_parts
+from coscribe_xlsx.precedents import Fields, Precedents
+
 from ..._file_locks import write_atomically
 
-_ERRORS_LISTED = 20
-_CELL = r"\$?[A-Z]{1,3}\$?\d+"
-_REFERENCE = re.compile(
-    rf"^(?:.+!)?(?:{_CELL}(?::{_CELL})?|\$?[A-Z]{{1,3}}:\$?[A-Z]{{1,3}}|\$?\d+:\$?\d+)$",
-    re.IGNORECASE,
-)
-_UNCHECKED = "uses a function the built-in formula engine does not have; Excel computes it"
-_NAMESPACE = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
-_RELATIONSHIP = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
 
-
-class _Error(str):
-    """An error value (`#DIV/0!`), written with `t="e"`."""
-
-
-def sheet_parts(entries: dict[str, bytes]) -> dict[str, str]:
-    """`{sheet name: "xl/worksheets/sheetN.xml"}` through the workbook's relationships: the
-    part names need not follow the sheet order."""
+def _add_cell(sheet: Any, address: str) -> Any:
+    """A new cell in its place, for a result where the file has none yet."""
     from lxml import etree
 
-    workbook = etree.fromstring(entries["xl/workbook.xml"])
-    rels = etree.fromstring(entries["xl/_rels/workbook.xml.rels"])
-    targets = {rel.get("Id"): rel.get("Target") for rel in rels.iter(_RELATIONSHIP)}
-    parts: dict[str, str] = {}
-    for sheet in workbook.iter(f"{_NAMESPACE}sheet"):
-        name, target = sheet.get("name"), targets.get(sheet.get(_R))
-        if name and target:
-            # A target is absolute from the package root or relative to xl/; files use both.
-            parts[name] = target[1:] if target.startswith("/") else f"xl/{target}"
-    return parts
+    number, column = _split(address)
+    data = sheet.find(f"{_NAMESPACE}sheetData")
+    rows = {int(float(row.get("r", "0"))): row for row in data}
+    if number not in rows:
+        rows[number] = etree.Element(f"{_NAMESPACE}row", r=str(number))
+        data.insert(sum(other < number for other in rows if other != number), rows[number])
+    row = rows[number]
+    row.attrib.pop("spans", None)
+    cell = etree.Element(f"{_NAMESPACE}c", r=address)
+    row.insert(sum(_split(c.get("r"))[1] < column for c in row if c.get("r")), cell)
+    return cell
 
 
-def _cached(value: Any) -> tuple[str, str | None]:
-    """A value as `<v>` text and its `t=`, as Excel stores a formula's result: `e` an error,
-    `b` a boolean, a number untyped, `str` a string (never `s`, the shared-string index)."""
-    if isinstance(value, _Error):
-        return str(value), "e"
-    if isinstance(value, bool):
-        return ("1" if value else "0"), "b"
-    if isinstance(value, int | float):
-        return (str(int(value)) if float(value).is_integer() else repr(float(value))), None
-    return str(value), "str"
-
-
-def _patch(cell: Any, value: Any) -> None:
-    """Sets the cell's cached `<v>` right after its `<f>`, the order the schema requires."""
+def _write_values(path: Path, values: dict[str, dict[str, Any]]) -> int:
+    """Put the results in the file, and say how many of them have a formula."""
     from lxml import etree
 
-    formula = cell.find(f"{_NAMESPACE}f")
-    text, kind = _cached(value)
-    if kind:
-        cell.set("t", kind)
-    elif "t" in cell.attrib:
-        del cell.attrib["t"]
-    stored = cell.find(f"{_NAMESPACE}v")
-    if stored is None:
-        stored = etree.Element(f"{_NAMESPACE}v")
-        formula.addnext(stored)
-    stored.text = text
-
-
-def _formula_cells(path: Path) -> tuple[dict[str, list[tuple[int, int, str, str]]], set[str]]:
-    """Each sheet's formula cells as (row, column, address, formula), and the workbook's defined
-    names in lower case, read from the file's XML so a large workbook is not loaded into
-    openpyxl a second time."""
-    from lxml import etree
-
-    with zipfile.ZipFile(path) as archive:
-        entries = {
-            name: archive.read(name)
-            for name in archive.namelist()
-            if name in ("xl/workbook.xml", "xl/_rels/workbook.xml.rels")
-            or name.startswith("xl/worksheets/")
-        }
-    workbook = etree.fromstring(entries["xl/workbook.xml"])
-    names = {(n.get("name") or "").lower() for n in workbook.iter(f"{_NAMESPACE}definedName")}
-    found: dict[str, list[tuple[int, int, str, str]]] = {}
-    for sheet, part in sheet_parts(entries).items():
-        if part not in entries:
-            continue
-        for cell in etree.fromstring(entries[part]).iter(f"{_NAMESPACE}c"):
-            formula = cell.find(f"{_NAMESPACE}f")
-            if formula is not None:
-                address = cell.get("r", "")
-                row, col = _split(address)
-                found.setdefault(sheet, []).append((row, col, address, formula.text or ""))
-    return found, names
-
-
-def _names_excel_knows(formula: str, defined: set[str]) -> bool:
-    """Whether every function and name in `formula` is one Excel has: a `#NAME?` from such a
-    formula is the engine's gap, not the formula's mistake. A function added to Excel after
-    2010 is stored with the `_xlfn.` prefix, so the prefix is enough to know it."""
-    from openpyxl.formula import Tokenizer
-    from openpyxl.utils.formulas import FORMULAE
-
-    if not formula:
-        return False
-    try:
-        tokens = Tokenizer("=" + formula).items
-    except ValueError:
-        return False
-    for token in tokens:
-        if token.type == "FUNC" and token.subtype == "OPEN":
-            name = token.value[:-1].upper()
-            if not (name in FORMULAE or name.startswith(("_XLFN.", "_XLWS."))):
-                return False
-        elif token.type == "OPERAND" and token.subtype == "RANGE":
-            value = token.value
-            if "[" in value or _REFERENCE.match(value):
-                continue
-            if value.rsplit("!", 1)[-1].lower() not in defined:
-                return False
-    return True
-
-
-def _split(address: str) -> tuple[int, int]:
-    from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
-
-    letters, row = coordinate_from_string(address)
-    return row, column_index_from_string(letters)
-
-
-@contextmanager
-def _engine_readable(path: Path) -> Iterator[Path]:
-    """`path`, or a copy IronCalc can open. openpyxl writes a sheet's comments part with an
-    absolute target (`/xl/comments/comment1.xml`) that IronCalc joins onto the sheet's folder
-    and then fails to find ("Zip Error"), so every workbook with a note got no values. Only
-    the copy is changed; the values are written into the real file."""
-    with zipfile.ZipFile(path) as archive:
-        rels = [
-            n for n in archive.namelist() if re.fullmatch(r"xl/worksheets/_rels/[^/]+\.rels", n)
-        ]
-        absolute = [n for n in rels if b'Target="/xl/' in archive.read(n)]
-        if not absolute:
-            yield path
-            return
-        with tempfile.TemporaryDirectory(prefix="coscribe_calc_") as folder:
-            copy = Path(folder) / path.name
-            with zipfile.ZipFile(copy, "w", zipfile.ZIP_DEFLATED) as out:
-                for info in archive.infolist():
-                    data = archive.read(info.filename)
-                    if info.filename in absolute:
-                        data = data.replace(b'Target="/xl/', b'Target="../')
-                    out.writestr(info, data)
-            yield copy
-
-
-def evaluate(path: Path) -> tuple[dict[str, dict[str, Any]], list[str], str | None]:
-    """`{sheet: {address: value}}` for every formula cell the engine could compute, the cells it
-    could not (`Sheet!A1`), or no values and why."""
-    import ironcalc
-
-    try:
-        with _engine_readable(path) as readable:
-            model = ironcalc.load_from_xlsx(str(readable), "en", "UTC")
-        model.evaluate()
-        cells, defined = _formula_cells(path)
-    except (
-        ironcalc.WorkbookError,
-        zipfile.BadZipFile,
-        OSError,
-        ValueError,
-        RuntimeError,
-        KeyError,
-    ) as exc:
-        return {}, [], f"the formula engine could not read this workbook: {exc}"
-    sheets = [s["name"] for s in model.get_worksheets_properties()]
-    values: dict[str, dict[str, Any]] = {}
-    unchecked: list[str] = []
-    for sheet, formulas in cells.items():
-        if sheet not in sheets:
-            continue
-        index = sheets.index(sheet)
-        for row, col, address, formula in formulas:
-            value = model.get_cell_value(index, row, col)
-            if model.get_cell_type(index, row, col) == ironcalc.CellType.ErrorValue:
-                if value == "#NAME?" and _names_excel_knows(formula, defined):
-                    unchecked.append(f"{sheet}!{address}")
-                    continue
-                value = _Error(value)
-            values.setdefault(sheet, {})[address] = value
-    return values, unchecked, None
-
-
-def _write_values(path: Path, values: dict[str, dict[str, Any]]) -> None:
-    from lxml import etree
+    formulas = 0
 
     with zipfile.ZipFile(path) as archive:
         infos = archive.infolist()
@@ -215,9 +56,11 @@ def _write_values(path: Path, values: dict[str, dict[str, Any]]) -> None:
         if part is None or part not in entries:
             continue
         root = etree.fromstring(entries[part])
-        for cell in root.iter(f"{_NAMESPACE}c"):
-            if cell.get("r") in cells and cell.find(f"{_NAMESPACE}f") is not None:
-                _patch(cell, cells[cell.get("r", "")])
+        found = dict(located_cells(root))
+        for address, value in cells.items():
+            cell = found[address] if address in found else _add_cell(root, address)
+            formulas += cell.find(f"{_NAMESPACE}f") is not None
+            put_result(cell, value)
         entries[part] = etree.tostring(
             root, xml_declaration=True, encoding="UTF-8", standalone=True
         )
@@ -228,32 +71,68 @@ def _write_values(path: Path, values: dict[str, dict[str, Any]]) -> None:
                 archive.writestr(info, entries[info.filename])
 
     write_atomically(path, write)
+    return formulas
 
 
-def recalculate(path: Path) -> dict[str, Any]:
+def recalculate(
+    path: Path,
+    *,
+    before: Fields | None = None,
+    cache_source: Callable[[], Fields] | None = None,
+    original: Path | None = None,
+) -> dict[str, Any]:
     """Compute every formula of `path` and write the values into it. The report has the shape
     the xlsx tools always returned: `status`, `total_formulas`, `total_errors`,
     `error_locations` by error code, and `unchecked` for the cells the engine could not
-    compute, which keep no value."""
-    values, unchecked, problem = evaluate(path)
-    if problem is not None:
-        return {"status": "skipped", "skipped_reason": problem}
-    if values:
-        _write_values(path, values)
-    errors: dict[str, list[str]] = {}
-    for sheet, cells in values.items():
-        for address, value in cells.items():
-            if isinstance(value, _Error):
-                errors.setdefault(str(value), []).append(f"{sheet}!{address}")
-    total_errors = sum(len(where) for where in errors.values())
-    return {
-        "status": "success" if total_errors == 0 else "errors_found",
-        "total_formulas": sum(len(cells) for cells in values.values()),
-        "total_errors": total_errors,
-        "error_locations": {code: where[:_ERRORS_LISTED] for code, where in errors.items()},
-        **(
-            {"unchecked": {"cells": unchecked[:_ERRORS_LISTED], "why": _UNCHECKED}}
-            if unchecked
-            else {}
-        ),
+    compute. For edits, report only errors absent from the original caches."""
+    dynamic = {
+        (sheet, *_split(address))
+        for sheet, kind, address in before or ()
+        if kind == "cell metadata"
     }
+    values, unchecked, problem = evaluate(path, dynamic, original)
+    if problem is not None and not unchecked:
+        return {"status": "skipped", "skipped_reason": problem}
+    unchanged = []
+    if unchecked and (before is not None or cache_source is not None):
+        from coscribe_xlsx import open_workbook
+
+        source = cache_source() if cache_source is not None else before
+        assert source is not None
+        computed = {
+            (sheet, "recalculated", address): (kind or "n", text)
+            for sheet, cells in values.items()
+            for address, value in cells.items()
+            for text, kind in [as_cached(value)]
+        }
+        book = open_workbook(path)
+        inputs = Precedents(book, source, computed)
+        remaining = []
+        for where in unchecked:
+            sheet, _, address = where.rpartition("!")
+            cell = book[sheet][address]
+            # A 1904 warning elsewhere must not invalidate an unrelated table
+            # cache. Equally, a saved date value cannot clear that warning.
+            if (problem is None or inputs.epoch_independent(cell)) and inputs.unchanged(cell):
+                kind, text = source[sheet, "recalculated", address]
+                values.setdefault(sheet, {})[address] = (text, kind)
+                unchanged.append(where)
+            else:
+                remaining.append(where)
+        unchecked = remaining
+    total = len(unchecked) + (_write_values(path, values) if values else 0)
+    report = report_errors(values, total, before)
+    total_errors = report["total_errors"]
+    if unchanged:
+        report["unchanged"] = unchanged
+    if unchecked:
+        if not total_errors:
+            report["status"] = "incomplete"
+        # A long calculated column can otherwise hide a later summary sheet.
+        why = problem or _UNCHECKED
+        if len(unchecked) > _ERRORS_LISTED:
+            why += f" {len(unchecked) - _ERRORS_LISTED} more cells are unverified."
+            half = _ERRORS_LISTED // 2
+            unchecked = unchecked[:half] + unchecked[-half:]
+        report["unchecked"] = {"cells": unchecked, "why": f"{why} {NO_PREDICTIONS}"}
+    return report

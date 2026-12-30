@@ -77,3 +77,58 @@ test("a step's values and an input's usual value change from the simple view", a
     await page.request.delete(`/api/scheduled-tasks/${task.trigger_id}`);
   }
 });
+
+test("a long Run now form keeps its buttons in reach, and Tab leaves an open menu for the next field", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 700 });
+  const text = (name: string, label: string) => ({ name, label, type: "text", default: "x" });
+  const made = await page.request.post("/api/scheduled-tasks", {
+    data: {
+      name: "e2e long form",
+      kind: "manual",
+      at: "",
+      workflow: {
+        inputs: [
+          text("team", "Team"),
+          { name: "shift", label: "Shift", type: "choice", options: ["Day", "Night"], default: "  nIgHt " },
+          text("recipient", "Recipient"),
+          ...Array.from({ length: 11 }, (_, i) => text(`extra_${i}`, `Extra ${i}`)),
+        ],
+        steps: [{ id: "read", kind: "tool", title: "Read a file", tool: "read_file", args: { path: "a.md" }, save_as: "text" }],
+      },
+    },
+  });
+  const task = await made.json();
+  expect(task.trigger_id, JSON.stringify(task)).toBeTruthy();
+  try {
+    await page.goto(`/?view=scheduled&task=${task.trigger_id}`);
+    await page.getByRole("button", { name: /Run now/ }).click();
+    const form = page.getByRole("dialog", { name: "Run e2e long form" });
+    const run = form.getByRole("button", { name: "Run", exact: true });
+    const cancel = form.getByRole("button", { name: "Cancel" });
+    for (const part of [form.getByRole("heading"), run, cancel]) await expect(part).toBeInViewport({ ratio: 1 });
+    const last = form.getByRole("textbox", { name: "Extra 10" });
+    await expect(last).not.toBeInViewport();
+    await form.getByRole("textbox", { name: "Team" }).hover();
+    await page.mouse.wheel(0, 2400);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(run).toBeInViewport({ ratio: 1 });
+    await page.mouse.wheel(0, -2400);
+
+    const shift = form.getByRole("button", { name: "Shift" });
+    await expect(shift).toHaveText("Night");
+    await form.getByRole("textbox", { name: "Team" }).fill("New team draft");
+    await shift.click();
+    await expect(page.getByRole("menu", { name: "Shift" })).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("menu", { name: "Shift" })).toHaveCount(0);
+    await expect(form.getByRole("textbox", { name: "Recipient" })).toBeFocused();
+    await shift.click();
+    await page.keyboard.press("Shift+Tab");
+    await expect(form.getByRole("textbox", { name: "Team" })).toBeFocused();
+    await expect(form.getByRole("textbox", { name: "Team" })).toHaveValue("New team draft");
+    await cancel.click();
+    await expect(form).toHaveCount(0);
+  } finally {
+    await page.request.delete(`/api/scheduled-tasks/${task.trigger_id}`);
+  }
+});

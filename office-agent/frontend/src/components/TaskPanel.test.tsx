@@ -8,7 +8,8 @@ import type { ThreadActivity } from "../types/session";
 import { TaskPanel } from "./TaskPanel";
 
 const dock = { tabbed: true };
-vi.mock("./dock", () => ({ useDockPanel: () => dock }));
+vi.mock("./dock/dockContext", () => ({ useDockPanel: () => dock }));
+vi.mock("./dock", async () => ({ ...await import("./dock/TaskPanelSection"), useDockPanel: () => dock }));
 const empty: ThreadActivity = { tasks: [], outputs: [], references: [], tools: [], connectors: [], skills: [] };
 const active: ThreadActivity = {
   ...empty,
@@ -43,7 +44,7 @@ afterEach(() => {
 function show(refreshSignal = "1", threadId = "thread", workflowSteps: ProgressItem[] | null = null) {
   act(() => root.render(
     <TaskPanel threadId={threadId} title="Weekly report" task={null} run={null} workflowSteps={workflowSteps}
-      refreshSignal={refreshSignal} delivery={{ requested: [], sent: [] }} onOpenTask={vi.fn()} onOpenPlan={openPlan} />,
+      refreshSignal={refreshSignal} delivery={{ requested: [], sent: [], working: [], workspaceRoot: "", written: [], drafts: [] }} onOpenTask={vi.fn()} onOpenPlan={openPlan} />,
   ));
 }
 

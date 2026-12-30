@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext, useEffect, useState } from "react";
 import { declineConnectorOffer, getMcpServers } from "../../lib/rest";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
@@ -51,34 +52,34 @@ export function ConnectorOfferCard({ entry }: { entry: ConnectorOfferEntry }) {
 
   const signedOut = entry.state === "signed_out";
   return (
-    <div role="region" aria-label={`Connect ${entry.title}`} className="flex max-w-[640px] flex-col gap-3 rounded-xl border border-[var(--border)] px-4 py-3 text-sm">
+    <div role="region" aria-label={chat("connectName", { name: entry.title })} className="flex max-w-[640px] flex-col gap-3 rounded-xl border border-[var(--border)] px-4 py-3 text-sm">
       <div className="flex items-start gap-3">
         <ConnectorIcon name={entry.name} title={entry.title} size="md" />
         <div className="min-w-0 flex-1">
-          <div className="font-medium">{signedOut ? `Sign in to ${entry.title} again` : `Connect ${entry.title}`}</div>
+          <div className="font-medium">{signedOut ? chat("reauth", { name: entry.title }) : chat("connectName", { name: entry.title })}</div>
           {entry.why && <div className="mt-0.5 [overflow-wrap:anywhere]">{entry.why}</div>}
           <div className="mt-1 text-xs text-[var(--muted)]">
             {entry.description}
-            {entry.toolCount > 0 && ` · ${entry.toolCount} tools`}
+            {entry.toolCount > 0 && chat("tools", { count: entry.toolCount })}
           </div>
         </div>
       </div>
       {status === "connected" ? (
         <div className="flex items-center gap-1.5 text-[13px] text-[var(--success)]">
           <CheckCircleIcon className="h-4 w-4 shrink-0" />
-          {entry.title} connected
+          {chat("connected", { name: entry.title })}
         </div>
       ) : status === "declined" ? (
-        <div className="text-[13px] text-[var(--muted)]">Not now. You can connect it any time in Settings &gt; Connectors.</div>
+        <div className="text-[13px] text-[var(--muted)]">{chat("connectLater")}</div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={primaryButton} onClick={open}>
-            {signedOut ? "Sign in again" : "Connect"}
+            {signedOut ? chat("again") : chat("connect")}
           </button>
           <button type="button" className={secondaryButton} onClick={decline}>
-            Not now
+            {chat("notNow")}
           </button>
-          {status === "opened" && <span className="text-xs text-[var(--muted)]">I'll carry on here once it's connected.</span>}
+          {status === "opened" && <span className="text-xs text-[var(--muted)]">{chat("carryOn")}</span>}
         </div>
       )}
     </div>
@@ -94,7 +95,7 @@ export function ConnectorConnectedNote({ text }: { text: string }) {
   return (
     <div className="flex items-center gap-2 self-start text-[13px] text-[var(--muted)]">
       <CheckCircleIcon className="h-4 w-4 shrink-0 text-[var(--success)]" />
-      {title} connected. Carrying on with your request.
+      {chat("continue", { name: title })}
     </div>
   );
 }

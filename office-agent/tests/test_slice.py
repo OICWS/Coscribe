@@ -58,13 +58,13 @@ def test_direct_imports_find_differently_named_tests_without_app_dependencies(
             "-I",
             "-S",
             str(SCRIPT),
-            "frontend/src/components/chatlog/compareReport.ts",
+            "frontend/src/components/chatlog/findingsReport.ts",
         ],
         cwd=tmp_path,
         text=True,
     )
-    assert "npm test -- src/components/chatlog/CompareChanges.test.tsx" in out
-    assert "direct importer: office-agent/frontend/src/components/chatlog/CompareChanges.tsx" in out
+    assert "npm test -- src/components/chatlog/findingsList.test.tsx" in out
+    assert "direct importer: office-agent/frontend/src/components/chatlog/toolCard.ts" in out
 
 
 def test_the_wire_contract_keeps_its_python_test(capsys: pytest.CaptureFixture[str]) -> None:
@@ -182,6 +182,7 @@ def test_a_missing_check_directory_or_file_is_an_explicit_gap(
     item["checks"][0]["cwd"] = "missing-directory"
     item["consumers"] = ["does-not-exist.tsx"]
     monkeypatch.setattr(slice_script, "components", lambda: items)
+    monkeypatch.setattr(slice_script, "typescript_users", lambda _path: ([], []))
     slice_script.main(["office-agent/frontend/src/components/slides/SlideEditor.tsx"])
     text = capsys.readouterr().out
     assert "gap: missing reference: does-not-exist.tsx" in text

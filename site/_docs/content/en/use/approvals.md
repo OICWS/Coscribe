@@ -1,51 +1,57 @@
 ---
-title: Approvals and permission modes
-description: Choose how much Coscribe may do on its own, and answer the cards it shows when it needs you.
+title: Choose when Coscribe asks you
+description: Approve one action, give access for a conversation or save it for later. Check what a script can reach before approving it.
 ---
 
-Coscribe does nothing outside its reach without your say. How often it asks depends on the conversation's permission mode; what it can reach at all depends on the [workspace](../workspaces/workspaces.md).
+Suppose Coscribe asks to edit the original sales sheet and you want a copy. While the approval card is waiting, type “Keep the original and save the changes in a new file.” This declines the current action and tells Coscribe what to do next.
 
-## The four modes
+The permission mode controls when Coscribe asks you. Check the [workspace](../workspaces/workspaces.md) for folder permissions and the approval card for script isolation.
 
-Pick a mode with the mode button below the message box. The default for new conversations is set under **Settings › General › Default mode**.
+## Choose a permission mode {#the-four-modes}
 
-| Mode | What it does |
+Click the mode button below the message box. Choose **Manual** to review edits first or **Plan** to see the proposed steps before work begins.
+
+| Usual options | What happens |
 |---|---|
-| **Manual** | Asks before every change, script or outside action. |
-| **Accept Edits** | Edits files in your folders without asking; still asks before running code or outside actions. |
-| **Plan** | Researches and writes a plan for you to approve before any change. See [Plans and task lists](plans.md). |
-| **Auto** | A reviewer model approves routine actions and blocks risky ones instead of asking you. |
+| **Manual** | Coscribe asks before edits and most commands. |
+| **Accept edits** | Coscribe can edit and delete workspace files without asking. Running code or acting on another service may still need approval. |
+| **Plan** | Coscribe gathers information and submits a [plan](plans.md) for approval before making changes. |
+| **Auto** | A reviewer model approves routine actions and blocks risky ones. You may still be asked when the decision is unclear. |
 
-If you switch modes while a reply is running, the new mode takes effect when the reply ends.
+If you switch modes during a reply, the change takes effect when the reply ends. Set the default for new conversations under **Settings › General › Default mode**.
 
-## Approve an action
+> [!WARNING]
+> **Bypass permissions** appears only if **Allow bypass permissions mode** is on in **Settings › General**. It can run even risky commands without asking. Workspace blocking rules still apply.
 
-When Coscribe needs your approval, a card in the conversation names the action, such as "Run a command", and shows what it will do: the file it will write, the script or the command. Read it, then choose:
+## Respond to an approval card {#approve-an-action}
 
-- **Approve** lets this one action go ahead.
-- **Allow for this task** (shown for the code module's commands and changes) lets the same kind of action go ahead for the rest of the task without asking again.
-- **Deny** refuses it. To say why, type your reason in the message box instead; Coscribe reads it and adjusts.
+The card shows the file Coscribe wants to write or the script or command it wants to run. Check the file name and the proposed action. If the card has scrolled out of view, click **Show** above the message box.
 
-If the card has scrolled out of sight, a notice above the message box says something is waiting; **Show** brings you back to it.
+- **Approve** allows just this action.
+- **Deny** declines it. To explain why, type your reason in the message box instead.
+- **Allow for this task** appears for commands and edits in the code module. It allows similar actions for the rest of the task.
+- If you see **Allow … in this chat**, it covers similar uses of the named tool or program in this conversation. For one action only, choose **Approve**.
 
 > [!IMPORTANT]
-> A script's card says how it will run. Normally a script runs isolated: it can use only the conversation's folders and can't delete or rename files there. It can reach the internet when the workspace has both **Any site** and **Scripts may reach the internet too** enabled. A **Not isolated** badge means the script will run without that isolation and can reach any file you can; hover over the badge to see why, and read the script before you approve.
+> On Windows, an isolated script can use only the conversation’s folders and cannot delete or rename files there. It can go online only if the workspace has **Any site** and **Scripts may reach the internet too** enabled.
+>
+> **Not isolated** means the script will run with your Windows account’s permissions and can reach files outside the workspace. Hover over the badge for the reason and read the script before deciding.
 
-## Give access to another folder
+## Give access to another folder {#give-access-to-another-folder}
 
-When Coscribe needs a folder outside the workspace and the folders you allowed, it asks on a card. Choose the access (**Read only**, **Read and write**, or **Read, write and delete**), then:
+To check last month’s sheet just once, select **Read only** on the folder card, then click **Only this chat**. The other access levels are **Read and write** and **Read, write and delete**.
 
-- **Allow** adds the folder to your allowed folders for good.
-- **Only this chat** allows it for this conversation only.
-- **Save in my workspace instead** (when it wanted to write) keeps the file in the workspace.
-- **Don't allow** refuses.
+- **Allow** adds the folder to this workspace and the shared **Allowed folders** list for future use.
+- **Only this chat** grants access for this conversation only.
+- **Save in my workspace instead** appears when writing a file. It keeps the file in your workspace.
+- **Don’t allow** declines access.
 
-Coscribe never offers a whole drive or your home folder.
+This card never requests an entire drive or your home folder.
 
-## Install a package for a script
+## When a script needs a package {#install-a-package-for-a-script}
 
-A script may need a Python or Node.js library Coscribe doesn't have yet. The card **Install a Python package** (or Node.js) names it and says why. **Install** installs it into Coscribe's own environment, which the rest of your computer doesn't use; **Not now** says no for this conversation. If the install fails, **Details** shows the installer's output.
+The **Install a Python package** or **Install a Node.js package** card names the package and explains why it’s needed. **Install** adds it to Coscribe’s own environment. **Not now** declines it for this conversation. If installation fails, click **Details** for the installation log.
 
-## Answer a question
+## Answer a question {#answer-a-question}
 
-Sometimes Coscribe asks you to choose, for example between two layouts. Pick an option on the card, or type your own answer in the message box.
+If the card asks a question, such as which layout to use, click an option or type your own answer.

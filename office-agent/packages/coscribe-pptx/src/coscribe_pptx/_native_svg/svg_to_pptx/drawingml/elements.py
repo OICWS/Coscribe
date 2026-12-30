@@ -50,6 +50,7 @@ from .hyperlinks import (
     hyperlink_click_xml,
     hyperlink_run_metadata,
 )
+from .rings import build_arc_ring_path, drawn_dash, ring_gradient_axis
 from .theme_colors import color_node_xml
 from .theme_fonts import theme_font_tokens
 from .text_baseline import drawingml_text_baseline_offset
@@ -65,6 +66,7 @@ from .text_properties import (
     resolve_project_xml_space,
 )
 from .utils import (
+    EMU_PER_PX,
     SVG_NS, XLINK_NS, ANGLE_UNIT, FONT_PX_TO_HUNDREDTHS_PT,
     PROJECT_IMAGE_ASPECT_RATIO_ANCHORS,
     px_to_emu, _f, _get_attr, parse_svg_length,
@@ -90,6 +92,7 @@ from .utils import (
     transform_point, _xml_escape,
 )
 from .styles import (
+    effective_stroke_scale, linear_axis,
     build_solid_fill, build_gradient_fill,
     build_fill_xml, build_stroke_xml, build_effect_xml, classify_filter_effect,
     get_element_opacity, get_fill_opacity, get_stroke_opacity,
@@ -480,6 +483,21 @@ def shape_display_name(elem: ET.Element, fallback: str) -> str:
         if value:
             return value
     return fallback
+
+
+def picture_description(elem: ET.Element) -> str:
+    """Return a picture's alternative text, from ``aria-label`` or its title."""
+    text = elem.get('aria-label') or next(
+        (''.join(child.itertext()) for child in elem
+         if str(child.tag).rsplit('}', 1)[-1] in ('title', 'desc')),
+        '',
+    )
+    return ' '.join(text.split())
+
+
+def _description_attribute(elem: ET.Element) -> str:
+    text = picture_description(elem)
+    return f' descr="{_xml_escape(text)}"' if text else ''
 
 
 def _wrap_shape(
@@ -1380,80 +1398,14 @@ def convert_rect(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 # circle (including donut-chart arc segments)
 # ---------------------------------------------------------------------------
 
-def _build_arc_ring_path(
-    cx: float, cy: float, r: float,
-    stroke_width: float,
-    dash_len: float, dash_offset: float,
-    rotate_deg: float,
-    sx: float, sy: float,
-) -> tuple[str, int, int, int, int]:
-    """Build a filled annular-sector (donut segment) as DrawingML custGeom.
+def _stroke_unit(elem: ET.Element, ctx: ConvertContext) -> float:
+    """Return one pixel of a circle's stroke in the circle's own pixels.
 
-    SVG donut charts use stroke-dasharray on a circle to draw arc segments.
-    DrawingML cannot reproduce this, so we convert each arc segment into a
-    filled ring shape (outer arc -> line -> inner arc -> close).
-
-    Returns:
-        (geom_xml, min_x_emu, min_y_emu, w_emu, h_emu).
+    They are the same unless the stroke does not scale with the circle.
     """
-    circumference = 2 * math.pi * r
-    if circumference <= 0:
-        return '', 0, 0, 0, 0
-
-    start_frac = -dash_offset / circumference
-    end_frac = start_frac + dash_len / circumference
-
-    start_angle = start_frac * 2 * math.pi + math.radians(rotate_deg)
-    end_angle = end_frac * 2 * math.pi + math.radians(rotate_deg)
-
-    half_sw = stroke_width / 2
-    r_outer = r + half_sw
-    r_inner = r - half_sw
-
-    num_segments = max(16, int(abs(end_angle - start_angle) / (math.pi / 32)))
-    angles = [
-        start_angle + (end_angle - start_angle) * i / num_segments
-        for i in range(num_segments + 1)
-    ]
-
-    outer_pts = [(cx + r_outer * math.sin(a), cy - r_outer * math.cos(a)) for a in angles]
-    inner_pts = [(cx + r_inner * math.sin(a), cy - r_inner * math.cos(a)) for a in reversed(angles)]
-
-    all_pts = [(px * sx, py * sy) for px, py in outer_pts + inner_pts]
-
-    xs = [p[0] for p in all_pts]
-    ys = [p[1] for p in all_pts]
-    min_x, max_x = min(xs), max(xs)
-    min_y, max_y = min(ys), max(ys)
-    width = max_x - min_x
-    height = max_y - min_y
-
-    if width < 0.5 or height < 0.5:
-        return '', 0, 0, 0, 0
-
-    w_emu = px_to_emu(width)
-    h_emu = px_to_emu(height)
-
-    lines: list[str] = []
-    for i, (px, py) in enumerate(all_pts):
-        lx = px_to_emu(px - min_x)
-        ly = px_to_emu(py - min_y)
-        if i == 0:
-            lines.append(f'<a:moveTo><a:pt x="{lx}" y="{ly}"/></a:moveTo>')
-        else:
-            lines.append(f'<a:lnTo><a:pt x="{lx}" y="{ly}"/></a:lnTo>')
-    lines.append('<a:close/>')
-
-    path_xml = '\n'.join(lines)
-    geom = f'''<a:custGeom>
-<a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>
-<a:rect l="l" t="t" r="r" b="b"/>
-<a:pathLst><a:path w="{w_emu}" h="{h_emu}">
-{path_xml}
-</a:path></a:pathLst>
-</a:custGeom>'''
-
-    return geom, px_to_emu(min_x), px_to_emu(min_y), w_emu, h_emu
+    a, b, c, d, _e, _f = _combined_transform_matrix(ctx, elem.get('transform'))
+    scale = math.sqrt(abs(a * d - b * c))
+    return effective_stroke_scale(elem, ctx) / scale if scale else 1.0
 
 
 def _is_donut_circle(elem: ET.Element, ctx: ConvertContext) -> bool:
@@ -1462,7 +1414,7 @@ def _is_donut_circle(elem: ET.Element, ctx: ConvertContext) -> bool:
     stroke = _get_attr(elem, 'stroke', ctx)
     fill = _get_attr(elem, 'fill', ctx)
     sw = svg_length_size(_get_attr(elem, 'stroke-width', ctx), ctx, 0)
-    r = svg_length_size(elem.get('r'), ctx, 0)
+    r = svg_length_size(elem.get('r'), ctx, 0) / _stroke_unit(elem, ctx)
     return is_thick_circle_shorthand(dasharray, stroke, fill, sw, r)
 
 
@@ -1486,8 +1438,7 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         if parsed_dasharray is None:
             raise ValueError('Thick-circle arc requires one dash/gap pair')
         _preset, dash_values = parsed_dasharray
-        dash_len = dash_values[0]
-        raw_dash_offset = elem.get('stroke-dashoffset')
+        raw_dash_offset = _get_attr(elem, 'stroke-dashoffset', ctx)
         dash_offset = (
             parse_project_geometry_length(
                 raw_dash_offset,
@@ -1497,21 +1448,15 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         )
         stroke_width = svg_length_size(_get_attr(elem, 'stroke-width', ctx), ctx, 1)
 
-        rotate_deg = 0.0
-        transform = elem.get('transform', '')
-        if transform:
-            operations = parse_transform_operations(transform)
-            if len(operations) != 1 or operations[0][0] != 'rotate':
-                raise ValueError(
-                    'Thick-circle arc transform must be one rotate operation'
-                )
-            rotate_deg = operations[0][1][0]
-
-        geom, min_x, min_y, w_emu, h_emu = _build_arc_ring_path(
-            ctx_x(cx_, ctx) / ctx.scale_x,
-            ctx_y(cy_, ctx) / ctx.scale_y,
-            r, stroke_width, dash_len, dash_offset, rotate_deg,
-            ctx.scale_x, ctx.scale_y,
+        unit = _stroke_unit(elem, ctx)
+        dash, gap = (value * unit for value in dash_values)
+        drawn = drawn_dash(dash, gap, dash_offset * unit, 2 * math.pi * r)
+        if drawn is None:
+            return None
+        matrix = _combined_transform_matrix(ctx, elem.get('transform'))
+        geom, min_x, min_y, w_emu, h_emu = build_arc_ring_path(
+            cx_, cy_, r, stroke_width * unit, *drawn, matrix,
+            _get_attr(elem, 'stroke-linecap', ctx),
         )
         if not geom:
             return None
@@ -1521,11 +1466,24 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         op = get_stroke_opacity(elem, ctx)
         grad_id = resolve_url_id(stroke_val) if stroke_val else None
         if grad_id and grad_id in ctx.defs:
+            gradient = ctx.defs[grad_id]
+            if gradient.tag.rpartition('}')[2] != 'linearGradient':
+                raise ValueError(
+                    'A radial gradient cannot paint one segment of a ring; '
+                    'use a linear gradient or one colour'
+                )
             fill = build_gradient_fill(
-                ctx.defs[grad_id],
+                gradient,
                 op,
                 ctx.theme_color_spec,
                 "fill",
+                placed=(
+                    ring_gradient_axis(
+                        linear_axis(gradient), (cx_, cy_, r), matrix,
+                        (min_x / EMU_PER_PX, min_y / EMU_PER_PX),
+                    ),
+                    (w_emu / EMU_PER_PX, h_emu / EMU_PER_PX),
+                ),
             )
         elif stroke_val:
             color, color_alpha = parse_svg_color(stroke_val)
@@ -1553,8 +1511,8 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 
         shape_id = _claim_element_shape_id(elem, ctx)
         return ShapeResult(
-            xml=_wrap_shape(
-                shape_id, f'Arc {shape_id}',
+            xml=_wrap_geometry_object(
+                elem, ctx, shape_id, f'Arc {shape_id}',
                 min_x, min_y, w_emu, h_emu,
                 geom, fill, stroke_xml, effect,
             ),
@@ -2021,7 +1979,7 @@ def convert_polyline(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | Non
             ctx,
             shape_id, f'Polyline {shape_id}',
             off_x, off_y, w_emu, h_emu,
-            geom, '<a:noFill/>', stroke, xfrm_attr=xfrm_attr,
+            geom, fill, stroke, xfrm_attr=xfrm_attr,
         ),
         bounds_emu=bounds_emu,
     )
@@ -5074,7 +5032,7 @@ def convert_image(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 
     return ShapeResult(xml=f'''<p:pic>
 <p:nvPicPr>
-<p:cNvPr id="{shape_id}" name="{_xml_escape(shape_display_name(elem, f'Image {shape_id}'))}"/>
+<p:cNvPr id="{shape_id}" name="{_xml_escape(shape_display_name(elem, f'Image {shape_id}'))}"{_description_attribute(elem)}/>
 <p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>
 <p:nvPr/>
 </p:nvPicPr>
@@ -5653,7 +5611,7 @@ def convert_nested_svg(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | N
 
     return ShapeResult(xml=f'''<p:pic>
 <p:nvPicPr>
-<p:cNvPr id="{shape_id}" name="{_xml_escape(shape_display_name(elem, f'Image {shape_id}'))}"/>
+<p:cNvPr id="{shape_id}" name="{_xml_escape(shape_display_name(elem, f'Image {shape_id}'))}"{_description_attribute(elem)}/>
 <p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>
 <p:nvPr/>
 </p:nvPicPr>

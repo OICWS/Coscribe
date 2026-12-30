@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from lxml import etree
 from openpyxl import Workbook, load_workbook
 
 from coscribe.tools.office.xlsx.blocks import parse_blocks, parse_ops
@@ -74,6 +75,18 @@ def test_a_cell_takes_the_block_column_row_and_own_styles_in_that_order() -> Non
     assert block.cells[0][0].style == {"size": 10, "num": "0%", "bold": True, "color": "FF0000"}
 
 
+def test_a_single_cell_style_on_its_block_is_applied_and_checked(tmp_path: Path) -> None:
+    path = _table(tmp_path / "t.xlsx")
+    label = {"sheet": "Data", "at": "A5", "rows": [["Total"]], "s": "label"}
+    result = write_cells(path, [label], {"label": {"bold": True}})
+    assert load_workbook(path)["Data"]["A5"].font.bold
+    assert "A5 Total (bold)" in result["saved_layout"]["Data"]
+    with pytest.raises(ValueError, match="no style named"):
+        parse_blocks([label])
+    with pytest.raises(ValueError, match="style"):
+        parse_blocks([{**label, "rows": [["Total", 10]]}])
+
+
 def test_formulas_are_normalised_and_a_formula_object_gets_its_equals_sign() -> None:
     (block,) = parse_blocks([{"sheet": "S", "rows": [["=XLOOKUP(1,A:A,B:B)", {"f": "A1*2"}]]}])
 
@@ -108,6 +121,20 @@ def test_an_iso_date_becomes_a_real_date_and_other_text_stays_text() -> None:
 def test_a_bad_block_is_refused_before_anything_is_written(blocks: list, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         parse_blocks(blocks)
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [("row_styles", [[{"s": "head"}]]), ("col_styles", [{"0": {"like": "C2"}}])],
+)
+def test_a_nested_style_refusal_shows_a_working_replacement(field: str, bad: list) -> None:
+    block = {"sheet": "Data", "at": "D2", "rows": [[42]], field: bad}
+    with pytest.raises(ValueError) as refused:
+        parse_blocks([block])
+    assert f"blocks[0].{field}[0]" in str(refused.value)
+    assert f'"{field}": [{{"bold": true}}]' in str(refused.value)
+    (fixed,) = parse_blocks([{**block, field: [{"bold": True}]}])
+    assert fixed.cells[0][0].style == {"bold": True}
 
 
 @pytest.mark.parametrize(
@@ -188,6 +215,33 @@ def test_cells_that_hold_something_else_are_not_overwritten_unless_asked(tmp_pat
     write_cells(path, block, overwrite=True)
 
     assert load_workbook(path)["Data"]["B2"].value == 1600
+
+
+def test_like_fits_a_new_column_to_its_neighbour_without_resizing_existing_ones(
+    tmp_path: Path,
+) -> None:
+    path = _table(tmp_path / "t.xlsx")
+    book = load_workbook(path)
+    sheet = book["Data"]
+    sheet.column_dimensions["B"].width = 18
+    sheet.column_dimensions["D"].width = 14
+    sheet["E7"] = "existing"
+    book.save(path)
+    result = write_cells(
+        path,
+        [
+            {"sheet": "Data", "at": "C1", "rows": [["Net"]], "like": "B1"},
+            {"sheet": "Data", "at": "C2", "rows": [["=B2*2"]], "like": "B2", "fill_down_to": 4},
+            {"sheet": "Data", "at": "D1", "rows": [["Old"]], "like": "C1"},
+            {"sheet": "Data", "at": "E1", "rows": [["Note"]], "like": "D1"},
+        ],
+    )
+    saved = load_workbook(path)["Data"]
+    assert saved.column_dimensions["C"].width == 18
+    assert saved.column_dimensions["D"].width == 14
+    assert "E" not in saved.column_dimensions
+    assert "C=18" in result["saved_layout"]["Data"]
+    assert "C1 Net (bold)" in result["saved_layout"]["Data"]
 
 
 def test_fill_down_moves_each_formula_with_its_row_and_like_copies_a_cells_look(
@@ -277,6 +331,7 @@ def test_partial_style_edits_keep_existing_excel_formatting(tmp_path: Path) -> N
     assert saved.alignment.readingOrder == 2 and saved.alignment.textRotation == 12
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_an_edit_saves_the_users_file_with_openpyxl_and_recalculates_on_open(
     tmp_path: Path,
 ) -> None:
@@ -288,6 +343,7 @@ def test_an_edit_saves_the_users_file_with_openpyxl_and_recalculates_on_open(
         assert b'fullCalcOnLoad="1"' in archive.read("xl/workbook.xml")
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_an_edit_that_would_lose_sparklines_goes_to_a_copy(tmp_path: Path) -> None:
     path = _with_sparklines(_table(tmp_path / "t.xlsx"))
     original = path.read_bytes()
@@ -300,10 +356,46 @@ def test_an_edit_that_would_lose_sparklines_goes_to_a_copy(tmp_path: Path) -> No
     assert any("Sparkline" in lost for lost in report["lost_if_saved_over_original"])
 
 
+@pytest.mark.parametrize("cell", [["=B2*2"], [{"v": 7, "s": {"bold": True}}]])
+def test_a_formula_or_a_look_keeps_sparklines_in_the_users_own_file(
+    tmp_path: Path, cell: list[Any]
+) -> None:
+    path = _with_sparklines(_table(tmp_path / "t.xlsx"))
+    result = write_cells(path, [{"sheet": "Data", "at": "D2", "rows": [cell]}])
+    assert not result["saved_as_copy"]
+    with zipfile.ZipFile(path) as z:
+        assert b"<xm:f>Data!B2:B4</xm:f>" in z.read("xl/worksheets/sheet1.xml")
+
+
+@pytest.mark.usefixtures("workbook_rebuild")
+def test_one_cell_write_keeps_the_sparkline_in_the_guarded_copy(tmp_path: Path) -> None:
+    from lxml import etree
+
+    from coscribe.tools.office.xlsx import SpreadsheetToolkit
+
+    path = _with_sparklines(_table(tmp_path / "t.xlsx"))
+    before = path.read_bytes()
+    overview = SpreadsheetToolkit(tmp_path).read_xlsx(path.name)
+    assert "Sparkline Group extension" in overview and "guarded copy" in overview
+    assert path.read_bytes() == before
+    result = write_cells(path, [{"sheet": "Data", "at": "D2", "rows": [["=B2*2"]]}])
+    assert path.read_bytes() == before
+    assert result["saved_as_copy"]
+    assert result["formula_results"]["Data!D2"] == 3000
+    assert "D2 =B2*2" in result["saved_layout"]["Data"]
+    with zipfile.ZipFile(result["path"]) as z:
+        sheet = etree.fromstring(z.read("xl/worksheets/sheet1.xml"))
+    (sparkline,) = sheet.findall("./{*}extLst/{*}ext/{*}sparklineGroups//{*}sparkline")
+    assert sparkline.findtext("{*}f") == "Data!B2:B4"
+    assert sparkline.findtext("{*}sqref") == "C2"
+    assert result["retained_in_copy"] == ["Sparkline Group extension"]
+    assert result["lost_in_copy"] == []
+
+
 def test_the_objects_land_where_the_operations_say(tmp_path: Path) -> None:
     path = _table(tmp_path / "t.xlsx")
 
-    modify_workbook(
+    result = modify_workbook(
         path,
         [
             {"op": "add_sheet", "name": "Lists", "tab_color": "00B050"},
@@ -330,6 +422,7 @@ def test_the_objects_land_where_the_operations_say(tmp_path: Path) -> None:
     assert book.sheetnames == ["Data", "Lists"]
     assert len(sheet._charts) == 1 and sheet.freeze_panes == "A2"
     assert sheet.conditional_formatting and sheet.data_validations.dataValidation
+    assert 'C2:C4 list "Yes,No"' in result["saved_layout"]["Data"]
     assert sheet.page_setup.orientation == "landscape" and "Total" in book.defined_names
     assert sheet.column_dimensions["A"].width == 20
 
@@ -514,7 +607,7 @@ def test_a_pies_labels_name_each_slice_and_give_its_percent(tmp_path: Path) -> N
     assert '<showVal val="1"/>' in column and '<showPercent val="0"/>' in column
 
 
-def test_a_series_of_formulas_carries_no_values_it_cannot_know(tmp_path: Path) -> None:
+def test_a_series_of_formulas_carries_the_evaluated_values(tmp_path: Path) -> None:
     path = _table(tmp_path / "t.xlsx")
     write_cells(path, [{"sheet": "Data", "at": "C1", "rows": [["Twice"]]}])
     write_cells(path, [{"sheet": "Data", "at": "C2", "rows": [["=B2*2"]], "fill_down_to": 4}])
@@ -525,8 +618,8 @@ def test_a_series_of_formulas_carries_no_values_it_cannot_know(tmp_path: Path) -
 
     with zipfile.ZipFile(path) as archive:
         chart = archive.read("xl/charts/chart1.xml").decode()
-    assert chart.count("<numCache>") == 1 and "<v>1500</v>" in chart
-    assert "<v>3000</v>" not in chart
+    assert chart.count("<numCache>") == 2 and "<v>1500</v>" in chart
+    assert "<v>3000</v>" in chart and "<v>640</v>" in chart
 
 
 def test_a_chart_follows_its_cells_when_they_change_later(tmp_path: Path) -> None:
@@ -540,7 +633,8 @@ def test_a_chart_follows_its_cells_when_they_change_later(tmp_path: Path) -> Non
 
     with zipfile.ZipFile(path) as archive:
         pie = archive.read("xl/charts/chart1.xml").decode()
-    assert "<v>1500</v>" not in pie and "<numCache>" not in pie
+    assert "<v>1500</v>" not in pie and "<numCache>" in pie
+    assert "<v>320</v>" in pie and "<v>1600</v>" in pie
 
 
 def test_a_chart_on_a_sheet_with_an_apostrophe_in_its_name_is_made(tmp_path: Path) -> None:
@@ -912,6 +1006,56 @@ def test_a_pie_of_pie_is_one_chart_whose_last_rows_make_the_second_pie(tmp_path:
     assert '<ofPieType val="pie"/>' in chart
     assert '<splitType val="pos"/>' in chart and '<splitPos val="3"/>' in chart
     assert "<serLines" in chart and "<valAx>" not in chart
+    # With no override, Excel supplies its native "Other" label.
+    assert "<dLbl>" not in chart
+
+
+@pytest.mark.parametrize("by_rows", [False, True])
+def test_pie_of_pie_names_only_the_combined_slice(tmp_path: Path, by_rows: bool) -> None:
+    from xml.etree import ElementTree as ET
+
+    path = tmp_path / "costs.xlsx"
+    book = Workbook()
+    sheet = book.active
+    rows = [("Item", "Cost"), ("Pay", 70), ("Hotel", 20), ("Meals", 10)]
+    for row in zip(*rows, strict=True) if by_rows else rows:
+        sheet.append(row)
+    book.save(path)
+    op = {
+        "op": "chart",
+        "sheet": "Sheet",
+        "kind": "pie_of_pie",
+        "at": "E2",
+        "source": "A1:D2" if by_rows else "A1:B4",
+        "by_rows": by_rows,
+        "labels": not by_rows,
+        "split": 2,
+        "combined_label": "Travel & meals",
+    }
+    modify_workbook(path, [op])
+    with zipfile.ZipFile(path) as archive:
+        chart = ET.fromstring(archive.read("xl/charts/chart1.xml"))
+    (label,) = chart.findall(".//{*}ofPieChart//{*}dLbl")
+    assert label.find("{*}idx").get("val") == "3"
+    assert label.findtext("{*}tx/{*}rich/{*}p/{*}r/{*}t") == "Travel & meals"
+    assert label.find("{*}showCatName").get("val") == "0"
+    assert chart.find(".//{*}splitPos").get("val") == "2"
+    assert chart.find(".//{*}val//{*}ptCount").get("val") == "3"
+    if not by_rows:
+        assert chart.find(".//{*}ofPieChart/{*}dLbls/{*}showPercent").get("val") == "1"
+
+    (saved,) = load_workbook(path).active._charts
+    (combined,) = saved.dLbls.dLbl
+    assert combined.idx == 3
+    assert combined.tx.rich.p[0].r[0].t == "Travel & meals"
+
+
+def test_a_combined_label_requires_a_name_and_a_pie_of_pie() -> None:
+    op = {"op": "chart", "sheet": "Sheet", "at": "E2", "source": "A1:B5"}
+    with pytest.raises(ValueError, match="combined_label"):
+        parse_ops([{**op, "kind": "pie", "combined_label": "Travel"}])
+    with pytest.raises(ValueError, match="combined_label"):
+        parse_ops([{**op, "kind": "pie_of_pie", "combined_label": " "}])
 
 
 def _checkboxes(path: Path) -> dict[str, str]:
@@ -1048,30 +1192,27 @@ def test_checkboxes_with_a_caption_keep_the_original_even_when_others_are_added(
     assert any("form controls" in item for item in report["lost_if_saved_over_original"])
 
 
-def test_a_chart_over_numbers_written_as_text_makes_them_numbers(tmp_path: Path) -> None:
+def test_a_chart_over_numbers_written_as_text_names_them_and_changes_nothing(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "survey.xlsx"
     book = Workbook()
     sheet = book.active
     sheet.title = "S"
-    for row in (["Option", "Count", "Share"], ["A", "82", "28.67%"], ["B", " 1,240", "5%"]):
+    for row in (["Option", "Count", "Share"], ["A", "00123", "28.67%"], ["B", " 1,240", "5%"]):
         sheet.append(row)
     sheet.append(["C", "n/a", "x"])
+    sheet["D2"] = 7
     book.save(path)
+    original = path.read_bytes()
+    chart = {"op": "chart", "sheet": "S", "kind": "pie", "source": "A1:B4", "at": "F2"}
 
-    modify_workbook(
-        path,
-        [
-            {"op": "chart", "sheet": "S", "kind": "pie", "source": "A1:B4", "at": "E2"},
-            {"op": "chart", "sheet": "S", "kind": "bar", "source": "A1:C3", "columns": ["C"],
-             "at": "E20"},
-        ],
-    )  # fmt: skip
+    with pytest.raises(ValueError, match=r"S!B2, S!B3: numbers written as text.*columns"):
+        modify_workbook(path, [chart])
+    assert path.read_bytes() == original
 
-    sheet = load_workbook(path)["S"]
-    assert [sheet[f"B{r}"].value for r in (2, 3, 4)] == [82, 1240, "n/a"]
-    assert [sheet[f"C{r}"].value for r in (2, 3)] == [0.2867, 0.05]
-    assert [sheet[f"C{r}"].number_format for r in (2, 3)] == ["0.00%", "0%"]
-    assert sheet["A2"].value == "A"
+    modify_workbook(path, [{**chart, "kind": "bar", "source": "A1:D4", "columns": ["D"]}])
+    assert load_workbook(path)["S"]["B2"].value == "00123"
 
 
 def test_charts_anchored_closer_than_their_height_are_reported(tmp_path: Path) -> None:
@@ -1095,3 +1236,172 @@ def test_charts_anchored_closer_than_their_height_are_reported(tmp_path: Path) -
     assert any("E2 and E8 overlap" in f for f in close["findings"])
     assert not any("overlap" in f for f in spaced["findings"])
     assert not any("overlap" in f for f in apart["findings"])
+
+
+@pytest.mark.parametrize("label", [None, "Travel & meals"])
+def test_write_cells_preserves_pie_of_pie_on_two_saves(tmp_path: Path, label: str | None) -> None:
+    from xml.etree import ElementTree as ET
+
+    path = tmp_path / "pie.xlsx"
+    book = Workbook()
+    for row in [("Item", "Cost"), ("Pay", 70), ("Hotel", 20), ("Meals", 10)]:
+        book.active.append(row)
+    book.save(path)
+    op = {
+        "op": "chart",
+        "sheet": "Sheet",
+        "kind": "pie_of_pie",
+        "source": "A1:B4",
+        "at": "E2",
+        "split": 2,
+        "labels": True,
+    }
+    if label:
+        op["combined_label"] = label
+    tools = _block_tools(tmp_path)
+    tools["EditSpreadsheet"](path=path.name, ops=[op])
+    for value in (71, 72):
+        tools["WriteCells"](
+            path=path.name,
+            blocks=[{"sheet": "Sheet", "at": "B2", "rows": [[value]]}],
+            overwrite=True,
+        )
+        assert load_workbook(path).active["B2"].value == value
+        with zipfile.ZipFile(path) as archive:
+            (part,) = _charts(path)
+            (pie,) = ET.fromstring(archive.read(part)).findall(".//{*}ofPieChart")
+        assert pie.find("{*}serLines") is not None
+        assert pie.find("{*}splitPos").get("val") == "2"
+        assert pie.findtext(".//{*}dLbl/{*}tx/{*}rich/{*}p/{*}r/{*}t") == label
+
+
+def test_fonts_joined_pies_and_scatters_follow_the_workbook_schema(tmp_path: Path) -> None:
+    rows = [["Part", "Share", "Rest"], ["A", 5, 1], ["B", 3, 2], ["C", 2, 3], ["D", 1, 4]]
+    charts = [
+        {"op": "chart", "sheet": "S", "kind": kind, "source": "A1:B5", "at": f"E{at}"}
+        for kind, at in (("pie_of_pie", 2), ("scatter", 20))
+    ]
+    path = tmp_path / "book.xlsx"
+    styles = {"0": {"bold": True, "italic": True, "color": "FFFFFF"}}
+    write_cells(path, [{"sheet": "S", "rows": rows, "row_styles": styles}])
+    modify_workbook(path, charts)
+    with zipfile.ZipFile(path) as package:
+        fonts = etree.fromstring(package.read("xl/styles.xml")).findall("{*}fonts/{*}font")
+        drawn = [package.read(n) for n in package.namelist() if n.startswith("xl/charts/chart")]
+    plots = {
+        etree.QName(node).localname: [etree.QName(child).localname for child in node]
+        for chart in drawn
+        for node in etree.fromstring(chart).find(".//{*}plotArea")
+    }
+
+    order = ["b", "i", "sz", "color", "name", "family", "scheme"]
+    for font in fonts:
+        names = [etree.QName(child).localname for child in font]
+        assert names == sorted(names, key=order.index)
+    assert plots["ofPieChart"][0] == "ofPieType"
+    assert plots["scatterChart"][0] == "scatterStyle"
+
+
+@pytest.mark.parametrize("operation", ["Read", "WriteCells"])
+def test_concurrent_plain_read_cannot_take_another_workbooks_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, current_thread
+
+    from openpyxl.reader.excel import ExcelReader
+    from openpyxl.worksheet.table import Table
+
+    from coscribe.tools import build_file_tools, build_spreadsheet_tools
+
+    plain = _table(tmp_path / "plain.xlsx")
+    # Renaming a real table heading follows the checked rebuild path.
+    book = load_workbook(plain)
+    book["Data"].add_table(Table(displayName="Purchases", ref="A1:B4"))
+    book.save(plain)
+    spark = _with_sparklines(plain)
+    originals = {p: p.read_bytes() for p in (plain, spark)}
+    tools = {
+        t.__name__: t
+        for t in build_file_tools(tmp_path, office_tools=build_spreadsheet_tools(tmp_path))
+    }
+    read = tools["Read"]
+    assert "Sparkline Group extension" in read(path=spark.name, sheet="Data")
+    owner = current_thread()
+    started, inside, parsed, finished = Event(), Event(), Event(), Event()
+    parse = ExcelReader.read
+
+    def overlapping(reader: ExcelReader) -> None:
+        # Both ordinary parsers must be active when openpyxl encounters the extension.
+        # Complete the plain read before the first parser returns, without faking a warning.
+        if reader.data_only or finished.is_set():
+            parse(reader)
+        elif current_thread() is owner:
+            started.set()
+            assert inside.wait(10)
+            try:
+                parse(reader)
+            finally:
+                parsed.set()
+            assert finished.wait(10)
+        else:
+            inside.set()
+            assert parsed.wait(10)
+            parse(reader)
+
+    def read_plain() -> str:
+        assert started.wait(10)
+        try:
+            return read(path=plain.name, sheet="Data")
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(ExcelReader, "read", overlapping)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        other = pool.submit(read_plain)
+        if operation == "Read":
+            assert "Sparkline Group extension" in read(path=spark.name, sheet="Data")
+        else:
+            result = tools["WriteCells"](
+                path=spark.name,
+                blocks=[{"sheet": "Data", "at": "B1", "rows": [["Outlay"]]}],
+                overwrite=True,
+            )
+            assert result["saved_as_copy"]
+            output = tmp_path / result["path"]
+            with zipfile.ZipFile(output) as z:
+                sheet = etree.fromstring(z.read("xl/worksheets/sheet1.xml"))
+            (group,) = sheet.findall("./{*}extLst/{*}ext/{*}sparklineGroups//{*}sparkline")
+            assert (group.findtext("{*}f"), group.findtext("{*}sqref")) == ("Data!B2:B4", "C2")
+            assert result["retained_in_copy"] == ["Sparkline Group extension"]
+            assert result["lost_in_copy"] == result["receipt"]["collateral"] == []
+            assert "Outlay" in read(path=output.name, sheet="Data")
+        assert "Sparkline Group extension" not in other.result()
+    assert {p: p.read_bytes() for p in originals} == originals
+
+
+def test_warning_capture_restores_outer_and_unrelated_handlers(tmp_path: Path) -> None:
+    import warnings
+    from concurrent.futures import ThreadPoolExecutor
+
+    from coscribe_xlsx import open_workbook
+
+    from coscribe.tools.office.xlsx.guard import load_watching, watch_drops
+
+    spark = _with_sparklines(_table(tmp_path / "data.xlsx"))
+    broken = tmp_path / "broken.xlsx"
+    broken.write_bytes(b"not a ZIP")
+    with warnings.catch_warnings(record=True) as outside:
+        warnings.simplefilter("always")
+        handler, filters = warnings.showwarning, warnings.filters
+        with watch_drops() as outer:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(open_workbook, spark, data_only=True).result()
+            with pytest.raises(zipfile.BadZipFile):
+                load_watching(broken)
+            assert load_watching(spark)[1] == ["Sparkline Group extension"]
+            assert not outer
+            open_workbook(spark)
+        assert outer == {"Sparkline Group extension"}
+        assert warnings.showwarning is handler and warnings.filters is filters
+        assert sum("Sparkline Group extension" in str(w.message) for w in outside) == 1

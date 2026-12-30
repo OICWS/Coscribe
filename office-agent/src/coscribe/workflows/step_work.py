@@ -28,9 +28,10 @@ from ..workflow_spec import (
     render_text,
     render_value,
 )
-from .agent_step import AgentRunner
+from .agent_step import AgentRunner, SavedWrite
 from .connector_value import connector_value as _connector_value
 from .model_step import ask_model, field_problems
+from .person_rules import AskPerson, PersonRules, obey
 
 if TYPE_CHECKING:
     from .budget import RunBudget
@@ -105,12 +106,16 @@ class StepFailed(Exception):
         step_id: str | None = None,
         *,
         declined: bool = False,
+        blocked: bool = False,
     ) -> None:
         super().__init__(message)
         self.checks = checks
         self.step_id = step_id
         # A person said no: trying again would ask them again, and they know the run stopped.
         self.declined = declined
+        # A rule of the person's stopped the call: trying again, healing the step or adding
+        # others for it would only look for a way around that rule (decision 0103).
+        self.blocked = blocked
 
 
 @dataclass
@@ -155,6 +160,11 @@ class StepContext:
     step_tokens: int = STEP_TOKENS
     budget: RunBudget | None = None
     file_scope: Callable[[], WorkspaceScope] | None = None
+    saved_write: SavedWrite | None = None
+    # The person's own rules on every call a step makes (decision 0103); None: none reach here.
+    rules: PersonRules | None = None
+    # Off where a run's one pause is already spoken for: a call a rule asks about stops the step.
+    can_wait_for_rules: bool = True
 
 
 def preview(value: Any, depth: int = 0) -> Any:
@@ -211,9 +221,11 @@ async def run_tool(
     values: dict[str, Any],
     ctx: StepContext,
     activity: list[dict[str, str]] | None = None,
+    ask: AskPerson | None = None,
 ) -> Any:
     tool = ctx.tools[step.tool]
     args = render_value(step.args, values)
+    await obey(ctx.rules, ask, step.tool, args)
     if isinstance(tool, BaseTool):
         return _connector_value(await tool.ainvoke(args))
     scope = ctx.file_scope() if activity is not None and ctx.file_scope else None
@@ -313,8 +325,11 @@ async def run_script(
     values: dict[str, Any],
     ctx: StepContext,
     activity: list[dict[str, str]] | None = None,
+    ask: AskPerson | None = None,
 ) -> Any:
     inputs = render_value(step.inputs, values)
+    # The rules on RunPython hold for a script step, which runs the same way.
+    await obey(ctx.rules, ask, "RunPython", {"script": step.code, "inputs": inputs})
     # repr() of the JSON text is a valid Python string literal, so input
     # values can never break out into the script's code.
     prelude = f"inputs = __import__('json').loads({json.dumps(inputs, ensure_ascii=False)!r})\n"

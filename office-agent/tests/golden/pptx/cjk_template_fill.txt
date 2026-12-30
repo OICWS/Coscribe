@@ -1,7 +1,6 @@
 ===== [Content_Types].xml
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default ContentType="application/vnd.openxmlformats-officedocument.presentationml.printerSettings" Extension="bin"/>
-  <Default ContentType="image/jpeg" Extension="jpeg"/>
   <Default ContentType="application/vnd.openxmlformats-package.relationships+xml" Extension="rels"/>
   <Default ContentType="application/xml" Extension="xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml" PartName="/docProps/app.xml"/>
@@ -30,7 +29,6 @@
 ===== _rels/.rels
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="ppt/presentation.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>
-  <Relationship Id="rId2" Target="docProps/thumbnail.jpeg" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/>
   <Relationship Id="rId3" Target="docProps/core.xml" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"/>
   <Relationship Id="rId4" Target="docProps/app.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties"/>
 </Relationships>
@@ -46,27 +44,6 @@
   <HiddenSlides>0</HiddenSlides>
   <MMClips>0</MMClips>
   <ScaleCrop>false</ScaleCrop>
-  <HeadingPairs>
-    <vt:vector baseType="variant" size="4">
-      <vt:variant>
-        <vt:lpstr>Theme</vt:lpstr>
-      </vt:variant>
-      <vt:variant>
-        <vt:i4>1</vt:i4>
-      </vt:variant>
-      <vt:variant>
-        <vt:lpstr>Slide Titles</vt:lpstr>
-      </vt:variant>
-      <vt:variant>
-        <vt:i4>0</vt:i4>
-      </vt:variant>
-    </vt:vector>
-  </HeadingPairs>
-  <TitlesOfParts>
-    <vt:vector baseType="lpstr" size="1">
-      <vt:lpstr>Office Theme</vt:lpstr>
-    </vt:vector>
-  </TitlesOfParts>
   <Manager/>
   <Company/>
   <LinksUpToDate>false</LinksUpToDate>
@@ -88,8 +65,6 @@
   <dcterms:modified xsi:type="dcterms:W3CDTF">&lt;normalised&gt;</dcterms:modified>
   <cp:category/>
 </cp:coreProperties>
-===== docProps/thumbnail.jpeg
-<binary 4067 bytes sha256=116f9aa8ea038e39ef47ee99a23592ab569cf77feafecd0a30e222369e931d25>
 ===== ppt/_rels/presentation.xml.rels
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="slideMasters/slideMaster1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"/>

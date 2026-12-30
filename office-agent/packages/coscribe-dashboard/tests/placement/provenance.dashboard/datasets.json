@@ -1,0 +1,1 @@
+{"datasets":{"q3":{"title":"Q3 sales","source":"example.csv","updated":"2026-12-18T11:00:00"}},"figures":{"total":{"label":"Total","value":1520,"formula":"sum","from":["q3"]}}}

@@ -1,5 +1,12 @@
 {
   "name": "coscribe",
   "owner": {"name": "Coscribe"},
-  "plugins": [{"name": "pptx-pages", "source": "./plugins/pptx-pages"}]
+  "plugins": [
+    {"name": "pptx-pages", "source": "./plugins/pptx-pages"},
+    {"name": "dashboard", "source": "./plugins/dashboard"},
+    {"name": "xlsx-editing", "source": "./plugins/xlsx-editing"},
+    {"name": "pptx-editing", "source": "./plugins/pptx-editing"},
+    {"name": "docx-editing", "source": "./plugins/docx-editing"},
+    {"name": "pdf", "source": "./plugins/pdf"}
+  ]
 }

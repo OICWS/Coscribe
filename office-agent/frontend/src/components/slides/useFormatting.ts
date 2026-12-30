@@ -1,5 +1,6 @@
 import { PRESETS, elementsOf, hexColour, presetOf, retag, setStyle, styleOf, type Preset } from "../../lib/slideSource";
-import { setUnderline } from "../../lib/slideText";
+import { isUnderlined, setUnderline, textValues } from "../../lib/slideText";
+import type { useTextEditing } from "./useTextEditing";
 import type { Align, TextFormat } from "./SlideFormatBar";
 
 type Change = (edit: (elements: Element[]) => void, redraw: boolean) => void;
@@ -12,17 +13,17 @@ const HEADINGS = ["h1", "h2", "h3"];
 export function useFormatting(
   doc: Document | null,
   at: number | null,
-  typing: boolean,
-  stopTyping: () => void,
+  editor: ReturnType<typeof useTextEditing>,
   change: Change,
 ) {
+  const typing = at !== null && editor.typing === at;
   const el = doc && at !== null ? elementsOf(doc)[at] : null;
   const format = el && TEXT_TAGS.includes(el.localName) ? formatOf(el, typing) : null;
-  const onWords = () => typing && !(document.getSelection()?.isCollapsed ?? true);
+  const onWords = () => typing ? editor.selectedWords() : null;
 
   const whole = (edit: (el: Element) => void) => {
     if (at === null) return;
-    if (typing) stopTyping();
+    if (typing) editor.stop();
     change((els) => edit(els[at]), false);
   };
   return {
@@ -35,12 +36,16 @@ export function useFormatting(
           setStyle(next, "font-size", size === null ? null : `${size}px`);
           if (HEADINGS.includes(next.localName)) setStyle(next, "font-weight", null);
         }),
-      colour: (colour: string) => {
-        if (onWords()) return void document.execCommand("foreColor", false, colour);
-        whole((target) => setStyle(target, "color", colour));
+      colour: () => {
+        const selected = onWords();
+        return (colour: string) => {
+          if (selected) selected("foreColor", colour);
+          else whole((target) => setStyle(target, "color", colour));
+        };
       },
       toggle: (what: "bold" | "italic" | "underline" | "list") => {
-        if (what !== "list" && onWords()) return void document.execCommand(what);
+        const selected = what === "list" ? null : onWords();
+        if (selected) return selected(what);
         if (!format) return;
         whole((target) => toggled(target, what, format));
       },
@@ -62,13 +67,13 @@ function formatOf(el: Element, typing: boolean): TextFormat {
   const section = el.ownerDocument.documentElement;
   const colour = styleOf(el, "color") ?? styleOf(section, "color") ?? "#000000";
   const command = (name: string) => typing && document.queryCommandState(name);
-  const holders = el.localName === "ul" || el.localName === "ol" ? Array.from(el.children) : [el];
   return {
     preset: presetOf(el.localName, Number.isFinite(size) ? size : null),
+    size: textValues(el).size,
     colour: hexColour(colour) ?? "#000000",
     bold: command("bold") || (weight ? weight === "bold" || Number(weight) >= 600 : HEADINGS.includes(el.localName)),
     italic: command("italic") || styleOf(el, "font-style") === "italic",
-    underline: command("underline") || (holders.length > 0 && holders.every((h) => h.children.length === 1 && h.firstElementChild?.localName === "u")),
+    underline: command("underline") || isUnderlined(el),
     list: el.localName === "ul" || el.localName === "ol",
     align: (["center", "right"].includes(styleOf(el, "text-align") ?? "") ? styleOf(el, "text-align") : "left") as Align,
   };

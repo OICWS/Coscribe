@@ -307,7 +307,7 @@ def test_a_docops_task_passes_only_when_every_check_passes():
     assert report["score_fraction"] == 0.0 and report["check_fraction"] == 0.5
     assert report["failed"] == ["test_style: heading not bold"]
     assert junit_score(all_passed)["score_fraction"] == 1.0
-    assert junit_score("<testsuites/>")["score_fraction"] == 0.0
+    assert junit_score("<testsuites/>")["score_fraction"] is None
 
 
 def test_a_docops_check_that_cannot_import_is_left_ungraded(tmp_path):
@@ -388,3 +388,69 @@ def test_a_wordeval_prediction_is_kept_and_laid_out_for_the_windows_evaluator(tm
     assert (tmp_path / "preds" / "atomic" / "case-atomic-1" / "pred.docx").read_bytes() == b"out"
     with pytest.raises(ValueError, match="not empty"):
         collect(run, tmp_path / "preds")
+
+
+@pytest.mark.asyncio
+async def test_unattended_eval_approves_only_the_two_script_tools(tmp_path: Path):
+    from coscribe.conversation.approvals import AuditLog
+    from evals import run
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    session = run._build_session(tmp_path, workspace, run.DEFAULT_MODEL, "sb-test", window=64000)
+    recorder = run.Recorder(session=session)
+    for name in ("RunPython", "RunNode"):
+        decision = await session._approvals._decide_gated_request(
+            name, {"script": "1 + 1"}, recorder, AuditLog(session.settings.state_dir)
+        )
+        assert decision == {"type": "approve"}
+    assert session.preapproved_tools == {"RunPython", "RunNode"}
+    assert session._effective_run_approval_mode() == "auto"
+
+
+@pytest.mark.asyncio
+async def test_unattended_eval_records_who_blocked_the_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from langchain_core.messages import AIMessage
+
+    from coscribe.conversation import session as conversation
+    from evals import run
+
+    from .web.helpers import FakeToolCallingChatModel, _tool_call
+
+    call = _tool_call("c1", "RunPython", {"script": "print(1)", "description": "print"})
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
+    )
+    monkeypatch.setattr(conversation, "resolve_chat_model", lambda *a, **kw: model)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    session = run._build_session(tmp_path, workspace, "fake:model", "sb-test", window=64000)
+    # Reproduce the unattended approval in #1517 without the harness's script exemption.
+    session.preapproved_tools = frozenset()
+    monkeypatch.setattr(session, "_auto_review", AsyncMock(return_value=None))
+    recorder = run.Recorder(session=session)
+
+    await session.handle_user_message("run it", recorder)
+
+    refusal = (
+        "Auto mode blocked this: No one is available to approve this -- this is an unattended run."
+    )
+    assert recorder.tool_errors == [f"RunPython: {refusal}"]
+    assert model.received[-1][-1].content == refusal
+
+
+@pytest.mark.parametrize("tag", ["skipped", "error"])
+def test_incomplete_docops_checks_are_ungraded(tag):
+    from evals.external_docops import junit_score
+
+    xml = f"<testsuite><testcase/><testcase><{tag}/></testcase></testsuite>"
+    assert junit_score(xml)["score_fraction"] is None
+
+
+def test_officeval_verifier_error_is_not_a_structural_miss():
+    report = dict(status="error", dim1_pass=False, total_score=0, max_score=10)
+    assert external.officeval_fraction(report) is None

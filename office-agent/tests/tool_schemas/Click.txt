@@ -1,0 +1,6 @@
+Click
+found through ToolSearch
+EXTERNAL | browser
+parameters: double?:boolean, ref:string, tab_id?:integer|string, timeout?:number
+parameter schema: 571 chars, sha256 a201cb9626
+description: 73 chars, sha256 a4087e4d44

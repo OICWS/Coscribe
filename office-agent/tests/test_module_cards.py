@@ -15,7 +15,8 @@ import grimp
 import pytest
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "coscribe"
-CARDS = sorted([*SRC.glob("*/AGENTS.md"), *SRC.glob("tools/office/*/AGENTS.md")])
+# A nested card (tools.exec, runtime.models) stands in for its source too, so hold it to the code.
+CARDS = sorted(SRC.glob("**/AGENTS.md"))
 HEADINGS = [
     "Purpose",
     "Public interface",

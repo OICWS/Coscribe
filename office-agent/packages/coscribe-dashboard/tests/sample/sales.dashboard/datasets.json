@@ -1,0 +1,13 @@
+{
+  "datasets": {
+    "orders": {
+      "title": "Orders",
+      "source": "orders.csv",
+      "updated": "2026-12-12T15:00:00Z",
+      "columns": ["city", "amount"]
+    }
+  },
+  "figures": {
+    "total": {"label": "Total sales", "from": ["orders"], "formula": "sum(amount)", "value": 42}
+  }
+}

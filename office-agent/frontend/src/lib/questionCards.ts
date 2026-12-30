@@ -83,12 +83,13 @@ export function answerMessage(questions: QuestionSpec[], answers: CardAnswers): 
   return `${QUESTION_ANSWER_PREFIX}\n${lines.join("\n")}`;
 }
 
+/** Each answer follows its own question's text, which can run over several lines. */
 function answersFromLines(body: string, questions: QuestionSpec[]): CardAnswers {
-  const lines = body.split("\n");
+  const whole = `\n${body}`;
   return questions.map((q, i) => {
-    const start = `${i + 1}. ${q.question} -> `;
-    const line = lines.find((l) => l.startsWith(start));
-    const answer = line?.slice(start.length).trim();
+    const start = `\n${i + 1}. ${q.question} -> `;
+    const at = whole.indexOf(start);
+    const answer = at < 0 ? "" : whole.slice(at + start.length).split("\n")[0].trim();
     return answer && answer !== SKIPPED ? answer : null;
   });
 }

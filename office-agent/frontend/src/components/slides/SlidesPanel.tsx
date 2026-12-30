@@ -1,8 +1,12 @@
+import { copy } from "./copy";
+import { RedoIcon } from "../icons";
+import { RestoreEditsIcon, SlideDeckIcon } from "./slideIcons";
+import { COLLAPSED_CLUSTER_WIDTH, DRAWS_TITLE_BAR } from "../../lib/titleBar";
 import { pictureInput } from "./slidePictures";
-import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { threadFileDownloadUrl } from "../../lib/rest";
+import { PreviewHover } from "./SlideGuides";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Building, NotBuilt } from "./Building";
 import {
-  fitZoom,
   saveBlob,
   slideExport,
   stepZoom,
@@ -11,13 +15,12 @@ import {
   type SlideInfo,
 } from "../../lib/slides";
 import { useDockPanel } from "../dock";
-import { ExternalLinkIcon } from "../icons";
 import { DraftPages } from "../../lib/draftPages";
 import { fileTitle } from "../../lib/fileMentions";
 import type { CommentLink } from "../../lib/slideComments";
 import type { FilePlace } from "../../lib/viewers";
 import { SlideComments, useSlideComments, type CommentStart } from "./SlideComments";
-import { NativeSlideEditor } from "./NativeSlideEditor";
+import { NativeSlideEditor, type NativeControls } from "./NativeSlideEditor";
 import { SlideRecovery, slideWriter } from "./SlideRecovery";
 import { SlideEditor } from "./SlideEditor";
 import { SlideInsertBar } from "./SlideInsertBar";
@@ -27,18 +30,18 @@ import { useSlideArranging } from "./useSlideArranging";
 import { useSlideDeck } from "./useSlideDeck";
 import { useSlideHistory } from "./useSlideHistory";
 import { deckEntries, downloadEntries, presentEntries, zoomEntries } from "./slideMenus";
-import { PanelFileMenu } from "../artifacts";
-import { PanelCommentButton } from "../artifacts";
-import { PanelTitleButton } from "../artifacts";
+import { PanelCommentButton, PanelFileMenu, PanelTitleButton } from "../artifacts";
 import { setNotes, type Insert } from "../../lib/slideSource";
-import { editSlide, getSlideParts } from "../../lib/slideEditing";
+import { DeckNotices, SlideSaveStatus } from "./SlideSaveStatus";
+import { useSlideSaveNotice } from "./useSlideSaveNotice";
+import { editSlide, getSlideParts, type SlideSave } from "../../lib/slideEditing";
 import { SlideMenu, type MenuEntry } from "./SlideMenu";
 import { SlidePresenter } from "./SlidePresenter";
 import { SlideProperties } from "./SlideProperties";
 import type { EditorSelection } from "./SlideTextProperties";
 import { useDesignSystem } from "./useDesignSystem";
-import { CANVAS_GAP, MARGIN, SlideStage, TOOLBAR_ROOM } from "./SlideStage";
-import { SlideToolbar } from "./SlideToolbar";
+import { SlideStage, stageLayout, type SlideEditorKind } from "./SlideStage";
+import { SlideHistoryButtons, SlideToolbar } from "./SlideToolbar";
 import { SlideFooter, SlideMiniBar, SlideThumbnails, type SlidesView } from "./SlideStrip";
 
 /** From this panel width the properties sit beside the slide instead of below it. */
@@ -52,45 +55,57 @@ function useDeckMenu(version?: string | null) {
   return { menu: menu?.version === version ? menu : null, openMenu, closeMenu: () => setMenu(null) };
 }
 
+interface SlidesPanelProps {
+  threadId: string;
+  path: string;
+  at?: FilePlace;
+  writing?: boolean;
+  refreshKey: string;
+  /** The deck was renamed (its new path) or deleted (null) from its menu. */
+  onFileChanged?: (path: string | null) => void;
+  /** Sends a comment to coscribe as a message; absent where there is no conversation. */
+  onSendComment?: (text: string, link: CommentLink) => void;
+}
+
 /** A deck coscribe built, beside the conversation: the slide, its thumbnails, its notes and
  * properties, and all slides at once in Canvas view. A click on the slide starts editing it. */
 export function SlidesPanel({
   threadId,
   path,
   at,
+  writing,
   refreshKey,
   onSendComment,
   onFileChanged,
-}: {
-  threadId: string;
-  path: string;
-  at?: FilePlace;
-  refreshKey: string;
-  /** The deck was renamed (its new path) or deleted (null) from its menu. */
-  onFileChanged?: (path: string | null) => void;
-  /** Sends a comment to coscribe as a message; absent where there is no conversation. */
-  onSendComment?: (text: string, link: CommentLink) => void;
-}) {
+}: SlidesPanelProps) {
   const [nativeBar, setNativeBar] = useState<HTMLDivElement | null>(null);
-  const edits = useEdits(threadId, path);
-  const { deck, editorKey, refreshing, error, notBuilt, open, srcOf } = useSlideDeck(threadId, path, `${refreshKey}.${edits.outside}`, edits.count);
+  const edits = useEdits(threadId, path, refreshKey);
+  const { deck, layoutDeck, editorKey, refreshing, error, notBuilt, open, srcOf } = useSlideDeck(threadId, path, `${refreshKey}.${edits.outside}`, edits.count, writing !== undefined);
   const comments = useSlideComments(threadId, path, editorKey, edits.saved);
   const design = useDesignSystem(threadId, path);
-  const { menu, openMenu, closeMenu } = useDeckMenu(deck?.version);
+  const { menu, openMenu, closeMenu } = useDeckMenu(deck?.native?.version ?? deck?.version);
   const { stage, panelWidth, rootRef, stageRef } = useSizes(deck !== null);
   const downloads = useSlideDownloads(threadId, path, srcOf);
 
   const slides = deck?.slides ?? [];
-  const ui = useSlidesUi(slides.length, at, JSON.stringify([threadId, path, editorKey]));
+  // The editor lets no slide change through while it reads the deck again, which each click on a link starts.
+  const ui = useSlidesUi(slides.length, refreshing ? undefined : at, JSON.stringify([threadId, path, editorKey]));
   const { index, view, setCurrent } = ui;
-  const history = useSlideHistory(threadId, path, deck, () => edits.changed(() => undefined), edits.setProblem);
-  const arranging = useSlideArranging({ threadId, path, version: deck?.version ?? null, loadSource: edits.loadSource, onDone: (at) => edits.changed(() => setCurrent(at)), onProblem: edits.setProblem });
-  const shownZoom = ui.zoom ?? fitFor(view, stage);
+  const savedAt = (at: number, result: SlideSave) => { edits.changed(result); setCurrent(at); };
+  // Keep controls locked through the read of the newly written version.
+  const paused = writing === true || (writing === false && !editorKey.startsWith(`${refreshKey}.`));
+  const history = useSlideHistory(threadId, path, paused ? null : deck, edits.changed, edits.setProblem, ui.nativeControls, view === "slide");
+  const arranging = useSlideArranging({ threadId, path, version: deck?.version ?? null, layoutDeck, onDone: savedAt, onProblem: edits.setProblem });
+  const { editor, toolbarRoom, secondRow, fit } = stageLayout(deck, view, stage, slides[index]?.pageSize);
+  const locked = paused || editor !== "source";
+  const shownZoom = ui.zoom ?? fit;
   const name = path.split(/[\\/]/).pop() ?? path;
   const slide = slides[index];
   const building = useContext(DraftPages).length > 0;
+  const failure = shownError(building, deck, [error, edits.problem, downloads.failed, comments.failed]);
+  const readOnly = Boolean(deck?.readOnly && !deck.native);
+  const notice = deck && !paused && !building && !deck.changed && !readOnly && !failure ? edits.notice : null;
   const beside = panelWidth >= PROPERTIES_BESIDE_FROM;
-  const locked = Boolean(deck?.readOnly || deck?.changed);
   const properties = ui.propertiesShown && slide && !locked && (
     <SlideProperties slide={slide} beside={beside} selection={ui.selection} design={design} onEdit={(change) => edits.edit(index, slide.version, change)} loadSource={() => edits.loadSource(index)} />
   );
@@ -101,10 +116,9 @@ export function SlidesPanel({
       className="relative flex h-full min-h-0 flex-col outline-none"
       onKeyDown={(e) => ui.onKey(e, shownZoom, history.step)}
     >
-      <PanelTop title={deck?.title ?? fileTitle(path)} path={path} ui={ui} canComment={!locked} onMenu={openMenu} />
-      {deck && <SlideRecovery key={JSON.stringify([threadId, path])} thread={threadId} path={path} deck={deck}
-        refresh={(at) => edits.changed(() => setCurrent(at))} />}
-      <DeckNotices changed={deck?.changed ?? false} readOnly={Boolean(deck?.readOnly && !deck.native)} error={shownError(building, deck, [error, edits.problem, downloads.failed, comments.failed])} />
+      <PanelTop notice={notice} title={deck?.title ?? fileTitle(path)} path={path} ui={ui} paused={paused} canComment={!locked} history={deck && editor !== "viewer" ? history : null} onMenu={openMenu} />
+      {deck && !paused && <SlideRecovery key={JSON.stringify([threadId, path, writing === undefined ? null : refreshKey])} thread={threadId} path={path} deck={deck} clearNotice={edits.clear} refresh={savedAt} />}
+      <DeckNotices changed={deck?.changed ?? false} readOnly={readOnly} error={failure} />
       {(notBuilt || !deck) && building ? (
         <Building name={name} threadId={threadId} />
       ) : notBuilt ? (
@@ -112,9 +126,8 @@ export function SlidesPanel({
       ) : (
         <div className="flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col">
-            {deck?.native && <div ref={setNativeBar} />}
             <SlideStage
-              ref={stageRef}
+              ref={stageRef} toolbarRoom={toolbarRoom}
               view={view} slides={slides} current={index}
               zoom={shownZoom}
               srcOf={srcOf}
@@ -124,7 +137,7 @@ export function SlidesPanel({
               overlay={
                 slide && (
                   <SlideLayers at={{ threadId, path, ui, zoom: shownZoom, slide, nativeBar, native: deck?.native, refreshing }} edits={edits} refreshKey={editorKey} readOnly={locked}>
-                    <SlideComments
+                    {!paused && <SlideComments
                       threadId={threadId}
                       path={path}
                       deckName={name}
@@ -135,14 +148,15 @@ export function SlidesPanel({
                       showResolved={ui.showResolved}
                       onSend={onSendComment}
                       startAt={ui.commentAt}
-                    />
+                    />}
                   </SlideLayers>
                 )
               }
             >
-              <StageControls ui={ui} locked={locked} count={slides.length} zoom={shownZoom} beside={beside} busy={downloads.busy} onMenu={openMenu} />
+              {deck?.native && <div ref={setNativeBar} />}
+              <StageControls secondRow={secondRow} ui={ui} paused={paused} editor={editor} count={slides.length} zoom={shownZoom} beside={beside} busy={downloads.busy} onMenu={openMenu} />
             </SlideStage>
-            <BelowStage ui={ui} locked={locked} slides={slides} srcOf={srcOf} edits={edits} arranging={arranging} />
+            <BelowStage ui={ui} paused={paused} editor={editor} slides={slides} srcOf={srcOf} edits={edits} arranging={arranging} />
             {!beside && properties}
           </div>
           {beside && properties}
@@ -155,29 +169,30 @@ export function SlidesPanel({
 }
 
 /** Saves made in the panel, which redraw the deck, and what the last one found. */
-function useEdits(threadId: string, path: string) {
+function useEdits(threadId: string, path: string, refreshKey: string) {
   const [count, setCount] = useState(0);
   // Saves made outside the editor (notes, properties), after which it reads its slide again.
   const [outside, setOutside] = useState(0);
-  const [problem, setProblem] = useState<string | null>(null);
-  const saved = useCallback(() => setCount((n) => n + 1), []);
+  const { show, notice, clear, problem, setProblem } = useSlideSaveNotice(threadId, path, refreshKey);
+  const saved = useCallback((result?: SlideSave, step?: "undo" | "redo" | "discard") => {
+    show(result, step);
+    setCount((n) => n + 1);
+  }, [show]);
+  /** The deck changed as a whole (a slide added, moved, deleted): read it and its slides again. */
+  const changed = (result: SlideSave, step?: "undo" | "redo" | "discard") => {
+    saved(result, step);
+    setOutside((n) => n + 1);
+  };
   const edit = (index: number, version: string | null | undefined, change: (doc: Document) => void) =>
     void editSlide(threadId, path, index, version ?? null, change, slideWriter(threadId, path, setProblem)).then(
       (done) => {
         setProblem(done.problems[0] ?? null);
-        setCount((n) => n + 1);
-        setOutside((n) => n + 1);
+        changed(done);
       },
       (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)),
     );
   const loadSource = (index: number) => getSlideParts(threadId, path, index).then((read) => read.source);
-  /** The deck changed as a whole (a slide added, moved, deleted): read it and its slides again. */
-  const changed = (then: () => void) => {
-    setCount((n) => n + 1);
-    setOutside((n) => n + 1);
-    then();
-  };
-  return { count, outside, problem, setProblem, saved, edit, loadSource, changed };
+  return { count, outside, problem, setProblem, notice, clear, saved, edit, loadSource, changed };
 }
 
 /** Over the slide: the editor, then the comments (`children`) above it. */
@@ -206,11 +221,13 @@ function SlideLayers({
           refreshing={at.refreshing}
           slide={at.slide}
           index={at.ui.index}
-          blockNavigation={at.ui.blockNativeNavigation}
-          refresh={edits.saved}
+          zoom={at.zoom}
+          controls={at.ui.nativeControls}
+          clearNotice={edits.clear} refresh={edits.saved}
         />
       )}
-      {!at.ui.commenting && !readOnly && (
+      {/* A new editor must not mount against a preview about to be replaced. Keep active typing mounted. */}
+      {!at.ui.commenting && !readOnly && (!at.refreshing || at.ui.editing?.index === at.ui.index) && (
         <SlideEditing {...at} refreshKey={refreshKey} onSaved={edits.saved} onProblem={edits.setProblem} />
       )}
       {children}
@@ -235,7 +252,7 @@ function SlideEditing({
   ui: ReturnType<typeof useSlidesUi>;
   zoom: number;
   refreshKey: string;
-  onSaved: () => void;
+  onSaved: (result: SlideSave) => void;
   onProblem: (message: string | null) => void;
 }) {
   if (ui.editing?.index !== ui.index) {
@@ -243,12 +260,14 @@ function SlideEditing({
       <div
         aria-label="Edit the slide"
         {...pictureInput(ui.requestInsert)}
-        className="absolute inset-0"
+        className="absolute inset-0 select-none"
         onPointerDown={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           ui.startEditing({ x: (e.clientX - box.left) / zoom, y: (e.clientY - box.top) / zoom });
         }}
-      />
+      >
+        <PreviewHover key={slide.name} slide={slide} zoom={zoom} />
+      </div>
     );
   }
   return (
@@ -258,9 +277,11 @@ function SlideEditing({
       path={path}
       index={ui.index}
       pageVersion={slide.version ?? ""}
+      svgSize={slide.kind === "page" ? slide.pageSize ?? "" : null}
       zoom={zoom}
       refreshKey={refreshKey}
       firstPoint={ui.editing.point}
+      onStarted={ui.clickUsed}
       onSaved={onSaved}
       onProblem={onProblem}
       onComment={ui.setCommentAt}
@@ -275,8 +296,10 @@ function SlideEditing({
 
 /** What floats over the stage: the toolbar, and the mini bar when the strip is hidden. */
 function StageControls({
+  secondRow,
   ui,
-  locked,
+  paused,
+  editor,
   count,
   zoom,
   beside,
@@ -284,8 +307,9 @@ function StageControls({
   onMenu,
 }: {
   ui: ReturnType<typeof useSlidesUi>;
-  /** The deck is not coscribe's: nothing to insert, no panel of properties. */
-  locked: boolean;
+  paused: boolean;
+  editor: SlideEditorKind;
+  secondRow: boolean;
   count: number;
   zoom: number;
   beside: boolean;
@@ -294,14 +318,15 @@ function StageControls({
 }) {
   return (
     <>
-      {ui.view === "slide" && !locked && (
-        <SlideInsertBar disabled={count === 0 || ui.commenting} onInsert={ui.requestInsert} />
+      {ui.view === "slide" && editor === "source" && (
+        <SlideInsertBar key={String(paused)} disabled={paused || count === 0 || ui.commenting} onInsert={ui.requestInsert} />
       )}
       <SlideToolbar
+        secondRow={secondRow}
         zoom={zoom}
         propertiesShown={ui.propertiesShown}
         beside={beside}
-        onToggleProperties={locked ? undefined : () => ui.setPropertiesShown((shown) => !shown)}
+        onToggleProperties={paused ? undefined : editor === "native" ? null : editor === "viewer" ? undefined : () => ui.setPropertiesShown((shown) => !shown)}
         onZoomMenu={(anchor) => onMenu("zoom", anchor)}
         onPresentMenu={(anchor) => onMenu("present", anchor)}
         onDownloadMenu={(anchor) => onMenu("download", anchor)}
@@ -321,60 +346,31 @@ function StageControls({
   );
 }
 
-function fitFor(view: SlidesView, stage: { width: number; height: number }): number {
-  if (view === "slide") return fitZoom(stage.width - 2 * MARGIN, stage.height - TOOLBAR_ROOM - MARGIN);
-  const columns = stage.width < 560 ? 2 : 3;
-  return fitZoom((stage.width - 2 * MARGIN - (columns - 1) * CANVAS_GAP) / columns, Infinity);
-}
-
-function DeckNotices({ changed, readOnly, error }: { changed: boolean; readOnly: boolean; error: string | null }) {
-  return (
-    <>
-      {readOnly && (
-        <div className="shrink-0 border-t border-[var(--border)] px-4 py-1.5 text-xs text-[var(--muted)]">
-          Read-only: The source pages for this presentation are unavailable. Ask Coscribe to change it, or open it in PowerPoint.
-        </div>
-      )}
-      {changed && (
-        <div className="shrink-0 border-t border-[var(--border)] px-4 py-1.5 text-xs text-[var(--warning)]">
-          The file has changed since Coscribe built it. Review the changes before editing.
-        </div>
-      )}
-      {error && (
-        <div className="relative h-0 shrink-0">
-          <div role="alert" className="absolute inset-x-3 top-1 z-20 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--danger)] shadow-md">
-            {error}
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
-
-/** The panel's header, which the dock drags it by: the deck's name and menu, then the dock's controls. */
 /** Under the stage: the slide's notes, then the bar and the thumbnail strip. */
 function BelowStage({
   ui,
-  locked,
+  paused,
+  editor,
   slides,
   srcOf,
   edits,
   arranging,
 }: {
   ui: ReturnType<typeof useSlidesUi>;
-  /** The deck is not coscribe's: its slides and notes are only shown. */
-  locked: boolean;
+  paused: boolean;
+  editor: SlideEditorKind;
   slides: SlideInfo[];
   srcOf: (index: number) => string;
   edits: ReturnType<typeof useEdits>;
   arranging: ReturnType<typeof useSlideArranging>;
 }) {
   const slide = slides[ui.index];
+  const locked = paused || editor !== "source";
   const onNotes = (text: string) => edits.edit(ui.index, slide?.version, (doc) => setNotes(doc, text));
   return (
     <>
-      {arranging.dialog && <NewSlideDialog layouts={arranging.dialog.layouts} onPick={arranging.pick} onClose={arranging.closeDialog} />}
-      {arranging.menu && (
+      {!locked && arranging.dialog && <NewSlideDialog layouts={arranging.dialog.layouts} onPick={arranging.pick} onClose={arranging.closeDialog} />}
+      {!locked && arranging.menu && (
         <SlideMenu
           anchor={arranging.menu.anchor}
           label="Slide"
@@ -392,11 +388,11 @@ function BelowStage({
           onView={ui.showView}
           onToggleNotes={ui.toggleNotes}
           onHideStrip={() => ui.setStripShown(false)}
-          onNewSlide={locked ? undefined : () => arranging.openNew(ui.index)}
+          paused={paused} onNewSlide={paused || editor === "native" ? null : editor === "viewer" ? undefined : () => arranging.openNew(ui.index)}
         >
           {ui.view === "slide" && (
             <SlideThumbnails
-              key={arranging.version}
+              version={arranging.version}
               slides={slides}
               current={ui.index}
               srcOf={srcOf}
@@ -412,25 +408,49 @@ function BelowStage({
 }
 
 function PanelTop({
+  notice,
   title,
   path,
   ui,
+  paused,
   canComment,
+  history,
   onMenu,
 }: {
   title: string;
   path: string;
   ui: ReturnType<typeof useSlidesUi>;
+  notice: ReturnType<typeof useSlideSaveNotice>["notice"];
+  paused: boolean;
   /** Comments are pinned to a slide coscribe built; a foreign deck has none. */
   canComment: boolean;
+  history: ReturnType<typeof useSlideHistory> | null;
   onMenu: (kind: "title" | "comments", anchor: DOMRect) => void;
 }) {
   const { commenting, toggleCommenting: onToggleComments } = ui;
   const dock = useDockPanel();
+  const header = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Only the web app overlays its navigation button on a panel that
+    // occupies the top-left corner. Desktop has a separate title bar.
+    const node = header.current;
+    if (!node || !dock.id || DRAWS_TITLE_BAR) return;
+    const { left, top } = node.getBoundingClientRect();
+    const inset = top < 48 ? COLLAPSED_CLUSTER_WIDTH + 4 - left : 0;
+    node.style.paddingInlineStart = inset > 12 ? `${inset}px` : "";
+  }, [dock.id, dock.boundsKey]);
   return (
-    <div className="flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
-      <PanelTitleButton title={title} path={path} onMenu={(anchor) => onMenu("title", anchor)} />
+    <div ref={header} className="@container flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
+      <PanelTitleButton
+        title={title}
+        path={path}
+        icon={<SlideDeckIcon className="mr-1 size-[18px] shrink-0 text-[var(--accent-ink)]" />}
+        onMenu={(anchor) => onMenu("title", anchor)}
+      />
+      {paused && <span role="status" className="shrink-0 text-xs text-[var(--muted)]">AI is working</span>}
+      {history && <SlideHistoryButtons {...history} />}
       <div className="flex-1" />
+      <SlideSaveStatus notice={notice} />
       {canComment && (
         <PanelCommentButton
           pressed={commenting}
@@ -457,7 +477,7 @@ function SpeakerNotes({ notes, readOnly, onSave }: { notes: string; readOnly: bo
       value={draft?.text ?? notes}
       className="h-[120px] w-full shrink-0 resize-none border-t border-[var(--border)] bg-[var(--bg)] px-4 py-3 text-[15px] text-[var(--fg)] outline-none placeholder:text-[var(--muted)]"
       onChange={(e) => setDraft({ text: e.target.value, save: draft?.save ?? onSave })}
-      onBlur={() => draft && draft.text.trim() !== notes.trim() && draft.save(draft.text)}
+      onBlur={() => !readOnly && draft && draft.text.trim() !== notes.trim() && draft.save(draft.text)}
     />
   );
 }
@@ -475,10 +495,23 @@ function useOpenAt(at: FilePlace | undefined, count: number, openSlide: (index: 
   }, [asked, count, openSlide]);
 }
 
+/** The slide being edited and the click that started it, to select what was clicked. The click is for
+ * the deck it was made on: once that is rebuilt, something else can be in its place. */
+function useEditedPlace(index: number, revision: string) {
+  const [editing, setEditing] = useState<{ index: number; revision: string; point: { x: number; y: number } | null } | null>(null);
+  return {
+    editing: editing && { index: editing.index, point: editing.revision === revision ? editing.point : null },
+    startAt: (point: { x: number; y: number } | null) => setEditing({ index, revision, point }),
+    clickUsed: () => setEditing((now) => now && { ...now, point: null }),
+    stop: () => setEditing(null),
+  };
+}
+
 /** Which slide, which view, and what is shown around it; the keys that change them. */
 function useSlidesUi(count: number, at: FilePlace | undefined, revision: string) {
   const [current, setPage] = useState(0);
-  const blockNativeNavigation = useRef<(() => boolean) | null>(null);
+  const index = Math.min(current, Math.max(count - 1, 0));
+  const nativeControls = useRef<NativeControls | null>(null);
   const [view, setView] = useState<SlidesView>("slide");
   const [stripShown, setStripShown] = useState(true);
   const [notesShown, setNotesShown] = useState(false);
@@ -487,25 +520,23 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
   const [presenting, setPresenting] = useState<{ withNotes: boolean } | null>(null);
   const [commenting, setCommenting] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
-  // The slide where editing started and the click that started it, to select what was clicked.
-  const [editing, setEditing] = useState<{ index: number; point: { x: number; y: number } | null } | null>(null);
+  const { editing, startAt, clickUsed, stop } = useEditedPlace(index, revision);
   // An insert asked for from the toolbar, for the editor to add once the slide is read.
   const [insert, setInsert] = useState<{ what: Insert | File; revision: string; index: number } | null>(null);
   const stopEditing = () => {
     setInsert(null);
-    setEditing(null);
+    stop();
   };
   const [commentAt, setCommentAt] = useState<CommentStart | null>(null);
   const [selection, setSelection] = useState<EditorSelection | null>(null);
-  const index = Math.min(current, Math.max(count - 1, 0));
   const setCurrent = (next: number) => {
-    if (next !== index && blockNativeNavigation.current?.()) return;
+    if (next !== index && nativeControls.current?.blocked()) return;
     if (next !== index) stopEditing();
     setPage(next);
   };
   const go = (delta: number) => setCurrent(Math.max(0, Math.min(count - 1, index + delta)));
   const showView = (next: SlidesView) => {
-    if (next !== view && blockNativeNavigation.current?.()) return;
+    if (next !== view && nativeControls.current?.blocked()) return;
     setView(next);
     setZoom(null);
     if (next !== "slide") stopEditing();
@@ -538,17 +569,18 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
     showView("slide");
   };
   return {
-    blockNativeNavigation,
+    nativeControls,
     insert: insert?.revision === revision && insert.index === index ? insert : null,
     requestInsert: (what: Insert | File) => {
-      if (editing?.index !== index) setEditing({ index, point: null });
+      if (editing?.index !== index) startAt(null);
       setInsert({ what, index, revision });
     },
     clearInsert: () => setInsert(null),
     commentAt,
     setCommentAt,
     editing,
-    startEditing: (point: { x: number; y: number }) => setEditing({ index, point }),
+    startEditing: startAt,
+    clickUsed,
     stopEditing,
     commenting,
     toggleCommenting,
@@ -676,9 +708,16 @@ function SlidesOverlays({
       )}
       {discardFor && discardFor === actions.history.version && (
         <ConfirmDialog
-          title="Discard my edits?"
-          description="Every change you made since Coscribe's last version of this presentation is taken back."
-          confirmLabel="Discard"
+          title={copy("undoMyEditsTitle")}
+          description={copy("undoMyEditsDescription")}
+          cancelLabel={copy("cancelUndoMyEdits")}
+          confirmLabel={copy("discardMyEdits")}
+          tone="neutral"
+          details={{
+            icon: <RestoreEditsIcon className="size-5" />,
+            closeLabel: copy("close"),
+            hint: <><RedoIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{copy("redoMyEditsHint")}</>,
+          }}
           onCancel={() => setDiscardFor(null)}
           onConfirm={() => {
             setDiscardFor(null);
@@ -703,7 +742,7 @@ interface MenuActions {
 }
 
 function entriesFor(kind: Menu["kind"], zoom: number, view: SlidesView, actions: MenuActions): MenuEntry[] {
-  if (kind === "zoom") return zoomEntries(zoom, view, actions.setZoom, actions.history);
+  if (kind === "zoom") return zoomEntries(zoom, view, actions.setZoom);
   if (kind === "download") return downloadEntries(actions.download);
   if (kind === "comments") return commentEntries(actions.ui);
   return presentEntries(actions.present);
@@ -743,45 +782,4 @@ function useSlideDownloads(threadId: string, path: string, srcOf: (index: number
  * read from a deck coscribe did not build, which has none. */
 function shownError(busy: boolean, deck: SlideDeck | null, [error, edit, download, comment]: (string | null)[]): string | null {
   return busy ? null : (error ?? edit ?? download ?? (deck && !deck.readOnly ? comment : null));
-}
-
-function Building({ name, threadId }: { name: string; threadId: string }) {
-  const drafts = useContext(DraftPages);
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto bg-[var(--stage-bg)] p-4" role="status">
-      <p className="text-sm text-[var(--muted)]">
-        Coscribe is building {name}: {drafts.length} {drafts.length === 1 ? "page" : "pages"} so far
-      </p>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
-        {drafts.map((page) => (
-          <li key={page.path} className="flex flex-col gap-1">
-            <img
-              alt={page.path.split("/").pop()}
-              src={`${threadFileDownloadUrl(threadId, page.path)}&v=${page.version}`}
-              className="aspect-video w-full rounded-md border border-[var(--border)] bg-white object-contain"
-            />
-            <span className="truncate text-xs text-[var(--muted)]">{page.path.split("/").pop()}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function NotBuilt({ name, onOpen }: { name: string; onOpen: () => void }) {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-[var(--stage-bg)] p-6 text-center">
-      <p className="max-w-[360px] text-sm text-[var(--muted)]">
-        {name} was not made by Coscribe from slide pages, so it can't be shown here yet.
-      </p>
-      <button
-        type="button"
-        className="flex h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm hover:bg-[var(--card-bg)]"
-        onClick={onOpen}
-      >
-        <ExternalLinkIcon className="h-4 w-4" />
-        Open in PowerPoint
-      </button>
-    </div>
-  );
 }

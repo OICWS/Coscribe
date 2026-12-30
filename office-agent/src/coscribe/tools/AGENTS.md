@@ -2,9 +2,9 @@
 
 ## Purpose
 Owns the tool layer's shared entry point and the tools that fit no smaller component: files and
-folders (`files.py`), Grep's search of text, Word, Excel, PowerPoint and PDF files (`_office_search.py`), conversions (`convert.py`, `pdf_pages.py`), finding a LibreOffice (`libreoffice.py`), the page check of a laid-out document (`_page_check.py`), CheckDocument's check of a finished file (`_check_document.py`, built with ConvertFile), CompareDocuments' changes between two versions of a file (`_compare_documents.py`, built with ConvertFile too), SendUserFile's handing over of a task's finished files (`_send_user_file.py`, built with the file tools), the connector config and
+folders (`files.py`), Grep's search of text, Word, Excel, PowerPoint and PDF files (`_office_search.py`), conversions (`convert.py`, `pdf_pages.py`), finding a LibreOffice (`libreoffice.py`), the page check of a laid-out document (`_page_check.py`), CheckDocument's check of a finished file (`_check_document.py`, built with ConvertFile), CompareDocuments' changes between two versions of a file (`_compare_documents.py`, built with ConvertFile too), the list of what a write changed in an Office file, in the result of the tool or script that wrote it (`_what_changed.py`, `_change_notes.py`), SendUserFile's handing over of a task's finished files (`_send_user_file.py`, built with the file tools), the connector config and
 permissions (`mcp.py`, `connector_permissions.py`) and the skills and PowerPoint template
-catalogs (`skills.py`, `skill_catalog.py`, `plugin_sources.py`, `pptx_templates.py`). The rest is split by card:
+catalogs (`skills.py`, `skill_catalog.py`, `_plugin_components.py`, `plugin_sources.py`, `pptx_templates.py`). The rest is split by card:
 Word, Excel, PowerPoint and PDF in `office/<format>/`, scripts in `exec/`, the browser, search,
 HTTP and images in `web/`, the model's own state in `bookkeeping/`. Does not own the agent loop
 or approvals (`runtime_lg/`), the routes (`web/`) or the coordinator's tool list (`coordinator.py`).
@@ -22,21 +22,21 @@ permissions: `validate_mcp_config`, `load_mcp_server_configs`, `prepare_for_conn
 `format_skill_listing`, `format_template_listing`, `load_pptx_templates`, `build_skill_tools`,
 `SKILL_SAVE_CURATOR_INSTRUCTIONS`, `SKILL_SOURCE_MARKER`; the skill catalog: `SkillCatalogError`,
 `load_catalog`, `get_plugin`, `plugin_file`, `install_plugin`; the sources the person adds to
-Discover (a GitHub repository's `marketplace.json`): `PluginSources`. A folder of the skills directory is a skill or a plugin in the Claude and Codex
-format (decision 0058); a plugin's skills carry its name in `SkillInfo.plugin`. Design
-systems (decision 0020): `DesignSystemStore`, `DesignSystemError`, `as_deck_design_system`,
-`build_design_system_tools`. Folders, files and conversions: `document_files` (its `write_state_json` stages a private record beside its destination and uses Windows replace retry without reserving a document. `move_document` reserves both names and moves companions before confirming the registry. `_move_doc.py` rebinds picture URLs, comment anchors and history in the staged Doc), `WorkspaceScope`, `build_file_tools` (it takes the office tools and folds their Word, Excel, PowerPoint and PDF
+the marketplace (a GitHub repository's `marketplace.json`): `PluginSources`.
+`all_skills` resolves names for Settings, tools and commands before `state_dir` filters disabled skills.
+Component declarations are metadata only (0058). Design systems (0020): `DesignSystemStore`, `DesignSystemError`, `as_deck_design_system`,
+`build_design_system_tools`. Folders, files and conversions: `document_files` (`check_page_inputs`, `check_preview` and `preview_bytes` check current preview sources before rendering or delivery. Its `write_state_json` stages a private record beside its destination and uses Windows replace retry without reserving a document. `move_document` reserves both names and moves companions before confirming the registry. `_move_doc.py` rebinds picture URLs, comment anchors and history in the staged Doc), `WorkspaceScope`, `build_file_tools` (it takes the office tools and folds their Word, Excel, PowerPoint and PDF
 readers into `Read`, in `_read_every_format.py`, and hands a Word file's Edit and MultiEdit to the Word toolkit, in `_edit_every_format.py`),
-`build_convert_tools`, `pdf_page_count`, `render_pdf_page`, `render_single_page_preview`. The
-Word document toolkit: `DocumentToolkit`, `build_document_tools`, `DocBlocksRefused`. For imported PowerPoint files, `ImportedSlides` reads the deck and applies revision-checked edits. The optional
+`build_convert_tools`, `pdf_page_count`, `render_pdf_page`, `render_single_page_preview`. The Word document toolkit: `DocumentToolkit`, `build_document_tools`, `DocBlocksRefused`. For imported PowerPoint files, `ImportedSlides` reads the deck and applies revision-checked edits. The optional
 LibreOffice (decision 0026): `find_libreoffice`, `libreoffice_status`, `LibreOfficeUnavailable`,
 `install_libreoffice`, `libreoffice_offer`, `remove_libreoffice`. Import these from
 `coscribe.tools`, not a submodule.
 
 ## Depends on
-`coscribe.needs_permission`, `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.workflow_spec`.
+`coscribe.needs_permission`, `coscribe.runtime`, `coscribe.state_files`, `coscribe.thread_paths`, `coscribe.workflow_spec`.
 
 ## Invariants
+- `WholeFileWrite` in `_revisions.py` uses `SingleFileCommit` for Word and PowerPoint packages. Only replacements add a receipt.
 - On Windows, `reserve_files` holds a named mutex per resolved path until publication finishes. A busy Doc save must conflict before recovering history.
 - `_document_commit.py` reserves file moves, dashboard and design writes, conversation cleanup and conversion publication through `document_files` and owns publication for Doc block saves and the approved PDF insert, including PDF recovery under the [commit contract](../../../../docs/document-lifecycle.md).
 - Keep LangChain, LangGraph and the agent loop out of `tools`. Function signatures fix tool schemas
@@ -50,8 +50,7 @@ LibreOffice (decision 0026): `find_libreoffice`, `libreoffice_status`, `LibreOff
 - Office files are compiled from whole-page sources (`docs/decisions/0010-office-files-are-compiled-from-whole-page-sources.md`).
 
 ## Tests
-`tests/test_*_tool.py` and `tests/test_*_tools.py` per tool, the `tests/test_*_golden.py` files and
-`tests/test_tool_schema_snapshot.py`; each sub-component's card lists its own.
+`tests/test_*_tool.py`, `tests/test_*_tools.py`, `tests/test_*_golden.py`, `tests/test_tool_schema_snapshot.py` and `tests/test_verified_whole_file_writers.py`. Each sub-component lists its own.
 
 ## Verify by hand
 The file tools and conversions on Windows; connector permissions after a sign-in.

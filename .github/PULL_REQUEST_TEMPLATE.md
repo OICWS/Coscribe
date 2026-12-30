@@ -4,7 +4,7 @@
 
 ## Issue
 
-<!-- Use `Closes #N` for the task delivered. Verify Development. `Part of #N` gives context only. For partial work say here what remains open. Use `none: <why>` only for a small change (under about 200 lines, no hot file or invariant path). -->
+<!-- `Task: <ID>` from the Plan issue (several: `Task: 49-3, 49-4`), or `Fixes bug N in #<register>`. Then use `Closes #N` for the task delivered. Verify Development. `Part of #N` gives context only. For partial work say here what remains open. Use `none: <why>` only for a small change (under about 200 lines, no hot file or invariant path). -->
 
 ## Area
 
@@ -20,7 +20,7 @@
 
 ## Independent review
 
-<!-- Only if the change touches an invariant path (office-agent/CLAUDE.md): comment `@codex review` after the last push; the `independent-review` check passes when Codex has reviewed the head commit with no unresolved findings, and nothing goes here. Where Codex can't review it: the link to the GitHub review posted on this pull request by a session that did not write the change (https://github.com/OICWS/coscribe/pull/<n>#pullrequestreview-<id>); the `independent-review` check reads it. Otherwise: not needed. -->
+<!-- Unless every changed file is documentation under office-agent/scripts/ci_scope.py, comment `@codex review` after the last push. The independent-review check requires a clean Codex review of the current head. A link here cannot satisfy it. -->
 
 ## Follow-ups
 
@@ -28,7 +28,7 @@
 
 ## Not verified
 
-<!-- What you could not test (a real account, a real Windows machine, a vendor flow). Say so plainly, and say if a script could check it on Windows. -->
+<!-- What you could not test (a real account, a real Windows machine, a vendor flow). Say so plainly. Start each line with `Windows`, `Office`, `real model` or `external account`, and say if a script could check it on Windows. -->
 
 ## Screenshots
 

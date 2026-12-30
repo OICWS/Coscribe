@@ -10,6 +10,7 @@ The app can convert an SVG slide into a section for editing (decision 0016) and
 a deck's folder may hold both kinds.
 """
 
+from coscribe_pptx import convert_page
 from coscribe_pptx.checker import check_deck
 from coscribe_pptx.compiler import TITLE_ID, CompileReport, PageReport, compile_pages
 from coscribe_pptx.sections import check_sections, compile_sections
@@ -25,7 +26,6 @@ from .build import (
     slide_hashes,
 )
 from .source_text import source_text
-from .svg_to_section import convert_page
 
 __all__ = [
     "MANIFEST",

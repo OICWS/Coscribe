@@ -1,9 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { panelsCopy } from "../../lib/panelsCopy";
+import { filesCopy } from "../../lib/filesCopy";
+import { type KeyboardEvent, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { saveBlob } from "../../lib/slides";
 import { SCHEDULED_THREAD_PREFIX } from "../../lib/nav";
 import { readStored, writeStored } from "../../lib/storage";
 import { useClickOutside } from "../../lib/useClickOutside";
 import { isViewable } from "../../lib/viewers";
-import { openThreadFile, threadFileDownloadUrl } from "../../lib/rest";
+import { currentFileDownloadUrl, openThreadFile } from "../../lib/rest";
 import {
   appPath,
   baseName,
@@ -21,7 +24,7 @@ import {
 import { PinIcon, useDockPanel } from "../dock";
 import { CheckIcon, CloseIcon, CodeIcon, EyeIcon, LayoutColumnsIcon, MoreIcon, SearchIcon } from "../icons";
 import { itemClass, menuClass } from "../menuStyle";
-import { useTabContextMenu } from "../TabContextMenu";
+import { useTabContextMenu } from "../dock";
 import { closeFile, closeFiles, moveFileTab, openFile, toggleComparison, type FileTabs } from "./comparison";
 import { CollapseAllIcon, FileIcon, TreeToggleIcon } from "./fileIcons";
 import { ConversationFiles } from "./ConversationFiles";
@@ -96,7 +99,7 @@ function useWorkspaceRoots(threadId: string, refreshKey: string) {
   return { roots, rootsError };
 }
 
-type FilesPanelProps = { threadId: string; refreshKey: string; onView: (path: string) => boolean };
+type FilesPanelProps = { threadId: string; refreshKey: string; onView: (path: string) => boolean; onPreview?: (threadId: string, path: string | null) => void };
 
 export function FilesPanel(props: FilesPanelProps) {
   return <ThreadFiles key={props.threadId} {...props} />;
@@ -136,7 +139,7 @@ function useFileTabs(hidden: boolean) {
 }
 
 function CompareButton({ comparing, onClick }: { comparing: boolean; onClick: () => void }) {
-  const label = comparing ? "Exit split view" : "Compare files";
+  const label = comparing ? panelsCopy("tabExitSplitView") : panelsCopy("tabCompareFiles");
   return (
     <button
       type="button"
@@ -147,12 +150,12 @@ function CompareButton({ comparing, onClick }: { comparing: boolean; onClick: ()
       onClick={onClick}
     >
       <LayoutColumnsIcon className="h-[18px] w-[18px]" />
-      <span className="hidden @[22rem]/files:inline">{comparing ? "Exit split" : "Compare"}</span>
+      <span className="hidden @[22rem]/files:inline">{comparing ? panelsCopy("tabExitSplit") : panelsCopy("tabCompare")}</span>
     </button>
   );
 }
 
-function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
+function ThreadFiles({ threadId, refreshKey, onView, onPreview }: FilesPanelProps) {
   const dock = useDockPanel();
   const { roots, rootsError } = useWorkspaceRoots(threadId, refreshKey);
   const { tabs, active, comparing, choosing, view, sourceOf, select, compare, toggleSource, pin, close, menu } = useFileTabs(dock.hidden);
@@ -162,13 +165,20 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const kind = active ? fileKind(active.path) : null;
   const availability = kind ? previewAvailability(kind, active?.size) : "inline";
+  const preview = active && roots && availability === "inline" && kind !== "binary" && kind !== "office"
+    ? appPath(roots, active) : null;
+  const report = useEffectEvent((id: string, path: string | null) => onPreview?.(id, path));
+  useEffect(() => {
+    report(threadId, preview);
+    return () => report(threadId, null);
+  }, [threadId, preview]);
   const source = !!active && sourceOf.has(refKey(active));
 
   return (
     <div className="@container/files flex h-full min-h-0 flex-col">
       <div hidden={dock.tabbed && tabs.open.length === 0} className="flex h-12 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
-        <div role="tablist" aria-label="Open files" className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:thin]">
-          {tabs.open.length === 0 && <span className="px-2 text-sm">Files</span>}
+        <div role="tablist" aria-label={panelsCopy("tabOpenFiles")} className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:thin]">
+          {tabs.open.length === 0 && <span className="px-2 text-sm">{panelsCopy("files")}</span>}
           {tabs.open.map(({ ref, kept }, index) => (
             <FileTab
               key={refKey(ref)}
@@ -190,19 +200,19 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
         <Breadcrumb roots={roots} file={active} />
         {active && <CompareButton comparing={comparing} onClick={compare} />}
         {active && kind && hasSource(kind) && (
-          <button type="button" title={source ? "Preview" : "View source"} aria-pressed={source} className={iconButton(source)} onClick={toggleSource}>
+          <button type="button" title={source ? filesCopy("preview") : filesCopy("source")} aria-pressed={source} className={iconButton(source)} onClick={toggleSource}>
             {source ? <EyeIcon className="h-[18px] w-[18px]" /> : <CodeIcon className="h-[18px] w-[18px]" />}
           </button>
         )}
         {treeOpen && fileScope === "workspace" && (
-          <button type="button" title="Collapse folders" className={iconButton(false)} onClick={() => setExpanded(new Set())}>
+          <button type="button" title={filesCopy("collapse")} className={iconButton(false)} onClick={() => setExpanded(new Set())}>
             <CollapseAllIcon className="h-[18px] w-[18px]" />
           </button>
         )}
-        <button type="button" title={treeOpen ? "Hide file tree" : "Show file tree"} aria-pressed={treeOpen} className={iconButton(treeOpen)} onClick={() => showTree(!treeOpen)}>
+        <button type="button" title={treeOpen ? filesCopy("hideList") : filesCopy("showList")} aria-pressed={treeOpen} className={iconButton(treeOpen)} onClick={() => showTree(!treeOpen)}>
           <TreeToggleIcon className="h-[18px] w-[18px]" />
         </button>
-        <FileMenu threadId={threadId} path={active && roots ? appPath(roots, active) : null} previewAllowed={availability !== "too-large"} onView={onView} view={view} onCollapse={() => setExpanded(new Set())} />
+        <FileMenu key={JSON.stringify([threadId, active?.root, active?.path])} threadId={threadId} path={active && roots ? appPath(roots, active) : null} previewAllowed={availability !== "too-large"} onView={onView} view={view} onCollapse={() => setExpanded(new Set())} />
       </div>
       <div className="flex min-h-0 flex-1 flex-col @[544px]/files:flex-row">
         <div className={`@container/previews min-h-0 min-w-0 flex-1 ${!active && treeOpen && roots && !rootsError ? "hidden @[544px]/files:block" : ""}`}>
@@ -224,13 +234,13 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
               ) : (
                 <button key="choose" type="button" onClick={view.goToFile} className="flex flex-col items-center justify-center gap-2 bg-[var(--panel-bg)] p-2 text-sm text-[var(--muted)] hover:text-[var(--fg)]">
                   <SearchIcon className="h-5 w-5" />
-                  Choose a second file
+                  {panelsCopy("tabChooseASecondFile")}
                 </button>
               ))}
             </div>
           ) : (
             <div className="flex h-full items-center justify-center px-6 text-center text-sm text-[var(--muted)]">
-              {rootsError ?? "Pick a file to see it here."}
+              {rootsError ?? filesCopy("pick")}
             </div>
           )}
         </div>
@@ -283,7 +293,7 @@ function PreviewPane({ threadId, file, roots, source, wrap, refreshKey, onView, 
     <div
       ref={pane}
       role={select ? "region" : undefined}
-      aria-label={select ? `Preview ${file.path}` : undefined}
+      aria-label={select ? panelsCopy("tabPreviewPath", { path: file.path }) : undefined}
       className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[var(--panel-bg)]"
       onPointerDownCapture={focus}
       onFocusCapture={focus}
@@ -292,7 +302,7 @@ function PreviewPane({ threadId, file, roots, source, wrap, refreshKey, onView, 
         <button
           type="button"
           title={path ?? file.path}
-          aria-label={`Select ${file.path}`}
+          aria-label={panelsCopy("tabSelectPath", { path: file.path })}
           aria-pressed={selected}
           onClick={focus}
           className={`shrink-0 truncate border-b border-[var(--border)] px-3 py-1.5 text-left text-[13px] font-medium ${selected ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]" : "text-[var(--muted)] hover:bg-[var(--card-bg)]"}`}
@@ -337,13 +347,13 @@ function TreePane({ findKey, scope, onScope, isRun, ...props }: Omit<Parameters<
     <div className={`flex min-h-0 flex-col overflow-auto border-[var(--border)] ${props.selected ? "h-[min(34%,14rem)] border-t" : "flex-1"} @[544px]/files:h-auto @[544px]/files:w-[42%] @[544px]/files:max-w-[420px] @[544px]/files:flex-none @[544px]/files:border-t-0 @[544px]/files:border-l`}>
       <div className="flex shrink-0 gap-2 p-2 @[544px]/files:flex-col @[544px]/files:gap-3 @[544px]/files:p-3">
         <select
-          aria-label="File scope"
+          aria-label={panelsCopy("tabFileScope")}
           value={scope}
           onChange={(e) => onScope(e.target.value === "conversation" ? "conversation" : "workspace")}
           className="h-8 min-w-0 max-w-[56%] shrink-0 rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-2 text-[13px] @[544px]/files:max-w-none @[544px]/files:text-sm"
         >
-          <option value="workspace">Whole workspace</option>
-          <option value="conversation">{isRun ? "This run" : "This conversation"}</option>
+          <option value="workspace">{panelsCopy("tabWholeWorkspace")}</option>
+          <option value="conversation">{isRun ? panelsCopy("tabThisRun") : panelsCopy("tabThisConversation")}</option>
         </select>
         <label className="flex h-8 min-w-0 grow items-center gap-2 rounded-lg border border-[var(--border)] px-2 focus-within:border-[var(--accent)] @[544px]/files:h-10 @[544px]/files:rounded-xl @[544px]/files:px-3">
           <SearchIcon className="hidden h-4 w-4 shrink-0 text-[var(--muted)] @[320px]/files:block" />
@@ -352,8 +362,8 @@ function TreePane({ findKey, scope, onScope, isRun, ...props }: Omit<Parameters<
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && setFilter("")}
-            placeholder="Filter files..."
-            aria-label="Filter files"
+            placeholder={panelsCopy("tabFilterFiles")}
+            aria-label={panelsCopy("tabFilterFilesLabel")}
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted)] @[544px]/files:text-[15px]"
           />
         </label>
@@ -425,11 +435,11 @@ function FileTab(props: {
       <span className={`min-w-0 max-w-[180px] truncate ${kept ? "" : "italic"}`}>{name}</span>
       <span className="flex shrink-0">
         {selected && (
-          <button type="button" title={kept ? "Let the next file replace this tab" : "Keep this tab open"} aria-pressed={kept} className={fileTabButton} onClick={(e) => { e.stopPropagation(); onKeep(); }}>
+          <button type="button" title={kept ? panelsCopy("tabLetTheNextFileReplaceThisTab") : panelsCopy("tabKeepThisTabOpen")} aria-pressed={kept} className={fileTabButton} onClick={(e) => { e.stopPropagation(); onKeep(); }}>
             <PinIcon className={`size-3.5 ${kept ? "fill-current" : ""}`} />
           </button>
         )}
-        <button type="button" title="Close" className={fileTabButton} onClick={(e) => { e.stopPropagation(); onClose(); }}>
+        <button type="button" title={panelsCopy("close")} className={fileTabButton} onClick={(e) => { e.stopPropagation(); onClose(); }}>
           <CloseIcon className="size-3.5" />
         </button>
       </span>
@@ -456,6 +466,21 @@ function Breadcrumb({ roots, file }: { roots: WorkspaceRoot[] | null; file: File
 function FileMenu(props: { threadId: string; path: string | null; previewAllowed: boolean; onView: (path: string) => boolean; view: ViewSettings; onCollapse: () => void }) {
   const { threadId, path, previewAllowed, onView, view, onCollapse } = props;
   const [open, setOpen] = useState(false);
+  const [failure, setFailure] = useState<"" | "missingDownload" | "failedDownload">("");
+  async function download(file: string) {
+    try {
+      // Check the same response we save. The file can move between a HEAD and a GET.
+      const response = await fetch(currentFileDownloadUrl(threadId, file), { cache: "no-store" });
+      if (response.status === 404) {
+        setFailure("missingDownload");
+        return;
+      }
+      if (!response.ok) throw new Error("Download failed");
+      saveBlob(await response.blob(), baseName(file.replaceAll("\\", "/")));
+    } catch {
+      setFailure("failedDownload");
+    }
+  }
   const ref = useRef<HTMLDivElement>(null);
   useClickOutside(ref, () => setOpen(false), open);
   const item = (label: string, action: () => void, end?: React.ReactNode) => (
@@ -469,25 +494,33 @@ function FileMenu(props: { threadId: string; path: string | null; previewAllowed
   const line = <div className="my-1 border-t border-[var(--border)]" />;
   return (
     <div ref={ref} className="relative">
-      <button type="button" title="More" aria-expanded={open} className={iconButton(open)} onClick={() => setOpen(!open)}>
+      <button type="button" title={filesCopy("more")} aria-expanded={open} className={iconButton(open)} onClick={() => { setFailure(""); setOpen(!open); }}>
         <MoreIcon className="h-[18px] w-[18px]" />
       </button>
+      {failure && !open && (
+        <div role="alert" className={`${menuClass} absolute right-0 top-9 flex w-64 items-start gap-2 px-3 py-2`}>
+          {filesCopy(failure)}
+          <button type="button" aria-label={filesCopy("dismissDownload")} onClick={() => setFailure("")}>
+            <CloseIcon className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {open && (
         <div role="menu" className={`${menuClass} absolute right-0 top-9 w-64`}>
-          {item("Go to file", view.goToFile, hint("Ctrl+P"))}
+          {item(filesCopy("goToFile"), view.goToFile, hint("Ctrl+P"))}
           {line}
-          {item("Show file tree", () => view.showTree(!view.treeOpen), check(view.treeOpen))}
-          {item("Collapse all folders", onCollapse)}
+          {item(filesCopy("showList"), () => view.showTree(!view.treeOpen), check(view.treeOpen))}
+          {item(filesCopy("collapseAll"), onCollapse)}
           {line}
-          {item("Word wrap", () => view.setWrap(!view.wrap), check(view.wrap))}
+          {item(filesCopy("wrap"), () => view.setWrap(!view.wrap), check(view.wrap))}
           {path && (
             <>
               {line}
-              {previewAllowed && isViewable(path) && item("Open in Viewer", () => onView(path))}
-              {item("Open in its app", () => void openThreadFile(threadId, path, false))}
-              {item("Show in folder", () => void openThreadFile(threadId, path, true))}
-              {item("Copy path", () => void navigator.clipboard.writeText(path))}
-              <a role="menuitem" className={itemClass} href={threadFileDownloadUrl(threadId, path)} onClick={() => setOpen(false)}>Download</a>
+              {previewAllowed && isViewable(path) && item(filesCopy("viewer"), () => onView(path))}
+              {item(filesCopy("openApp"), () => void openThreadFile(threadId, path, false, true))}
+              {item(filesCopy("showFolder"), () => void openThreadFile(threadId, path, true, true))}
+              {item(filesCopy("copyPath"), () => void navigator.clipboard.writeText(path))}
+              {item(filesCopy("download"), () => void download(path))}
             </>
           )}
         </div>
@@ -502,11 +535,11 @@ function NoPreview({ threadId, path, onView, availability = "inline" }: {
   const link = "rounded-lg border border-[var(--border)] px-3 py-1.5 text-[var(--fg)] hover:bg-[var(--card-bg)]";
   return (
     <span className="flex flex-col items-center gap-3">
-      <span>{availability === "defer" ? "This file may take a while to preview." :
-        availability === "too-large" ? "This file exceeds the preview size limit." : "No preview for this file here."}</span>
-      <span className="flex flex-wrap justify-center gap-2">
-        {availability !== "too-large" && isViewable(path) && <button type="button" className={link} onClick={() => onView(path)}>Open in Viewer</button>}
-        <button type="button" className={link} onClick={() => void openThreadFile(threadId, path, false)}>Open in its app</button>
+      <span>{availability === "defer" ? filesCopy("slow") :
+        availability === "too-large" ? filesCopy("overLimit") : filesCopy("noPreview")}</span>
+      <span className="flex gap-2">
+        {availability !== "too-large" && isViewable(path) && <button type="button" className={link} onClick={() => onView(path)}>{filesCopy("viewer")}</button>}
+        <button type="button" className={link} onClick={() => void openThreadFile(threadId, path, false, true)}>{filesCopy("openApp")}</button>
       </span>
     </span>
   );

@@ -2,25 +2,13 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
-import sys
+import subprocess
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "pr_gates.py"
-
-
-@pytest.fixture(scope="module")
-def gates() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("pr_gates", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["pr_gates"] = module
-    spec.loader.exec_module(module)
-    return module
+from scripts import pr_gates as gates
 
 
 @pytest.mark.parametrize(
@@ -28,32 +16,26 @@ def gates() -> ModuleType:
     [(4, 0.0, True), (5, 79.9, False), (5, 80.0, True), (200, 100.0, True), (0, None, True)],
 )
 def test_changed_lines_are_80_percent_covered_from_5_lines(
-    gates: ModuleType, lines: int, percent: float | None, ok: bool
+    lines: int, percent: float | None, ok: bool
 ) -> None:
     report = {"total_num_lines": lines, "total_percent_covered": percent}
     assert gates.coverage(report)[0] is ok
 
 
-def test_a_reason_line_in_the_description_names_why_a_rule_does_not_apply(
-    gates: ModuleType,
-) -> None:
+def test_a_reason_line_in_the_description_names_why_a_rule_does_not_apply() -> None:
     body = "## Not verified\nFails before: a pure move of the routes.\n"
     assert gates.exemption("Fails before", body) == "a pure move of the routes."
     assert gates.exemption("Changed-line coverage", body) is None
     assert gates.exemption("Fails before", "Fails before:\n") is None
 
 
-def test_code_without_a_changed_test_fails_and_docs_or_tests_alone_pass(
-    gates: ModuleType,
-) -> None:
+def test_code_without_a_changed_test_fails_and_docs_or_tests_alone_pass() -> None:
     assert gates.fails_before("base", ["docs/plan.md", "office-agent/tests/test_x.py"])[0]
     ok, message = gates.fails_before("base", ["office-agent/src/coscribe/cli.py"])
     assert not ok and "no test file did" in message
 
 
-def test_failing_and_erroring_tests_are_counted_from_the_junit_report(
-    gates: ModuleType, tmp_path: Path
-) -> None:
+def test_failing_and_erroring_tests_are_counted_from_the_junit_report(tmp_path: Path) -> None:
     junit = tmp_path / "junit.xml"
     junit.write_text(
         "<testsuites><testsuite>"
@@ -64,19 +46,6 @@ def test_failing_and_erroring_tests_are_counted_from_the_junit_report(
         encoding="utf-8",
     )
     assert gates.failures(junit) == 2
-
-
-def test_an_invariant_path_needs_a_review_posted_on_this_pull_request(
-    gates: ModuleType,
-) -> None:
-    files = ["office-agent/src/coscribe/runtime/secret_store.py", "docs/plan.md"]
-    link = "https://github.com/OICWS/coscribe/pull/12#pullrequestreview-345"
-    posted = {345}.__contains__
-    assert gates.review(files, f"## Independent review\n{link}\n", 12, posted)[0]
-    assert not gates.review(files, "## Independent review\nNot needed.\n", 12, posted)[0]
-    assert not gates.review(files, link, 13, posted)[0]  # another pull request's review
-    assert not gates.review(files, link, 12, {1}.__contains__)[0]  # no such review
-    assert gates.review(["office-agent/src/coscribe/cli.py"], "", 12, posted)[0]
 
 
 HEAD = "7cda4da24a420fac7878aee1de8c79dba0be740e"
@@ -106,7 +75,7 @@ def _receipt(short: str) -> str:
     )
 
 
-def test_codex_passes_the_head_commit_only_without_unresolved_findings(gates: ModuleType) -> None:
+def test_codex_passes_the_head_commit_only_without_unresolved_findings() -> None:
     clean = [{"user": CODEX, "body": _summary(HEAD, False)}]
     assert gates.codex_review(clean, HEAD)
     assert not gates.codex_review(clean, "a099377fe3ec107187d313250cfd2a47676ca578")  # older
@@ -118,7 +87,7 @@ def test_codex_passes_the_head_commit_only_without_unresolved_findings(gates: Mo
     assert not gates.codex_review([{"user": person, "body": _receipt(HEAD[:10])}], HEAD)
 
 
-def test_the_newest_codex_summary_for_the_head_decides(gates: ModuleType) -> None:
+def test_the_newest_codex_summary_for_the_head_decides() -> None:
     old = "2026-12-08T10:00:00Z"
     new = "2026-12-08T11:00:00Z"
     clean_then_findings = [
@@ -133,7 +102,7 @@ def test_the_newest_codex_summary_for_the_head_decides(gates: ModuleType) -> Non
     assert gates.codex_review(findings_then_clean, HEAD)
 
 
-def test_a_clean_codex_receipt_counts_unless_the_summary_has_findings(gates: ModuleType) -> None:
+def test_a_clean_codex_receipt_counts_unless_the_summary_has_findings() -> None:
     receipt = {"user": CODEX, "body": _receipt(HEAD[:10])}
     assert gates.codex_review([receipt], HEAD)
     assert not gates.codex_review([{"user": CODEX, "body": _receipt("a099377fe3")}], HEAD)
@@ -141,26 +110,80 @@ def test_a_clean_codex_receipt_counts_unless_the_summary_has_findings(gates: Mod
     assert not gates.codex_review([findings, receipt], HEAD)
 
 
-def test_codex_stands_in_for_the_linked_review_on_an_invariant_path(gates: ModuleType) -> None:
-    files = ["office-agent/src/coscribe/coordinator.py"]
-    assert gates.review(files, "", 12, {1}.__contains__, lambda: "Codex reviewed it.")[0]
-    ok, message = gates.review(files, "", 12, {1}.__contains__, lambda: None)
-    assert not ok and "@codex review" in message
-
-
 @pytest.mark.parametrize(
     "path",
     [
-        "office-agent/src/coscribe/runtime/secrets.py",
-        "office-agent/src/coscribe/runtime/secrets_env.py",
-        "office-agent/src/coscribe/runtime_lg/tool_deferral.py",
-        "office-agent/src/coscribe/runtime_lg/mcp_oauth.py",
-        "office-agent/src/coscribe/code_runtime/permissions.py",
+        "office-agent/src/coscribe/cli.py",
         "office-agent/src/coscribe/coordinator.py",
+        "office-agent/frontend/src/App.tsx",
+        "office-agent/packages/coscribe-mcp/src/adapter.py",
+        "office-agent/tests/test_x.py",
+        ".github/workflows/pr-text.yml",
+        "office-agent/src/coscribe/tools/a/SKILL.md",
     ],
 )
-def test_the_invariant_paths_are_the_ones_the_rules_name(gates: ModuleType, path: str) -> None:
-    assert any(rule.fullmatch(path) for rule in gates.INVARIANT_PATHS)
-    rules = (SCRIPT.parents[1] / "CLAUDE.md").read_text(encoding="utf-8")
-    name = path.removeprefix("office-agent/src/coscribe/")
-    assert name in rules or name.startswith("runtime/secrets")
+def test_code_requires_clean_codex_review_of_this_head(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    monkeypatch.setattr(gates, "changed", lambda *a, **kw: ["docs/plan.md", path])
+    monkeypatch.setenv("PR_BODY", "https://github.com/OICWS/Coscribe/pull/12#pullrequestreview-345")
+    comments: list[dict[str, object]] = []
+
+    def github(endpoint: str) -> object:
+        if endpoint == "pulls/12/reviews/345":
+            return {"id": 345}
+        assert endpoint.startswith("issues/12/comments?")
+        return comments if endpoint.endswith("page=1") else []
+
+    monkeypatch.setattr(gates, "_github", github)
+    args = ["review", "--base", "base", "--head", HEAD, "--pr", "12"]
+    assert gates.main(args) == 1
+    comments.append({"user": CODEX, "body": _summary("a" * 40, False)})
+    assert gates.main(args) == 1
+    comments[0]["body"] = _summary(HEAD, True)
+    assert gates.main(args) == 1
+    comments[0]["body"] = _summary(HEAD, False)
+    assert gates.main(args) == 0
+
+
+def test_docs_only_needs_no_review_but_removing_code_does(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(gates, "REPO", tmp_path)
+    monkeypatch.setattr(gates, "_github", lambda endpoint: pytest.fail(endpoint))
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    def commit() -> str:
+        git("add", "-A")
+        git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-m", "test")
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q")
+    code = tmp_path / "app.py"
+    code.write_text("pass\n", encoding="utf-8")
+    base = commit()
+    (tmp_path / "README.md").write_text("Intro", encoding="utf-8")
+    docs = commit()
+    args = ["review", "--base", base, "--pr", "12", "--head"]
+    assert gates.main([*args, docs]) == 0
+
+    monkeypatch.setattr(gates, "_github", lambda endpoint: [])
+    (tmp_path / "docs").mkdir()
+    code.rename(tmp_path / "docs" / "example.py")
+    moved = commit()
+    assert gates.main([*args, moved]) == 1
+    (tmp_path / "docs" / "example.py").unlink()
+    assert gates.main([*args, commit()]) == 1
+
+
+def test_later_page_can_block_an_earlier_clean_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
+    pages = iter(
+        [
+            [{"user": CODEX, "body": _receipt(HEAD[:10])}] + [{}] * 99,
+            [{"user": CODEX, "body": _summary(HEAD, True)}],
+        ]
+    )
+    monkeypatch.setattr(gates, "_github", lambda endpoint: next(pages))
+    assert not gates.review(["app.py"], 12, HEAD)[0]

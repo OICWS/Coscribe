@@ -1,3 +1,4 @@
+import { controlsText } from "../../lib/controlsCopy";
 import { useEffect, useState } from "react";
 import { askedBecauseLabel } from "../../lib/askedBecause";
 import { getThreadActivity } from "../../lib/rest";
@@ -35,32 +36,39 @@ export function AgentToolsUsed({ activity }: { activity: WorkflowAgentActivity |
   if (used.length === 0) return null;
   return (
     <p className="text-xs text-[var(--muted)]">
-      Called {used.map(toolLabel).join(", ")}
+      {controlsText("called")} {used.map(toolLabel).join(", ")}
       {activity?.tokens ? ` · ${tokenLine(activity.tokens, activity.cached_tokens)}` : ""}
     </p>
   );
 }
 
-/** The one call a waiting agent step asks about: answering applies to it
- * alone, and the agent goes on either way. */
-export function AgentCallRequest({ call, step }: { call: WorkflowAgentCall; step: WorkflowStep }) {
-  // A bounded step asks only beyond what saving it allowed; say which limit.
-  const beyond =
-    step.kind !== "agent" || step.autonomy !== "bounded"
-      ? null
-      : step.tools.includes(call.tool)
-        ? "It’s on this step’s list of tools, but this call reaches outside the folders or sites the step names."
-        : "It isn’t on this step’s list of tools, so it needs your yes.";
+// What the run records when a workspace rule asks (conversation/step_rules.py; the exact sentence is
+// checked in tests/web/test_workflow_rules.py). A rule can hold brackets of its own.
+const RULE_ASKS_RE = /^The workspace's settings ask for this \(([\s\S]+)\)\.$/;
+
+/** That sentence in the interface's language, with the rule as the person wrote it. */
+function whyAsked(said: string): string {
+  const rule = RULE_ASKS_RE.exec(said)?.[1];
+  return rule === undefined ? said : controlsText("aWorkspaceRuleAsks", { v1: rule });
+}
+
+/** The one call a waiting step asks about: answering applies to it alone. An agent goes on
+ * either way; a tool or script step a workspace rule holds stops on a no. `why` is the run's own
+ * sentence, shown when the call carries no reason of its own: it names the rule. */
+export function AgentCallRequest({ call, step, why }: { call: WorkflowAgentCall; step: WorkflowStep; why?: string }) {
+  const agent = step.kind === "agent";
   const args =
     call.args !== null && typeof call.args === "object" && !Array.isArray(call.args)
       ? Object.entries(call.args as Record<string, unknown>)
       : [];
   return (
     <div className="flex flex-col gap-1.5" data-testid="agent-call-request">
-      <p className="text-sm font-medium">The agent wants to use {toolLabel(call.tool)}</p>
-      {call.asked_because ? (
-        <p className="text-[13px] text-[var(--muted)]">{askedBecauseLabel(call.asked_because)}</p>
-      ) : beyond && <p className="text-[13px] text-[var(--muted)]">{beyond}</p>}
+      <p className="text-sm font-medium">{controlsText(agent ? "theAgentWantsToUse" : "thisStepWantsToUse")} {toolLabel(call.tool)}</p>
+      {(call.asked_because || why) && (
+        <p className="text-[13px] text-[var(--muted)]">
+          {call.asked_because ? askedBecauseLabel(call.asked_because) : whyAsked(why ?? "")}
+        </p>
+      )}
       {args.length > 0 && (
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[13px]">
           {args.map(([key, value]) => (
@@ -72,7 +80,7 @@ export function AgentCallRequest({ call, step }: { call: WorkflowAgentCall; step
         </dl>
       )}
       <p className="text-[13px] text-[var(--muted)]">
-        Your answer covers this call only. If you don’t allow it, the agent is told so and carries on without it.
+        {controlsText(agent ? "yourAnswerCoversThisCallOnly" : "yourAnswerStopsTheStep")}
       </p>
     </div>
   );

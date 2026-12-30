@@ -63,7 +63,8 @@ def _failed(step: ParallelStep, outcomes: list[Any]) -> None:
     failed = [(lane.label, o) for lane, o in lanes if o.status == "failed"]
     if failed:
         errors = "; ".join(f"{label}: {outcome.error}" for label, outcome in failed)
-        raise StepFailed(errors, declined=any(o.declined for _label, o in failed))
+        declined = any(o.declined for _label, o in failed)
+        raise StepFailed(errors, declined=declined, blocked=any(o.blocked for _label, o in failed))
 
 
 class ParallelSteps:
@@ -103,7 +104,7 @@ class ParallelSteps:
         self, step: ParallelStep, values: dict[str, Any], it: list[int], base: str
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         # A lane reads names it doesn't hold, so a plan for it can't be checked (decision 0042).
-        ctx = replace(self.builder.ctx, adds_steps=False)
+        ctx = replace(self.builder.ctx, adds_steps=False, saved_write=None)
         browser = asyncio.Lock()
         lane_ids = {p.step.id for lane in step.lanes for p in walk(lane.steps)}
 

@@ -50,33 +50,31 @@ export interface StateEvent {
   workspace_update?: Record<string, string> | null;
   /** The connected connectors' tool names. */
   connector_tools: string[];
-  /**
-   * Only on the state sent right after connecting, or after a Stop that found no
-   * turn: whether a turn is running on this thread (typically a scheduled run), so
-   * the page shows it as running, or stops waiting for one that is not.
-   */
+  /** On connect or an idle Stop, tell the tab whether a turn is running. */
   turn_in_flight?: boolean;
-  /**
-   * With turn_in_flight: when that turn started, in ms since the epoch, so a page
-   * that opens mid-turn times it from there.
-   */
+  /** With turn_in_flight, in milliseconds since the epoch. */
   turn_started_at?: number;
+}
+
+/** Recheck the original viewer binding before editing or resending. */
+export interface OpenFile {
+  path: string;
+  type: string;
+  revision: string;
 }
 
 export interface UserEntry {
   kind: "user";
+  message_id?: string;
   text: string;
+  open_file?: OpenFile;
   images?: string[];
-  /** Workspace paths of the files sent with the message: shown as cards, not as text. */
+  /** Attached workspace paths. */
   files?: string[];
-  /**
-   * When it was sent, ISO 8601 in UTC; absent for a message from before it was
-   * recorded.
-   */
+  /** UTC ISO 8601 when recorded. */
   sent_at?: string;
 }
 
-/** A note the user added while a reply was being worked on. */
 export interface SteerEntry {
   kind: "steer";
   text: string;
@@ -88,6 +86,8 @@ export interface SteerEntry {
 export interface AgentEntry {
   kind: "agent";
   text: string;
+  /** Model completion time in UTC. Older replies have no timestamp. */
+  sent_at?: string;
 }
 
 export interface ToolEntry {
@@ -111,25 +111,24 @@ export type HistoryEntry =
   | ToolEntry
   | SystemEntry;
 
-/** The thread's checkpointed messages, replayed once after connecting. */
 export interface HistoryEvent {
+  view_id?: string;
+  interrupted_reply?: boolean;
+  saved_requests?: string[];
+  pending_requests?: string[];
+  handled_requests?: string[];
   type: "history";
+  /** Only active pages have a cursor. Older compacted epochs stay read-only. */
+  page_cursor?: string;
   entries: (UserEntry | SteerEntry | AgentEntry | ToolEntry | SystemEntry)[];
-  /**
-   * Whether the checkpoint starts with a compaction note, i.e. whether
-   * load_older_messages has anything to find.
-   */
   has_older: boolean;
   older_entries?: (UserEntry | SteerEntry | AgentEntry | ToolEntry | SystemEntry)[];
 }
 
-/**
- * Answer to load_older_messages: one whole pre-/compact epoch. `has_more` is a "try again"
- * hint, true whenever this call found a batch; an empty `entries` is the one unambiguous
- * "nothing earlier".
- */
 export interface OlderMessagesEvent {
   type: "older_messages";
+  page_cursor?: string;
+  next_cursor?: string;
   entries: (UserEntry | SteerEntry | AgentEntry | ToolEntry | SystemEntry)[];
   has_more: boolean;
 }
@@ -182,6 +181,8 @@ export interface ToolResultEvent {
 
 export interface ApprovalRequiredEvent {
   type: "approval_required";
+  /** Only refusal is available while the file inputs cannot be verified. */
+  restricted?: boolean;
   id: string;
   tool_name: string;
   arguments: Record<string, unknown>;
@@ -465,6 +466,7 @@ export interface TaskDraftRequiredEvent {
 export interface UsageEvent {
   type: "usage";
   total_tokens: number;
+  total_is_estimated?: boolean;
   /**
    * The three cache fields are present only when the provider reported prompt-cache
    * stats for this call; absent, not zero, when nothing was reported.
@@ -475,6 +477,8 @@ export interface UsageEvent {
 }
 
 export interface TasksChangedEvent {
+  stopped_request_id?: string;
+  handled_request_id?: string;
   type: "tasks_changed";
 }
 
@@ -512,15 +516,13 @@ export interface SaveOfferEvent {
 export interface ErrorEvent {
   type: "error";
   message: string;
+  stale_open_file?: boolean;
 }
 
-/**
- * A chat bubble from the assistant: the final answer to a turn, and also the /create-skill
- * curator's questions and previews.
- */
 export interface AgentMessageEvent {
   type: "agent_message";
   text: string;
+  unrecorded?: boolean;
 }
 
 export interface CompactedEvent {
@@ -537,10 +539,18 @@ export interface ClearedEvent {
   type: "cleared";
 }
 
-/** Confirms a rewind_message truncation happened. */
 export interface RewoundEvent {
   type: "rewound";
   index: number;
+  message_id?: string;
+  view_id?: string;
+}
+
+export interface MessageSavedEvent {
+  type: "message_saved";
+  request_id: string;
+  view_id: string;
+  message_id: string;
 }
 
 /**
@@ -599,32 +609,40 @@ export type ServerEvent =
   | CompactedEvent
   | ClearedEvent
   | RewoundEvent
+  | MessageSavedEvent
   | SkillSavedEvent
   | SteersDeliveredEvent
   | SteersRequeuedEvent;
 
-/**
- * Slash commands are plain `text` here, parsed server-side. `images` are base64 data URLs;
- * uploaded files go through POST /api/upload instead.
- */
+/** Slash commands use text. Images are data URLs. Files go through /api/upload. */
 export interface UserMessageOut {
   type: "user_message";
+  request_id?: string;
   text: string;
+  open_file?: OpenFile;
   images?: string[];
-  /**
-   * The first message of a conversation started from the Artifacts page: what it is
-   * to make.
-   */
+  /** Only on the first input from Artifacts. */
   artifact?: "docs" | "slides" | "design" | "dashboard" | "design-system";
-  /** With `artifact: "slides"`: the library design system the deck is to follow. */
+  /** Design system for a new deck. */
   design_system?: string;
 }
 
-/**
- * Edit an earlier user turn and regenerate from there. `index` is 0-based over the
- * history's "user" entries. The same events a fresh user_message would produce follow;
- * there is no dedicated confirmation.
- */
+export interface EditSavedMessageOut {
+  type: "edit_message";
+  message_id: string;
+  view_id: string;
+  request_id: string;
+  text: string;
+  images?: string[];
+}
+
+export interface RewindSavedMessageOut {
+  type: "rewind_message";
+  message_id: string;
+  view_id: string;
+}
+
+/** Legacy ordinal edits and rewinds are recognized only to refuse them and replay history. */
 export interface EditMessageOut {
   type: "edit_message";
   index: number;
@@ -632,10 +650,6 @@ export interface EditMessageOut {
   images?: string[];
 }
 
-/**
- * Truncate back to before the user turn at `index` without rerunning it; answered with
- * `rewound`.
- */
 export interface RewindMessageOut {
   type: "rewind_message";
   index: number;
@@ -744,15 +758,12 @@ export interface AddFolderOut {
   folder: string;
 }
 
-/** Reveals one more pre-/compact epoch; answered with `older_messages`. */
 export interface LoadOlderMessagesOut {
   type: "load_older_messages";
+  page_cursor?: string;
 }
 
-/**
- * A note for the turn in progress: the model reads it, with its pictures (data URLs),
- * before its next step. A null text takes the note back.
- */
+/** A mid-turn note with optional images. Null text withdraws it. */
 export interface SteerOut {
   type: "steer";
   id: string;
@@ -773,6 +784,8 @@ export type ClientMessage =
   | UserMessageOut
   | SteerOut
   | DetachCommandOut
+  | EditSavedMessageOut
+  | RewindSavedMessageOut
   | EditMessageOut
   | RewindMessageOut
   | ApprovalResponseOut

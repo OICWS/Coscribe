@@ -5,9 +5,19 @@ load_mcp_server_configs."""
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .secrets import resolve_secret
+
+# A request header the person added rides in the runtime settings as "header:<name>", so the
+# settings stay a map of strings.
+HEADER_PREFIX = "header:"
+# Stands in a header's value for the id of the conversation (or Code module) sending it.
+SESSION_ID = "{session_id}"
+# OpenCode Go answers 400 MissingSessionID to a chat request without this header.
+_OPENCODE_GO = {"x-opencode-session": SESSION_ID}
 
 
 def load_custom_providers(config_path: Path) -> dict[str, dict[str, str]]:
@@ -45,5 +55,39 @@ def load_custom_providers(config_path: Path) -> dict[str, dict[str, str]]:
         for field in ("api_format", "api_version"):
             if isinstance(value := entry.get(field), str):
                 config[field] = value
+        for header in entry.get("extra_headers") or []:
+            if isinstance(header, dict) and isinstance(header.get("name"), str):
+                config[HEADER_PREFIX + header["name"]] = str(header.get("value", ""))
         result[name] = config
     return result
+
+
+def _is_opencode_go(base_url: str) -> bool:
+    try:
+        url = urlsplit(base_url)
+    except ValueError:
+        return False
+    path = url.path.rstrip("/")
+    return url.hostname == "opencode.ai" and (
+        path == "/inference/go" or path.startswith("/inference/go/")
+    )
+
+
+def extra_headers(config: Mapping[str, str]) -> dict[str, str]:
+    """The headers a custom provider's requests carry beyond its key, values still holding
+    `SESSION_ID`: the preset for its address, then the ones the person added, which win."""
+    headers = dict(_OPENCODE_GO) if _is_opencode_go(config.get("base_url", "")) else {}
+    for key, value in config.items():
+        if key.startswith(HEADER_PREFIX):
+            name = key.removeprefix(HEADER_PREFIX)
+            for same in [h for h in headers if h.lower() == name.lower()]:
+                del headers[same]
+            headers[name] = value
+    return headers
+
+
+def request_headers(config: Mapping[str, str], session_id: str) -> dict[str, str]:
+    """`extra_headers` with `SESSION_ID` replaced by `session_id`."""
+    return {
+        name: value.replace(SESSION_ID, session_id) for name, value in extra_headers(config).items()
+    }

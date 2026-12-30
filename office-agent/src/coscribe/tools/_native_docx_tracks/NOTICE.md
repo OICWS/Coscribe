@@ -1,6 +1,6 @@
 # Vendored file: `tracks.py`
 
-`tracks.py` is vendored, essentially verbatim, from
+`tracks.py`'s text matching and its accept and reject are vendored from
 [`SecurityRonin/docx-mcp`](https://github.com/SecurityRonin/docx-mcp),
 pinned to commit `9c0c0b7694d8123e82fe6b7c480899890dca0695` (2026-07-29).
 MIT-licensed -- the full license text is `LICENSE.docx-mcp` in this
@@ -20,41 +20,32 @@ own (`python-docx`'s own open/mutate-in-memory/`save()`, which
 `tracks.py` (the `TracksMixin` class) is the one piece worth taking as-is:
 real, hard-won track-changes logic --- cascading context-anchored fuzzy
 text matching (exact → context_before → context_after → doc-global
-uniqueness), multi-run-spanning delete/insert with `rPr` inheritance,
-word-level diff-minimised replace, and accept/reject scoped by author.
+uniqueness).
 Reading its actual import graph, it depends on exactly three names from
 `base.py` (the `W` namespace constant, `_now_iso`, `_preserve`) -- not the
 lifecycle machinery -- so those three are extracted into `_constants.py`
 (copied, not summarized) instead of vendoring `base.py` in full.
 
-The five methods `TracksMixin` calls on `self` (`_require`, `_find_para`,
-`_next_markup_id`, `_make_run`, `_mark`) are coscribe's own small adapter
-(`office/docx/_xml.py`'s `_TrackedDocxHost`), wrapping an already-open
-`python-docx` `Document` instead of docx-mcp's unzip/repack lifecycle --
-coscribe already has the document open in memory by the time any of these
-tools run, so there's nothing to unzip. Only `_require` and `_mark` are
-genuinely adapter-specific (they touch docx-mcp's own `self._trees`/
-`self._modified` in the original, which coscribe has no equivalent of and
-doesn't need -- python-docx re-serializes the whole tree on `save()`
-regardless of what was touched). `_find_para`, `_next_markup_id`, and
-`_make_run` never actually read `self` in the original despite being
-written as bound methods, so they're copied verbatim as plain functions
-into `_constants.py` and bound via `staticmethod()` in the adapter --
-proven collision-avoidance logic (`_next_markup_id` in particular checks
-six different markup-id namespaces, not just ins/del, to stay safe if the
-document already has coscribe's own comment anchors from `WriteDocument`),
-not reinvented.
+What `TracksMixin` uses on `self` (`_require`, `_find_para`, `_mark`, `plans`) is coscribe's own small adapter (`office/docx/_xml.py`'s
+`_TrackedDocxHost`), wrapping an already-open `python-docx` `Document` instead
+of docx-mcp's unzip/repack lifecycle. `_find_para` and `_next_markup_id` never
+read `self` in the original, so they are plain functions in `_constants.py`.
 
 ## What was changed
 
-`tracks.py`'s import line (`from .base import ...` →
-`from ._constants import ...`), and `_widen_insertion`, which `replace_text` runs on
-`_collapse_diff`'s result: upstream placed a pure insertion ("north" → "far north") by a
-character index used as a child index, or at the paragraph's end, so the new words landed in the
-wrong place; and a tracked replacement's inserted run takes the formatting of the text it
-replaces, read before the deletion (upstream read it after, from the text that followed). `_constants.py`'s
-contents (`W`, `W14`, `_now_iso`, `_preserve`, `_find_para`,
-`_next_markup_id`, `_make_run`) are copied verbatim from
-`docx_mcp/document/base.py` at the same pinned commit, with the three
-methods that never read `self` turned into plain functions (identical
-bodies).
+- **Reading a paragraph and writing a change are no longer upstream's.** Upstream read only
+  `w:t` in direct runs, so tabs, breaks and fields were invisible, and rebuilt whole runs from
+  that text, which lost or moved whatever else they held. `coscribe_docx.read_paragraph` now says
+  what characters a paragraph shows and where each is stored, and `spans.py` (ours, not vendored)
+  makes the change there. `insert_text`, `delete_text` and `replace_text` keep upstream's names
+  and arguments; upstream's `position` argument and `get_body_text` are gone.
+- `_norm` maps each character of a case-fold expansion back to its original character, and
+  `_resolve` refuses a match that would split one.
+- `_find_in_norm` lets a match and its context share the whitespace between them. A match
+  in text an edit can change goes before one in a field's value (`_is_fixed`).
+- `_constants.py` holds `W`, `W14`, `_now_iso`, `_preserve`, `_find_para` and `_next_markup_id`
+  from `docx_mcp/document/base.py` at the same pinned commit. `unused_ids` is ours: it looks
+  at every ID in the document, not at six kinds of markup.
+- `accept_changes` and `reject_changes` are gone. They removed the mark on a table row or a
+  paragraph end and left what it marked, and saw only the body: `office/docx/_tracked.py`
+  settles changes instead.

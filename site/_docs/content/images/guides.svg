@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 90">
+  <defs>
+    <g id="icon-install">
+      <path fill="#ff6538" d="M8 30 48 21 61 29 96 22 108 69 20 85Z"/>
+      <path fill="#fff7dd" d="M25 21 93 16 96 59 28 65Z"/>
+      <path fill="#ffcc32" d="M14 45 111 34 104 75 20 85Z"/>
+      <path d="M63 3v55M42 38l21 21 22-21" fill="none" stroke="#10140e" stroke-width="9"/>
+    </g>
+    <g id="icon-providers">
+      <path d="M8 65h23V42h58V18h23" stroke="#fff7e7" fill="none" stroke-width="8"/>
+      <circle cx="31" cy="42" r="23" fill="#f691b9"/>
+      <circle cx="89" cy="42" r="23" fill="#ffca22"/>
+      <path d="M19 42h24M31 30v24M77 42h24" stroke="#151513" stroke-width="7"/>
+    </g>
+    <g id="icon-first-conversation">
+      <path d="M9 18 81 6l9 46-35 6-13 21-4-18-21 4Z" fill="#8bd6e9"/>
+      <path d="m52 38 59 8-4 30-15-2-4 12-12-14-28-4Z" fill="#ff7347"/>
+      <path d="m23 33 40-7m-37 20 18-3m18 11 36 5" stroke="#151513" stroke-width="6"/>
+    </g>
+    <g id="icon-excel">
+      <path d="M19 22v56h82" stroke="currentColor" stroke-width="6" fill="none"/>
+      <path d="M40 64V45m21 19V26" stroke="#15985e" stroke-width="14"/>
+      <path d="M82 64V11" stroke="#ffad16" stroke-width="14"/>
+    </g>
+    <g id="icon-powerpoint">
+      <path d="m39 84 21-25 21 25" fill="none" stroke="currentColor" stroke-width="6"/>
+      <path d="M16 12h88v52H16Z" fill="#ff5c2d"/>
+      <path d="m51 23 26 15-26 15Z" fill="#141615"/>
+      <path d="M10 12h100" stroke="currentColor" stroke-width="7"/>
+    </g>
+    <g id="icon-word">
+      <path d="M24 13h60v68H24Z" fill="#5779ee"/>
+      <path d="M36 33h36M36 46h28M36 59h17" stroke="#fff9ed" stroke-width="5"/>
+      <path d="m88 6 12 7-27 48-14 8 2-15Z" fill="#ffbe0d"/>
+    </g>
+    <g id="icon-pdf">
+      <path d="M20 9h52l12 15v57H20Z" fill="#ed86ae"/>
+      <path d="M32 24h24M32 37h13" stroke="#181818" stroke-width="5"/>
+      <path d="m84 56 23 22" stroke="currentColor" stroke-width="9"/>
+      <circle cx="69" cy="42" r="21" fill="#9cdef4" stroke="currentColor" stroke-width="7"/>
+    </g>
+
+    <g id="icon-workflows">
+      <path d="M16 30h62v32H27" fill="none" stroke="currentColor" stroke-width="7"/>
+      <circle cx="24" cy="30" r="19" fill="#ff6634"/>
+      <circle cx="80" cy="30" r="19" fill="#f39fc6"/>
+      <path d="M39 43 8 62 39 81Z" fill="#4877ea"/>
+      <path d="M88 13 71 30l17 17" fill="none" stroke="#181811" stroke-width="7"/>
+    </g>
+    <g id="icon-help">
+      <path d="M13 12h84v56H49L27 84V68H13Z" fill="#ffca21"/>
+      <path d="M41 32c0-16 28-15 28-1 0 10-13 9-13 17" fill="none" stroke="#181811" stroke-width="7"/>
+      <circle cx="56" cy="58" r="4" fill="#181811"/>
+      <path d="M96 31v40M76 51h40M81 36l30 30m0-30L81 66" stroke="#3859dc" stroke-width="7"/>
+    </g>
+    <g id="icon-settings">
+      <path d="M12 24h96M12 63h96" fill="none" stroke="currentColor" stroke-width="6"/>
+      <circle cx="44" cy="24" r="17" fill="#3f69e4"/>
+      <circle cx="79" cy="63" r="17" fill="#11995a"/>
+      <path d="M36 24h16m18 39h18" stroke="#fff9ed" stroke-width="6"/>
+    </g>
+  </defs>
+</svg>

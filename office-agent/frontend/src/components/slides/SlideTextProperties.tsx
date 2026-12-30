@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import {
   applyTextStyle,
   familyName,
@@ -36,10 +37,10 @@ export interface EditorSelection {
 }
 
 const ALIGNS: TextAlign[] = ["left", "center", "right", "justify"];
-const LISTS: { value: ListKind; title: string }[] = [
-  { value: "none", title: "No list" },
-  { value: "bullet", title: "Bulleted list" },
-  { value: "numbered", title: "Numbered list" },
+const listLabels = (): { value: ListKind; title: string }[] => [
+  { value: "none", title: copy("noList") },
+  { value: "bullet", title: copy("bulletedList") },
+  { value: "numbered", title: copy("numberedList") },
 ];
 
 /** A text box's properties: layout, text and appearance. What the .pptx cannot carry is not offered. */
@@ -50,16 +51,16 @@ export function TextProperties({ selection, design }: { selection: EditorSelecti
   const named = design?.styles.find((s) => s.id === v.styleId);
   return (
     <>
-      <Section title="Layout">
-        <Row label="Padding">
-          <NumberField label="Padding" unit="px" value={v.padding} onCommit={(n) => edit((el) => setPadding(el, n))} />
+      <Section title={copy("layout")}>
+        <Row label={copy("padding")}>
+          <NumberField label={copy("padding")} unit="px" value={v.padding} onCommit={(n) => edit((el) => setPadding(el, n))} />
         </Row>
       </Section>
-      <Section title="Text">
-        <Row label="Text style">
+      <Section title={copy("text")}>
+        <Row label={copy("textStyle")}>
           <MenuField
-            label="Text style"
-            value={named?.name ?? "Custom"}
+            label={copy("textStyle")}
+            value={named?.name ?? copy("custom")}
             entries={(design?.styles ?? []).map((s) => ({
               label: s.name,
               hint: `${s.size}`,
@@ -68,56 +69,56 @@ export function TextProperties({ selection, design }: { selection: EditorSelecti
             }))}
           />
         </Row>
-        <Row label="Font">
-          <MenuField label="Font" value={familyName(v.font)} entries={fonts.map((f) => ({ label: familyName(f), checked: f === v.font, onSelect: () => edit((el) => setFont(el, f)) }))} />
+        <Row label={copy("font")}>
+          <MenuField label={copy("font")} value={familyName(v.font)} entries={fonts.map((f) => ({ label: familyName(f), checked: f === v.font, onSelect: () => edit((el) => setFont(el, f)) }))} />
         </Row>
-        <Row label="Weight">
+        <Row label={copy("weight")}>
           <MenuField
-            label="Weight"
-            value={v.bold ? "Bold" : "Regular"}
+            label={copy("weight")}
+            value={v.bold ? copy("bold") : copy("regular")}
             entries={[
-              { label: "Regular", checked: !v.bold, onSelect: () => edit((el) => setBold(el, false)) },
-              { label: "Bold", checked: v.bold, onSelect: () => edit((el) => setBold(el, true)) },
+              { label: copy("regular"), checked: !v.bold, onSelect: () => edit((el) => setBold(el, false)) },
+              { label: copy("bold"), checked: v.bold, onSelect: () => edit((el) => setBold(el, true)) },
             ]}
           />
         </Row>
-        <Row label="Size">
-          <NumberField label="Size" unit="px" value={v.size} onCommit={(n) => edit((el) => setSize(el, n))} />
+        <Row label={copy("size")}>
+          <NumberField label={copy("size")} unit="px" value={v.size} onCommit={(n) => edit((el) => setSize(el, n))} />
         </Row>
-        <Row label="Spacing">
-          <NumberField label="Line height" value={v.lineHeight} onCommit={(n) => edit((el) => setLineHeight(el, n))} />
-          <NumberField label="Letter spacing" unit="px" value={v.letterSpacing} onCommit={(n) => edit((el) => setLetterSpacing(el, n))} />
+        <Row label={copy("spacing")}>
+          <NumberField label={copy("lineHeight")} value={v.lineHeight} onCommit={(n) => edit((el) => setLineHeight(el, n))} />
+          <NumberField label={copy("letterSpacing")} unit="px" value={v.letterSpacing} onCommit={(n) => edit((el) => setLetterSpacing(el, n))} />
         </Row>
-        <Row label="Color">
-          <ColourField label="Text colour" value={v.colour} colours={design?.palette ?? []} onPick={(c) => edit((el) => setStyle(el, "color", c))} />
+        <Row label={copy("color")}>
+          <ColourField label={copy("textColour")} value={v.colour} colours={design?.palette ?? []} onPick={(c) => edit((el) => setStyle(el, "color", c))} />
         </Row>
-        <Row label="Emphasis">
+        <Row label={copy("emphasis")}>
           <div className="flex gap-1">
-            <Toggle label="Italic" on={v.italic} onClick={() => edit((el) => setItalic(el, !v.italic))} icon={<ItalicIcon className="h-4 w-4" />} />
-            <Toggle label="Underline" on={v.underline} onClick={() => edit((el) => setUnderline(el, !v.underline))} icon={<UnderlineIcon className="h-4 w-4" />} />
+            <Toggle label={copy("italic")} on={v.italic} onClick={() => edit((el) => setItalic(el, !v.italic))} icon={<ItalicIcon className="h-4 w-4" />} />
+            <Toggle label={copy("underline")} on={v.underline} onClick={() => edit((el) => setUnderline(el, !v.underline))} icon={<UnderlineIcon className="h-4 w-4" />} />
           </div>
         </Row>
-        <Row label="List">
+        <Row label={copy("list")}>
           <Segmented
-            label="List"
+            label={copy("list")}
             value={v.list}
-            choices={LISTS.map((l) => ({ ...l, icon: l.value === "none" ? <span className="text-xs">None</span> : l.value === "bullet" ? <ListIcon className="h-4 w-4" /> : <NumberedListIcon className="h-4 w-4" /> }))}
+            choices={listLabels().map((l) => ({ ...l, icon: l.value === "none" ? <span className="text-xs">{copy("none")}</span> : l.value === "bullet" ? <ListIcon className="h-4 w-4" /> : <NumberedListIcon className="h-4 w-4" /> }))}
             onChange={(list) => edit((el) => void setList(el, list))}
           />
         </Row>
-        <Row label="Align">
+        <Row label={copy("align")}>
           <Segmented
-            label="Align"
+            label={copy("align")}
             value={v.align}
-            choices={ALIGNS.map((a) => ({ value: a, title: `Align ${a}`, icon: <AlignIcon align={a} className="h-4 w-4" /> }))}
+            choices={ALIGNS.map((a) => ({ value: a, title: copy(({ left: "alignLeft", center: "alignCenter", right: "alignRight", justify: "alignJustify" } as const)[a]), icon: <AlignIcon align={a} className="h-4 w-4" /> }))}
             onChange={(align) => edit((el) => setAlign(el, align))}
           />
         </Row>
       </Section>
-      <Section title="Appearance">
-        <Row label="Background">
+      <Section title={copy("appearance")}>
+        <Row label={copy("background")}>
           <ColourField
-            label="Background"
+            label={copy("background")}
             value={v.background}
             colours={design?.palette ?? []}
             onPick={(c) => edit((el) => setFill(el, c))}

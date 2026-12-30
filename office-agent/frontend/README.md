@@ -4,6 +4,10 @@ The React + TypeScript UI of coscribe, built with Vite into the server's static 
 (`../src/coscribe/web/static/`, gitignored). What lives where, the wire contract and the rules for
 changing it are on the card: [`AGENTS.md`](AGENTS.md).
 
+Use Node.js 22.13 or later in the 22.x series for development and checks;
+the CI test jobs select `^22.13.0`. Node 20 does not satisfy the locked frontend
+dependencies (including Vitest, PDF.js and commander).
+
 ## Dev loop
 
 ```sh

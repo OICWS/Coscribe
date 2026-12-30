@@ -1,0 +1,8 @@
+{
+  "justNow": "just now",
+  "today": "Today",
+  "yesterday": "Yesterday",
+  "editedAt": "Edited {when}",
+  "archiveAfter": { "one": "After {count} day", "other": "After {count} days" },
+  "commentByYou": "You"
+}

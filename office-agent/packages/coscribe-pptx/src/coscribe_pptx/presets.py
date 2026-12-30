@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from ._native_svg.svg_to_pptx.drawingml import elements, paths
+from ._native_svg.svg_to_pptx.drawingml import elements, paths, utils
 from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
 from ._native_svg.svg_to_pptx.drawingml.utils import px_to_emu
 
@@ -30,8 +30,30 @@ def _near(a: float, b: float) -> bool:
     return abs(a - b) <= _TOLERANCE
 
 
+def _corners(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The outline's corners, without a first point that is repeated to close it."""
+    closed = len(points) > 3 and all(
+        _near(a, b) for a, b in zip(points[0], points[-1], strict=True)
+    )
+    return points[:-1] if closed else points
+
+
+def _traces(
+    points: list[tuple[float, float]], outline: list[tuple[float, float]], slack: float
+) -> bool:
+    """Whether the points go around the outline, from any corner and in either direction. The same
+    corners in another order cross themselves, and are another shape."""
+    count = len(outline)
+    return len(points) == count and any(
+        all(math.dist(points[i], outline[(first + way * i) % count]) <= slack for i in range(count))
+        for first in range(count)
+        for way in (1, -1)
+    )
+
+
 def preset_of(points: list[tuple[float, float]]) -> str | None:
-    """The preset whose outline the points trace, in any order and either direction."""
+    """The preset whose outline the points trace, from any corner and in either direction."""
+    points = _corners(points)
     xs = [x for x, _ in points]
     ys = [y for _, y in points]
     left, right, top, bottom = min(xs), max(xs), min(ys), max(ys)
@@ -39,14 +61,10 @@ def preset_of(points: list[tuple[float, float]]) -> str | None:
         return None
     mid_x, mid_y = (left + right) / 2, (top + bottom) / 2
     if len(points) == 4:
-        corners = {(left, top), (right, top), (right, bottom), (left, bottom)}
-        if all(any(_near(x, cx) and _near(y, cy) for cx, cy in corners) for x, y in points):
+        slack = _TOLERANCE * math.sqrt(2)
+        if _traces(points, [(left, top), (right, top), (right, bottom), (left, bottom)], slack):
             return "rect"
-        tips = {(mid_x, top), (right, mid_y), (mid_x, bottom), (left, mid_y)}
-        if (
-            all(any(_near(x, tx) and _near(y, ty) for tx, ty in tips) for x, y in points)
-            and len({(round(x), round(y)) for x, y in points}) == 4
-        ):
+        if _traces(points, [(mid_x, top), (right, mid_y), (mid_x, bottom), (left, mid_y)], slack):
             return "diamond"
     if len(points) == 3:
         apex = [p for p in points if _near(p[1], top)]
@@ -66,12 +84,7 @@ def adjusted_preset_of(points: list[tuple[float, float]]) -> tuple[str, dict[str
     """A preset with adjustments whose outline the points trace: a five-pointed star with its
     point up (its inner radius as `adj`) or a hexagon with flat top and bottom (its corner inset
     as `adj`)."""
-    if (
-        len(points) > 3
-        and _near(points[0][0], points[-1][0])
-        and _near(points[0][1], points[-1][1])
-    ):
-        points = points[:-1]  # closed by repeating the first point
+    points = _corners(points)
     if len(points) == 10:
         adj = _star5(points)
         if adj is not None:
@@ -81,14 +94,6 @@ def adjusted_preset_of(points: list[tuple[float, float]]) -> tuple[str, dict[str
         if adj is not None:
             return "hexagon", {"adj": adj}
     return None
-
-
-def _matches(
-    points: list[tuple[float, float]], outline: list[tuple[float, float]], slack: float
-) -> bool:
-    return all(any(math.dist(p, q) <= slack for q in outline) for p in points) and all(
-        any(math.dist(p, q) <= slack for p in points) for q in outline
-    )
 
 
 # PowerPoint's star5 draws a regular star in any box with these default stretches (hf, vf), so
@@ -117,17 +122,17 @@ def _star5(points: list[tuple[float, float]]) -> int | None:
     a18, a54 = math.radians(18), math.radians(54)
     outline = [
         (hc, top),
-        (hc - swd2 * math.cos(a18), svc - shd2 * math.sin(a18)),
-        (hc + swd2 * math.cos(a18), svc - shd2 * math.sin(a18)),
-        (hc - swd2 * math.cos(a54), svc + shd2 * math.sin(a54)),
-        (hc + swd2 * math.cos(a54), svc + shd2 * math.sin(a54)),
-        (hc - iwd2 * math.cos(a54), svc - ihd2 * math.sin(a54)),
         (hc + iwd2 * math.cos(a54), svc - ihd2 * math.sin(a54)),
-        (hc - iwd2 * math.cos(a18), svc + ihd2 * math.sin(a18)),
+        (hc + swd2 * math.cos(a18), svc - shd2 * math.sin(a18)),
         (hc + iwd2 * math.cos(a18), svc + ihd2 * math.sin(a18)),
+        (hc + swd2 * math.cos(a54), svc + shd2 * math.sin(a54)),
         (hc, svc + ihd2),
+        (hc - swd2 * math.cos(a54), svc + shd2 * math.sin(a54)),
+        (hc - iwd2 * math.cos(a18), svc + ihd2 * math.sin(a18)),
+        (hc - swd2 * math.cos(a18), svc - shd2 * math.sin(a18)),
+        (hc - iwd2 * math.cos(a54), svc - ihd2 * math.sin(a54)),
     ]
-    return adj if _matches(points, outline, slack) else None
+    return adj if _traces(points, outline, slack) else None
 
 
 def _hexagon(points: list[tuple[float, float]]) -> int | None:
@@ -151,7 +156,7 @@ def _hexagon(points: list[tuple[float, float]]) -> int | None:
         (right - inset, bottom),
         (left + inset, bottom),
     ]
-    if not _matches(points, outline, _TOLERANCE * 1.5):
+    if not _traces(points, outline, _TOLERANCE * 1.5):
         return None
     return round(inset / min(w, h) * 100000)
 
@@ -298,6 +303,13 @@ def _path_points(d: str) -> list[tuple[float, float]]:
     return [(float(c.args[0]), float(c.args[1])) for c in commands]
 
 
+def _filled(elem: ET.Element, ctx: ConvertContext) -> bool:
+    """Whether the element is painted inside: SVG fills an open outline too, and in black where
+    nothing says otherwise."""
+    fill = (utils._get_attr(elem, "fill", ctx) or "black").strip().lower()
+    return fill not in ("none", "transparent")
+
+
 def _as_elbow(
     elem: ET.Element,
     ctx: ConvertContext,
@@ -307,6 +319,7 @@ def _as_elbow(
     elbow = None
     if (
         points
+        and not _filled(elem, ctx)
         and elem.get("data-pptx-prst") is None
         and not elem.get("transform")
         and not ctx.use_transform_matrix
@@ -353,6 +366,9 @@ def convert_polyline(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | Non
     except ValueError:
         points = []
     corners = [(float(x), float(y)) for x, y in points]
+    if len(corners) == 2:
+        # One segment encloses nothing: without a fill it becomes PowerPoint's own line.
+        elem = ET.Element(elem.tag, {**elem.attrib, "fill": "none"})
     return _as_elbow(elem, ctx, corners, elements.convert_polyline)
 
 
@@ -497,7 +513,7 @@ def _toward(
 
 def convert_path(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     if elem.get("data-pptx-prst") is None and not elem.get("transform"):
-        sector = sector_of(elem.get("d", ""), filled=elem.get("fill", "black") != "none")
+        sector = sector_of(elem.get("d", ""), filled=_filled(elem, ctx))
         if sector is not None:
             marks = sector.marks()
             elem.attrib.update(marks)

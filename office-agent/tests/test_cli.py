@@ -21,6 +21,7 @@ from typer.testing import CliRunner
 from coscribe import cli
 from coscribe.cli import app
 from coscribe.conversation import session as conversation_session
+from coscribe.runtime_lg import CheckpointConversations
 from coscribe.runtime_lg import mcp as lg_mcp
 from coscribe.tools.bookkeeping.scheduled_tasks import (
     ScheduledTrigger,
@@ -228,8 +229,22 @@ def test_clear_command_wipes_history_and_starts_fresh(
     assert "Cleared this thread's conversation history." in result.output
 
 
+@pytest.fixture
+def finished_prunes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    finished: list[str] = []
+    prune = CheckpointConversations.prune
+
+    async def observe(saver: Any, thread_id: str) -> int:
+        count = await prune(saver, thread_id)
+        finished.append(thread_id)
+        return count
+
+    monkeypatch.setattr(CheckpointConversations, "prune", staticmethod(observe))
+    return finished
+
+
 def test_message_flag_sends_one_message_and_exits(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, finished_prunes: list[str]
 ) -> None:
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="one-shot reply")])
     _patch_model(monkeypatch, fake_model)
@@ -241,6 +256,7 @@ def test_message_flag_sends_one_message_and_exits(
 
     assert result.exit_code == 0, result.output
     assert "one-shot reply" in result.output
+    assert finished_prunes == ["t6"]
 
 
 def test_message_flag_exits_nonzero_on_llm_error(
@@ -279,6 +295,9 @@ def test_reconnecting_with_the_same_thread_replays_history(
     assert second.exit_code == 0, second.output
     assert "you: hello" in second.output
     assert "agent: hi there!" in second.output
+    assert (tmp_path / "state" / "chats" / "runtime_lg_checkpoints.sqlite").is_file()
+    assert not (tmp_path / "state" / "runtime_lg_checkpoints.sqlite").exists()
+    assert len(list((tmp_path / "state" / "chats").glob("t11-*.jsonl"))) == 1
 
 
 def test_mcp_tools_are_wired_into_the_session(
@@ -365,11 +384,12 @@ def test_builtin_skills_are_enabled_by_default(
         "Docs",
         "Skill Creator",
         "Design",
+        "pdf-forms",
     }
 
 
 def test_check_wakes_resumes_a_due_thread_and_prints_a_summary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, finished_prunes: list[str]
 ) -> None:
     state_dir = tmp_path / "state"
     WakeStore(state_dir).save(
@@ -394,6 +414,7 @@ def test_check_wakes_resumes_a_due_thread_and_prints_a_summary(
     resolved = WakeStore(state_dir).load("wake-1")
     assert resolved is not None
     assert resolved.status == "woken"
+    assert finished_prunes == ["t-check"]
 
 
 def test_check_wakes_with_nothing_due_prints_no_due_wakes(
@@ -410,7 +431,7 @@ def test_check_wakes_with_nothing_due_prints_no_due_wakes(
 
 
 def test_check_wakes_also_fires_a_due_scheduled_task(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, finished_prunes: list[str]
 ) -> None:
     state_dir = tmp_path / "state"
     ScheduledTriggerStore(state_dir).save(
@@ -435,6 +456,7 @@ def test_check_wakes_also_fires_a_due_scheduled_task(
     resolved = ScheduledTriggerStore(state_dir).load("trig-1")
     assert resolved is not None
     assert resolved.last_run_status == "completed"
+    assert finished_prunes == []
 
 
 def test_a_question_is_answered_at_the_terminal_by_number_text_or_enter(

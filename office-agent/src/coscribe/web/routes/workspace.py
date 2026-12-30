@@ -3,13 +3,15 @@ name, and a file served as it is. Read only; nothing here writes."""
 
 from __future__ import annotations
 
+import asyncio
 import os
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+from ...tools.office.xlsx import decode_csv
 from ..state import AppState
 
 # Never worth showing: git's own store and the lock files Office leaves beside an open document.
@@ -27,6 +29,8 @@ _RAW_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
 }
+# Text over this is offered to open in its own program (MAX_TEXT_BYTES in workspaceFiles.ts).
+_MAX_TEXT_BYTES = 2 * 1024 * 1024
 _PDF_HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
 
 
@@ -70,6 +74,10 @@ def find_files(root: Path, query: str) -> dict[str, Any]:
         try:
             items = sorted(os.scandir(folder), key=lambda i: i.name.casefold())
         except OSError:
+            # A folder inside may be off limits; when it is the whole workspace, nothing was
+            # searched, and "no matches" would be untrue.
+            if folder == root:
+                raise
             continue
         for item in items:
             visits += 1
@@ -93,25 +101,45 @@ def _inside(root: Path, path: str) -> Path | None:
     return resolved if resolved == root or resolved.is_relative_to(root) else None
 
 
+def _converted_csv(file: Path) -> Response | None:
+    """A CSV that isn't UTF-8, sent as UTF-8 for the panel to show: a browser's own GB18030
+    differs from the one the app reads files with. None for a file to send as it is."""
+    if file.stat().st_size > _MAX_TEXT_BYTES:
+        return None
+    raw = file.read_bytes()
+    try:
+        text, encoding = decode_csv(raw)
+    except UnicodeDecodeError:
+        encoding = ""
+    # Text holds no NUL, and GB18030 accepts most byte pairs: a binary file would become noise.
+    if not encoding or b"\x00" in raw:
+        return JSONResponse({"error": "Not text in an encoding the app reads"}, status_code=415)
+    if encoding == "utf-8":
+        return None
+    # The length sent is the converted text's, so the page can't take it for the file's own size.
+    headers = {**_RAW_HEADERS, "X-Decoded-From": encoding}
+    return Response(text.encode("utf-8"), media_type="text/csv", headers=headers)
+
+
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
 
-    def folders(thread_id: str) -> list[Path]:
-        session = state.get_session(thread_id)
+    async def folders(thread_id: str) -> list[Path]:
+        session = await state.get_session(thread_id)
         return [
             Path(session.workspace_root).resolve(),
             *(Path(folder).resolve() for folder in session.extra_folders),
         ]
 
-    def root_of(thread_id: str, root: int) -> Path | None:
-        roots = folders(thread_id)
+    async def root_of(thread_id: str, root: int) -> Path | None:
+        roots = await folders(thread_id)
         if not 0 <= root < len(roots):
             return None
         allowed = state.thread_files.run_review_folders(thread_id, roots[0], roots[1:])
         return roots[root] if roots[root] in allowed else None
 
     async def get_roots(thread_id: str) -> dict[str, Any]:
-        roots = folders(thread_id)
+        roots = await folders(thread_id)
         allowed = state.thread_files.run_review_folders(thread_id, roots[0], roots[1:])
         # An open tab keeps its original index even when access to an earlier folder is revoked.
         return {"roots": [
@@ -121,7 +149,7 @@ def router(state: AppState) -> APIRouter:
         ]}
 
     async def get_listing(thread_id: str, root: int, path: str = "") -> Response | dict[str, Any]:
-        base = root_of(thread_id, root)
+        base = await root_of(thread_id, root)
         folder = _inside(base, path) if base else None
         if folder is None or not folder.is_dir():
             return JSONResponse({"error": f"No folder {path!r}"}, status_code=404)
@@ -131,16 +159,28 @@ def router(state: AppState) -> APIRouter:
             return JSONResponse({"error": f"Couldn't read it: {exc.strerror}"}, status_code=403)
 
     async def get_search(thread_id: str, root: int, q: str) -> Response | dict[str, Any]:
-        base = root_of(thread_id, root)
+        base = await root_of(thread_id, root)
         if base is None:
             return JSONResponse({"error": "No such folder"}, status_code=404)
-        return find_files(base, q) if q.strip() else {"entries": [], "truncated": False}
+        if not q.strip():
+            return {"entries": [], "truncated": False}
+        try:
+            return find_files(base, q)
+        except OSError as exc:
+            return JSONResponse({"error": f"Couldn't read it: {exc.strerror}"}, status_code=403)
 
-    async def get_raw(thread_id: str, root: int, path: str) -> Response:
-        base = root_of(thread_id, root)
+    async def get_raw(
+        thread_id: str,
+        root: int,
+        path: str,
+        decoded: Annotated[bool, Query(include_in_schema=False)] = False,
+    ) -> Response:
+        base = await root_of(thread_id, root)
         file = _inside(base, path) if base else None
         if file is None or not file.is_file():
             return JSONResponse({"error": f"No file {path!r}"}, status_code=404)
+        if decoded and (shown := await asyncio.to_thread(_converted_csv, file)) is not None:
+            return shown
         # A PDF keeps the browser's own viewer, which a CSP without plugins would refuse.
         headers = _RAW_HEADERS if file.suffix.lower() != ".pdf" else _PDF_HEADERS
         return FileResponse(file, headers=headers, content_disposition_type="inline")

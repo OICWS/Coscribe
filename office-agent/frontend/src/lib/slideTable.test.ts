@@ -48,6 +48,26 @@ describe("a section's table", () => {
     expect(tableRows(t)[0].children[0].getAttribute("style")).toContain("#111111");
   });
 
+  it.each(["colspan", "rowspan"])("keeps a header's %s and contents when toggled", (span) => {
+    const body = span === "colspan" ? "<td>12</td><td>18</td><td>30</td>" : "<td>12</td>";
+    const t = elementsOf(parseSection(
+      '<section><table style="left:0px;top:0px;width:900px;height:200px">' +
+      `<tr><th ${span}="2" style="background:#123456;color:#FFFFFF;text-align:right"><b>Sales</b></th><th>Plan</th></tr>` +
+      `<tr>${body}</tr></table></section>`,
+    ))[0];
+    const otherRow = tableRows(t)[1].outerHTML;
+
+    for (const on of [false, true]) {
+      setHeader(t, on, "#123456");
+      const first = tableRows(t)[0].children[0];
+      expect(first.localName).toBe(on ? "th" : "td");
+      expect(first.getAttribute(span)).toBe("2");
+      expect(first.innerHTML).toBe("<b>Sales</b>");
+      expect(first.getAttribute("style")).toContain("text-align:right");
+      expect(tableRows(t)[1].outerHTML).toBe(otherRow);
+    }
+  });
+
   it("writes every column's width when one is set, and shares the width evenly again", () => {
     const t = table();
     expect(columnWidths(t, 900)).toEqual({ widths: [450, 450], set: false });

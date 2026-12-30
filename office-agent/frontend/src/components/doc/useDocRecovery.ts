@@ -1,7 +1,8 @@
+import { copy } from "./copy";
 import type { Editor } from "@tiptap/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { saveDoc, type DocEdit } from "../../lib/docFile";
-import type { Loaded } from "../../lib/docModel";
+import type { Loaded } from "./docModel";
 
 export type DraftEdit = DocEdit & { afterText?: string };
 export interface RecoveryDraft {
@@ -25,7 +26,7 @@ async function store(thread: string, path: string, draft: RecoveryDraft) {
     method: "PUT", headers: { "Content-Type": "application/json" }, body,
     keepalive: new Blob([body]).size < 60_000,
   });
-  if (!result.ok) throw new Error("Could not keep a private copy. Keep this document open and copy your changes.");
+  if (!result.ok) throw new Error(copy("couldNotKeepAPrivateCopyKeep"));
   return (await result.json() as { accepted: boolean }).accepted;
 }
 
@@ -57,7 +58,7 @@ export function useDocRecovery(thread: string, path: string, editor: Editor | nu
         for (const { draft } of local) found = upsert(found, draft);
         setOffers((shown) => shown.reduce(upsert, found.filter((d) => d.id !== id)));
       })
-      .catch(() => { if (!controller.signal.aborted) setProblem("Could not check for recovery drafts. Reopen this document to try again."); });
+      .catch(() => { if (!controller.signal.aborted) setProblem(copy("couldNotCheckForRecoveryDraftsReopen")); });
     return () => { mounted.current = false; controller.abort(); };
   }, [thread, path, key, id]);
 
@@ -93,7 +94,7 @@ export function useDocRecovery(thread: string, path: string, editor: Editor | nu
           edit.op === "insert" ? { op: edit.op, after: edit.after, text: edit.text } : edit));
       }
       const clear = { ...draft, edits: [] };
-      if (!await store(thread, path, clear)) throw new Error("The draft has changed. Reopen the document to review it.");
+      if (!await store(thread, path, clear)) throw new Error(copy("theDraftHasChangedReopenTheDocument"));
       if (pending.get(draft.id)?.draft.sequence === draft.sequence) pending.delete(draft.id);
       if (!mounted.current) return;
       setOffers((shown) => upsert(shown, clear));

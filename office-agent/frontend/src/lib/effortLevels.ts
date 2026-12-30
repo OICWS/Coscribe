@@ -1,3 +1,4 @@
+import { chat } from "./chatCopy";
 import type { StateEvent } from "../types/wire";
 
 export type Effort = StateEvent["effort"];
@@ -5,8 +6,7 @@ export type Effort = StateEvent["effort"];
 /** The scale a choice is kept on, so it carries over a model switch (runtime_lg/effort.py). */
 export const EFFORT_SCALE: readonly Effort[] = ["low", "medium", "high", "extra", "max", "ultra"];
 
-const SCALE_LABELS: Record<Effort, string> = { low: "Low", medium: "Medium", high: "High", extra: "Extra", max: "Max", ultra: "Ultra" };
-const MODEL_LABELS: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+const MODEL_LABELS: Partial<Record<string, Parameters<typeof chat>[0]>> = { low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" };
 const RANK: Record<string, number> = { low: 0, medium: 1, high: 2, extra: 3, xhigh: 3, max: 4, ultra: 5 };
 
 export interface EffortStop {
@@ -28,8 +28,11 @@ export function levelFor(effort: Effort, levels: readonly string[]): string {
 /** The stops the picker offers: the model's own levels with their names, or the whole scale
  * when the model's levels are not known. */
 export function effortStops(levels: readonly string[] | null): EffortStop[] {
-  if (!levels || levels.length === 0) return EFFORT_SCALE.map((value) => ({ value, label: SCALE_LABELS[value] }));
-  return levels.map((level) => ({ value: toScale(level), label: MODEL_LABELS[level] ?? level }));
+  if (!levels || levels.length === 0) return EFFORT_SCALE.map((value) => ({ value, label: chat(value) }));
+  return levels.map((level) => {
+    const key = MODEL_LABELS[level];
+    return { value: toScale(level), label: key ? chat(key) : level };
+  });
 }
 
 /** Which stop is showing for a choice. */

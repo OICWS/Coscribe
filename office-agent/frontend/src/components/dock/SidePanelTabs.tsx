@@ -1,12 +1,13 @@
+import { panelsCopy } from "../../lib/panelsCopy";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { PANEL_IDS, PANEL_TITLES, STAYS_IN_MAIN_WINDOW, type PanelId } from "../../lib/dockLayout";
 import { useAppearance } from "../../lib/appearance";
 import { useClickOutside } from "../../lib/useClickOutside";
 import { showArtifacts } from "../../lib/nav";
 import { ArtifactsIcon } from "../artifacts";
-import { useTabContextMenu } from "../TabContextMenu";
+import { useTabContextMenu } from "./TabContextMenu";
 import { toolbarMenuRow, ToolbarOptions } from "./ToolbarMenu";
-import { BrowserIcon, CheckIcon, CloseIcon, ExpandIcon, FileTextIcon, FolderIcon, LayoutRightIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, PlusIcon, ShrinkIcon, SubAgentsIcon } from "../icons";
+import { BookOpenIcon, BrowserIcon, CheckIcon, CloseIcon, ExpandIcon, FileTextIcon, FolderIcon, LayoutRightIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, PlusIcon, ShrinkIcon, SubAgentsIcon } from "../icons";
 import type { SidePanel } from "./conversationPanels";
 import { activityLabel, TaskCount, UnreadDot } from "./PanelActivity";
 import type { DockActions } from "./DockControls";
@@ -15,7 +16,7 @@ import { NewWindowIcon } from "./windowIcons";
 const button = "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]";
 
 function ToolIcon({ id, tabs }: { id: PanelId; tabs: SidePanel }) {
-  const Icon = { browser: BrowserIcon, task: PanelRightIcon, viewer: FileTextIcon, files: FolderIcon, side: MessagesIcon, plan: ListChecksIcon, background: SubAgentsIcon }[id];
+  const Icon = { memory: BookOpenIcon, browser: BrowserIcon, task: PanelRightIcon, viewer: FileTextIcon, files: FolderIcon, side: MessagesIcon, plan: ListChecksIcon, background: SubAgentsIcon }[id];
   return (
     <span className="relative shrink-0">
       <Icon className="size-4" strokeWidth={1.75} />
@@ -26,8 +27,8 @@ function ToolIcon({ id, tabs }: { id: PanelId; tabs: SidePanel }) {
 
 function Tools({ tabs, dismiss }: { tabs: SidePanel; dismiss: () => void }) {
   return (
-    <div role="menu" aria-label="Panels" className="flex flex-col">
-      {PANEL_IDS.filter((id) => id !== "viewer" || tabs.ids.includes(id)).map((id) => (
+    <div role="menu" aria-label={panelsCopy("tabPanels")} className="flex flex-col">
+      {PANEL_IDS.filter((id) => id === "memory" ? tabs.memoryAvailable : id !== "viewer" || tabs.ids.includes(id)).map((id) => (
         <button key={id} type="button" role="menuitem" aria-description={activityLabel(id, tabs)} onClick={() => { dismiss(); tabs.select(id); }}
           className={toolbarMenuRow}>
           <ToolIcon id={id} tabs={tabs} />
@@ -40,7 +41,7 @@ function Tools({ tabs, dismiss }: { tabs: SidePanel; dismiss: () => void }) {
       <button type="button" role="menuitem" onClick={() => { dismiss(); showArtifacts(); }}
         className={toolbarMenuRow}>
         <ArtifactsIcon className="h-4 w-4 shrink-0" />
-        Artifacts
+        {panelsCopy("artifacts")}
       </button>
       <ToolbarOptions toolbar={tabs.toolbar} dismiss={dismiss} />
     </div>
@@ -65,7 +66,7 @@ function AddPanel({ tabs }: { tabs: SidePanel }) {
   }, [open]);
   return (
     <div ref={root} className="shrink-0">
-      <button ref={trigger} type="button" className={button} aria-label="Open panel" title="Open panel"
+      <button ref={trigger} type="button" className={button} aria-label={panelsCopy("tabOpenPanel")} title={panelsCopy("tabOpenPanel")}
         aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}>
         <PlusIcon className="h-4 w-4" />
       </button>
@@ -113,7 +114,7 @@ function TabList({ tabs, close }: { tabs: SidePanel; close: DockActions["close"]
     list.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
   };
   return (
-    <div ref={list} role="tablist" aria-label="Side panel" className="group/tabs flex min-w-0 gap-0.5 overflow-x-auto py-1 @[36rem]:gap-1 [scrollbar-width:none]">
+    <div ref={list} role="tablist" aria-label={panelsCopy("tabSidePanel")} className="group/tabs flex min-w-0 gap-0.5 overflow-x-auto py-1 @[36rem]:gap-1 [scrollbar-width:none]">
       {menu.popup}
       {ids.map((id, i) => {
         const current = active === id;
@@ -123,7 +124,7 @@ function TabList({ tabs, close }: { tabs: SidePanel; close: DockActions["close"]
           <div key={id} {...menu.trigger(id)} className={`flex h-[34px] shrink-0 items-center rounded-[9px] border ${current
             ? "border-[var(--border)] bg-[var(--field-bg)] text-[var(--fg)] shadow-[var(--tab-shadow)]"
             : "border-transparent text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] data-[menu-open]:bg-[var(--card-bg)]"}`}>
-            <button type="button" role="tab" aria-label={title} aria-description={activity} title={activity ? `${title} · ${activity}` : `Switch to ${title}`} aria-selected={current} tabIndex={current ? 0 : -1}
+            <button type="button" role="tab" aria-label={title} aria-description={activity} title={activity ? `${title} · ${activity}` : panelsCopy("tabSwitchToTitle", { title })} aria-selected={current} tabIndex={current ? 0 : -1}
               onClick={() => tabs.select(id)} onKeyDown={(event) => navigate(event, i)}
               className="flex h-[34px] min-w-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-1 text-sm leading-5 focus-visible:-outline-offset-2 @[20rem]:px-1.5 @[36rem]:gap-2 @[36rem]:px-2.5">
               <ToolIcon id={id} tabs={tabs} />
@@ -131,14 +132,14 @@ function TabList({ tabs, close }: { tabs: SidePanel; close: DockActions["close"]
               {id === "background" && !tabs.waiting && <TaskCount waiting={0} running={tabs.running} />}
             </button>
             {id === "background" && tabs.waiting > 0 && (
-              <button type="button" aria-label="Review oldest request" title="Review oldest request"
+              <button type="button" aria-label={panelsCopy("tabReviewOldestRequest")} title={panelsCopy("tabReviewOldestRequest")}
                 onClick={() => tabs.select(id, "review")}
                 className="-ml-1 flex h-7 min-w-6 shrink-0 items-center justify-center rounded-md hover:bg-[var(--warning)]/10">
                 <TaskCount waiting={tabs.waiting} running={tabs.running} />
               </button>
             )}
             {current && (
-              <button type="button" aria-label={`Close ${title}`} onClick={() => close(id)}
+              <button type="button" aria-label={panelsCopy("closePanel", { title })} onClick={() => close(id)}
                 className="mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]">
                 <CloseIcon className="size-3.5" />
               </button>
@@ -160,17 +161,17 @@ export function SidePanelTabs({ tabs, actions }: { tabs: SidePanel; actions: Doc
         {id && <AddPanel tabs={tabs} />}
         <div className="flex-1" />
         {id && actions.popOut && !STAYS_IN_MAIN_WINDOW.includes(id) && (
-          <button type="button" title="Open in new window" className={button} onClick={() => actions.popOut?.(id)}>
+          <button type="button" title={panelsCopy("detach")} className={button} onClick={() => actions.popOut?.(id)}>
             <NewWindowIcon className="h-4 w-4" />
           </button>
         )}
         {id && (
-          <button type="button" title={`${actions.filled ? "Restore" : "Expand"} ${PANEL_TITLES[id]}`}
+          <button type="button" title={panelsCopy(actions.filled ? "restorePanel" : "expandPanel", { title: PANEL_TITLES[id] })}
             className={button} onClick={() => actions.fill(actions.filled ? null : id)}>
             <Expand className="h-4 w-4" />
           </button>
         )}
-        <button type="button" title="Collapse side panel" className={button} onClick={tabs.toggle}>
+        <button type="button" title={panelsCopy("tabCollapseSidePanel")} className={button} onClick={tabs.toggle}>
           <LayoutRightIcon className="h-4 w-4" />
         </button>
       </div>

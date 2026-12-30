@@ -14,12 +14,16 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import logging
 import os
 import re
 from pathlib import Path
 
 from .. import tools
+from ..state_files import StateUnreadable, read_state
 from .design_canvas import PART_SUFFIX, canvas_of_page, with_parts
+
+logger = logging.getLogger(__name__)
 
 # A property name as CSS writes one, custom properties (`--brand`) included: nothing that could
 # end the declaration or the attribute.
@@ -184,8 +188,10 @@ def _with_style(start_tag: str, style: dict[str, str]) -> str:
     if found:
         for part in (found.group(1) or found.group(2) or "").split(";"):
             name, sep, value = part.partition(":")
-            if sep and name.strip():
-                declarations[name.strip().lower()] = value.strip()
+            name = name.strip()
+            if sep and name:
+                # CSS reads the case of a custom property only: --Brand and --brand are two.
+                declarations[name if name.startswith("--") else name.lower()] = value.strip()
     for name, value in style.items():
         if value:
             declarations[name] = value
@@ -199,7 +205,7 @@ def _with_style(start_tag: str, style: dict[str, str]) -> str:
     return start_tag[:close].rstrip() + attribute + start_tag[close:]
 
 
-def edit_board_element(
+def plan_board_edit(
     page: Path,
     path: str,
     tag: str,
@@ -208,10 +214,11 @@ def edit_board_element(
     text: str | None = None,
     text_before: str | None = None,
     revision: str | None = None,
-) -> str:
-    """Write one element's change into the page (or the part it is in, `board_edit_file`) and say
-    what changed, in a line for coscribe. An empty style value removes that property from the
-    element's own style."""
+) -> tuple[Path, str, str, str]:
+    """One element's change, without writing it: the file it goes into (the page, or the part it is
+    in, `board_edit_file`), its source before and after, and what changed in a line for coscribe.
+    An empty style value removes that property from the element's own style. `commit_board_edit`
+    writes it."""
     if canvas_of_page(page) is None:
         raise BoardEditError("Only an artboard's page is edited from the canvas")
     style = style or {}
@@ -232,6 +239,7 @@ def edit_board_element(
         raise BoardElementChanged(
             "The page changed since the element was picked; pick it again"
         ) from None
+    before = source
     element = _locate(source, indexes, fragment=file is not page)
     if element.tag != tag.lower():
         raise BoardElementChanged("The page changed since the element was picked; pick it again")
@@ -258,13 +266,22 @@ def edit_board_element(
             source[: element.start_end] + html.escape(text, quote=False) + source[element.end :]
         )
         said.append(f"text to {text[:60]!r}")
-    tools.document_files.publish_text(file, source)
-    return f"<{tag}> {_collapsed(inner)[:40]!r}: {'; '.join(said)}"
+    return file, before, source, f"<{tag}> {_collapsed(inner)[:40]!r}: {'; '.join(said)}"
 
 
 def _record(canvas: Path, state_dir: Path) -> Path:
     key = hashlib.sha1(os.path.normcase(str(canvas.resolve())).encode("utf-8")).hexdigest()[:20]
     return state_dir / _EDITS_FOLDER / f"{key}.json"
+
+
+def _noted(record: Path) -> list[dict[str, str]] | None:
+    """The edits waiting for the next turn's note, None when they can't be read now: the page is
+    already saved, and leaving one edit out is better than losing the others."""
+    try:
+        return read_state(record, list, changing=True)
+    except StateUnreadable as error:
+        logger.warning("A design edit is left out of the next turn's note: %s", error)
+        return None
 
 
 def remember_board_edit(page: Path, said: str, state_dir: Path) -> None:
@@ -273,10 +290,9 @@ def remember_board_edit(page: Path, said: str, state_dir: Path) -> None:
     if canvas is None:
         return
     record = _record(canvas, state_dir)
-    try:
-        edits = json.loads(record.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        edits = []
+    edits = _noted(record)
+    if edits is None:
+        return
     edits.append({"page": page.name, "edit": said})
     tools.document_files.write_state_json(record, edits, root=state_dir)
 
@@ -288,10 +304,9 @@ def note_board_undo(page: Path, said: str, state_dir: Path, *, redone: bool = Fa
     if canvas is None:
         return
     record = _record(canvas, state_dir)
-    try:
-        edits = json.loads(record.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        edits = []
+    edits = _noted(record)
+    if edits is None:
+        return
     undone, done = {"page": page.name, "edit": f"undid {said}"}, {"page": page.name, "edit": said}
     cancels, adds = (undone, done) if redone else (done, undone)
     if edits and edits[-1] == cancels:

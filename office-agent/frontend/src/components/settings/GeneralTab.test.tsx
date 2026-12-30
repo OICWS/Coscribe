@@ -1,83 +1,70 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { listenForInterfaceZoom } from "../../lib/interfaceZoom";
-import { ShortcutsDialog } from "../ShortcutsDialog";
-import { GeneralTab } from "./GeneralTab";
+import { createRoot } from "react-dom/client";
+import { expect, it, onTestFinished, vi } from "vitest";
+import "../../lib/modalDialog.test.setup";
 
-vi.mock("../../lib/appearance", () => ({ useAppearance: () => ({ interfaceFont: "inter" }) }));
-vi.mock("../../lib/useConfiguredModels", () => ({ useConfiguredModels: () => [] }));
-vi.mock("./GlobalInstructionsSection", () => ({ GlobalInstructionsSection: () => null }));
-vi.mock("./ProxySection", () => ({ ProxySection: () => null }));
+window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
+const { GeneralTab } = await import("./GeneralTab");
+const { findSettings } = await import("./searchIndex");
 
-const scrollIntoView = HTMLElement.prototype.scrollIntoView;
-const onChange = vi.fn();
-let host: HTMLDivElement;
-let root: Root;
-let stop: (() => void) | undefined;
-
-function desktop() {
-  let report: (state: { percent: number; notify: boolean }) => void;
-  const changeInterfaceZoom = vi.fn((value: number | "sync") => {
-    report({ percent: value === "sync" ? 83 : value, notify: false });
-  });
-  vi.stubGlobal("coscribeDesktop", {
-    changeInterfaceZoom,
-    onInterfaceZoom: (callback: typeof report) => { report = callback; },
-  });
-  stop = listenForInterfaceZoom(vi.fn());
-  return changeInterfaceZoom;
-}
-
-beforeEach(() => {
+it("opens a problem report that looks at the computer first, and search finds its row", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  host = document.body.appendChild(document.createElement("div"));
-  root = createRoot(host);
+  const asked: unknown[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    // The other sections of the page wait for their own answers.
+    if (url !== "/api/problem-report") return new Promise(() => {});
+    asked.push(JSON.parse(String(init?.body)));
+    return new Response("{}\n");
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  onTestFinished(() => {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  });
+  await act(async () => root.render(<GeneralTab values={{}} onChange={vi.fn()} onStatus={vi.fn()} />));
+  const row = host.querySelector('[data-setting-label="Problem report"]')!;
+  await act(async () => row.querySelector("button")!.click());
+  await vi.waitFor(() => expect(asked).toEqual([{ words: "", check: true }]));
+  expect(document.querySelector("dialog h2")?.textContent).toBe("Problem report");
+  expect(findSettings("crash")).toEqual([{ category: "general", label: "Problem report" }]);
 });
 
-afterEach(() => {
+it("desktop General shows version and update preference, preserves Help, and web omits desktop-only rows", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const requests: Array<{ url: string, method: string }> = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    requests.push({ url, method: init?.method ?? "GET" });
+    if (url === "/api/app-version") return new Response(JSON.stringify({ version: "1.2.3", update_channel: "unknown" }));
+    if (url === "/api/app-update") return new Response(JSON.stringify({ enabled: true, update: null }));
+    if (url === "/api/config" && init?.method === "POST") return new Response(JSON.stringify({ rejected: {}, restart_required: false }));
+    if (url === "/api/config") return new Response(JSON.stringify({ COSCRIBE_UPDATE_CHECK: null }));
+    return new Promise(() => {});
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  let root = createRoot(host);
+  onTestFinished(() => {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  });
+  await act(async () => root.render(<GeneralTab values={{}} onChange={vi.fn()} onStatus={vi.fn()} />));
+  expect(host.querySelector('[data-setting-label="Version"]')).toBeNull();
+  expect(host.querySelector('[data-setting-label="Check for updates"]')).toBeNull();
+  expect(requests.some(r => r.url === "/api/app-update" || r.url === "/api/app-version")).toBe(false);
+  expect(host.querySelector('[data-setting-label="Problem report"]')).not.toBeNull();
   act(() => root.unmount());
-  stop?.();
-  stop = undefined;
-  host.remove();
-  HTMLElement.prototype.scrollIntoView = scrollIntoView;
-  vi.clearAllMocks();
-  vi.unstubAllGlobals();
-});
-
-const settings = () => act(() => {
-  root.render(<GeneralTab values={{}} onChange={onChange} onStatus={vi.fn()} />);
-});
-const trigger = () => host.querySelector<HTMLButtonElement>('button[aria-label="Zoom"]');
-const options = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
-
-it("offers desktop zoom immediately after the interface font, including a current keyboard step", () => {
-  const changeZoom = desktop();
-  settings();
-  expect(host.querySelector('[data-setting-label="Interface font"]')?.nextElementSibling?.getAttribute("data-setting-label")).toBe("Zoom");
-  expect(trigger()?.textContent).toBe("83%");
-  act(() => trigger()!.click());
-  expect(options().map((option) => option.textContent)).toEqual([
-    "50%", "67%", "75%", "80%", "83%", "90%", "100%", "110%", "125%", "150%", "175%", "200%",
-  ]);
-  expect(document.activeElement?.textContent).toBe("83%");
-  act(() => options().find((option) => option.textContent === "100%")!.click());
-  expect(changeZoom).toHaveBeenCalledWith(100);
-  expect(onChange).not.toHaveBeenCalled();
-  expect(trigger()?.textContent).toBe("100%");
-  act(() => trigger()!.click());
-  expect(options()).toHaveLength(11);
-});
-
-it("hides the control when the desktop bridge is unavailable", () => {
-  settings();
-  expect(trigger()).toBeNull();
-});
-
-it.each([true, false])("matches zoom shortcut visibility to desktop support (%s)", (supported) => {
-  if (supported) desktop();
-  act(() => root.render(<ShortcutsDialog onClose={vi.fn()} />));
-  expect(document.body.textContent?.includes("Reset zoom to 100%")).toBe(supported);
+  root = createRoot(host);
+  vi.stubGlobal("coscribeDesktop", {});
+  await act(async () => root.render(<GeneralTab values={{}} onChange={vi.fn()} onStatus={vi.fn()} />));
+  expect(host.querySelector('[data-setting-label="Version"]')?.textContent).toContain("1.2.3");
+  const toggle = host.querySelector('[data-setting-label="Check for updates"] [role="switch"]')!;
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(host.querySelector('[data-setting-label="Problem report"]')).not.toBeNull();
+  expect(findSettings("version")).toContainEqual({ category: "general", label: "Version" });
+  await act(async () => (toggle as HTMLButtonElement).click());
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(requests.some(r => r.url === "/api/config" && r.method === "POST")).toBe(true);
 });

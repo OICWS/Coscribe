@@ -9,8 +9,8 @@ from threading import Event
 from typing import Any
 
 import pytest
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
+from coscribe.runtime_lg.chat_store import ChatSaver
 from coscribe.runtime_lg.scheduled_tasks import _RelaySocket
 from coscribe.tools import ScheduledTriggerStore, _document_commit
 from coscribe.tools.office.pdf import ApprovedInsert, PdfToolkit
@@ -64,7 +64,7 @@ def _writer(root: Path, cut: str, save_as: str) -> None:
         await asyncio.Event().wait()
 
     saved = Event()
-    put = AsyncSqliteSaver.aput
+    put = ChatSaver.aput
 
     async def checkpoint(*args: Any, **kwargs: Any) -> Any:
         result = await put(*args, **kwargs)
@@ -97,10 +97,10 @@ def _writer(root: Path, cut: str, save_as: str) -> None:
             (root / "ids").write_text(" ".join(ids), encoding="utf-8")
             patch.setattr(ScheduledTriggerStore, "_save", record)
             if cut == "pending":
-                patch.setattr(AsyncSqliteSaver, "aput", hold)
-                patch.setattr(AsyncSqliteSaver, "aput_writes", hold)
+                patch.setattr(ChatSaver, "aput", hold)
+                patch.setattr(ChatSaver, "aput_writes", hold)
             else:
-                patch.setattr(AsyncSqliteSaver, "aput", checkpoint)
+                patch.setattr(ChatSaver, "aput", checkpoint)
             patch.setattr(PdfToolkit, "modify_pdf", modify)
             patch.setattr(_document_commit, "replace_with_retry", publish)
             patch.setattr(_RelaySocket, "send_json", relay)

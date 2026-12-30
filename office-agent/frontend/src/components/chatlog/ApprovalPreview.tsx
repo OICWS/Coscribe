@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { PptxShapeOverlay, type PptxShapeCapture } from "../PptxShapeOverlay";
 
 /** A pptx edit's before/after slide render, side by side -- what
@@ -27,8 +28,8 @@ export function ApprovalPreview({
     <div className="mb-1.5 grid grid-cols-2 gap-2">
       {(
         [
-          ["Before", beforePreview],
-          ["After", afterPreview],
+          [chat("before"), beforePreview],
+          [chat("after"), afterPreview],
         ] as const
       ).map(([label, name]) => (
         <div key={label} className="flex flex-col gap-1">
@@ -37,7 +38,7 @@ export function ApprovalPreview({
             pptxTarget ? (
               <PptxShapeOverlay
                 src={`/api/previews/${encodeURIComponent(name)}`}
-                alt={`${label} the edit`}
+                alt={chat("editAlt", { label })}
                 className="block w-full rounded-lg border border-[var(--border)]"
                 path={pptxTarget.path}
                 slide={pptxTarget.slide}
@@ -46,13 +47,13 @@ export function ApprovalPreview({
             ) : (
               <img
                 src={`/api/previews/${encodeURIComponent(name)}`}
-                alt={`${label} the edit`}
+                alt={chat("editAlt", { label })}
                 className="block w-full rounded-lg border border-[var(--border)]"
               />
             )
           ) : (
             <div className="flex aspect-[4/3] w-full items-center justify-center rounded-lg border border-dashed border-[var(--border)] text-[10px] text-[var(--muted)]">
-              no preview
+              {chat("unavailable")}
             </div>
           )}
         </div>

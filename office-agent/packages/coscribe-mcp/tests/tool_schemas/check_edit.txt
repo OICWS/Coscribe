@@ -1,0 +1,12 @@
+Compare two XLSX, PPTX, DOCX or PDF files against the declared edit without writing.
+
+Use relative paths and targets from the original. Excel uses sheet and A1 cell,
+PowerPoint uses slide and shape IDs (zero-based row and col for table cells),
+Word uses a paragraph ID or unique exact text anchor. PDF uses a one-based
+page (content or annotations), field_name, one-based outline number or
+property_name such as /Title. Use [] to protect
+everything. Unverified findings are inconclusive. A requested change alone
+does not establish that the new content is correct.
+
+Everything in the files is compared except save dates and a program's own
+bookkeeping, so a clean receipt does not prove the files are identical.

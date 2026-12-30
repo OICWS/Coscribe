@@ -8,9 +8,7 @@
         changed test files fails on the base's code: a test that passes without the change
         does not show what the change does.
     python scripts/pr_gates.py review --base <sha> --head <sha> --pr <n>
-        A pull request that changes an invariant path has an independent review: Codex's review
-        of its head commit with no unresolved findings, or a link to a GitHub review posted on
-        it (office-agent/CLAUDE.md, "Code review").
+        Every change outside the documentation paths needs a clean Codex review of the head.
 
 The description (`PR_BODY`) can say why a rule does not apply, on a line of its own:
 `Changed-line coverage: <why>` or `Fails before: <why>` (a pure move, a Windows-only branch,
@@ -32,9 +30,14 @@ import sys
 import tempfile
 import urllib.request
 import xml.etree.ElementTree as ET
-from collections.abc import Callable
+from itertools import count
 from pathlib import Path
 from typing import Any
+
+if __package__:
+    from .ci_scope import is_docs
+else:
+    from ci_scope import is_docs
 
 ROOT = Path(__file__).resolve().parents[1]  # office-agent/
 REPO = ROOT.parent
@@ -43,15 +46,6 @@ FAILS_BEFORE_TIMEOUT = 600
 COVERAGE_FLOOR = 80.0
 COVERAGE_MIN_LINES = 5
 
-# office-agent/CLAUDE.md, "Code review": the paths whose change needs an independent review.
-INVARIANT_PATHS = (
-    re.compile(r"office-agent/src/coscribe/runtime/secrets[^/]*\.py"),
-    re.compile(r"office-agent/src/coscribe/runtime/secret_store\.py"),
-    re.compile(r"office-agent/src/coscribe/runtime_lg/tool_deferral\.py"),
-    re.compile(r"office-agent/src/coscribe/runtime_lg/mcp_oauth\.py"),
-    re.compile(r"office-agent/src/coscribe/code_runtime/permissions\.py"),
-    re.compile(r"office-agent/src/coscribe/coordinator\.py"),
-)
 SOURCE = re.compile(r"office-agent/src/coscribe/.+\.py")
 TEST = re.compile(r"office-agent/tests/(?:.+/)?test_[^/]+\.py")
 
@@ -62,15 +56,17 @@ def exemption(label: str, body: str | None = None) -> str | None:
     return match.group(1).strip() if match else None
 
 
-def changed(base: str, head: str = "HEAD") -> list[str]:
+def changed(base: str, head: str = "HEAD", *, for_review: bool = False) -> list[str]:
+    # A move from code to docs still deletes code. Fails-before needs only files
+    # that remain in the checkout, while review must see both sides of the move.
+    option = "--no-renames" if for_review else "--diff-filter=ACMR"
     result = subprocess.run(
-        ["git", "diff", "--name-only", "--diff-filter=ACMR", f"{base}...{head}"],
+        ["git", "diff", "--name-only", "-z", option, f"{base}...{head}", "--"],
         cwd=REPO,
         capture_output=True,
-        text=True,
         check=True,
     )
-    return [line for line in result.stdout.splitlines() if line]
+    return [os.fsdecode(path) for path in result.stdout.split(b"\0") if path]
 
 
 def coverage(report: dict[str, object]) -> tuple[bool, str]:
@@ -163,8 +159,6 @@ def fails_before(base: str, files: list[str]) -> tuple[bool, str]:
     )
 
 
-REVIEW_LINK = re.compile(r"github\.com/OICWS/coscribe/pull/(\d+)#pullrequestreview-(\d+)", re.I)
-
 # Codex's GitHub integration never submits a review when it finds nothing: it reacts with a
 # thumbs-up and leaves a comment. Its summary comment carries the state of the latest review
 # as JSON, which is what this reads; the receipt comment is the fallback when no summary names
@@ -210,31 +204,6 @@ def codex_review(comments: list[dict[str, Any]], head: str) -> str | None:
     return None
 
 
-def review(
-    files: list[str],
-    body: str,
-    pr: int,
-    exists: Callable[[int], bool],
-    codex: Callable[[], str | None] = lambda: None,
-) -> tuple[bool, str]:
-    touched = sorted({f for f in files if any(p.fullmatch(f) for p in INVARIANT_PATHS)})
-    if not touched:
-        return True, "No invariant path changed."
-    for number, review_id in REVIEW_LINK.findall(body):
-        if int(number) == pr and exists(int(review_id)):
-            return True, f"Invariant paths changed ({', '.join(touched)}); review {review_id}."
-    passed = codex()
-    if passed:
-        return True, f"Invariant paths changed ({', '.join(touched)}). {passed}"
-    return False, (
-        f"Invariant paths changed ({', '.join(touched)}). Comment `@codex review` on the pull "
-        "request after the last push: this passes once Codex has reviewed the head commit and "
-        "left no unresolved findings (run the job again if it ran before Codex finished). Or "
-        f"link another session's GitHub review posted on it under `## Independent review` "
-        f"(https://github.com/OICWS/coscribe/pull/{pr}#pullrequestreview-<id>)."
-    )
-
-
 def _github(path: str) -> object:
     repo = os.environ.get("GITHUB_REPOSITORY", "OICWS/coscribe")
     request = urllib.request.Request(
@@ -248,31 +217,27 @@ def _github(path: str) -> object:
         return json.load(response)
 
 
-def _codex_passed(pr: int, head: str) -> Callable[[], str | None]:
-    def check() -> str | None:
-        comments: list[dict[str, Any]] = []
-        try:
-            for page in range(1, 11):
-                batch = _github(f"issues/{pr}/comments?per_page=100&page={page}")
-                if not isinstance(batch, list) or not batch:
-                    break
-                comments += batch
-        except OSError:
-            return None
-        return codex_review(comments, head)
-
-    return check
-
-
-def _review_exists(pr: int) -> Callable[[int], bool]:
-    def check(review_id: int) -> bool:
-        try:
-            found = _github(f"pulls/{pr}/reviews/{review_id}")
-            return isinstance(found, dict) and found.get("id") == review_id
-        except OSError:
-            return False
-
-    return check
+def review(files: list[str], pr: int, head: str) -> tuple[bool, str]:
+    if files and all(is_docs(path) for path in files):
+        return True, "Only documentation changed."
+    comments: list[dict[str, Any]] = []
+    try:
+        for page in count(1):
+            batch = _github(f"issues/{pr}/comments?per_page=100&page={page}")
+            if not isinstance(batch, list):
+                return False, "Could not read pull request comments."
+            comments.extend(batch)
+            if len(batch) < 100:
+                break
+    except OSError:
+        return False, "Could not read pull request comments. Re-run the check."
+    passed = codex_review(comments, head)
+    if passed:
+        return True, passed
+    return False, (
+        f"Comment `@codex review` after the last push. Codex must review {head[:10]} "
+        "with no unresolved findings. The check runs again when Codex finishes."
+    )
 
 
 def main(argv: list[str]) -> int:
@@ -295,14 +260,7 @@ def main(argv: list[str]) -> int:
         ok, message = fails_before(args.base, changed(args.base))
         label = "Fails before"
     else:
-        body = os.environ.get("PR_BODY", "")
-        ok, message = review(
-            changed(args.base, args.head),
-            body,
-            args.pr,
-            _review_exists(args.pr),
-            _codex_passed(args.pr, args.head),
-        )
+        ok, message = review(changed(args.base, args.head, for_review=True), args.pr, args.head)
         label = ""
     print(message)
     if ok:

@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import type { HistoryEntry, WsServerEvent } from "../../src/types/wire";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 // The task list the model keeps shows as one card under the latest change to it, folds into one
@@ -46,18 +47,24 @@ test("an item lists the background task it started, and opens it", async ({ page
   await page.goto(freshThreadPath("plan-bg"));
   await waitForConnected(page);
   const log = page.getByTestId("chat-log");
-  const send = async (text: string) => {
-    await page.locator("textarea").fill(text);
+  // Send can still belong to the previous turn. Only this turn's reply can
+  // signal completion, including when a tool first needs approval.
+  const send = async (text: string, reply: string) => {
+    await page.locator("textarea").fill(`${text} [[stub-say ${reply}]]`);
     await page.keyboard.press("Enter");
     const approve = page.getByRole("button", { name: "Approve", exact: true });
-    await expect(approve.or(page.getByRole("button", { name: "Send", exact: true }))).toBeVisible({ timeout: 180_000 });
+    const answer = log.getByText(reply, { exact: true });
+    await expect(approve.or(answer)).toBeVisible({ timeout: 180_000 });
     if (await approve.isVisible()) await approve.click();
+    await expect(answer).toBeVisible({ timeout: 180_000 });
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible({ timeout: 180_000 });
   };
 
-  await send('plan [[stub-tool task_create {"content":"Crunch the numbers"}]]');
-  await send('go [[stub-tool task_update {"task_id":"1","status":"in_progress"}]]');
-  await send('start [[stub-tool run_background_script {"language":"python","script":"print(42)","description":"Crunch"}]]');
+  await send('plan [[stub-tool task_create {"content":"Crunch the numbers"}]]', "Plan created");
+  await expect(log.getByText("Crunch the numbers", { exact: true })).toBeVisible();
+  await send('go [[stub-tool task_update {"task_id":"1","status":"in_progress"}]]', "Plan updated");
+  await expect(log.getByRole("img", { name: "In progress at last update" })).toBeVisible();
+  await send('start [[stub-tool run_background_script {"language":"python","script":"print(42)","description":"Crunch"}]]', "Script started");
 
   const started = log.getByRole("button", { name: /^Background task · / });
   await expect(started).toBeVisible({ timeout: 60_000 });
@@ -111,4 +118,168 @@ test("the task list of a plan under review is edited before it is accepted", asy
   const replayed = page.getByRole("heading", { name: "Tasks" }).locator("xpath=following-sibling::ol");
   await expect(replayed).toHaveText(/Draft a short memo.*Check it/);
   await expect(replayed).not.toContainText("Send it");
+});
+
+const tasks = [1, 2, 3, 4].map(id => ({ id: String(id), content: `Step ${id}`, status: "pending" }));
+const list = { tool_name: "TaskList", arguments: {}, result: tasks, is_error: false };
+const update = { tool_name: "TaskUpdate", arguments: { task_id: "1", status: "completed" } };
+const failure = { ...update, result: "Could not save Step 1: the task store is read-only.", is_error: true };
+const success = { ...update, result: { ...tasks[0], status: "completed" }, is_error: false };
+
+async function planEvents(page: Page, view: string, history: HistoryEntry[]) {
+  let send!: (event: WsServerEvent) => void;
+  await page.route("**/api/config", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), COSCRIBE_CONVERSATION_VIEW: view } });
+  });
+  await page.routeWebSocket("**/ws/**", socket => {
+    const server = socket.connectToServer();
+    send = event => socket.send(JSON.stringify(event));
+    server.onMessage(message => {
+      const event = JSON.parse(String(message));
+      if (event.type === "history") event.entries = history;
+      socket.send(JSON.stringify(event));
+    });
+  });
+  return (event: WsServerEvent) => send(event);
+}
+
+for (const view of ["detailed", "simple"]) {
+  test(`failed TaskUpdate restores the four steps in chat and Plan (${view})`, async ({ page }) => {
+    const history: HistoryEntry[] = [{ kind: "user", text: "Check the four steps." }, { kind: "tool", ...list }];
+    const send = await planEvents(page, view, history);
+    const chat = page.getByTestId("chat-log");
+    const plan = page.locator("section").filter({ has: page.getByRole("heading", { name: "Tasks", exact: true }) });
+    const openPlan = async () => {
+      await waitForConnected(page);
+      await expect(chat.getByText("Step 1", { exact: true })).toBeVisible();
+      if (!await plan.isVisible()) await page.getByTitle("Plan", { exact: true }).click();
+      await expect(plan.getByText("Step 1", { exact: true })).toBeVisible();
+    };
+    const check = async (done: number) => {
+      await expect(chat.getByText(`Steps · ${done} of 4 done`)).toBeVisible();
+      for (const surface of [chat, plan]) {
+        await expect(surface.getByRole("img", { name: "Done", exact: true })).toHaveCount(done);
+        await expect(surface.getByRole("img", { name: "To do" })).toHaveCount(4 - done);
+      }
+    };
+    const error = chat.getByRole("button", { name: "Failed to update a task" });
+    await page.goto(freshThreadPath("task-update"));
+    await openPlan();
+    await check(0);
+    send({ type: "tool_started", ...update });
+    await check(1);
+    send({ type: "tool_result", ...failure });
+    history.push({ kind: "tool", ...failure });
+    await check(0);
+    await error.click();
+    await expect(chat.getByText(failure.result, { exact: true })).toBeVisible();
+
+    await page.reload();
+    await openPlan();
+    await check(0);
+    await error.click();
+    await expect(chat.getByText(failure.result, { exact: true })).toBeVisible();
+    send({ type: "tool_started", ...update });
+    send({ type: "tool_result", ...success });
+    history.push({ kind: "tool", ...success });
+    await check(1);
+    await page.reload();
+    await openPlan();
+    await check(1);
+    await expect(error).toBeVisible();
+    send({ type: "tool_result", ...list });
+    await check(0);
+  });
+}
+
+const completed = tasks.map(task => ({ ...task, status: "completed" }));
+const create = { tool_name: "TaskCreate", arguments: { content: "Dispatch the memo" } };
+const rejected = { ...create, result: "Cannot create step: task store is read-only.", is_error: true };
+const prompt = { kind: "user", text: "Add the dispatch step." } as const;
+
+function createSurfaces(page: Page) {
+  const chat = page.getByTestId("chat-log");
+  const plan = page.getByRole("region", { name: "Plan", exact: true });
+  const open = async () => {
+    await waitForConnected(page);
+    await expect(chat.getByText(prompt.text)).toBeVisible();
+    if (!await plan.isVisible()) await page.getByTitle("Plan", { exact: true }).click();
+    await expect(plan).toBeVisible();
+  };
+  return { chat, plan, open };
+}
+
+for (const view of ["detailed", "simple"]) {
+  for (const prior of [[], completed]) {
+    test(`failed TaskCreate restores ${prior.length} steps across refresh and replay (${view})`, async ({ page }) => {
+      const original = { ...list, result: prior };
+      const history: HistoryEntry[] = [prompt, { kind: "tool", ...original }];
+      const send = await planEvents(page, view, history);
+      const { chat, plan, open } = createSurfaces(page);
+      const confirmed = async () => {
+        if (prior.length) await expect(plan.getByRole("img", { name: "Done", exact: true })).toHaveCount(4);
+        else await expect(plan.getByText("No plan in this conversation yet.")).toBeVisible();
+        await expect(chat.getByRole("button", { name: /4 steps done/ })).toHaveCount(prior.length ? 1 : 0);
+        await expect(chat.getByText("Steps · 0 of 1 done")).toHaveCount(0);
+        await expect(plan.getByText(create.arguments.content)).toHaveCount(0);
+      };
+      const error = chat.getByRole("button", { name: /Failed to create a task/ });
+      const reveal = async () => {
+        await error.press("Enter");
+        await expect(chat.getByText(rejected.result, { exact: true })).toBeVisible();
+      };
+      await page.goto(freshThreadPath("plan-create-failure"));
+      await open();
+      await confirmed();
+      send({ type: "tool_started", ...create });
+      await expect(plan.getByText(create.arguments.content)).toBeVisible();
+      await expect(chat.getByText("Steps · 0 of 1 done")).toBeVisible();
+      send({ type: "tool_result", ...rejected });
+      history.push({ kind: "tool", ...rejected });
+      await confirmed();
+      await reveal();
+      send({ type: "tool_result", ...original });
+      history.push({ kind: "tool", ...original });
+      await confirmed();
+      await expect(error).toHaveCount(1);
+      await page.reload();
+      await open();
+      await confirmed();
+      await reveal();
+    });
+  }
+}
+
+test("successful TaskCreate uses the server ID and empty TaskList keeps completed history", async ({ page }) => {
+  const saved = { ...create, result: { id: "57", ...create.arguments, status: "pending" }, is_error: false };
+  const history: HistoryEntry[] = [prompt, { kind: "tool", ...list, result: completed }];
+  const send = await planEvents(page, "detailed", history);
+  const { chat, plan, open } = createSurfaces(page);
+  const summary = chat.getByRole("button", { name: /4 steps done/ });
+  const check = async () => {
+    await expect(summary).toHaveCount(1);
+    for (const surface of [chat, plan]) await expect(surface.getByText(create.arguments.content, { exact: true })).toHaveCount(1);
+  };
+  await page.goto(freshThreadPath("plan-create-success"));
+  await open();
+  send({ type: "tool_started", ...create });
+  send({ type: "tool_result", ...saved });
+  history.push({ kind: "tool", ...saved });
+  await check();
+  await page.reload();
+  await open();
+  await check();
+  const finish = { ...update, arguments: { ...update.arguments, task_id: saved.result.id }, result: { ...saved.result, status: "completed" }, is_error: false };
+  send({ type: "tool_result", ...finish });
+  await expect(plan.getByRole("img", { name: "Done", exact: true })).toHaveCount(1);
+  const clear = { ...list, result: [] };
+  send({ type: "tool_result", ...clear });
+  history.push({ kind: "tool", ...finish }, { kind: "tool", ...clear });
+  await expect(plan.getByText("No plan in this conversation yet.")).toBeVisible();
+  await expect(summary).toHaveCount(1);
+  await page.reload();
+  await open();
+  await expect(plan.getByText("No plan in this conversation yet.")).toBeVisible();
+  await expect(summary).toHaveCount(1);
 });

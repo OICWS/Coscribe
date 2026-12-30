@@ -442,6 +442,89 @@ async def test_cancelling_a_turn_interrupts_it_in_codex(
     assert "turn/interrupt" in methods
 
 
+async def test_cancelling_before_turn_start_returns_interrupts_the_recovered_turn(
+    host: CodexHost, workdir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reply_held, release_reply = asyncio.Event(), asyncio.Event()
+    captured: dict[str, Any] = {}
+    original = client_module.AppServer.request
+
+    async def hold_first_turn_reply(
+        server: client_module.AppServer, method: str, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        reply = await original(server, method, params)
+        if method == "turn/start" and not captured:
+            # The real server has answered; only delivery to run_turn waits.
+            captured.update(
+                server=server,
+                params=params,
+                reply=reply,
+                subscription=server._listeners[params["threadId"]],
+                start=asyncio.current_task(),
+            )
+            reply_held.set()
+            await release_reply.wait()
+        return reply
+
+    monkeypatch.setattr(client_module.AppServer, "request", hold_first_turn_reply)
+    thread = _thread(host, workdir)
+    approvals = _Approvals(True)
+    events: list[CodexEvent] = []
+
+    async def on_event(event: CodexEvent) -> None:
+        events.append(event)
+
+    run = asyncio.create_task(thread.run_turn("hang", approvals, on_event))
+    try:
+        await asyncio.wait_for(reply_held.wait(), 20)
+        server, params, reply = captured["server"], captured["params"], captured["reply"]
+        subscription = captured["subscription"]
+        turn = subscription.listener
+        assert params["threadId"] == thread.thread_id
+        assert params["input"][0]["text"] == "hang"
+        assert reply["turn"]["status"] == "inProgress"
+        assert not captured["start"].done() and not run.done()
+        assert turn.known_id is None and not turn.done.done()
+
+        assert run.cancel()
+        release_reply.set()
+        with pytest.raises(asyncio.CancelledError):
+            await run
+    finally:
+        release_reply.set()
+        if not run.done():
+            run.cancel()
+        await asyncio.gather(run, return_exceptions=True)
+
+    thread_id, turn_id = params["threadId"], reply["turn"]["id"]
+    interrupts = [r["params"] for r in _requests(tmp_path) if r.get("method") == "turn/interrupt"]
+    assert interrupts == [{"threadId": thread_id, "turnId": turn_id}]
+    assert captured["start"].done() and not captured["start"].cancelled()
+    assert turn.done.done() and not turn.done.cancelled()
+    completed = turn.done.result()
+    assert (completed["id"], completed["status"]) == (turn_id, "interrupted")
+    await asyncio.wait_for(subscription.task, 20)
+    assert subscription.queue.empty()
+    assert not server._pending and not server._listeners and not server._request_tasks
+    assert host.server is server and server.running and not host.in_use
+    assert not events and not approvals.seen
+
+    again = await thread.run_turn("basic", approvals, on_event)
+    assert (again.status, again.text) == ("completed", "Hello from Codex")
+    assert [e.kind for e in events] == ["text", "text", "message", "usage"]
+    assert not approvals.seen
+    sent = _requests(tmp_path)
+    starts = [r["params"] for r in sent if r.get("method") == "turn/start"]
+    assert [p["threadId"] for p in starts] == [thread_id, thread_id]
+    assert [p["input"][0]["text"] for p in starts] == ["hang", "basic"]
+    assert [r["params"] for r in sent if r.get("method") == "turn/interrupt"] == interrupts
+    assert [r["params"] for r in sent if r.get("method") == "thread/backgroundTerminals/clean"] == [
+        {"threadId": thread_id}
+    ]
+    assert not server._pending and not server._listeners and not server._request_tasks
+    assert host.server is server and server.running and not host.in_use
+
+
 async def test_a_turn_that_goes_silent_is_stopped(
     host: CodexHost, workdir: Path, tmp_path: Path
 ) -> None:
@@ -789,3 +872,45 @@ def test_a_powershell_script_is_shown_as_it_was_written(
 ) -> None:
     assert shell_script(command) == script
     assert not reads_only(command, str(tmp_path), tmp_path)
+
+
+def test_codex_reads_a_providers_extra_headers_from_its_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(launch_module, "configured_proxy", lambda: "")
+    providers = {
+        "go": {
+            "base_url": "https://opencode.ai/inference/go/v1",
+            "api_key": "sk-go",
+            "header:X-Team": "finance",
+        },
+        "deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-ds"},
+    }
+
+    spec = launch_spec(tmp_path / "codex", tmp_path, providers, None)
+    again = launch_spec(tmp_path / "codex", tmp_path, providers, None)
+
+    config = tomllib.loads(spec.config)["model_providers"]
+    assert config["coscribe_go"]["env_http_headers"] == {
+        "x-opencode-session": "COSCRIBE_CODEX_KEY_GO__H0",
+        "X-Team": "COSCRIBE_CODEX_KEY_GO__H1",
+    }
+    assert "env_http_headers" not in config["coscribe_deepseek"]
+    assert "http_headers" not in config["coscribe_go"]
+    session_id = spec.env["COSCRIBE_CODEX_KEY_GO__H0"]
+    assert len(session_id) == 32 and session_id not in spec.config
+    # One id per state folder, the same on every start.
+    assert again.env["COSCRIBE_CODEX_KEY_GO__H0"] == session_id
+    assert launch_spec(tmp_path / "codex", tmp_path / "other", providers, None).env[
+        "COSCRIBE_CODEX_KEY_GO__H0"
+    ] != session_id
+    assert spec.env["COSCRIBE_CODEX_KEY_GO__H1"] == "finance"
+    assert "finance" not in spec.config
+    # Under the key prefix, so the commands Codex runs don't get them and a change restarts it.
+    assert "COSCRIBE_CODEX_KEY_*" in tomllib.loads(spec.config)["shell_environment_policy"][
+        "exclude"
+    ]
+    changed = {**providers, "go": {**providers["go"], "header:X-Team": "sales"}}
+    assert launch_spec(tmp_path / "codex", tmp_path, changed, None).fingerprint() != (
+        spec.fingerprint()
+    )

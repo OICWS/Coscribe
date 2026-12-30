@@ -5,18 +5,18 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from coscribe.conversation import (
-    BoardEditError,
-    edit_board_element,
+from coscribe.conversation import BoardEditError, user_edits
+from coscribe.conversation.board_edits import (
+    board_edits_since_told,
+    plan_board_edit,
     remember_board_edit,
-    user_edits,
 )
-from coscribe.conversation.board_edits import board_edits_since_told
 from coscribe.conversation.user_edits import design_edits_note
-from coscribe.tools import WorkspaceScope
+from coscribe.tools import WorkspaceScope, document_files
 
 PAGE = """<!doctype html>
 <html><head>
@@ -31,6 +31,13 @@ PAGE = """<!doctype html>
   </div>
 </body></html>
 """
+
+
+def edit_board_element(page: Path, path: str, tag: str, **change: Any) -> str:
+    """The change written into its file, as the panel's route does without the undo record."""
+    file, _, after, said = plan_board_edit(page, path, tag, **change)
+    document_files.publish_text(file, after)
+    return said
 
 
 def _page(tmp_path: Path, source: str = PAGE) -> Path:
@@ -60,6 +67,14 @@ def test_a_style_goes_into_the_elements_own_attribute_and_nothing_else_changes(
     assert '<div class="row" style="gap: 16px; padding: 12px">' in page.read_text(encoding="utf-8")
     edit_board_element(page, "1", "div", style={"gap": ""})
     assert '<div class="row" style="padding: 12px">' in page.read_text(encoding="utf-8")
+
+
+def test_a_style_edit_keeps_the_case_of_custom_properties(tmp_path: Path) -> None:
+    page = _page(
+        tmp_path, '<body><p style="--Brand: red; --brand: blue; COLOR: var(--Brand)">a</p></body>'
+    )
+    edit_board_element(page, "0", "p", style={"color": "green"})
+    assert 'style="--Brand: red; --brand: blue; color: green"' in page.read_text(encoding="utf-8")
 
 
 def test_text_is_replaced_only_in_an_element_that_holds_text_alone(tmp_path: Path) -> None:

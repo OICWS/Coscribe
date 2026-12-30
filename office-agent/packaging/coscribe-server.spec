@@ -70,6 +70,9 @@ binaries = []
 for pkg in (
     "coscribe",
     "coscribe_pptx",
+    "coscribe_ooxml",
+    "coscribe_docx_tracks",
+    "coscribe_dashboard",
     "mcp",
     "ddgs",
     "docstring_parser",
@@ -130,7 +133,14 @@ for pkg in (
 # RuntimeError from Starlette's StaticFiles mount ("Directory ... does
 # not exist") without this.
 datas += collect_data_files("coscribe")
+# RunPython opens the form scripts by path. The default data collector omits Python sources.
+datas += collect_data_files(
+    "coscribe", include_py_files=True, includes=["builtin_skills/pdf/**/*.py"]
+)
 datas += collect_data_files("coscribe_pptx")
+datas += collect_data_files("coscribe_ooxml")
+datas += collect_data_files("coscribe_docx_tracks")
+datas += collect_data_files("coscribe_dashboard")
 
 a = Analysis(
     [os.path.join(PACKAGING, "server_entry.py")],

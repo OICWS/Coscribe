@@ -1,12 +1,14 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffectEvent } from "react";
+import { panelsCopy } from "../lib/panelsCopy";
+import { useEffect, useRef, useState } from "react";
 import { CloseIcon } from "./icons";
-import { BrowserToolbar } from "./BrowserToolbar";
+import { BrowserToolbar } from "./browser";
 import { isElectron } from "../lib/electron";
 import { socketUrl } from "../lib/launchToken";
 import { DesktopBrowserPanel } from "./DesktopBrowserPanel";
 import { useDockPanel } from "./dock";
 
-import { PickedPreview, type BrowserCapture, type PickedElement } from "./PickedPreview";
+import { PickedPreview, type BrowserCapture, type PickedElement } from "./browser";
 
 export type { BrowserCapture };
 
@@ -422,7 +424,7 @@ function ScreencastBrowserPanel({
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <div hidden={dock.tabbed} className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border)] pl-3.5 pr-2" {...dock.headerProps}>
-        <span className="text-sm font-medium">Browser</span>
+        <span className="text-sm font-medium">{panelsCopy("browser")}</span>
         <div className="ml-auto flex items-center gap-0.5">{dock.controls}</div>
       </div>
 
@@ -436,9 +438,9 @@ function ScreencastBrowserPanel({
             select={() => setPickMode((v) => !v)}
           >
             <input
-              aria-label="Address"
+              aria-label={panelsCopy("address")}
               className="h-full min-w-0 flex-1 bg-transparent px-2 text-[14px] outline-none placeholder:text-[var(--muted)]"
-              placeholder="Enter a URL..."
+              placeholder={panelsCopy("enterUrl")}
               spellCheck={false}
               value={addressValue}
               onChange={(e) => setAddressValue(e.target.value)}
@@ -457,11 +459,11 @@ function ScreencastBrowserPanel({
 
           <div ref={containerRef} className="relative min-h-0 flex-1 overflow-hidden bg-black/5">
             {status === "connecting" && (
-              <div className="absolute inset-0 flex items-center justify-center text-sm text-[var(--muted)]">Starting browser&hellip;</div>
+              <div className="absolute inset-0 flex items-center justify-center text-sm text-[var(--muted)]">{panelsCopy("starting")}</div>
             )}
             {status === "error" && (
               <div className="absolute inset-0 flex items-center justify-center px-4 text-center text-sm text-red-500">
-                {errorText ?? "Browser connection lost."}
+                {errorText ?? panelsCopy("lost")}
               </div>
             )}
             <canvas

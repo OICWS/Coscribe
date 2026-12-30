@@ -6,9 +6,11 @@ import { boxOnSlide, elementsOf, hexColour, parseStyle, styleText, type Box } fr
  * in a shadow root, so neither the app's styles nor the slide's reach the other. */
 
 const SHEET = `
-.slide { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+.slide { position: relative; width: 100%; height: 100%; overflow: hidden; }
 .box { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; }
 .box > * { margin: 0; padding: 0; overflow-wrap: break-word; }
+/* The editor already draws a focus frame spanning the full text column. */
+.box > [contenteditable="true"]:focus { outline: none; }
 h1 { font-size: 64px; font-weight: 700; line-height: 1.15; }
 h2 { font-size: 48px; font-weight: 700; line-height: 1.15; }
 h3 { font-size: 36px; font-weight: 700; line-height: 1.2; }
@@ -27,7 +29,7 @@ export const NORMAL_LINE_HEIGHT = 1.32;
 const JUSTIFY: Record<string, string> = { top: "flex-start", middle: "center", bottom: "flex-end" };
 
 /** Draws `doc` into `root` and returns each element's node, in the section's order. */
-export function drawSection(root: ShadowRoot, doc: Document, parts: SlidePart[], editing: number | null = null): (HTMLElement | null)[] {
+export function drawSection(root: ShadowRoot, doc: Document, parts: SlidePart[], editing: number | null = null, underlay?: string): (HTMLElement | null)[] {
   const sheet = document.createElement("style");
   sheet.textContent = SHEET;
   const slide = document.createElement("div");
@@ -35,6 +37,10 @@ export function drawSection(root: ShadowRoot, doc: Document, parts: SlidePart[],
   const section = parseStyle(doc.documentElement.getAttribute("style") ?? "");
   applyStyle(slide, new Map([...section].filter(([name]) => ["background", "font-family", "color"].includes(name))));
   if (!section.has("background")) slide.style.background = "#ffffff";
+  if (underlay) {
+    slide.style.backgroundImage = `url("${underlay}")`;
+    slide.style.backgroundSize = "100% 100%";
+  }
   const nodes = elementsOf(doc).map((el, i) => {
     const node = drawElement(el, parts[i], i === editing);
     if (node) slide.append(node);
@@ -47,7 +53,7 @@ export function drawSection(root: ShadowRoot, doc: Document, parts: SlidePart[],
 
 /** The server draws text with PowerPoint's line metrics and the browser with the font's own, so
  * the same line can sit a few px apart. Each text node moves to where the slide's picture puts its
- * first baseline, so the text does not jump when the picture gives way to the editor. A gap wider
+ * first baseline and starts it, so the text does not jump when the picture gives way to the editor. A gap wider
  * than this share of the text's size is a different line, not a metric, and is left alone. */
 const BASELINE_GAP = 0.6;
 
@@ -65,13 +71,15 @@ function alignBaselines(slide: HTMLElement, nodes: (HTMLElement | null)[], parts
   if (!frame.height || !slide.offsetHeight) return;
   const scale = frame.height / slide.offsetHeight;
   nodes.forEach((node, i) => {
-    const { baseline, box, readLayout } = parts[i] ?? {};
+    const { baseline, box, readLayout, nudge } = parts[i] ?? {};
     const text = textNode(node);
+    if (text && nudge) Object.assign(text.style, { position: "relative", left: `${nudge}px` });
     if (baseline == null || !box || !node || !text || readLayout !== layoutOf(elements[i])) return;
     // The baseline is where the picture had the box: a box moved since keeps it at the same
     // height in the box, and a box resized since has no target the picture can give.
     const [, y, w, h] = ["left", "top", "width", "height"].map((side) => parseFloat(node.style.getPropertyValue(side)));
     if (Math.abs(w - box[2]) > 0.5 || Math.abs(h - box[3]) > 0.5) return;
+    matchPreviewLines(text, parts[i].previewLines, scale);
     const target = baseline + y - box[1];
     const line = text.firstElementChild?.localName === "li" ? (text.firstElementChild as HTMLElement) : text;
     // An empty inline block sits with its bottom on the line's baseline.
@@ -84,6 +92,43 @@ function alignBaselines(slide: HTMLElement, nodes: (HTMLElement | null)[], parts
     text.style.position = "relative";
     text.style.top = `${shift}px`;
   });
+}
+
+/** The browser may fit an extra character at the edge of a preview line. Measure
+ * the saved lines in the live font, then constrain only the editable paragraph.
+ * Never add breaks to the text or keep this constraint after input. */
+function matchPreviewLines(text: HTMLElement, lines: string[] | undefined, scale: number) {
+  const node = text.firstChild;
+  if (!lines || !node || node.nodeType !== Node.TEXT_NODE || text.childNodes.length !== 1 ||
+      lines.join("") !== node.textContent || !scale) return;
+  let start = 0;
+  const ranges = lines.map(line => {
+    const range = document.createRange();
+    range.setStart(node, start);
+    start += line.length;
+    range.setEnd(node, start);
+    return range;
+  });
+  const fits = () => {
+    let last = -Infinity;
+    return ranges.every(range => {
+      const rects = range.getClientRects();
+      if (rects.length !== 1 || rects[0].top <= last) return false;
+      last = rects[0].top;
+      return true;
+    });
+  };
+  if (fits()) return;
+  const { whiteSpace, maxWidth, alignSelf } = text.style;
+  text.style.whiteSpace = "nowrap";
+  const width = ranges.reduce((max, r) => Math.max(max, r.getBoundingClientRect().width), 0) / scale;
+  text.style.whiteSpace = whiteSpace;
+  const align = getComputedStyle(text).textAlign;
+  text.style.alignSelf = align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start";
+  text.style.maxWidth = `${Math.ceil(width)}px`;
+  const restore = () => Object.assign(text.style, { maxWidth, alignSelf });
+  if (!fits()) restore();
+  else text.addEventListener("input", restore, { once: true });
 }
 
 /** `editable`: a table drawn here, with typeable cells, in place of the server's picture of it. */
@@ -109,6 +154,9 @@ function drawElement(el: Element, part: SlidePart | undefined, editable: boolean
   image.src = part.picture;
   image.alt = "";
   image.draggable = false;
+  if (part.box && (el.localName === "x-shape" || (el.localName === "img" && style.get("object-fit") === "fill"))) {
+    stretchBoxes.set(image, part.box);
+  }
   placePicture(image, box);
   return image;
 }
@@ -206,9 +254,20 @@ export function placeNode(node: HTMLElement, box: Box, rises?: boolean) {
   if (node.dataset.line !== undefined) drawLine(node, w, h, rises ?? node.dataset.line === "up");
 }
 
+// The server SVG has a fixed viewBox. Resizing its img tag alone letterboxes
+// the shape. Scale from the original content corner inside the stroke margin.
+const stretchBoxes = new WeakMap<HTMLImageElement, Box>();
+
 function placePicture(image: HTMLImageElement, [x, y, w, h]: Box) {
   // A freshly inserted local image has no server-rendered SVG margin.
   const m = image.src.startsWith("blob:") ? 0 : PICTURE_MARGIN;
+  const original = stretchBoxes.get(image);
+  if (original && original[2] > 0 && original[3] > 0) {
+    image.style.transformOrigin = `${m}px ${m}px`;
+    image.style.transform = w === original[2] && h === original[3] ? "" : `scale(${w / original[2]}, ${h / original[3]})`;
+    w = original[2];
+    h = original[3];
+  }
   Object.assign(image.style, { left: `${x - m}px`, top: `${y - m}px`, width: `${w + 2 * m}px`, height: `${h + 2 * m}px` });
 }
 

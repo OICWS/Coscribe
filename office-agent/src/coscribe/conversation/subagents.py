@@ -40,6 +40,7 @@ from ..tools import (
     set_change_listener,
     set_inbox_listener,
 )
+from .agent_assembly import providers_for_session
 from .approvals import SubAgentChannel, can_resolve_approvals
 from .events import EventSink
 from .thread_meta import ThreadMetaStore
@@ -201,7 +202,10 @@ class SubAgentReporter:
                 raise ValueError(
                     f"{requested!r} isn't a configured model. Configured: {', '.join(configured)}"
                 )
-            return requested, resolve_chat_model(requested, self._host._custom_providers)
+            return requested, resolve_chat_model(
+                requested,
+                providers_for_session(self._host._custom_providers, self._host.thread_id),
+            )
 
         async def decide(request: dict[str, Any], task: SubAgentTask) -> Any:
             channel = SubAgentApprovalChannel(self._host, task)

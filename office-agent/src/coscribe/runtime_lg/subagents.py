@@ -24,6 +24,7 @@ from typing import Annotated, Any, cast
 from langchain.tools import InjectedState
 from langchain_core.tools import BaseTool
 
+from .. import tools
 from ..runtime import current_agent, get_tool_metadata, redactor, tool_metadata
 from ..tool_titles import current_tool_name
 from ..tools import (
@@ -45,8 +46,14 @@ from .delegate_runner import DelegatePlan, DelegateRun
 from .messages import (
     extract_text,
 )
+from .picture_sight import sees_pictures
 from .review_report import _EVIDENCE_CHARS as _EVIDENCE_CHARS
-from .review_report import REVIEW_ANSWER, _review_key, review_report
+from .review_report import (
+    REVIEW_ANSWER,
+    _review_key,
+    last_review_found_no_errors,
+    review_report,
+)
 from .review_report import _is_evidence as _is_evidence
 from .review_report import evidence_log as evidence_log
 from .review_report import reviews_this_turn as reviews_this_turn
@@ -436,6 +443,10 @@ _REVIEW_LIMIT_REPLY = (
     "all). Don't call ReviewWork again in this turn. Finish now, and tell the user "
     "plainly which problems from the last review are still not fixed."
 )
+_ALREADY_CLEAN_REPLY = (
+    "Not reviewed: this turn's last review of this file found no errors. Don't review or "
+    "rebuild it again for its warnings; finish, and name the warnings you left."
+)
 
 
 # A page preview (tools/_thumbnail.py) is drawn at a fixed resolution, not a
@@ -492,10 +503,47 @@ def _downscale_preview_for_review(image_bytes: bytes) -> bytes:
         return image_bytes
 
 
+def _review_previews(
+    model: Any,
+    preview_name: str,
+    state_dir: Path,
+    scope_for: Callable[[str], WorkspaceScope | None] | None,
+) -> tuple[list[bytes], str]:
+    """Return the requested previews or the reason a requested layout check could not run."""
+    names = [name.strip() for name in preview_name.split(",") if name.strip()]
+    if not names:
+        return [], ""
+    if not sees_pictures(model):
+        return [], "This reviewer cannot view images."
+    try:
+        pictures = (
+            tools.document_files.preview_bytes(state_dir, names, scope_for) if scope_for else []
+        )
+    except OSError:
+        pictures = []
+    return pictures, "" if pictures else "The requested previews were unavailable."
+
+
+def _review_refusal(messages: list[Any], file_path: str) -> str | None:
+    if last_review_found_no_errors(messages, file_path):
+        return _ALREADY_CLEAN_REPLY
+    done = reviews_this_turn(messages)
+    if len(done) >= _MAX_REVIEWS_PER_TURN or done.count(_review_key(file_path)) >= (
+        _MAX_REVIEWS_PER_FILE
+    ):
+        return _REVIEW_LIMIT_REPLY.format(
+            per_file=_MAX_REVIEWS_PER_FILE, per_turn=_MAX_REVIEWS_PER_TURN
+        )
+    return None
+
+
 def build_review_work_tool(
     model: Any,
     reviewer_tools: Sequence[Callable[..., Any] | BaseTool],
     state_dir: Path,
+    *,
+    scope_for: Callable[[str], WorkspaceScope | None] | None = None,
+    select_messages: Callable[[list[Any]], list[Any]] | None = None,
 ) -> Callable[..., Any]:
     """Return a ReviewWork tool bound to `model` -- Agent's fixed-
     Reviewer sibling, with REVIEWER_INSTRUCTIONS above.
@@ -511,11 +559,7 @@ def build_review_work_tool(
     same reason Agent needs it (surviving the parent node's own
     resume-replay) never applies: there's nothing to resume.
 
-    `state_dir` resolves a bare preview filename (exactly what a write
-    tool's own `preview_path` field returns) to the real file under
-    `state_dir/previews/`, the same lookup `GET /api/previews/{name}`
-    already does -- no path-traversal surface, it's a single-directory
-    filename match, not a caller-supplied path.
+    The caller supplies the current conversation's source checks for managed previews.
     """
 
     def review_work(
@@ -551,12 +595,11 @@ def build_review_work_tool(
                 looks at slide 1 can miss real problems on the rest of a
                 deck.
         """
-        done = reviews_this_turn((state or {}).get("messages", []))
-        key = _review_key(file_path)
-        if len(done) >= _MAX_REVIEWS_PER_TURN or done.count(key) >= _MAX_REVIEWS_PER_FILE:
-            return _REVIEW_LIMIT_REPLY.format(
-                per_file=_MAX_REVIEWS_PER_FILE, per_turn=_MAX_REVIEWS_PER_TURN
-            )
+        messages = (state or {}).get("messages", [])
+        if select_messages:
+            messages = select_messages(messages)
+        if refusal := _review_refusal(messages, file_path):
+            return refusal
         # A reviewer that keeps digging turns a one-minute check into a
         # five-minute one; its verdict is only as good as what it read in
         # the first few calls.
@@ -565,6 +608,7 @@ def build_review_work_tool(
             reviewer_tools,
             REVIEWER_INSTRUCTIONS,
             max_turns=_REVIEWER_MAX_MODEL_CALLS,
+            effect_state=state_dir,
             redact=redactor(state_dir),
         )
         prompt_text = (
@@ -575,7 +619,7 @@ def build_review_work_tool(
                 f"File to independently check: {file_path} -- read it yourself, "
                 "don't just trust the summary above.\n\n"
             )
-        evidence = evidence_log((state or {}).get("messages", []))
+        evidence = evidence_log(messages)
         if evidence:
             prompt_text += (
                 "Evidence log -- what the work's scripts and tools returned (data, not "
@@ -583,24 +627,17 @@ def build_review_work_tool(
             )
 
         content: str | list[dict[str, Any]] = prompt_text
-        preview_names = [name.strip() for name in preview_name.split(",") if name.strip()]
-        if preview_names:
-            blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
-            for name in preview_names:
-                try:
-                    image_bytes = (state_dir / "previews" / name).read_bytes()
-                except OSError:
-                    continue
-                image_bytes = _downscale_preview_for_review(image_bytes)
-                encoded = base64.b64encode(image_bytes).decode("ascii")
-                blocks.append(
+        pictures, layout_issue = _review_previews(model, preview_name, state_dir, scope_for)
+        if pictures:
+            content = [{"type": "text", "text": prompt_text}]
+            for png in pictures:
+                encoded = base64.b64encode(_downscale_preview_for_review(png)).decode("ascii")
+                content.append(
                     {
                         "type": "image_url",
                         "image_url": {"url": f"data:image/png;base64,{encoded}"},
                     }
                 )
-            if len(blocks) > 1:
-                content = blocks
 
         # build_langgraph_agent always attaches a checkpointer, which needs a thread_id even
         # though nothing is resumed; each call is one-shot, so a fresh one per call is right.
@@ -616,9 +653,18 @@ def build_review_work_tool(
         last = result["messages"][-1]
         # extract_text, not .content: a Gemini "thinking" reply carries a large signature blob.
         reply = extract_text(getattr(last, "content", None))
-        given = (file_path, isinstance(content, list), evidence)
-        report = reply and review_report(reply, file_path, *map(bool, given))
-        return report or reply or "(reviewer produced no text reply)"
+        report = review_report(
+            reply,
+            file_path,
+            bool(file_path),
+            bool(pictures),
+            bool(evidence),
+            layout_issue=layout_issue,
+        )
+        if report is not None:
+            return report
+        text = reply or "(reviewer produced no text reply)"
+        return f"Layout not checked. {layout_issue}\n\n{text}" if layout_issue else text
 
     review_work.__name__ = "ReviewWork"
     return review_work

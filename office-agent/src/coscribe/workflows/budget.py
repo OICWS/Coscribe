@@ -9,10 +9,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
-from langgraph.errors import GraphBubbleUp
-from langgraph.types import interrupt
-
 from ..workflow_spec import AgentStep, LLMStep, Step
+from . import graph_runner as runner
 from .step_work import StepContext, StepFailed, StepRecord, now_text
 
 RUN_TOKENS_FLOOR = 2_000_000
@@ -97,9 +95,9 @@ async def ask_for_tokens(
     call_id = f"tokens-{scope}-{used}"
     while True:
         try:
-            answer = interrupt({"step_id": step.id, "title": step.title, "message": message,
+            answer = runner.pause({"step_id": step.id, "title": step.title, "message": message,
                                 "call_id": call_id, "pause": asked})  # fmt: skip
-        except GraphBubbleUp:
+        except runner.Suspended:
             await builder.emit(StepRecord(step.id, "waiting", started, output=message,
                                           iteration=it, pause=asked))  # fmt: skip
             raise

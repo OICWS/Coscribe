@@ -1,6 +1,22 @@
+import { greet, type GreetingKey } from "../lib/greetings";
 import type { useCommandMenu } from "../lib/useCommandMenu";
+import type { CommandInfo } from "../types/session";
 
 type Menu = ReturnType<typeof useCommandMenu>;
+
+const OWN: Record<string, GreetingKey> = {
+  compact: "commandCompact",
+  clear: "commandClear",
+  doctor: "commandDoctor",
+  fork: "commandFork",
+  init: "commandInit",
+  "create-skill": "commandCreateSkill",
+};
+
+const describe = (command: CommandInfo) => {
+  const key = command.source === "app" ? OWN[command.name] : undefined;
+  return key ? greet(key) : command.description;
+};
 
 /** The "/" menu: names only, so a long description cannot widen the list or wrap a row; the
  * highlighted command's description shows beside it, whole. */
@@ -38,7 +54,7 @@ export function CommandMenu({ menu, onPick }: { menu: Menu; onPick: (index: numb
           style={{ top: menu.tipTop }}
           className="absolute left-[calc(14rem+0.5rem)] w-max max-w-sm rounded-md bg-[var(--fg)] px-2 py-1 text-xs leading-snug text-[var(--bg)]"
         >
-          {current.description}
+          {describe(current)}
         </div>
       )}
     </div>
@@ -49,7 +65,7 @@ export function CommandMenu({ menu, onPick }: { menu: Menu; onPick: (index: numb
 export function CommandsAfterReply() {
   return (
     <div role="status" className="absolute bottom-full left-0 z-20 mb-1 rounded-[10px] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--muted)] shadow-[var(--shadow)]">
-      Commands are available once this reply finishes.
+      {greet("wait")}
     </div>
   );
 }

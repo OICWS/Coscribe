@@ -1,36 +1,40 @@
 ---
-title: Skills and plugins
-description: Teach Coscribe a way of working once, add skills others made, and turn them on or off.
+title: Save a task as a skill
+description: Reuse the steps for a weekly report with fresh data. You can also add, disable or remove skills from others.
 ---
 
-A skill is a set of instructions for one kind of job, such as how your team writes a weekly report. When a job matches a skill's description, Coscribe follows it. Coscribe comes with some built-in skills, and you can add your own.
+Suppose your weekly report starts with order totals, lists exceptions and ends with a short summary. Once you have a report you like, save that method as a skill.
 
-## Use a skill
+## Save the steps you just used {#save-a-job-as-a-skill}
 
-You don't have to do anything: Coscribe picks a skill when it fits. To use one on purpose, type <kbd>/</kbd> in the message box and pick it from the list, or type its name after the slash, followed by your request.
+In the conversation where you finished the report, type `/create-skill weekly-report`. Choose your own name in place of `weekly-report`. If you see **Save this job?** after a multi-step task, you can also choose **Save as skill**.
 
-## Save a job as a skill
+To describe the steps from scratch, open **Settings › Plugins › Find and add more plugins**. Choose **Add › Create with Coscribe** and explain the method in the conversation that opens.
 
-After you've done a job in a conversation, you can keep how it was done:
+Open **Settings › Plugins › Filter plugins › Created by you** to find standalone skills saved locally, including skills you created either way above. Coscribe reads them from disk, so editing a skill or restarting the app keeps it in the list.
 
-- Type `/create-skill` followed by a name.
-- Or choose **Save as skill** when Coscribe offers **Save this job?** after a job of several steps.
+The list also includes connectors you added manually. To include a skill or plugin you uploaded, choose **Mark as mine** from its menu. Removing it clears the mark, even if you later upload it to the same folder. The desktop app saves these marks in its preferences across restarts and port changes. On the web, marks stay in the current browser profile for that site and port.
 
-You can also start from **Settings** › **Skills** › **Add** › **Create with Coscribe**, which opens a conversation for you to describe the skill.
+## Use the skill next time {#use-a-skill}
 
-## Add skills others made
+Type <kbd>/</kbd> in the message box, choose the skill and add your request, such as “Write the weekly report using this week’s orders.” You can also type the skill’s name after the slash. Coscribe can pick a skill automatically, including a built-in one, when your request matches its description.
 
-In **Settings** › **Skills**:
+## Add a skill from someone else {#add-skills-others-made}
 
-- **Discover** lists open-source skills from [github.com/anthropics/skills](https://github.com/anthropics/skills) and [github.com/anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins). Most come as a plugin: a bundle of skills. Open one to see its skills, the connectors it uses and its license; **Add** downloads all of its skills.
-- **Add** › **Upload a skill** takes a skill file you were given: a `SKILL.md`, a `.zip`, `.skill` or `.plugin` file.
+Open **Settings › Plugins › Find and add more plugins**. Choose **Filter plugins › Verified** for catalog entries whose repository or service address Coscribe checked. This does not endorse the publisher or guarantee the plugin’s safety. Choose **Community** for sources you added. Either way, check the requested access yourself. Select the same filter again to clear it.
+
+- **Browse the list.** Choose **Skills** to show plugins that include skills. The marketplace includes skills from [anthropics/skills](https://github.com/anthropics/skills) and [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins). Review the skills, connectors and license before choosing **Add**. A plugin with both skills and a connector appears under both filters. **Finish setup** takes you to the plugin or service where you can choose whether to connect.
+- **Use a file.** Choose **Add › Upload a plugin or skill** and select a `SKILL.md`, `.zip`, `.skill` or `.plugin` file.
+- **Use a GitHub marketplace.** Choose **Add › Add a source** and enter the public repository that contains `marketplace.json`. Under **All**, open an external plugin to check its actual repository, pinned commit, license and files. If Coscribe cannot read the plugin, it shows the reason. It never runs installation commands. To refresh a saved list, add the source again.
 
 > [!WARNING]
-> A skill is instructions Coscribe follows. Add skills only from people you trust, and read one before you use it: open it in **Yours** to see its files.
+> Coscribe follows the instructions in a skill. Only add skills you trust. Open a plugin’s **Files** tab to read its instructions.
 
-## Turn skills on or off
+## Turn off or remove a skill {#turn-skills-on-or-off}
 
-**Yours** lists your skills. Open one to read its files, and use its switch to turn it off without deleting it. The menu next to a skill removes it. Removing a skill that came in a plugin removes every skill of that plugin.
+In **Settings › Plugins**, choose **Skills** and open a skill to switch it off. Its command disappears from the slash menu and stops working until you turn it back on. If two plugins have the same command, type the first few letters after `/` and choose the one with the right plugin name.
+
+To remove an installed plugin, use its menu. **Removing a plugin removes all its skills.**
 
 ## Skills for one folder
 
@@ -38,7 +42,7 @@ A folder can bring its own skills in `.coscribe/skills/`. They apply only in con
 
 ## Write a skill by hand
 
-A skill is a folder with a `SKILL.md` file. The file starts with a `name` and a `description`, then the instructions in Markdown:
+A skill is a folder with a `SKILL.md` file. Start with a `description` and an optional `name`, then write the instructions in Markdown. If you omit `name`, Coscribe uses the folder name. Include `name` when uploading a file by itself.
 
 ```markdown
 ---

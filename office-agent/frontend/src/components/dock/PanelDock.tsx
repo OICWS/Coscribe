@@ -1,3 +1,4 @@
+import { panelsCopy } from "../../lib/panelsCopy";
 import {
   useCallback,
   useEffect,
@@ -41,7 +42,7 @@ import { CHAT_MIN, sidePanelLayout, TAB_HEIGHT } from "./sidePanelLayout";
  * toolbar shortens its labels and drops the running time and tokens to fit, so CHAT_MIN can be small. */
 const CHAT_ROOMY = 560;
 const PANEL_MIN = 140;
-const PREFERRED_WIDTH: Record<PanelId, number> = { task: 320, browser: 440, background: 440, viewer: 720, plan: 440, files: 760, side: 400 };
+const PREFERRED_WIDTH: Record<PanelId, number> = { task: 320, browser: 440, background: 440, viewer: 720, plan: 440, files: 760, memory: 440, side: 400 };
 const DRAG_THRESHOLD = 5;
 const NO_PANELS: Arrangement = { left: [], right: [] };
 
@@ -364,7 +365,7 @@ function Gutters({ placed, startGutter, startColumnResize }: {
             key={`column:${column.side}${column.index}`}
             role="separator"
             aria-orientation="vertical"
-            aria-label="Resize the panels"
+            aria-label={panelsCopy("resize")}
             className="group/gutter absolute z-10 flex cursor-col-resize justify-center py-3"
             style={boxStyle(rect)}
             onPointerDown={(e) => startColumnResize(column, e)}
@@ -388,7 +389,7 @@ function SideResize({ side, resize }: { side: ReturnType<typeof sidePanelLayout>
   const width = side.panel.w;
   const set = (w: number) => resize(Math.max(COLUMN_MIN, Math.min(side.max, Math.round(w))));
   return (
-    <div role="separator" aria-label="Resize side panel" aria-orientation="vertical" tabIndex={0}
+    <div role="separator" aria-label={panelsCopy("tabResizeSidePanel")} aria-orientation="vertical" tabIndex={0}
       aria-valuemin={COLUMN_MIN} aria-valuemax={side.max} aria-valuenow={width}
       className="group/gutter absolute z-20 flex touch-none cursor-col-resize items-center justify-center"
       style={boxStyle(side.gutter ?? undefined)}
@@ -411,7 +412,7 @@ function SideResize({ side, resize }: { side: ReturnType<typeof sidePanelLayout>
 function MoveGrip({ onPointerDown }: { onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void }) {
   return (
     <div
-      title="Move"
+      title={panelsCopy("move")}
       className="absolute left-1/2 top-0 z-10 flex h-3 w-14 -translate-x-1/2 cursor-grab justify-center pt-1 active:cursor-grabbing"
       onPointerDown={onPointerDown}
     >

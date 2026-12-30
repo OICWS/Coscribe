@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "coscribe-dashboard"
+version = "0.2.1"
+description = "Read Dashboard datasets and embed them, their sources and d3 in an HTML page"
+readme = "README.md"
+requires-python = ">=3.11.5"
+license = "MIT"
+dependencies = []
+
+[project.scripts]
+coscribe-dashboard = "coscribe_dashboard.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/coscribe_dashboard"]

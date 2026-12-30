@@ -12,11 +12,11 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import decks, pdf
+from . import comparison, dashboards, decks, pdf, sheets, word
 from .workspace import local_entry, scoped_path
 
 # One entry per engine adapter; the next engine adds its module here.
-_ENGINES = (pdf, decks)
+_ENGINES = (pdf, decks, dashboards, sheets)
 SUPPORTED = frozenset().union(*(engine.EXTENSIONS for engine in _ENGINES))
 
 
@@ -35,15 +35,19 @@ def create_server(root: Path, *, writable: bool = False) -> FastMCP:
     if not root.is_dir():
         raise ValueError("The shared folder must be a directory.")
     server = FastMCP("Coscribe", host="127.0.0.1", stateless_http=True, json_response=True)
-    _register_list_files(server, root)
+    _register_list_files(server, root, SUPPORTED | comparison.EXTENSIONS if writable else SUPPORTED)
     for engine in _ENGINES:
         engine.register(server, root)
     if writable:
-        decks.register_build(server, root)
+        comparison.register_local(server, root)
+        decks.register_local(server, root)
+        sheets.register_local(server, root)
+        word.register_local(server, root)
+        dashboards.register_build(server, root)
     return server
 
 
-def _register_list_files(server: FastMCP, root: Path) -> None:
+def _register_list_files(server: FastMCP, root: Path, extensions: frozenset[str]) -> None:
     @server.tool(
         title="List Files",
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
@@ -53,7 +57,11 @@ def _register_list_files(server: FastMCP, root: Path) -> None:
         offset: Annotated[int, Field(ge=0)] = 0,
         limit: Annotated[int, Field(ge=1, le=100)] = 50,
     ) -> DirectoryEntries:
-        """List folders and the files Coscribe can read, one directory at a time."""
+        """List folders and the files Coscribe can read, one directory at a time.
+
+        Stay inside the shared folder. Dashboard HTML pages and their .dashboard folders
+        appear here. Use the host's file tools in that folder to read CSV and JSON sources.
+        """
         folder = scoped_path(root, path)
         if not folder.is_dir():
             raise ToolError("Choose a directory.")
@@ -64,7 +72,7 @@ def _register_list_files(server: FastMCP, root: Path) -> None:
                     for item in folder.iterdir()
                     if not item.name.startswith(".")
                     and local_entry(item)
-                    and (item.is_dir() or (item.is_file() and item.suffix.lower() in SUPPORTED))
+                    and (item.is_dir() or (item.is_file() and item.suffix.lower() in extensions))
                 ),
                 key=lambda entry: (not entry.directory, entry.name.casefold(), entry.name),
             )

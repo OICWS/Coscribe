@@ -168,9 +168,11 @@ def test_a_change_made_behind_the_editor_can_be_undone_and_done_again_lg(
 def test_a_comment_is_added_answered_resolved_and_deleted_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.chdir(tmp_path)  # The name is kept in .env.
     _workspace(tmp_path)
     base = "/api/threads/t_one/doc/comments"
     with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        client.post("/api/config", json={"updates": {"COSCRIBE_USER_NAME": "Coscribe"}})
         made = client.post(
             base, json={"path": "plan.md", "block": 1, "text": "Is this right?", "sent": True}
         ).json()
@@ -187,12 +189,32 @@ def test_a_comment_is_added_answered_resolved_and_deleted_lg(
         after = client.get(base, params={"path": "plan.md"}).json()
 
     assert made["anchor"]["text"] == "First paragraph." and made["sent"] is True
-    assert answered.status_code == 200 and answered.json()["author"] == "coscribe"
-    assert mine.status_code == 200 and mine.json()["author"] != "coscribe"
+    assert made["author"] == "Coscribe"  # The name this person set.
+    assert answered.status_code == mine.status_code == 200
+    assert [(r["author"], r["by"]) for r in listed[0]["replies"]] == [
+        ("Coscribe", "coscribe"),
+        ("Coscribe", "person"),
+    ]
     assert resolved.json() == {"resolved": True, "sent": None}
     assert listed[0]["resolved"] is True and listed[0]["block"] == 1
     assert [r["text"] for r in listed[0]["replies"]] == ["Yes, checked.", "Thanks."]
     assert deleted.json() == {"deleted": made["id"]} and after == []
+
+
+def test_a_comment_on_a_paragraph_that_moved_goes_with_it_or_says_so_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _workspace(tmp_path)
+    base = "/api/threads/t_one/doc/comments"
+    new = {"path": "plan.md", "block": 0, "text": "Is this right?"}
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        moved = client.post(base, json={**new, "block_text": "First paragraph."})
+        gone = client.post(base, json={**new, "block_text": "A paragraph deleted since."})
+        listed = client.get(base, params={"path": "plan.md"}).json()
+
+    assert moved.json()["anchor"]["text"] == "First paragraph."
+    assert gone.status_code >= 400 and "changed" in gone.json()["error"]
+    assert len(listed) == 1
 
 
 def test_a_picture_is_added_and_read_back_and_only_pictures_of_the_doc_are_served_lg(
@@ -257,6 +279,8 @@ def test_a_doc_is_exported_as_a_word_file_and_nothing_is_kept_lg(
     (workspace / "notes.md").write_text("# Just notes\n", encoding="utf-8")
     url = "/api/threads/t_one/doc/export"
     with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        stale = client.post(url, json={"path": "plan.md", "version": "earlier"})
+        assert stale.status_code == 409 and "Word export stopped" in stale.json()["error"]
         made = client.post(url, json={"path": "plan.md"})
         plain = client.post(url, json={"path": "notes.md"})
         outside = client.post(url, json={"path": "../x.md"})
@@ -265,6 +289,37 @@ def test_a_doc_is_exported_as_a_word_file_and_nothing_is_kept_lg(
     assert "wordprocessingml" in made.headers["content-type"]
     assert (plain.status_code, outside.status_code) == (404, 404)
     assert sorted(p.name for p in workspace.iterdir()) == ["notes.md", "plan.md"]
+
+
+def test_word_converts_the_bytes_that_passed_the_version_check_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from io import BytesIO
+
+    from docx import Document
+
+    file = _workspace(tmp_path) / "plan.md"
+    url = "/api/threads/t_one/doc/export"
+    original_read = Path.read_bytes
+
+    def replace_after_read(path: Path) -> bytes:
+        data = original_read(path)
+        if path == file:
+            path.write_text(CONTENT.replace("First paragraph.", "Later edit."), encoding="utf-8")
+        return data
+
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        version = client.get(URL, params={"path": file.name}).json()["version"]
+        body = {"path": file.name, "version": version}
+        # A second read for conversion would silently pick up the replacement.
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "read_bytes", replace_after_read)
+            made = client.post(url, json=body)
+        assert client.post(url, json=body).status_code == 409
+
+    assert made.status_code == 200
+    lines = [p.text for p in Document(BytesIO(made.content)).paragraphs]
+    assert "First paragraph." in lines and "Later edit." not in lines
 
 
 def test_what_cannot_be_commented_on_is_refused_lg(
@@ -352,3 +407,36 @@ def test_doc_drafts_require_current_access_to_the_original_file(
         assert client.get(url, params={"path": str(original)}).status_code == 404
         assert client.put(url, json=draft).status_code == 404
         assert client.get(url, params={"path": "plan.md"}).json() == []
+
+
+@pytest.mark.parametrize("destination", ["{src}", '{src} "Quarterly sales"', "<{src}>"])
+def test_doc_word_export_keeps_picture_size_and_missing_picture_note_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, destination: str
+) -> None:
+    import io
+
+    from docx import Document
+    from docx.shared import Inches
+    from PIL import Image
+
+    workspace = _workspace(tmp_path)
+    picture = io.BytesIO()
+    Image.new("RGB", (192, 96), "blue").save(picture, "PNG", dpi=(300, 300))
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        upload = client.post(
+            "/api/threads/t_one/doc/asset",
+            data={"path": "plan.md"},
+            files={"file": ("chart.png", picture.getvalue())},
+        )
+        src = destination.format(src=upload.json()["src"])
+        body = CONTENT + f"\nBefore ![chart]({src}) after\n\n![gone](plan.doc/assets/gone.png)\n"
+        (workspace / "plan.md").write_text(body, encoding="utf-8")
+        result = client.post("/api/threads/t_one/doc/export", json={"path": "plan.md"})
+
+    assert result.status_code == 200
+    doc = Document(io.BytesIO(result.content))
+    (image,) = doc.inline_shapes
+    assert (image.width, image.height) == (Inches(2), Inches(1))
+    assert doc.paragraphs[-2].text == "Before  after"
+    assert doc.paragraphs[-1].text == "[Picture: gone]"
+    assert next(iter(doc.part.package.image_parts)).blob == picture.getvalue()

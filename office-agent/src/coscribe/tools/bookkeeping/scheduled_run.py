@@ -78,6 +78,7 @@ class ScheduledRun:
     workspace_id: str | None = None
     file_inputs: list[str] | None = None
     pdf_insert: dict[str, Any] | None = None
+    write_grant: str | None = None
 
     def keep_step(self, record: dict[str, Any]) -> None:
         key = record.get("step_id"), record.get("iteration") or []
@@ -212,6 +213,7 @@ class ScheduledRun:
             "token_cap": self.token_cap,
             "workspace_id": self.workspace_id,
             "file_inputs": self.file_inputs,
+            **({"write_grant": self.write_grant} if private and self.write_grant else {}),
             **({"pdf_insert": self.pdf_insert} if private and self.pdf_insert else {}),
             **self._public_approval(private),
         }
@@ -242,6 +244,7 @@ class ScheduledRun:
             workspace_id=data.get("workspace_id"),
             file_inputs=data.get("file_inputs"),
             pdf_insert=data.get("pdf_insert"),
+            write_grant=data.get("write_grant"),
         )
 
 

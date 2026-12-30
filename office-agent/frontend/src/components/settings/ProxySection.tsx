@@ -1,3 +1,5 @@
+import { useAppearance } from "../../lib/appearance";
+import { t } from "../../lib/i18n";
 import { useEffect, useState } from "react";
 import { getProxySettings, saveProxySettings, testProxySettings } from "../../lib/rest";
 import type { ProxyMode, ProxySettings, ProxyUpdate } from "../../types/proxy";
@@ -5,9 +7,9 @@ import { SegmentedControl } from "./SegmentedControl";
 import { fieldClass, secondaryButtonClass, SettingRow, SettingRows, SettingsSection } from "./SettingRow";
 
 const MODES = [
-  { value: "system", label: "System", title: "System proxy" },
-  { value: "manual", label: "Manual", title: "Manual proxy" },
-  { value: "none", label: "No proxy", title: "No proxy" },
+  { value: "system", label: "system", title: "systemProxy" },
+  { value: "manual", label: "manual", title: "manualProxy" },
+  { value: "none", label: "noProxy", title: "noProxy" },
 ] as const;
 
 interface Draft {
@@ -35,10 +37,10 @@ function updateOf(draft: Draft): ProxyUpdate {
 }
 
 function modeDescription(saved: ProxySettings, mode: ProxyMode): string {
-  if (mode === "manual") return "One proxy for every connection Coscribe makes.";
-  if (mode === "none") return "Connect directly, even if Windows has a proxy set.";
-  const now = saved.mode === "system" && saved.active ? ` Now: ${saved.active}.` : "";
-  return `The proxy Windows is set to, or one written in .env. A setup script (PAC) is not read.${now}`;
+  if (mode === "manual") return t("manualInfo");
+  if (mode === "none") return t("noProxyInfo");
+  const now = saved.mode === "system" && saved.active ? t("proxyNow", { active: saved.active }) : "";
+  return t("systemInfo", { now });
 }
 
 function Field({
@@ -62,44 +64,48 @@ function Field({
 function ManualFields({ saved, draft, change }: { saved: ProxySettings; draft: Draft; change: (fields: Partial<Draft>) => void }) {
   // The server keeps a saved password only for the address and user name it was saved with.
   const keepsSaved = saved.password_set && draft.address.trim() === saved.address && draft.username.trim() === saved.username;
-  const passwordPlaceholder = draft.clearPassword ? "Will be removed" : keepsSaved ? "Saved" : saved.password_set ? "Enter it again for this proxy" : "Optional";
+  function passwordPlaceholder() {
+    if (draft.clearPassword) return t("willRemove");
+    if (keepsSaved) return t("saved");
+    return t(saved.password_set ? "reenter" : "optional");
+  }
   return (
     <>
       <SettingRow
-        label="Address"
-        description="The proxy's host and port."
-        control={<Field label="Proxy address" value={draft.address} placeholder="http://proxy.example.com:8080" onChange={(address) => change({ address })} />}
+        label={t("address")}
+        description={t("addressInfo")}
+        control={<Field label={t("proxyAddress")} value={draft.address} placeholder="http://proxy.example.com:8080" onChange={(address) => change({ address })} />}
       />
       <SettingRow
-        label="Do not use for"
-        description="Hosts reached directly, separated by commas. A leading dot covers a whole domain. This computer itself always is."
-        control={<Field label="Do not use the proxy for" value={draft.bypass} placeholder="localhost, 127.0.0.1" onChange={(bypass) => change({ bypass })} />}
+        label={t("bypassHosts")}
+        description={t("bypassHostsInfo")}
+        control={<Field label={t("proxyBypass")} value={draft.bypass} placeholder="localhost, 127.0.0.1" onChange={(bypass) => change({ bypass })} />}
       />
       <SettingRow
-        label="User name"
-        description="Only if the proxy asks for one."
-        control={<Field label="Proxy user name" value={draft.username} placeholder="Optional" onChange={(username) => change({ username })} />}
+        label={t("userName")}
+        description={t("userNameInfo")}
+        control={<Field label={t("proxyUser")} value={draft.username} placeholder={t("optional")} onChange={(username) => change({ username })} />}
       />
       {draft.username && (
         <SettingRow
-          label="Password"
+          label={t("password")}
           description={
             saved.keychain
-              ? "Kept in Windows Credential Manager, never shown again."
-              : "This computer has no keychain, so it is kept in Coscribe's settings file, readable only by you."
+              ? t("keychain")
+              : t("noKeychain")
           }
           control={
             <div className="flex items-center gap-2">
               <Field
-                label="Proxy password"
+                label={t("proxyPassword")}
                 type="password"
                 value={draft.password}
-                placeholder={passwordPlaceholder}
+                placeholder={passwordPlaceholder()}
                 onChange={(password) => change({ password, clearPassword: false })}
               />
               {keepsSaved && !draft.clearPassword && (
                 <button type="button" className={secondaryButtonClass} onClick={() => change({ password: "", clearPassword: true })}>
-                  Remove
+                  {t("remove")}
                 </button>
               )}
             </div>
@@ -114,9 +120,10 @@ function ManualFields({ saved, draft, change }: { saved: ProxySettings; draft: D
  * manual fields when focus leaves them, and Coscribe then tries the connection itself. A change
  * applies after a restart. */
 export function ProxySection() {
+  const chinese = useAppearance().uiLanguage === "zh-CN";
   const [saved, setSaved] = useState<ProxySettings | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
+  const [note, setNote] = useState<{ text: (chinese: boolean) => string; error: boolean } | null>(null);
 
   useEffect(() => {
     getProxySettings()
@@ -124,11 +131,11 @@ export function ProxySection() {
         setSaved(settings);
         setDraft(draftOf(settings));
       })
-      .catch(() => setNote({ text: "Couldn't read the proxy setting.", error: true }));
+      .catch(() => setNote({ text: () => t("readProxyError"), error: true }));
   }, []);
 
   if (!saved || !draft) {
-    return <SettingsSection title="Proxy">{note && <span className="text-sm text-[var(--danger)]">{note.text}</span>}</SettingsSection>;
+    return <SettingsSection title={t("proxy")}>{note && <span className="text-sm text-[var(--danger)]">{note.text(chinese)}</span>}</SettingsSection>;
   }
 
   const apply = async (next: Draft) => {
@@ -137,15 +144,28 @@ export function ProxySection() {
     const update = updateOf(next);
     const result = await saveProxySettings(update);
     if ("error" in result) {
-      setNote({ text: result.error, error: true });
+      setNote({ text: (zh) => zh ? t("proxyNotSaved") : result.error, error: true });
       return;
     }
     setSaved(result);
     setDraft(draftOf(result));
     const check = await testProxySettings(update);
-    const restart = "Applies the next time Coscribe starts.";
-    if ("ok" in check && check.ok) setNote({ text: `Saved. Reached ${check.target} ${check.proxy ? `through ${check.proxy}` : "directly"}. ${restart}`, error: false });
-    else setNote({ text: `Saved, but the connection didn't work. ${"ok" in check ? (check.error ?? `${check.target} couldn't be reached`) : check.error}`, error: true });
+    if ("ok" in check && check.ok) {
+      const { target, proxy } = check;
+      setNote({ text: () => proxy ? t("reachedProxy", { target, proxy }) : t("reachedDirect", { target }), error: false });
+    } else {
+      // HTTPS tunnels can reject authentication before a status reaches the target.
+      const refused = check.error === "The proxy asks for a user name and password, or did not accept these.";
+      const advice = refused || ("status" in check && check.status === 407) ? "proxyCredentials" : "proxyRetry";
+      setNote({
+        text: (zh) => {
+          if (zh) return t("proxyFailure", { reason: t(advice) });
+          const reason = "ok" in check ? check.error ?? t("unreachable", { target: check.target }) : check.error;
+          return t("proxyFailure", { reason });
+        },
+        error: true,
+      });
+    }
   };
   const change = (fields: Partial<Draft>) => {
     const next = { ...draft, ...fields };
@@ -155,18 +175,18 @@ export function ProxySection() {
   };
 
   return (
-    <SettingsSection title="Proxy" description="How Coscribe reaches the internet: the model providers, connectors and web tools.">
+    <SettingsSection title={t("proxy")} description={t("proxyInfo")}>
       <div onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && void apply(draft)}>
         <SettingRows>
           <SettingRow
-            label="Proxy"
+            label={t("proxy")}
             description={
               <>
                 {modeDescription(saved, draft.mode)}
-                {note && <span className={`mt-1 block ${note.error ? "text-[var(--danger)]" : ""}`}>{note.text}</span>}
+                {note && <span className={`mt-1 block ${note.error ? "text-[var(--danger)]" : ""}`}>{note.text(chinese)}</span>}
               </>
             }
-            control={<SegmentedControl value={draft.mode} options={MODES} onChange={(mode) => change({ mode })} />}
+            control={<SegmentedControl value={draft.mode} options={MODES.map(({ value, label, title }) => ({ value, label: t(label), title: t(title) }))} onChange={(mode) => change({ mode })} />}
           />
           {draft.mode === "manual" && <ManualFields saved={saved} draft={draft} change={change} />}
         </SettingRows>

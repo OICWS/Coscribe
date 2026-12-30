@@ -1,3 +1,4 @@
+import type { UiLanguage } from "./i18n";
 /** True when running inside the Electron desktop shell's window, checked
  * via the `coscribeDesktop` object exposed by that shell's own preload
  * script (`office-agent-desktop/src/preload/index.ts`) through
@@ -17,6 +18,10 @@ export async function printToPdf(): Promise<Uint8Array> {
   const print = window.coscribeDesktop.printToPdf;
   if (!print) throw new Error("This app cannot save a PDF itself");
   return print();
+}
+
+export function linkPreference() {
+  return isElectron() ? window.coscribeDesktop.openLinksInBuiltIn : undefined;
 }
 
 /** True where the shell can clear its browser's cookies and site data. */
@@ -167,11 +172,8 @@ export async function browserPanelSetViewHidden(hidden: boolean): Promise<void> 
   await window.coscribeDesktop.browserPanelSetViewHidden?.(hidden);
 }
 
-export interface BrowserPermissionRequest {
-  requestId: number;
-  host: string;
-  threadId: string;
-}
+export type ChatSite = { threadId: string; host: string };
+export type BrowserPermissionRequest = ChatSite & { requestId: number };
 
 export type BrowserPermissionAnswer = "once" | "always" | "deny";
 
@@ -183,7 +185,7 @@ export function onBrowserPermission(callback: (request: BrowserPermissionRequest
   return stop;
 }
 
-export async function answerBrowserPermission(requestId: number, answer: BrowserPermissionAnswer): Promise<void> {
+export async function answerBrowserPermission(requestId: number, answer: BrowserPermissionAnswer | "workspace"): Promise<void> {
   await window.coscribeDesktop.answerBrowserPermission?.(requestId, answer);
 }
 
@@ -249,6 +251,10 @@ export function showAppMenu(x: number, y: number): void {
   window.coscribeDesktop?.showAppMenu?.(x, y);
 }
 
+export function setUiLanguage(lang: UiLanguage): void {
+  window.coscribeDesktop?.setUiLanguage?.(lang);
+}
+
 export function setThemeSource(theme: "system" | "light" | "dark"): void {
   window.coscribeDesktop?.setThemeSource?.(theme);
 }
@@ -275,8 +281,12 @@ declare global {
       platform?: string;
       changeInterfaceZoom?(request: "sync" | "in" | "out" | number): void;
       onInterfaceZoom?(callback: (state: { percent: number; notify: boolean }) => void): () => void;
+      readUiPreference?: (key: string) => string | null | undefined;
+      writeUiPreference?: (key: string, value: string) => boolean;
+      setUiArtifactPin?: (id: string, pinned: boolean) => string | undefined;
       showAppMenu?(x: number, y: number): void;
       setTitleBarColors?(color: string, symbolColor: string): void;
+      setUiLanguage?(lang: UiLanguage): void;
       setThemeSource?(theme: string): void;
       setSessionBusy?(busy: boolean): void;
       requestAttention?(): void;
@@ -295,6 +305,7 @@ declare global {
       pickFolder(): Promise<string | null>;
       pickFile?(options?: PickFileOptions): Promise<string | null>;
       printToPdf?(): Promise<Uint8Array>;
+      openLinksInBuiltIn?(enabled?: boolean): Promise<boolean>;
       clearBrowsingData?(): Promise<boolean>;
       onBrowserLoginOffer?(callback: (offer: BrowserLoginOffer) => void): () => void;
       browserPanelOpen(rect: BrowserPanelRect): Promise<void>;
@@ -315,6 +326,8 @@ declare global {
       onBrowserPermission?(callback: (payload: unknown) => void): () => void;
       answerBrowserPermission?(requestId: number, answer: string): Promise<void>;
       requestPendingBrowserPermission?(): Promise<void>;
+      getChatSiteGrants?(): Promise<ChatSite[]>;
+      revokeChatSiteGrant(threadId: string, host: string): Promise<void>;
       getAllowedSites?(): Promise<string[]>;
       setAllowedSites?(sites: string[]): Promise<string[]>;
       onShowAllowedSites?(callback: () => void): () => void;

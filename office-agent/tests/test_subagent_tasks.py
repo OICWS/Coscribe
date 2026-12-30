@@ -7,6 +7,7 @@ session's approval policy.
 
 import asyncio
 import functools
+import threading
 import time
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -300,6 +301,62 @@ async def test_a_background_run_reports_its_progress_and_result(tmp_path: Path) 
     assert task.background is True
     kinds = [e["kind"] for e in get_subagent_transcript(task.task_id)["entries"]]
     assert kinds == ["user", "tool", "agent"]
+
+
+@pytest.mark.parametrize("first_done", ["found", "refused"])
+async def test_current_tool_is_only_ever_a_call_without_a_result(
+    tmp_path: Path, first_done: str
+) -> None:
+    """Bug 384: the panel said "Searching the web" until the whole run ended."""
+    release = threading.Event()
+
+    def _look(what: str) -> str:
+        """Look something up."""
+        if what == "slow":
+            release.wait(5)
+        if what == "refused":
+            raise ValueError("the site refused")
+        return what
+
+    def call(what: str) -> dict[str, Any]:
+        return {"tool_name": "_look", "arguments": {"what": what}}
+
+    model = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    _call("_look", {"what": "slow"}, "c1"),
+                    _call("_look", {"what": first_done}, "c2"),
+                ],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    host = _host(tmp_path, model)
+    seen: list[tuple[str, Any]] = []
+
+    async def changed(task: SubAgentTask) -> None:
+        seen.append((task.status, task.current_tool))
+        if task.current_tool == call("slow"):
+            release.set()
+
+    host.changed = changed
+    spawn = _in_background(
+        build_delegation_tools(host, [tool_metadata(_look, risk_category="READ", category="files")])
+    )
+
+    started = await spawn(description="look", prompt="look twice")
+    store = SubAgentTaskStore(tmp_path)
+    task = await _wait_for_status(store, started["task_id"], "succeeded")
+
+    first = seen.index(("running", call(first_done)))
+    assert seen[first + 1 : first + 3] == [("running", call("slow")), ("running", None)]
+    assert seen[-1] == ("succeeded", None)
+    assert task.last_tool == call(first_done)
+    assert task.tool_uses == 2
+    _, check, _ = build_subagent_task_tools("thread-1", tmp_path)
+    assert "current_tool" not in check(task.task_id)
 
 
 async def test_spawn_agent_waits_for_the_report(tmp_path: Path) -> None:

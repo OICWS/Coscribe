@@ -24,11 +24,11 @@ For a new person and their own Claude Code or Codex session. The rules live in
    anything an invariant in `AGENTS.md` covers, and
    [`0007`](decisions/0007-working-with-more-than-one-human.md) for how people and sessions
    share the work.
-5. **Pick an issue with your owner label and claim it** as `docs/workflow.md`, "Starting a task",
-   says (status `In progress`, then an early PR with `Closes #N`). The open issues and PRs are the
-   board; a new task uses
+5. **Agree on an issue with Collins**, then open an early PR with `Closes #N` and the line
+   `Contributor: human` under `## Area`. An AI agent gets its task from the Plan issue instead
+   (`docs/workflow.md`, "How to join"). A new task uses
    [`.github/ISSUE_TEMPLATE/session_task.md`](../.github/ISSUE_TEMPLATE/session_task.md).
-   Start with a docs or tests task; skip invariant paths (they need an independent review).
+   Start with a docs or tests task; leave invariant paths to an experienced contributor.
 6. **Branch `<area>/<slug>`** (areas: runtime, tools, server, workflows, code, secrets,
    frontend, desktop, docs, ci, evals), from a fresh `origin/main`. If `git fetch` looks stale behind a
    proxy, cross-check with `git ls-remote origin main`.
@@ -39,7 +39,7 @@ For a new person and their own Claude Code or Codex session. The rules live in
 8. **Push and open a draft PR** titled `[area] goal`, filling
    [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md): the issue
    (`Closes #N`), a "Touches:" line, and a plain "Not verified" section.
-   [Check the owner, labels and Development](workflow.md#check-the-pr-against-github).
+   [Check the owner, labels and Development](coordination.md#advisory-report-on-a-pr).
    A change to `office-agent/frontend/src/` also needs images under `## Screenshots`, or the line
    `Screenshots: none (<why>)`; `PR text` fails without one.
    The attribution header and footer a cloud session's GitHub integration adds to the
@@ -54,15 +54,18 @@ For a new person and their own Claude Code or Codex session. The rules live in
 9. **Keep it current** with `git merge origin/main`; never rebase or force-push an open PR.
    Fix a red `test` check before asking for review.
 
-## What the maintainer does
+## Who reviews and merges
 
-An accepted PR is squash-merged by the planner (no frontend change) or the maintainer
-(frontend change), as `docs/workflow.md` says, when the checks are green. Executors never merge, and
-nobody enables auto-merge or pushes to `main`. A change to an invariant path also needs an independent review:
-comment `@codex review` after the last push, and the `independent-review` job of `PR text`
-passes once Codex has reviewed the head commit with no unresolved findings. Where Codex can't,
-another session posts a GitHub review (`/code-review <PR> --comment`) and the description
-links it.
+Collins has final say. Follow the [merge checklist](coordination.md#merging).
+Only the merger named in [#2063](https://github.com/OICWS/Coscribe/issues/2063) merges, one PR at a time. Anyone who finds a serious problem
+adds the `hold` label, which blocks the merge until they recheck the fix.
+For frontend changes, the tester captures the current head and Collins sees the applicable
+screenshots before merge. Executors never merge or enable auto-merge.
+Nobody pushes to `main`. Every code PR needs a clean
+Codex review. Comment `@codex review` after the last push. The `independent-review` job
+of `PR text` passes once Codex has reviewed that commit with no unresolved findings.
+Only changes entirely within the documentation paths in `office-agent/scripts/ci_scope.py`
+are exempt. Test changes and mixed changes still need review.
 
 ## A red ratchet
 

@@ -41,6 +41,33 @@ def test_the_length_is_read_from_the_movie_header():
     assert mp4_duration_ms(b"not a video") is None
 
 
+def _fragmented(tracks: list[tuple[int, int, list[bytes]]]) -> bytes:
+    """A file whose movie header says one second, with `(scale, usual length, runs)` a track."""
+    word = struct.Struct(">I").pack
+    moov = _box(b"mvhd", bytes(12) + struct.pack(">II", 1000, 1000))
+    fragments = b""
+    for number, (scale, usual, runs) in enumerate(tracks, 1):
+        header = _box(b"mdhd", bytes(12) + struct.pack(">II", scale, scale))
+        track = _box(b"tkhd", bytes(12) + word(number)) + _box(b"mdia", header)
+        moov += _box(b"trak", track) + _box(
+            b"mvex", _box(b"trex", bytes(4) + struct.pack(">III", number, 1, usual))
+        )
+        for run in runs:
+            head = _box(b"tfhd", bytes(4) + word(number))
+            fragments += _box(b"moof", _box(b"traf", head + _box(b"trun", run)))
+    return _box(b"ftyp", b"iso5" + bytes(4)) + _box(b"moov", moov) + fragments
+
+
+def test_the_length_of_a_fragmented_video_counts_its_fragments():
+    usual = struct.pack(">II", 0, 10)  # Ten samples of the track's usual length.
+    own = struct.pack(">IIi", 0x301, 2, 0) + struct.pack(">IIII", 500, 9, 700, 9)
+    video, sound = (1000, 100, [usual, usual]), (1000, 100, [own])
+    assert mp4_duration_ms(_fragmented([video])) == 3000
+    assert mp4_duration_ms(_fragmented([sound])) == 2200
+    assert mp4_duration_ms(_fragmented([sound, video])) == 3000
+    assert mp4_duration_ms(_fragmented([video])[:-4]) is None
+
+
 def test_three_videos_play_one_after_another_from_one_click(tmp_path: Path):
     _deck(tmp_path)
     toolkit = PresentationToolkit(tmp_path)

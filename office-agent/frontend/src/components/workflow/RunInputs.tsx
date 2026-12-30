@@ -1,3 +1,4 @@
+import { resultsText } from "../../lib/resultsCopy";
 import { formatValue } from "../../lib/workflowLabels";
 import type { ScheduledRun } from "../../types/settings";
 import type { Workflow } from "../../types/workflow";
@@ -30,7 +31,7 @@ export function Sites({ run }: { run: ScheduledRun }) {
   if (!run.sites?.length || run.status === "running") return null;
   return (
     <div className="text-[13px] text-[var(--muted)]" data-testid="run-sites">
-      Opened: <span className="text-[var(--fg)]">{run.sites.join(", ")}</span>
+      {resultsText("opened")} <span className="text-[var(--fg)]">{run.sites.join(", ")}</span>
     </div>
   );
 }

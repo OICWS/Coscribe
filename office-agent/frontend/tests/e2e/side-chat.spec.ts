@@ -8,7 +8,9 @@ test("a side chat answers beside the conversation, adds nothing to it and starts
   await waitForConnected(page);
   await page.locator("textarea").first().fill("Reply with just the word ok.");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("OK", { exact: true })).toHaveCount(1);
+  // The session title can also be "OK", before or after the reply.
+  const mainReply = page.getByTestId("chat-log").getByText("OK", { exact: true });
+  await expect(mainReply).toHaveCount(1);
 
   await page.getByTitle("Side chat", { exact: true }).click();
   const panel = page.getByRole("region", { name: "Side chat", exact: true });
@@ -29,10 +31,12 @@ test("a side chat answers beside the conversation, adds nothing to it and starts
   await page.keyboard.press("Enter");
   await expect(panel.getByText("OK", { exact: true })).toBeVisible();
   await expect(page.getByText("What did I ask?")).toHaveCount(1);
+  await expect(mainReply).toHaveCount(1);
 
   await page.reload();
   await waitForConnected(page);
   await expect(page.getByText("What did I ask?")).toHaveCount(0);
+  await expect(mainReply).toHaveCount(1);
   await page.getByTitle("Side chat", { exact: true }).click();
   await expect(page.getByRole("region", { name: "Side chat", exact: true }).getByText("Ask about this conversation")).toBeVisible();
 });

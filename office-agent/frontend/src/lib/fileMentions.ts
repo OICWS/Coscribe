@@ -1,3 +1,4 @@
+import { chat } from "./chatCopy";
 import type { ArtifactKind } from "./artifacts";
 import { isPptx } from "./slides";
 import { isDesignCanvas } from "./designCanvas";
@@ -6,6 +7,12 @@ import { originalToolId } from "./toolLabels";
 
 /** What a message can mention: a file the app opens, or a Word file, which the person still names. */
 const isMentionable = (path: string) => isViewable(path);
+
+/** On reconnect a completed reply can arrive in history while the server still holds the turn lock. */
+export function filesPending(items: { kind: string; streaming?: boolean }[], live: boolean): boolean {
+  const last = items.at(-1);
+  return live && !(last?.kind === "agent" && last.streaming === false);
+}
 
 interface Call {
   toolName: string;
@@ -22,7 +29,7 @@ export const looksOnly = (toolName: string) =>
   toolName === "ShowSpreadsheetChart" || LOOKS_ONLY.test(originalToolId(toolName));
 
 /** The files a script reported writing: scripts name no path of their own. */
-function scriptFiles(result: unknown): string[] {
+export function scriptFiles(result: unknown): string[] {
   let parsed = result;
   if (typeof result === "string") {
     try {
@@ -35,19 +42,38 @@ function scriptFiles(result: unknown): string[] {
   return Array.isArray(written) ? written.filter((p): p is string => typeof p === "string") : [];
 }
 
+/** The file a call saved. One that takes a separate destination, or converts, only read `path`. */
+function savedPath(call: Call): unknown {
+  const separate = call.arguments.output_path || call.arguments.save_as;
+  if (separate) return separate;
+  if (originalToolId(call.toolName) !== "convert_office_file") return call.arguments.path;
+  try {
+    const result = typeof call.result === "string" ? JSON.parse(call.result) : call.result;
+    return (result as { path?: unknown } | null)?.path;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Every file a run of calls made or changed, as the call or its script named it: a finished call,
+ * each path once, in the order it was first touched. */
+export function writtenFiles(calls: Iterable<Call>): string[] {
+  const paths = new Set<string>();
+  for (const call of calls) {
+    if (call.result === undefined || call.isError) continue;
+    const path = savedPath(call);
+    if (typeof path === "string" && !looksOnly(call.toolName)) paths.add(path);
+    for (const written of scriptFiles(call.result)) paths.add(written);
+  }
+  return [...paths];
+}
+
 /** The decks and documents a run of calls made or changed: a finished call that wrote a file the
  * viewer shows (an approved call carries its result too), each path once, in the order it was
  * first touched. A call that only looked at a file does not count, nor does one that is still
  * waiting for approval. */
 export function touchedFiles(calls: Iterable<Call>): string[] {
-  const paths = new Set<string>();
-  for (const call of calls) {
-    if (call.result === undefined || call.isError) continue;
-    const path = call.arguments.path;
-    if (typeof path === "string" && isMentionable(path) && !looksOnly(call.toolName)) paths.add(path);
-    for (const written of scriptFiles(call.result)) if (isMentionable(written)) paths.add(written);
-  }
-  return [...paths];
+  return writtenFiles(calls).filter(isMentionable);
 }
 
 export const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -71,7 +97,7 @@ export function madeFiles(calls: Iterable<Call>): string[] {
 /** The artifact kind a file belongs to, for its icon and its words. */
 export const kindOfFile = (path: string): ArtifactKind => (isPptx(path) ? "slides" : isDesign(path) || isDesignCanvas(path) ? "design" : "docs");
 
-export const KIND_WORDS: Record<ArtifactKind, string> = { docs: "Document", slides: "Presentation", design: "Design", dashboard: "Dashboard" };
+const KIND_KEYS: Record<ArtifactKind, Parameters<typeof chat>[0]> = { docs: "fileDocument", slides: "filePresentation", design: "fileDesign", dashboard: "fileDashboard" };
 
 /** The files this conversation made or changed, by their file names, for turning a mention in a
  * reply into a chip. Two files with one name keep the later. */
@@ -82,8 +108,8 @@ export function filesByName(calls: Iterable<Call>): Map<string, string> {
 /** What a mention's link carries, so the renderer can tell it from a web link. */
 export const FILE_LINK = "coscribe-file:";
 
-/** The path in a mention's link. The markdown pipeline percent-encodes what is not ASCII in a link,
- * so a file named in Chinese arrives as `%E6%96...`. */
+/** The path in a mention's link, which carries it percent-encoded: a file can have `%20` in its own
+ * name, and the markdown pipeline leaves that as it is while encoding what is not ASCII. */
 export function fileLinkPath(href: string): string {
   const path = href.slice(FILE_LINK.length);
   try {
@@ -107,7 +133,7 @@ const escapeForPattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "
 export function remarkFileChips(files: ReadonlyMap<string, string>) {
   const names = [...files.keys()].sort((a, b) => b.length - a.length);
   const pattern = names.length ? new RegExp(`(?<![\\w./\\\\-])(${names.map(escapeForPattern).join("|")})(?![\\w-])`, "g") : null;
-  const link = (name: string): Node => ({ type: "link", url: FILE_LINK + (files.get(name) ?? name), children: [{ type: "text", value: name }] });
+  const link = (name: string): Node => ({ type: "link", url: FILE_LINK + encodeURIComponent(files.get(name) ?? name), children: [{ type: "text", value: name }] });
   const walk = (node: Node) => {
     if (!node.children || ["link", "linkReference", "code", "definition"].includes(node.type)) return;
     node.children = node.children.flatMap((child): Node[] => {
@@ -131,4 +157,8 @@ export function remarkFileChips(files: ReadonlyMap<string, string>) {
   return () => (tree: Node) => {
     if (pattern || files.size) walk(tree);
   };
+}
+
+export function kindName(kind: ArtifactKind) {
+  return chat(KIND_KEYS[kind]);
 }

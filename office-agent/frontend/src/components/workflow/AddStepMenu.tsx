@@ -1,3 +1,4 @@
+import { editText } from "../../lib/editorCopy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { controlClass } from "../../lib/formStyles";
 import { toolLabel } from "../../lib/toolLabels";
@@ -8,29 +9,29 @@ import type { StepKind } from "../../types/workflow";
 import { ArrowLeftIcon, ChevronRightIcon } from "../icons";
 import { KindTile } from "./parts";
 
-const KINDS: { kind: StepKind; label: string; description: string }[] = [
-  { kind: "tool", label: "Tool", description: "Use one of Coscribe's tools -- no model involved" },
-  { kind: "script", label: "Script", description: "Run a fixed Python script you've reviewed" },
-  { kind: "llm", label: "Model", description: "One model call that must return set fields" },
-  { kind: "agent", label: "Agent", description: "Works toward a goal with tools, within the limits you set" },
-  { kind: "check", label: "Check", description: "Stop the run unless values hold" },
-  { kind: "approval", label: "Approval", description: "Pause until you approve" },
-  { kind: "ask", label: "Ask you", description: "Pause until you fill in values the later steps use" },
-  { kind: "wait", label: "Wait", description: "Pause for a while, until a time, or until a file appears" },
-  { kind: "remember", label: "Remember", description: "Keep a value for the next run, like what was already handled" },
-  { kind: "run_task", label: "Run a task", description: "Run another of your tasks as one step and use its results" },
+const KINDS: { kind: StepKind; label: Parameters<typeof editText>[0]; description: Parameters<typeof editText>[0] }[] = [
+  { kind: "tool", label: "tool", description: "useOneOfCoscribeSTools" },
+  { kind: "script", label: "script", description: "runAFixedPythonScriptYou" },
+  { kind: "llm", label: "model", description: "oneModelCallThatMustReturn" },
+  { kind: "agent", label: "agent", description: "worksTowardAGoalWithTools" },
+  { kind: "check", label: "check", description: "stopTheRunUnlessValuesHold" },
+  { kind: "approval", label: "approval", description: "pauseUntilYouApprove" },
+  { kind: "ask", label: "askYou", description: "pauseUntilYouFillInValues" },
+  { kind: "wait", label: "wait", description: "pauseForAWhileUntilA" },
+  { kind: "remember", label: "remember", description: "keepAValueForTheNext" },
+  { kind: "run_task", label: "runATask", description: "runAnotherOfYourTasksAs" },
 ];
 
-const STRUCTURE: { kind: StepKind; label: string; description: string }[] = [
-  { kind: "branch", label: "If / otherwise", description: "Run different steps depending on a value" },
-  { kind: "choice", label: "Choose a path", description: "Several paths, picked by what a value is" },
-  { kind: "parallel", label: "At the same time", description: "Run 2 to 6 lanes of steps at once, then go on" },
-  { kind: "loop", label: "For each", description: "Repeat steps for every item in a list" },
+const STRUCTURE: { kind: StepKind; label: Parameters<typeof editText>[0]; description: Parameters<typeof editText>[0] }[] = [
+  { kind: "branch", label: "ifOtherwise", description: "runDifferentStepsDependingOnA" },
+  { kind: "choice", label: "chooseAPath", description: "severalPathsPickedByWhatA" },
+  { kind: "parallel", label: "atTheSameTime", description: "run2To6LanesOf" },
+  { kind: "loop", label: "forEach", description: "repeatStepsForEveryItemIn" },
 ];
 
 function categoryLabel(category: string): string {
-  if (!category) return "Other";
-  const text = category.replace(/_/g, " ").replace(/^mcp:/, "Connector: ");
+  if (!category) return editText("other");
+  const text = category.replace(/_/g, " ").replace(/^mcp:/, editText("connector"));
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -106,7 +107,7 @@ export function AddStepMenu({ tools, onPick, onClose, placement = "below", workO
     );
     const byCategory = new Map<string, ToolInfo[]>();
     for (const tool of matching) {
-      const key = categoryLabel(tool.category);
+      const key = tool.category;
       byCategory.set(key, [...(byCategory.get(key) ?? []), tool]);
     }
     return [...byCategory.entries()];
@@ -116,7 +117,7 @@ export function AddStepMenu({ tools, onPick, onClose, placement = "below", workO
     <div
       ref={ref}
       role="dialog"
-      aria-label="Add a step"
+      aria-label={editText("addAStep")}
       className={`absolute left-0 z-30 w-[340px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] shadow-[var(--shadow)] ${
         placement === "above" ? "bottom-full mb-2" : "top-full mt-2"
       }`}
@@ -128,7 +129,7 @@ export function AddStepMenu({ tools, onPick, onClose, placement = "below", workO
             .map((option) => (
               <KindRow
                 key={option.kind}
-                {...option}
+                kind={option.kind} label={editText(option.label)} description={editText(option.description)}
                 onClick={() => (option.kind === "tool" ? setView("tools") : onPick(option.kind))}
               />
             ))}
@@ -138,7 +139,7 @@ export function AddStepMenu({ tools, onPick, onClose, placement = "below", workO
           <div className="flex items-center gap-2 border-b border-[var(--border)] p-2">
             <button
               type="button"
-              aria-label="Back to step kinds"
+              aria-label={editText("backToStepKinds")}
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
               onClick={() => setView("kinds")}
             >
@@ -146,19 +147,19 @@ export function AddStepMenu({ tools, onPick, onClose, placement = "below", workO
             </button>
             <input
               ref={searchRef}
-              aria-label="Search tools"
+              aria-label={editText("searchTools")}
               className={`${controlClass} min-w-0 flex-1 py-1`}
-              placeholder="Search tools"
+              placeholder={editText("searchTools")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
           <div className="overflow-y-auto p-1.5">
-            {groups.length === 0 && <p className="px-2.5 py-3 text-sm text-[var(--muted)]">No tool matches.</p>}
+            {groups.length === 0 && <p className="px-2.5 py-3 text-sm text-[var(--muted)]">{editText("noToolMatches")}</p>}
             {groups.map(([category, items]) => (
               <section key={category} className="mb-1">
                 <h3 className="px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
-                  {category}
+                  {categoryLabel(category)}
                 </h3>
                 <ul>
                   {items.map((tool) => (

@@ -32,6 +32,10 @@ class Expect:
     # shape held, or its name, e.g. "Ellipse"); every other shape must come back as it was.
     original: str | None = None
     may_change: list[str] | None = None
+    # `{"slide", "shape", "fill"}`: every shape of that name on the slide has this RGB fill.
+    fills: list[dict[str, object]] = field(default_factory=list)
+    # Which look must differ from the original's: "colours", or "design" for a full redesign.
+    restyled: str | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +71,7 @@ class XlsxExpect:
     bold: list[str] = field(default_factory=list)
     used_range: dict[str, str] = field(default_factory=dict)
     original: str | None = None
+    may_change: list[str] | None = None
     untouched: list[str] = field(default_factory=list)
     original_keeps: list[str] = field(default_factory=list)
     conditional_formats_min: int = 0
@@ -92,7 +97,8 @@ class DocxExpect:
     `images_min`; `image_fit`: no picture wider than the text area.
     `captions`: `{"style", "starts_with", "below_image"?}`.
     `tracked`: `{"min_ins", "min_del", "rejected_equals_original"}`: the edit is a redline, and
-    rejecting all of it gives the input back.
+    rejecting all of it gives the input back. For a review, `accept` and `reject` list revision
+    IDs to settle, with all other revisions left pending.
     `charts_min`: native charts in the file; `chart_values`: numbers every one of which some chart
     draws.
     `original` with `styles` / `header_has` / `footer_has` / `style_uses`: the user's template or
@@ -132,6 +138,12 @@ class Task:
     inputs: list[Path]
     expect: Expect | XlsxExpect | DocxExpect
     kind: str = "pptx"
+    # The checks that say whether the request was carried out. What the original already met is
+    # preservation, scored apart from them (`verdict.py`).
+    edit_checks: tuple[str, ...] = ()
+    # The own tasks name whole shapes and may move sections; the real-file tasks grant only the
+    # literal replacement.
+    broad_scope: bool = False
 
     def source_texts(self) -> list[str]:
         """Everything a number in the deck may legitimately come from."""
@@ -191,6 +203,8 @@ def _parse_expect(raw: dict[str, object], where: Path) -> Expect:
         notes=float(raw.get("notes", 0)),  # type: ignore[arg-type]
         original=str(raw["original"]) if raw.get("original") else None,
         may_change=_unchanged(raw, where),
+        fills=_list_of(raw, "fills", dict, where),
+        restyled=str(raw["restyled"]) if raw.get("restyled") else None,
     )
 
 
@@ -292,6 +306,7 @@ def _parse_xlsx_expect(raw: dict[str, object], where: Path) -> XlsxExpect:
         used_range=used_range,
         original=str(original) if original else None,
         untouched=untouched,
+        may_change=_unchanged(raw, where),
         original_keeps=_list_of(raw, "original_keeps", str, where),
         conditional_formats_min=int(raw.get("conditional_formats_min", 0)),  # type: ignore[call-overload]
         formulas_min=int(raw.get("formulas_min", 0)),  # type: ignore[call-overload]
@@ -301,6 +316,31 @@ def _parse_xlsx_expect(raw: dict[str, object], where: Path) -> XlsxExpect:
         charts=charts,
         validations=validations,
     )
+
+
+def revision_decisions(tracked: dict[str, Any]) -> dict[str, str]:
+    """Each named revision gets exactly one decision, even across JSON and TOML ID types."""
+    unknown = tracked.keys() - {
+        "min_ins",
+        "min_del",
+        "rejected_equals_original",
+        "accept",
+        "reject",
+    }
+    if unknown:
+        raise ValueError(f"unknown tracked checks: {sorted(unknown)}")
+    decisions = {}
+    for direction in ("accept", "reject"):
+        if direction not in tracked:
+            continue
+        ids = tracked[direction]
+        if not isinstance(ids, list) or not ids or not all(str(i).isdecimal() for i in ids):
+            raise ValueError(f"tracked.{direction} needs a non-empty list of revision IDs")
+        for ident in map(str, ids):
+            if ident in decisions:
+                raise ValueError(f"duplicate tracked decision for revision {ident}")
+            decisions[ident] = direction
+    return decisions
 
 
 def _parse_docx_expect(raw: dict[str, object], where: Path) -> DocxExpect:
@@ -334,6 +374,8 @@ def _parse_docx_expect(raw: dict[str, object], where: Path) -> DocxExpect:
         raise ValueError(f'{where}: {", ".join(template_keys)} need "original"')
     if isinstance(tracked, dict) and tracked.get("rejected_equals_original") and not original:
         raise ValueError(f'{where}: "rejected_equals_original" needs "original"')
+    if tracked is not None and revision_decisions(tracked) and not original:
+        raise ValueError(f'{where}: a tracked decision needs "original"')
     asks = (
         facts,
         headings,
@@ -374,6 +416,16 @@ def _parse_docx_expect(raw: dict[str, object], where: Path) -> DocxExpect:
     )
 
 
+def parse_expect(
+    raw: dict[str, object], where: Path, kind: str
+) -> Expect | XlsxExpect | DocxExpect:
+    if kind == "xlsx":
+        return _parse_xlsx_expect(raw, where)
+    if kind == "docx":
+        return _parse_docx_expect(raw, where)
+    return _parse_expect(raw, where)
+
+
 def load_task(directory: Path, kind: str = "pptx") -> Task:
     brief_path = directory / "brief.md"
     expect_path = directory / "expect.json"
@@ -385,10 +437,9 @@ def load_task(directory: Path, kind: str = "pptx") -> Task:
     inputs_dir = directory / "inputs"
     inputs = sorted(p for p in inputs_dir.rglob("*") if p.is_file()) if inputs_dir.is_dir() else []
     raw = json.loads(expect_path.read_text(encoding="utf-8"))
-    parse = {"xlsx": _parse_xlsx_expect, "docx": _parse_docx_expect}.get(kind, _parse_expect)
-    expect = parse(raw, expect_path)
-    if getattr(expect, "original", None) and expect.original not in {p.name for p in inputs}:  # type: ignore[union-attr]
-        raise ValueError(f"{expect_path}: original {expect.original!r} is not among the inputs")  # type: ignore[union-attr]
+    expect = parse_expect(raw, expect_path, kind)
+    if expect.original and expect.original not in {p.name for p in inputs}:
+        raise ValueError(f"{expect_path}: original {expect.original!r} is not among the inputs")
     return Task(
         name=directory.name,
         directory=directory,
@@ -396,7 +447,16 @@ def load_task(directory: Path, kind: str = "pptx") -> Task:
         inputs=inputs,
         expect=expect,
         kind=kind,
+        edit_checks=_edit_checks(raw, expect_path),
+        broad_scope=True,
     )
+
+
+def _edit_checks(raw: dict[str, object], where: Path) -> tuple[str, ...]:
+    checks = _list_of(raw, "edit_checks", str, where)
+    if checks and not raw.get("original"):
+        raise ValueError(f'{where}: "edit_checks" needs "original"')
+    return tuple(checks)
 
 
 def discover(selector: str = "all", root: Path | None = None, kind: str = "pptx") -> list[Task]:
@@ -405,17 +465,15 @@ def discover(selector: str = "all", root: Path | None = None, kind: str = "pptx"
         raise ValueError(f"no such kind: {kind}; use one of {', '.join(KINDS)}")
     root = root or TASK_ROOTS[kind]
     directories = sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
-    if selector != "all":
-        wanted = [s.strip() for s in selector.split(",") if s.strip()]
-        chosen = [
-            d for d in directories if any(d.name == w or d.name.startswith(f"{w}-") for w in wanted)
-        ]
-        unknown = [
-            w
-            for w in wanted
-            if not any(d.name == w or d.name.startswith(f"{w}-") for d in directories)
-        ]
-        if unknown:
-            raise ValueError(f"no such task: {', '.join(unknown)}")
-        directories = chosen
-    return [load_task(d, kind) for d in directories]
+    names = select_names([d.name for d in directories], selector)
+    return [load_task(root / name, kind) for name in names]
+
+
+def select_names(names: list[str], selector: str) -> list[str]:
+    if selector == "all":
+        return names
+    wanted = [s.strip() for s in selector.split(",") if s.strip()]
+    unknown = [w for w in wanted if not any(n == w or n.startswith(f"{w}-") for n in names)]
+    if unknown:
+        raise ValueError(f"no such task: {', '.join(unknown)}")
+    return [n for n in names if any(n == w or n.startswith(f"{w}-") for w in wanted)]

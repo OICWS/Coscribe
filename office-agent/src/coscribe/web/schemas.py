@@ -30,6 +30,8 @@ class PluginSourceAdd(BaseModel):
 class OpenFileRequest(BaseModel):
     path: str
     reveal: bool = False
+    # The file at this path now, whoever put it there: what a file browser shows.
+    current: bool = False
 
 
 class FolderBriefRequest(BaseModel):
@@ -45,6 +47,7 @@ class DocRestore(BaseModel):
 
 class DocExport(BaseModel):
     path: str
+    version: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class DocFileSave(BaseModel):
@@ -88,6 +91,9 @@ class SlideDraftEdit(BaseModel):
 
 
 class SlideDraftSave(DraftIdentity):
+    fingerprint: str | None = Field(
+        default=None, pattern=r"^(?:[0-9a-f]{64}|unknown)$", exclude_if=lambda value: value is None
+    )
     edits: list[SlideDraftEdit] = Field(max_length=1)
 
 
@@ -99,6 +105,8 @@ class DocCommentNew(BaseModel):
     path: str
     # The block the comment is on, by its index in the read the editor holds.
     block: int = Field(ge=0, le=100_000)
+    # That block's text in the same read: another window may have moved the blocks since.
+    block_text: str | None = None
     text: str = Field(min_length=1, max_length=4000)
     # The words of the block the comment was made on, when it was made on some.
     quote: str = Field(default="", max_length=1000)
@@ -147,10 +155,22 @@ class SlideCommentState(BaseModel):
 
 
 class SlideSave(BaseModel):
+    removed_ids: list[str] = Field(default_factory=list, max_length=400)
     path: str
     source: str = Field(min_length=1, max_length=400_000)
     # The slide's version as the editor read it: a save over a newer file is refused.
     version: str = Field(min_length=1, max_length=128)
+
+
+class SlideIconSave(BaseModel, extra="forbid"):
+    path: str
+    version: str = Field(min_length=1, max_length=128)
+    revision: str = Field(min_length=64, max_length=64)
+    key: str = Field(min_length=1)
+    action: Literal["move", "tint", "delete"]
+    x: float | None = Field(default=None, allow_inf_nan=False)
+    y: float | None = Field(default=None, allow_inf_nan=False)
+    color: str | None = None
 
 
 class SlideArrange(BaseModel):
@@ -246,8 +266,17 @@ class ThreadRename(BaseModel):
     title: str
 
 
+class ThreadSearch(BaseModel):
+    query: str = Field(max_length=200, pattern=r"\S")
+    thread_ids: list[str]
+
+
 class ThreadFork(BaseModel):
     title: str
+
+
+class CompactThreshold(BaseModel):
+    percent: int | None = Field(strict=True, ge=30, le=99)
 
 
 class ThreadMetaPatch(BaseModel):
@@ -316,6 +345,23 @@ class FailedTurnExport(BaseModel):
     went_wrong: str = ""
 
 
+class WindowCrash(BaseModel):
+    """What the crash screen caught. Only its type and places in Coscribe's own code are kept."""
+
+    name: str
+    stack: str = ""
+
+
+class ProblemReport(BaseModel):
+    """A report on the app itself, for the person to read and save (decision 0102)."""
+
+    # The person's own words about what happened.
+    words: str = ""
+    # Look at this computer again rather than repeat the last answers of `/doctor`.
+    check: bool = False
+    crash: WindowCrash | None = None
+
+
 class WorkflowCheck(BaseModel):
     workflow: dict[str, Any]
 
@@ -355,6 +401,12 @@ class TaskMemoryUpdate(BaseModel):
 ProviderFormat = Literal["chat_completions", "responses", "azure"]
 
 
+class ProviderHeader(BaseModel):
+    name: str
+    # "{session_id}" in it becomes the conversation's own id when a request goes out.
+    value: str
+
+
 class ProviderUpdate(BaseModel):
     name: str
     # Blank for a built-in (anthropic/openai/gemini) -- their SDKs don't take
@@ -366,6 +418,8 @@ class ProviderUpdate(BaseModel):
     models: list[str] = []
     api_format: ProviderFormat | None = None
     api_version: str | None = None
+    # None keeps the saved ones; [] removes them.
+    extra_headers: list[ProviderHeader] | None = None
 
 
 class ProviderModelsRequest(BaseModel):
@@ -374,6 +428,8 @@ class ProviderModelsRequest(BaseModel):
     # Blank uses the key already saved for `name`.
     api_key: str = ""
     api_format: ProviderFormat | None = None
+    # None uses the ones saved for `name`.
+    extra_headers: list[ProviderHeader] | None = None
 
 
 class ProviderTestRequest(ProviderModelsRequest):

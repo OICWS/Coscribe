@@ -1,16 +1,20 @@
 ---
-title: PDF 文件
-description: 搜索和阅读 PDF，取出需要的内容，并把文档存成 PDF。
+title: 在 PDF 里查条款、对比版本
+description: 核对两份合同的差异，把报告里的数字提取到 Excel，或把文档和网页存成 PDF。
 ---
 
-## 阅读和搜索 {#read-and-search}
+把两份 PDF 附到对话里，说明哪份是新版。让 Coscribe 标出页码，方便回到原文核对。
 
-Coscribe 逐页读取 PDF，也能在里面搜索词句，这对很长的合同、标书和报告很有用。可以让它总结、比较两个版本，或者把数字提取到表格里。
+> 请对比 5 月和 6 月的合同，把付款日期和逾期费用的变化并排列出来。引用对应条款，并标明它们在两份 PDF 里的页码。
 
-## 存成 PDF {#save-as-pdf}
+## 在长篇 PDF 里找内容 {#read-and-search}
 
-Coscribe 可以直接写 PDF，也能把 Word、Excel 或 PowerPoint 文件转成 PDF。转换时它使用你电脑上的 Microsoft Office 或 WPS，两者都没有时使用 LibreOffice。
+Coscribe 可以逐页阅读 PDF、搜索词句、总结标书，或把报告里的数字整理成表格。只有图片的扫描件可能搜不到文字。请核对相关页面，或提供能搜索文字的版本。
 
-## 从网页生成 {#from-a-web-page}
+## 把文档存成 PDF {#save-as-pdf}
 
-在[内置浏览器](../use/browser.md)里，Coscribe 可以把网页存成 PDF。
+可以直接让 Coscribe 写一份新的 PDF。已有 Word、Excel 或 PowerPoint 文件时，附上文件，请它另存一份 PDF，原文件会保留。转换需要本机的 Microsoft Office 或 WPS，也可以用 LibreOffice 作为备用。
+
+## 把网页存成 PDF {#from-a-web-page}
+
+在桌面版的[内置浏览器](../use/browser.md)里打开网页，再让 Coscribe 把当前页面保存为 PDF。

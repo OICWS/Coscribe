@@ -4,34 +4,51 @@ from __future__ import annotations
 
 import hashlib
 import io
-import re
 import threading
-import uuid
-from collections import Counter, OrderedDict
+from collections import OrderedDict
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
-from zipfile import ZIP_DEFLATED, ZipFile
 
-from coscribe_pptx._ooxml_validate import assert_ooxml_valid
-from lxml import etree
+from coscribe_pptx import (
+    MAX_DECK_BYTES,
+    EditOperation,
+    StaleRevision,
+    VerificationError,
+    edit_deck,
+    inspect_deck,
+)
 from pptx import Presentation
-from pptx.dml.color import RGBColor
-from pptx.oxml.shapes.picture import CT_Picture
+from pptx.util import Emu
 
 from ...._file_locks import file_lock, write_atomically
+from .native_text import NativeTextStyles
 from .view import pages_folder
-from .view_edit import SlideChanged, validated_picture
+from .view_edit import SlideChanged
 
-_LIMIT = 64 * 1024 * 1024
-_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+
+@dataclass(frozen=True)
+class _Revision:
+    # Undo and redo restore the exact bytes on either side of one verified edit.
+    # Both directions have the same changed field locations.
+    data: bytes
+    version: str
+    receipt: dict[str, list[str]]
 
 
 @dataclass
 class _History:
     version: str
-    undo: list[bytes] = field(default_factory=list)
-    redo: list[bytes] = field(default_factory=list)
+    undo: list[_Revision] = field(default_factory=list)
+    redo: list[_Revision] = field(default_factory=list)
+
+    def reply(self, receipt: dict[str, list[str]]) -> dict[str, Any]:
+        return {
+            "version": self.version,
+            "undo": bool(self.undo),
+            "redo": bool(self.redo),
+            "receipt": {"unverified": [], **{k: v.copy() for k, v in receipt.items()}},
+        }
 
 
 # Original files stay in memory only and never cross conversation boundaries.
@@ -51,7 +68,9 @@ def _remember(key: tuple[str, Path], history: _History) -> None:
     with _guard:
         _recent[key] = history
         _recent.move_to_end(key)
-        while sum(len(b) for h in _recent.values() for b in h.undo + h.redo) > 2 * _LIMIT:
+        while (
+            sum(len(r.data) for h in _recent.values() for r in h.undo + h.redo) > 2 * MAX_DECK_BYTES
+        ):
             if len(_recent) > 1:
                 _recent.popitem(last=False)
             else:
@@ -63,167 +82,58 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _supported(package: ZipFile) -> bool:
-    names = [name.lower() for name in package.namelist()]
-    if "ppt/presentation.xml" not in package.namelist():
-        return False
-    if b"modifyVerifier" in package.read("ppt/presentation.xml"):
-        return False
-    return len(set(names)) == len(names) and not any(
-        name.startswith("_xmlsignatures/") or name.endswith("vbaproject.bin") for name in names
-    )
-
-
-def _objects(slide: Any) -> list[dict[str, Any]]:
-    root = slide._element
-    ids = Counter(root.xpath(".//p:cNvPr/@id"))
-    linked = set(root.xpath(".//@spid | .//a:stCxn/@id | .//a:endCxn/@id"))
-    objects = []
-    for shape in slide.shapes:
-        el, number = shape._element, shape.shape_id
-        simple = el.tag.endswith("}sp")
-        unique = ids[str(number)] == 1
-        allowed = unique and not el.xpath(".//*[@noSelect='1' or @noSelect='true']")
-        actions: list[str] = []
-        item = {"id": number, "name": shape.name, "actions": actions}
-        if simple and allowed:
-            runs = el.xpath("./p:txBody/a:p/a:r/a:t")
-            if (
-                len(runs) == 1
-                and len(el.xpath("./p:txBody/a:p")) == 1
-                and not el.xpath(".//a:fld | .//a:br | .//*[@noTextEdit='1' or @noTextEdit='true']")
-            ):
-                item["text"] = runs[0].text or ""
-                actions.append("text")
-            if not shape.is_placeholder and el.xpath("./p:spPr/a:prstGeom"):
-                actions.append("fill")
-        if (
-            allowed
-            and (simple or el.tag.endswith("}pic"))
-            and not shape.is_placeholder
-            and str(number) not in linked
-            and not el.xpath(".//a:extLst | .//p:extLst")
-        ):
-            actions.append("delete")
-        objects.append(item)
-    return objects
+def _text_notice(obj: Any, shape: Any) -> dict[str, str]:
+    reason = obj.refusals.get("text")
+    if not reason:
+        return {}
+    # Pictures and empty shapes also have a text refusal. Read only the shape's own
+    # text nodes, without creating a text frame or returning unsupported content.
+    body = shape._element
+    if not any(t.strip() for t in body.xpath("./p:txBody/a:p/*/a:t/text()")):
+        return {}
+    if len(body.xpath("./p:txBody/a:p/a:r")) > 1:
+        reason = "This box contains multiple text runs, which cannot be edited here."
+    return {"textRefusal": reason}
 
 
 def capabilities(deck: Path, owner: str, prs: Any, data: bytes) -> dict[str, Any] | None:
-    if len(data) > _LIMIT:
+    from .import_preview import draft_pages
+
+    snapshot = inspect_deck(data, presentation=prs)
+    if snapshot.reason:
         return None
-    with ZipFile(io.BytesIO(data)) as package:
-        if not _supported(package):
-            return None
-    # A PDF converter may omit hidden slides. Do not map the visible pages by index then.
-    if any(slide._element.get("show") in ("0", "false") for slide in prs.slides):
-        return None
-    version = _digest(data)
+    version = snapshot.revision
     history = _history((owner, deck.resolve()), version)
+    styles = NativeTextStyles(prs)
+    pages = draft_pages(io.BytesIO(data))
     return {
         "version": version,
-        "ratio": (prs.slide_width or 1) / (prs.slide_height or 1),
+        "ratio": snapshot.width_emu / snapshot.height_emu,
+        "heightPt": Emu(snapshot.height_emu).pt,
         "undo": bool(history.undo),
         "redo": bool(history.redo),
-        "slides": [{"id": slide.slide_id, "objects": _objects(slide)} for slide in prs.slides],
+        "slides": [
+            {
+                "id": slide.id,
+                **({"draftFingerprint": pages[index]} if index < len(pages) else {}),
+                "objects": [
+                    {
+                        "id": obj.id,
+                        "name": obj.name,
+                        "actions": list(obj.actions),
+                        **_text_notice(obj, shape),
+                        **(
+                            {"text": obj.text, "textStyle": styles.read(shape)}
+                            if obj.text is not None
+                            else {}
+                        ),
+                    }
+                    for obj, shape in zip(slide.objects, page.shapes, strict=True)
+                ],
+            }
+            for index, (slide, page) in enumerate(zip(snapshot.slides, prs.slides, strict=True))
+        ],
     }
-
-
-def _xml(node: Any) -> bytes:
-    return bytes(etree.tostring(node, encoding="UTF-8", xml_declaration=True, standalone=True))
-
-
-def _picture(package: ZipFile, slide: Any, name: str, data: bytes, prs: Any) -> dict[str, bytes]:
-    record = validated_picture(data, native=True)
-    suffix = record["format"].lower()
-    width, height = record["width"], record["height"]
-    scale = min(prs.slide_width / width, prs.slide_height / height) * 0.4
-    w, h = max(1, round(width * scale)), max(1, round(height * scale))
-    part = PurePosixPath(name)
-    if part.parent != PurePosixPath("ppt/slides"):
-        raise ValueError("nonstandard slide location")
-    rels = str(part.parent / "_rels" / (part.name + ".rels"))
-    parser = etree.XMLParser(resolve_entities=False, no_network=True)
-    links = etree.fromstring(package.read(rels), parser)
-    types = etree.fromstring(package.read("[Content_Types].xml"), parser)
-    uid = uuid.uuid4().hex
-    media, rid = f"ppt/media/{uid}.{suffix}", f"rId{uid}"
-    etree.SubElement(
-        links,
-        f"{{{etree.QName(links).namespace}}}Relationship",
-        Id=rid,
-        Type=_REL,
-        Target="../" + media[4:],
-    )
-    etree.SubElement(
-        types,
-        f"{{{etree.QName(types).namespace}}}Override",
-        PartName="/" + media,
-        ContentType="image/" + suffix,
-    )
-    tree = slide.shapes._spTree
-    shape_id = max(int(n) for n in tree.xpath(".//p:cNvPr/@id")) + 1
-    factory: Any = CT_Picture.new_pic
-    pic = factory(
-        shape_id,
-        f"Picture {shape_id}",
-        "",
-        rid,
-        (prs.slide_width - w) // 2,
-        (prs.slide_height - h) // 2,
-        w,
-        h,
-    )
-    tree.insert_element_before(pic, "p:extLst")
-    return {media: data, rels: _xml(links), "[Content_Types].xml": _xml(types)}
-
-
-def _patch(data: bytes, slide_id: int, target: int, action: str, value: str, image: bytes) -> bytes:
-    prs: Any = Presentation(io.BytesIO(data))
-    # Presentation.slides renames the package parts in memory. Resolve the original relationship.
-    refs = [ref for ref in prs._element.sldIdLst if ref.id == slide_id]
-    if len(refs) != 1:
-        raise SlideChanged("slide")
-    part = prs.part.related_part(refs[0].rId)
-    slide, name = part.slide, str(part.partname).lstrip("/")
-    if any(
-        prs.part.related_part(ref.rId).slide._element.get("show") in ("0", "false")
-        for ref in prs._element.sldIdLst
-    ):
-        raise ValueError("hidden slide")
-    out = io.BytesIO()
-    with ZipFile(io.BytesIO(data)) as package, ZipFile(out, "w", ZIP_DEFLATED) as result:
-        if not _supported(package):
-            raise ValueError("protected presentation")
-        changes = {}
-        if action == "picture":
-            changes = _picture(package, slide, name, image, prs)
-        else:
-            item = next((item for item in _objects(slide) if item["id"] == target), None)
-            if not item or action not in item["actions"]:
-                raise ValueError("unsupported object")
-            shape = next(s for s in slide.shapes if s.shape_id == target)
-            if action == "text":
-                if len(value) > 10000 or "\n" in value or "\r" in value:
-                    raise ValueError("single line required")
-                shape._element.xpath("./p:txBody/a:p/a:r/a:t")[0].text = value
-            elif action == "fill":
-                if not re.fullmatch("#[0-9a-fA-F]{6}", value):
-                    raise ValueError("invalid colour")
-                shape.fill.solid()
-                colour: Any = RGBColor.from_string
-                shape.fill.fore_color.rgb = colour(value[1:].upper())
-            else:
-                slide.shapes._spTree.remove(shape._element)
-        assert_ooxml_valid(slide._element, "Imported slide")
-        changes[name] = _xml(slide._element)
-        for member in package.infolist():
-            if member.filename not in changes:
-                result.writestr(member, package.read(member))
-        for path, content in changes.items():
-            result.writestr(path, content)
-        result.comment = package.comment
-    return out.getvalue()
 
 
 def edit_native(
@@ -237,7 +147,7 @@ def edit_native(
     image: bytes = b"",
 ) -> dict[str, Any]:
     with file_lock(deck):
-        if pages_folder(deck) is not None or deck.stat().st_size > _LIMIT:
+        if pages_folder(deck) is not None or deck.stat().st_size > MAX_DECK_BYTES:
             raise ValueError("not an editable imported deck")
         data = deck.read_bytes()
         if _digest(data) != version:
@@ -251,21 +161,36 @@ def edit_native(
             if not past:
                 raise ValueError("no previous revision")
             new = past.pop()
-            future.append(data)
+            Presentation(io.BytesIO(new.data))
+            future.append(_Revision(data, version, new.receipt))
         else:
-            new = _patch(data, slide_id, target, action, value, image)
-            history.undo.append(data)
+            op = EditOperation(
+                slide_id, action, None if action == "picture" else target, value, image
+            )
+            try:
+                result = edit_deck(data, version, [op])
+            except StaleRevision as exc:
+                raise SlideChanged(deck.name) from exc
+            if not result.changed_members:
+                # A verified no-op is not a new undo step or a new history branch.
+                if _digest(deck.read_bytes()) != version:
+                    raise SlideChanged(deck.name)
+                return history.reply(result.receipt)
+            new = _Revision(result.data, result.revision, result.receipt)
+            history.undo.append(_Revision(data, version, new.receipt))
             history.redo.clear()
-        if len(new) > _LIMIT:
+        if len(new.data) > MAX_DECK_BYTES:
             raise ValueError("presentation too large")
-        Presentation(io.BytesIO(new))
 
         def publish(tmp: Path) -> None:
-            tmp.write_bytes(new)
+            tmp.write_bytes(new.data)
+            with tmp.open("rb") as staged:
+                if hashlib.file_digest(staged, "sha256").hexdigest() != new.version:
+                    raise VerificationError("PowerPoint save refused, the verified file changed.")
             if _digest(deck.read_bytes()) != version:
                 raise SlideChanged(deck.name)
 
         write_atomically(deck, publish)
-        history.version = _digest(new)
+        history.version = new.version
         _remember(key, history)
-        return {"version": history.version, "undo": bool(history.undo), "redo": bool(history.redo)}
+        return history.reply(new.receipt)

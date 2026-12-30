@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { msg, type MsgKey } from "../lib/workspaceCopy";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { folderName } from "../lib/folderName";
 import { DIALOG_BACKDROP_CLASS } from "../lib/titleBar";
@@ -6,7 +7,7 @@ import { createEnvironment, deleteEnvironment, getConfig, getEnvironments, getSe
 import { ALLOWED_FOLDERS_CHANGED, buildDirEntries, type DirEntry } from "./settings";
 import type { Environment, EnvironmentFields, SecretInfo } from "../types/settings";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { EnvironmentRow, VariablesPage } from "./environment";
+import { EnvironmentRow, VariablesPage, WorkspaceRulesEntry } from "./environment";
 import { FoldersSection, SecretsSection, SitesSection } from "./environment";
 import {
   runSummary,
@@ -22,19 +23,19 @@ import { fieldClass, primaryButtonClass, secondaryButtonClass } from "./settings
 
 type Page = "main" | "folders" | "sites" | "secrets" | "scripts" | "variables";
 
-const PAGE_TITLES: Record<Page, string> = {
-  main: "Edit workspace",
-  folders: "Allowed folders",
-  sites: "Sites",
-  secrets: "Secrets",
-  scripts: "Scripts and commands",
-  variables: "Environment variables",
+const PAGE_TITLES: Record<Page, MsgKey> = {
+  main: "edit",
+  folders: "allowed",
+  sites: "sites",
+  secrets: "secrets",
+  scripts: "scriptsCommands",
+  variables: "variables",
 };
 
 function listSummary(names: string[], none: string): string {
   if (names.length === 0) return none;
   const shown = names.slice(0, 3).join(", ");
-  return names.length > 3 ? `${shown} and ${names.length - 3} more` : shown;
+  return names.length > 3 ? msg("more", { shown, count: names.length - 3 }) : shown;
 }
 
 export const DEFAULT_ENVIRONMENT = "default";
@@ -50,25 +51,23 @@ const BLANK: EnvironmentFields = {
   unisolated: false,
 };
 
-function plural(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? "" : "s"}`;
-}
-
 function usedBy(environment: Environment | null): string {
-  if (environment === null) return "A new workspace";
-  const tasks = environment.tasks > 0 ? ` and ${plural(environment.tasks, "scheduled task")}` : "";
-  if (environment.id === DEFAULT_ENVIRONMENT) return `Used by every conversation that hasn't chosen another${tasks}`;
-  return `Used by ${plural(environment.used_by, "conversation")}${tasks}`;
+  if (environment === null) return msg("fresh");
+  const tasks = environment.tasks > 0 ? msg("tasks", { count: environment.tasks }) : "";
+  if (environment.id === DEFAULT_ENVIRONMENT) return msg("defaultUsed", { tasks });
+  return msg("used", { chats: msg("chats", { count: environment.used_by }), tasks });
 }
 
 export function whereItsConversationsGo(environment: Environment): string {
   const users = [environment.used_by, environment.tasks].some((n) => n > 0);
-  return users ? "Its conversations and scheduled tasks move to Default." : "Nothing uses it.";
+  return users ? msg("move") : msg("unused");
 }
 
 interface EnvironmentDialogProps {
   /** The environment to edit; null makes a new one. */
   environmentId: string | null;
+  /** The gear disappears with the menu. Restore the surviving picker instead. */
+  returnFocus?: RefObject<HTMLElement | null>;
   onSaved: (environment: Environment) => void;
   onDeleted?: () => void;
   onClose: () => void;
@@ -79,7 +78,23 @@ interface EnvironmentDialogProps {
 export function EnvironmentDialog(props: EnvironmentDialogProps) {
   const [loaded, setLoaded] = useState<{ environment: Environment | null; secrets: SecretInfo[]; library: DirEntry[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { environmentId, onClose } = props;
+  const { environmentId, onClose, returnFocus } = props;
+  const loading = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const opener = returnFocus?.current ?? document.activeElement;
+    // Keep the background inert across the loading/editor handoff. Later portals
+    // (folder chooser, delete confirmation) must still be usable above the editor.
+    const background = Array.from(document.body.children).filter(
+      (el): el is HTMLElement => el instanceof HTMLElement && !el.inert && !el.contains(loading.current),
+    );
+    loading.current?.focus();
+    for (const el of background) el.inert = true;
+    return () => {
+      for (const el of background) el.inert = false;
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [returnFocus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,10 +102,10 @@ export function EnvironmentDialog(props: EnvironmentDialogProps) {
       .then(([{ environments }, known, config]) => {
         if (cancelled) return;
         const environment = environments.find((e) => e.id === environmentId) ?? null;
-        if (environmentId !== null && environment === null) setError("This workspace no longer exists.");
+        if (environmentId !== null && environment === null) setError(msg("missing"));
         else setLoaded({ environment, secrets: known.secrets, library: buildDirEntries(config as unknown as Record<string, string | null>) });
       })
-      .catch(() => !cancelled && setError("Couldn't load the workspace."));
+      .catch(() => !cancelled && setError(msg("failed")));
     return () => {
       cancelled = true;
     };
@@ -104,9 +119,17 @@ export function EnvironmentDialog(props: EnvironmentDialogProps) {
 
   if (loaded === null) {
     return createPortal(
-      <div className={DIALOG_BACKDROP_CLASS} onClick={onClose}>
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] px-6 py-8 text-sm text-[var(--muted)]">
-          {error ?? "Loading..."}
+      <div className={EDITOR_BACKDROP_CLASS} onClick={onClose}>
+        <div
+          ref={loading}
+          role="dialog"
+          aria-modal="true"
+          aria-label={error ?? msg("loading")}
+          tabIndex={-1}
+          onKeyDown={event => { if (event.key === "Tab") event.preventDefault(); }}
+          className="rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] px-6 py-8 text-sm text-[var(--muted)]"
+        >
+          {error ?? msg("loadingShort")}
         </div>
       </div>,
       document.body,
@@ -159,17 +182,17 @@ function EditorHeader({
   return (
     <div className="flex items-start gap-2 px-6 pb-3 pt-5">
       {page !== "main" && (
-        <button type="button" aria-label="Back" className={`-ml-2 ${iconButton}`} onClick={onBack}>
+        <button type="button" autoFocus aria-label={msg("back")} className={`-ml-2 ${iconButton}`} onClick={onBack}>
           <ArrowLeftIcon className="h-4 w-4" />
         </button>
       )}
       <div className="min-w-0 flex-1">
         <h2 className="text-xl font-semibold leading-tight">
-          {page === "main" && !environment ? "New workspace" : PAGE_TITLES[page]}
+          {page === "main" && !environment ? msg("new") : msg(PAGE_TITLES[page])}
         </h2>
         {page === "main" && <p className="mt-1 truncate text-sm text-[var(--muted)]">{usedBy(environment)}</p>}
       </div>
-      <button type="button" aria-label="Close" className={iconButton} onClick={onClose}>
+      <button type="button" aria-label={msg("close")} className={iconButton} onClick={onClose}>
         <CloseIcon className="h-4 w-4" />
       </button>
     </div>
@@ -190,33 +213,34 @@ function MainPage({
   const parsed = parseEnvText(draft.variablesText);
   const variableCount = "variables" in parsed ? Object.keys(parsed.variables).length : 0;
   const access = new Map(library.map((entry) => [entry.path, entry.permission]));
-  const more = draft.folders.slice(1).map((folder) => `${folderName(folder)}${access.get(folder) === "read" ? " (read only)" : ""}`);
+  const more = draft.folders.slice(1).map((folder) => `${folderName(folder)}${access.get(folder) === "read" ? msg("readOnly") : ""}`);
   const { network } = draft;
-  const sites = network.mode === "none" ? "None" : network.mode === "any" ? "Any site" : listSummary(network.sites, "None listed");
+  const sites = network.mode === "none" ? msg("none") : network.mode === "any" ? msg("any") : listSummary(network.sites, msg("notListed"));
   const summaries: [Exclude<Page, "main">, string][] = [
-    ["folders", listSummary(more, "None")],
+    ["folders", listSummary(more, msg("none"))],
     ["sites", sites],
-    ["secrets", listSummary([...draft.chosen].sort(), "None")],
+    ["secrets", listSummary([...draft.chosen].sort(), msg("none"))],
     ["scripts", runSummary(draft.run, limits)],
-    ["variables", variableCount === 0 ? "None" : `${variableCount} variable${variableCount === 1 ? "" : "s"}`],
+    ["variables", variableCount === 0 ? msg("none") : msg("variableCount", { count: variableCount })],
   ];
   return (
     <div className="flex flex-col gap-6">
       <label className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium">Name</span>
+        <span className="text-sm font-medium">{msg("name")}</span>
         <input
-          aria-label="Workspace name"
+          autoFocus
+          aria-label={msg("workspaceName")}
           className={fieldClass}
           value={draft.name}
           maxLength={60}
-          placeholder="e.g. Reports"
+          placeholder={msg("example")}
           onChange={(e) => draft.setName(e.target.value)}
         />
       </label>
       <div className="flex flex-col gap-2">
         <FoldersSection part="main" folders={draft.folders} library={library} onChange={draft.setFolders} />
         {summaries.map(([target, value]) => (
-          <EnvironmentRow key={target} title={PAGE_TITLES[target]} value={value} onOpen={() => onOpen(target)} />
+          <EnvironmentRow key={target} title={msg(PAGE_TITLES[target])} value={value} onOpen={() => onOpen(target)} />
         ))}
       </div>
     </div>
@@ -234,7 +258,7 @@ function EditorFooter({
   deletable: boolean;
   saving: boolean;
   creating: boolean;
-  onDelete: () => void;
+  onDelete: (button: HTMLButtonElement) => void;
   onCancel: () => void;
   onSave: () => void;
 }) {
@@ -244,16 +268,16 @@ function EditorFooter({
         <button
           type="button"
           className="mr-auto rounded-lg px-1 text-sm text-[var(--danger)] hover:underline"
-          onClick={onDelete}
+          onClick={event => onDelete(event.currentTarget)}
         >
-          Delete workspace
+          {msg("deleteWorkspace")}
         </button>
       )}
       <button type="button" className={`${secondaryButtonClass} ${deletable ? "" : "ml-auto"}`} onClick={onCancel}>
-        Cancel
+        {msg("cancel")}
       </button>
       <button type="button" className={primaryButtonClass} disabled={saving} onClick={onSave}>
-        {saving ? "Saving…" : creating ? "Create" : "Update workspace"}
+        {saving ? msg("saving") : creating ? msg("create") : msg("update")}
       </button>
     </div>
   );
@@ -268,7 +292,7 @@ const dialogClass =
   "flex h-[min(45rem,100%)] w-full max-w-[42.5rem] flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] shadow-[var(--shadow)]";
 
 function EditorPage({
-  page,
+  page, environment,
   draft,
   secrets,
   library,
@@ -276,6 +300,7 @@ function EditorPage({
   onOpen,
 }: {
   page: Page;
+  environment: Environment | null;
   draft: ReturnType<typeof useEnvironmentDraft>;
   secrets: SecretInfo[];
   library: DirEntry[];
@@ -285,6 +310,7 @@ function EditorPage({
   return (
     <>
       {page === "main" && <MainPage draft={draft} library={library} limits={limits} onOpen={onOpen} />}
+      {page === "main" && environment && <div className="mt-3"><WorkspaceRulesEntry id={environment.id} name={environment.name} dirty={draft.dirty} /></div>}
       {page === "folders" && <FoldersSection part="more" folders={draft.folders} library={library} onChange={draft.setFolders} />}
       {page === "sites" && <SitesSection network={draft.network} secrets={secrets} chosen={draft.chosen} />}
       {page === "secrets" && <SecretsSection secrets={secrets} chosen={draft.chosen} onChange={draft.setChosen} />}
@@ -302,6 +328,64 @@ async function saveWorkspace(environment: Environment | null, fields: Environmen
   return "warning" in result && result.warning ? { error: result.warning } : result;
 }
 
+// The dialog itself is a neutral stop before Close. Going back from the name
+// twice must not put Enter on a background action or the Update button.
+function cycleWorkspaceFocus(event: ReactKeyEvent<HTMLDivElement>) {
+  const dialog = event.currentTarget;
+  if (event.key !== "Tab" || !dialog.contains(event.target as Node)) return;
+  const last = Array.from(dialog.querySelectorAll<HTMLButtonElement>("button:enabled")).at(-1);
+  if (!last) return;
+  if (event.shiftKey ? event.target === dialog : event.target === last) {
+    event.preventDefault();
+    (event.shiftKey ? last : dialog).focus({ preventScroll: true });
+  }
+}
+
+// A stray press beside a dirty editor should neither move focus nor discard the draft.
+function WorkspaceBackdrop({ dirty, onClose, children }: {
+  dirty: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={EDITOR_BACKDROP_CLASS}
+      onMouseDown={event => { if (dirty && event.target === event.currentTarget) event.preventDefault(); }}
+      onClick={event => { if (!dirty && event.target === event.currentTarget) onClose(); }}
+    >
+      {children}
+    </div>
+  );
+}
+
+// ConfirmDialog portals to the body. Its description anchors this focus scope
+// to the workspace confirmation without changing any other confirmation.
+function useWorkspaceDeleteFocus() {
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  const description = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const dialog = description.current?.closest('[role="dialog"]');
+    if (!trigger || !dialog) return;
+    const [cancel, confirm] = dialog.querySelectorAll("button");
+    cancel.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setTrigger(null);
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+        (document.activeElement === cancel ? confirm : cancel).focus();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, [trigger]);
+  return { trigger, setTrigger, description };
+}
+
 function EnvironmentEditor({
   environment,
   secrets,
@@ -315,7 +399,7 @@ function EnvironmentEditor({
   const limits = useMachineLimits();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const deletion = useWorkspaceDeleteFocus();
   const deletable = environment !== null && environment.id !== DEFAULT_ENVIRONMENT;
 
   const save = async () => {
@@ -327,7 +411,7 @@ function EnvironmentEditor({
     }
     const variables = parsed.variables;
     if (!draft.name.trim()) {
-      setError("Give the workspace a name.");
+      setError(msg("required"));
       setPage("main");
       return;
     }
@@ -349,7 +433,7 @@ function EnvironmentEditor({
   const remove = async () => {
     if (!environment) return;
     const result = await deleteEnvironment(environment.id);
-    setConfirmDelete(false);
+    deletion.setTrigger(null);
     if ("error" in result) {
       setError(result.error);
       return;
@@ -358,45 +442,47 @@ function EnvironmentEditor({
     onClose();
   };
 
-  // A click beside the dialog closes it only when nothing is changed in it: a stray click must
-  // not throw an edit away.
   return createPortal(
-    <div className={EDITOR_BACKDROP_CLASS} onClick={() => !draft.dirty && onClose()}>
+    <WorkspaceBackdrop dirty={draft.dirty} onClose={onClose}>
       <div
         role="dialog"
-        aria-label={environment ? "Edit workspace" : "New workspace"}
+        aria-modal="true"
+        tabIndex={0}
+        inert={!!deletion.trigger}
+        onKeyDown={cycleWorkspaceFocus}
+        aria-label={environment ? msg("edit") : msg("new")}
         className={dialogClass}
         onClick={(e) => e.stopPropagation()}
       >
         <EditorHeader page={page} environment={environment} onBack={() => setPage("main")} onClose={onClose} />
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-1">
-          <EditorPage page={page} draft={draft} secrets={secrets} library={library} limits={limits} onOpen={setPage} />
+          <EditorPage page={page} environment={environment} draft={draft} secrets={secrets} library={library} limits={limits} onOpen={setPage} />
           {error && (
             <p role="alert" className="pt-4 text-sm text-[var(--danger)]">
               {error}
             </p>
           )}
         </div>
-        {environment && <p className="px-6 pb-3 text-xs text-[var(--muted)]">New chats use your changes. Apply updates separately in existing chats. Removed permissions take effect immediately.</p>}
+        {environment && <p className="px-6 pb-3 text-xs text-[var(--muted)]">{msg("updated")}</p>}
         <EditorFooter
           deletable={deletable}
           saving={saving}
           creating={environment === null}
-          onDelete={() => setConfirmDelete(true)}
+          onDelete={deletion.setTrigger}
           onCancel={onClose}
           onSave={() => void save()}
         />
       </div>
-      {confirmDelete && environment && (
+      {deletion.trigger && environment && (
         <ConfirmDialog
-          title={`Delete ${environment.name}?`}
-          description={whereItsConversationsGo(environment)}
-          confirmLabel="Delete"
-          onCancel={() => setConfirmDelete(false)}
+          title={msg("deletePrompt", { name: environment.name })}
+          description={<span ref={deletion.description}>{whereItsConversationsGo(environment)}</span>}
+          confirmLabel={msg("delete")}
+          onCancel={() => deletion.setTrigger(null)}
           onConfirm={() => void remove()}
         />
       )}
-    </div>,
+    </WorkspaceBackdrop>,
     document.body,
   );
 }

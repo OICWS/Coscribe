@@ -24,6 +24,7 @@ from typing import Literal, TypedDict
 
 from ._office_bins import run_killable
 from ._office_com import installed_office
+from ._office_layout import write_layout
 
 _VERSION = re.compile(r"LibreOffice (\d+(?:\.\d+)+)")
 # A first start builds a user profile, which takes a while on a slow disk.
@@ -172,6 +173,7 @@ def _convert(
     to_format: str,
     timeout: float,
     page: int | None = None,
+    include_hidden_slides: bool = False,
 ) -> Path:
     """Convert `source` to `outdir/<name>.<to_format>` and return it.
 
@@ -182,7 +184,11 @@ def _convert(
     outdir.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     export = _FILTERS[to_format]
-    if page is not None:
+    if include_hidden_slides:
+        if to_format != "pdf" or source.suffix.lower() != ".pptx" or page is not None:
+            raise ValueError("Expected a full presentation preview")
+        export = 'pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","value":"true"}}'
+    elif page is not None:
         if to_format != "pdf" or source.suffix.lower() != ".pptx" or page < 1:
             raise ValueError("Expected one presentation page")
         params = {"PageRange": {"type": "string", "value": str(page)}}
@@ -217,6 +223,7 @@ def convert_with_libreoffice(
     timeout: float,
     *,
     page: int | None = None,
+    include_hidden_slides: bool = False,
 ) -> str | None:
     """Write `source` as `to_format` ("pdf", "docx", "xlsx" or "pptx") to `target` with the
     LibreOffice this computer has, in a profile of coscribe's own. Returns "LibreOffice", or None
@@ -226,11 +233,32 @@ def convert_with_libreoffice(
         return None
     launcher = found[0]
     profile = run_profile(state_dir)
-    with _RUN_LOCK:
-        try:
-            made = _convert(launcher, source, target.parent, profile, to_format, timeout, page)
-        except (subprocess.CalledProcessError, OSError, subprocess.TimeoutExpired, TimeoutError):
-            raise ValueError("LibreOffice could not convert this file.") from None
-    if made != target:
-        os.replace(made, target)
+
+    def render() -> None:
+        with _RUN_LOCK:
+            try:
+                made = _convert(
+                    launcher,
+                    source,
+                    target.parent,
+                    profile,
+                    to_format,
+                    timeout,
+                    page,
+                    include_hidden_slides,
+                )
+            except (
+                subprocess.CalledProcessError,
+                OSError,
+                subprocess.TimeoutExpired,
+                TimeoutError,
+            ):
+                raise ValueError("LibreOffice could not convert this file.") from None
+        if made != target:
+            os.replace(made, target)
+
+    if to_format == "pdf" and page is None and not include_hidden_slides:
+        write_layout(source, target, render, "LibreOffice", launcher, profile)
+    else:
+        render()
     return "LibreOffice"

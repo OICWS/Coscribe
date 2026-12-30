@@ -1,7 +1,7 @@
 # 0077. Recover Office jobs from decisions and verified effects
 
 Status: accepted design (2026-12-13, Collins, #1384). Narrows 0035 for work resumed
-under an approval. Builds on 0032–0036, 0043, 0051, 0069 and 0074. Rollout is incremental.
+under an approval. Host narrowed by 0079 (it stays in Python). Builds on 0032–0036, 0043, 0051, 0069 and 0074. Rollout is incremental.
 
 ## Context
 

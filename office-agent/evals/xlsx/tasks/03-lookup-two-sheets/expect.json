@@ -1,4 +1,5 @@
 {
+ "unchanged": {"may_change": ["Orders!D1:F9", "Orders!E11:F11"]},
  "facts": [
   "Notebook",
   "Backpack"
@@ -151,5 +152,6 @@
     "value": 371.6
    }
   ]
- }
+ },
+ "edit_checks": ["facts", "cells", "formulas", "probe", "recalc"]
 }

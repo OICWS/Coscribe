@@ -36,7 +36,7 @@ minimize/maximize/close -- snapping and double-click-to-maximize keep
 working -- on the page's own background color, which the page re-sends
 when the theme changes. The page draws a 40px title bar across the whole
 window: on the left, the sidebar's top row ("☰", which pops up the
-application menu -- File/Edit/View/Go/Window/Help, whose shortcuts still
+application menu -- File/Edit/View/Go/Help, whose shortcuts still
 work with the menu bar hidden -- the sidebar toggle, and Back/Forward
 through the pages visited); on the right, "⋮" (Settings) beside the OS
 buttons; the rest drags the window. Help > Keyboard Shortcuts (Ctrl+/)
@@ -51,6 +51,11 @@ resets the interface to 100%. The shell keeps the factor in
 `interface-zoom.json` under Electron's user data directory across port changes.
 It converts page coordinates to window units once, using the host zoom factor.
 The Browser panel's web content keeps its independent zoom.
+The application and tray menus, Browser panel menu and dialogs, and startup error box use
+`src/main/uiLanguage.ts`. The shell reads `COSCRIBE_UI_LANGUAGE` from its app-data `.env`
+before building menus. It defaults to English and uses Simplified Chinese for `zh-CN`.
+The main window's `coscribeDesktop.setUiLanguage` updates both persistent menus immediately.
+The renderer owns saving the choice.
 
 Windows computes the drag area in page order -- each no-drag element
 subtracts from the drag regions before it -- so the sidebar (whose
@@ -91,6 +96,16 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
   The same content script reports a sign-in the person types by hand, which
   `browserLoginOffer.ts` turns into the offer to save that login (decision 0064).
 
+- **Opening links.** Settings → Browser and the panel menu share
+  `openLinksInBuiltIn`. Workspaces still owns the saved rules for each site.
+
+- **Site access.** Each step checks the workspace's network limit and the most specific
+  browser rule first (decision 0050). A blocked site stays blocked. Saved workflows keep
+  their reviewed sites inside those limits. For a chat, a workspace allowance wins, then
+  a temporary grant, then a prompt. A more specific Ask needs a grant at that site or
+  below, even when the server omits the default level for a listed site.
+  Settings → Browser can list and revoke a single chat's grant. These grants live in
+  memory until quit, separately from the cookies and site data shared by all chats.
 - **Tab menus.** `browserTabActions.ts` resolves the clicked tab by ID within
   the visible conversation. Reordering preserves selection and creation order
   for workflow targets. The main process checks the current HTTP or HTTPS URL
@@ -157,7 +172,19 @@ queuing in a separate Electron process; `npm run test:browser:secret` types a sa
 pages served on its own and other hosts. The
 Windows desktop smoke job runs both separately from the Playwright UI smoke. The UI smoke
 also opens the actual Context card beside a native page, checks overlap capture/restore,
-and verifies that Settings keeps precedence.
+and verifies that Settings keeps precedence. It also edits a local skill and a marked
+upload while the app is closed and checks **Created by you** after restarting on a different port.
+
+`npm run test:browser` also covers the start-up report, and the UI smoke opens and saves one from
+three real failed starts.
+
+## When Coscribe doesn't open
+
+The splash page (`src/splash/index.html`) says so when the server can't be run, stops or doesn't
+answer within three minutes, in the saved app language. Its button, and the one on the server's
+own recovery page, opens the start-up report (`startUpReportWindow.ts`, decision 0102): the person
+reads the file, then saves those bytes. `startUpReport.ts` builds it without the server.
+`npm run build` writes the module and class names it may repeat to `dist/main/server-names.json`.
 
 ## Prerequisites
 
@@ -194,6 +221,9 @@ To run a copy beside an installed Coscribe without touching its data, start it w
 `COSCRIBE_APP_DATA_DIR` set to a folder of its own. Everything follows it: the server's `.env`,
 workspace and state, the keychain entries (filed under `coscribe@<folder>`), and Electron's own
 data in `<folder>/electron`, which also gives the copy its own single-instance lock.
+The **Created by you** filter reads standalone local skills from the server. Marks for
+uploads and manually added connectors persist under `coscribe.createdPlugins` in
+`<folder>/electron/ui-preferences.json`.
 
 **Always run it after pulling, even if you think nothing frontend-
 facing changed** -- a real, costly live bug came from assuming a prior
@@ -241,8 +271,29 @@ Both outputs are unsigned (no code-signing secrets configured) --
 Windows SmartScreen will show its usual "unrecognized app" warning on
 first run. `.github/workflows/desktop-build.yml` runs both build steps
 in CI, `workflow_dispatch`-only (manual trigger from the Actions tab).
+Its optional `version` input stages the selected version in the desktop
+manifest, its lockfile and the bundled server before the build. Leave it blank
+for ordinary non-release builds (the checked-in version). The optional
+`update_channel` defaults to `unknown`; `stable` requires an explicit valid
+non-prerelease version, and does not publish anything. The build rejects
+version/channel discrepancies before staging. The packaged Windows startup
+test reads both the desktop and running server version and channel. The workflow still
+only produces short-lived artifacts; a release is a separate decision.
 It launches both the unpacked and silently installed builds with fresh,
 upgraded and damaged data before uploading them as separate artifacts.
+
+### Update notices
+
+Only a matching explicitly stable installed or unpacked Windows bundle checks
+public release metadata once at launch, unless the update check in Settings is
+off. Unknown, ordinary and preview builds remain quiet without changing the
+saved preference. The legacy unversioned beta tag and embedded numeric version
+do not establish a channel. It uses the running server's saved proxy, is silent
+when offline and offers only newer ordered published stable versions. A silent native notice
+is shown once per offered version unless notifications are off; clicking it
+opens the release page. It never downloads, installs or restarts the app.
+Synthetic packaged smoke profiles turn off the public lookup; separate stub
+tests cover the fresh default and the notice.
 
 ## Verification
 

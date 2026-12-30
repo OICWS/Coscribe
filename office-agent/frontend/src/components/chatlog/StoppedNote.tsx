@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext } from "react";
 import { BackgroundTasks } from "./contexts";
 
@@ -9,7 +10,7 @@ export function StoppedNote({ running }: { running: number }) {
   return (
     <div className="py-1 text-xs text-[var(--muted)]">
       <button type="button" className="hover:text-[var(--fg)] hover:underline" onClick={() => background.open("")}>
-        {running} background {running === 1 ? "task" : "tasks"} still running
+        {chat("stillRunning", { count: running })}
       </button>
     </div>
   );

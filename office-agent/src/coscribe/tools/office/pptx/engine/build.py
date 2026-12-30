@@ -14,11 +14,12 @@ import hashlib
 import os
 import re
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path, PureWindowsPath
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from coscribe_pptx import convert_page
 from coscribe_pptx.build import (
     BuildReport,
     build_manifest,
@@ -40,7 +41,9 @@ from coscribe_pptx.manifest import (
 )
 from coscribe_pptx.section_format import SectionError, TemplateEdit, UnsafeRebuild
 from coscribe_pptx.sections import compile_sections
+from coscribe_pptx.theme import set_deck_fonts
 
+from .....state_files import StateUnreadable
 from ...._file_locks import file_lock, replace_with_retry
 from ...._presentation_record import MANIFEST as MANIFEST
 from ...._presentation_record import (
@@ -50,12 +53,12 @@ from ...._presentation_record import (
     write_manifest,
 )
 from ...._presentation_record import slide_hashes as slide_hashes
+from . import retained_png
 from .design_check import library_system, off_system, unplaced_logo
 from .history import assign_slide_ids, record_state
 from .picture_inputs import check_pictures, picture_inputs
 from .picture_sizes import smaller_than_picture
 from .source_text import source_text
-from .svg_to_section import convert_page
 
 __all__ = [
     "MANIFEST",
@@ -145,6 +148,7 @@ def build_deck(
     template: Path | None = None,
     recorded_as: str | None = "coscribe",
     panel_assets: Path | None = None,
+    before_save: Callable[[Any], None] | None = None,
 ) -> BuildReport:
     """Compile every page in `pages_dir` into `out`, check it and record the build.
 
@@ -166,6 +170,7 @@ def build_deck(
             template=template,
             recorded_as=recorded_as,
             panel_assets=panel_assets,
+            before_save=before_save,
         )
 
 
@@ -209,13 +214,30 @@ def _build_template(
     previous: dict[str, Any],
     sections: bool,
 ) -> tuple[Path | None, Any]:
-    if panel_assets is not None and (record := previous.get("template")):
-        if sections:
-            raise ValueError("a deck with sections is not built on a template")
-        return _panel_template(record, panel_assets, root, candidate), record
+    record = previous.get("template")
+    if record and (panel_assets is not None or sections):
+        assets = panel_assets or folder
+        if template is not None and (
+            not isinstance(record, dict)
+            or not isinstance(record.get("source"), str)
+            or (assets / record["source"]).resolve() != template.resolve()
+        ):
+            raise TemplateEdit("cannot switch templates on a converted deck")
+        return _panel_template(record, assets, root, candidate), record
     if template is not None:
         return _template_copy(template, folder, candidate)
     return None, None
+
+
+def _check_panel_pages(report: BuildReport) -> None:
+    for number, page in enumerate(report.pages, 1):
+        if page.unsafe_to_publish:
+            raise UnsafeRebuild(
+                "unsafe rebuild",
+                slide=number,
+                canvas=page.canvas_mismatch,
+                picture=page.picture_error,
+            )
 
 
 def _build_and_publish(
@@ -229,6 +251,7 @@ def _build_and_publish(
     template: Path | None,
     recorded_as: str | None,
     panel_assets: Path | None,
+    before_save: Callable[[Any], None] | None,
 ) -> BuildReport:
     expected = _output_digest(out)
     manifest_path = pages_dir / MANIFEST
@@ -243,27 +266,42 @@ def _build_and_publish(
                 f"Cannot verify all parts of the older build of {out.name}"
             ) from error
 
-    files, sections = page_sources(pages_dir, template)
+    # Only a previously verified template can accompany card-generated sections.
+    record = previous.get("template")
+    files, sections = page_sources(pages_dir, None if record else template)
     template, template_record = _build_template(
         pages_dir, candidate, template, panel_assets, resource_root, previous, sections
     )
     texts = [(p.name, p.read_text(encoding="utf-8")) for p in files]
     source_texts, warnings = _source_texts(sources)
+    assets, resource_root, recovering = retained_png.build_inputs(
+        out,
+        previous,
+        files,
+        pages_dir,
+        resource_root,
+        candidate.parent,
+        panel_assets,
+        existing=expected is not None,
+        replace=replace_changes,
+        template=template,
+    )
     compiled = compile_sources(
         texts,
         candidate,
         sections=sections,
-        assets=panel_assets or pages_dir,
+        assets=assets,
         resource_root=resource_root,
         template=template,
         source_texts=source_texts if sources else None,
         svg_compiler=compile_pages,
+        before_save=before_save,
+        fonts=previous.get("fonts", {}) if panel_assets is not None or recovering else None,
     )
     report = BuildReport(out, compiled.pages, warnings=warnings)
     pictures = picture_inputs(compiled.pages)
     if panel_assets is not None:
-        if any(page.unsafe_to_publish for page in compiled.pages):
-            raise UnsafeRebuild("unsafe rebuild")
+        _check_panel_pages(report)
         _check_panel_inputs(panel_assets, previous, pictures, restoring=recorded_as is None)
     if not sections:
         small = smaller_than_picture(sources, texts)
@@ -276,7 +314,10 @@ def _build_and_publish(
         if (logo := unplaced_logo(system, pages_dir, texts)) is not None:
             report.warnings.append(logo)
 
-    manifest = build_manifest(report, candidate, texts, previous, pictures, template)
+    manifest = build_manifest(
+        report, candidate, texts, previous, pictures, template, compiled.fonts
+    )
+    retained_png.verify_rebuild(previous, manifest, recovering=recovering)
     assign_slide_ids(manifest, previous, files, restoring=recorded_as is None)
     if template_record:
         manifest["template"] = template_record
@@ -286,12 +327,17 @@ def _build_and_publish(
             f"build {failing} in a row with errors: stop repairing. The deck is written; tell the "
             "user which pages still have the problems above, so they can decide"
         )
+    # A generation replacing a file-owned state needs exact redo across that boundary.
+    replacement = candidate.read_bytes() if recorded_as and previous.get("file") else None
     if _output_digest(out) != expected:
         raise DeckChangedError(f"{out.name} changed during the build")
     replace_with_retry(candidate, out)
     write_manifest(pages_dir, manifest)
     if recorded_as is not None:
-        record_state(pages_dir, files, recorded_as)
+        try:
+            record_state(pages_dir, files, recorded_as, replacement=replacement)
+        except StateUnreadable as error:
+            report.warnings.append(f"The deck is saved, but this build can't be undone: {error}")
     return report
 
 
@@ -371,10 +417,18 @@ def _reproduces_legacy_build(folder: Path, previous: dict[str, Any], package: st
         return False
     with tempfile.TemporaryDirectory() as tmp:
         probe = Path(tmp) / "original.pptx"
+
+        def keep_fonts(prs: Any) -> None:
+            set_deck_fonts(prs, previous.get("fonts", {}))
+
         if any(page.suffix.lower() == ".html" for page in files):
-            report = compile_sections(texts, probe, resource_root=folder, sections_dir=folder)
+            report = compile_sections(
+                texts, probe, resource_root=folder, sections_dir=folder, before_save=keep_fonts
+            )
         else:
-            report = compile_pages(texts, probe, resource_root=folder, svg_dir=folder)
+            report = compile_pages(
+                texts, probe, resource_root=folder, svg_dir=folder, before_save=keep_fonts
+            )
         if not report.ok or package_digest(probe) != package:
             return False
         # Only an exact reproduction can supply the missing legacy picture record.

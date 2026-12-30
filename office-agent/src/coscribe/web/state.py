@@ -30,7 +30,7 @@ class AppState:
     mcp_oauth: McpOAuth
     app_callback: LoopbackCallback
     sign_in_tasks: set[asyncio.Task[None]]
-    get_session: Callable[..., ChatSessionLG]
+    get_session: Callable[[str], Coroutine[Any, Any, ChatSessionLG]]
     get_session_async: Callable[[str], Coroutine[Any, Any, ChatSessionLG]]
     session_extra_tools: Callable[..., list[Any]]
     prepare_workspace_connectors: Callable[[ChatSessionLG], Coroutine[Any, Any, None]]

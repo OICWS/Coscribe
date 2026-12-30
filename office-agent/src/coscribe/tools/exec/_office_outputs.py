@@ -4,10 +4,26 @@ These run inside the script's existing permissions. They cannot establish author
 ownership for cleanup. Only the matching digest of a previously observed file is useful.
 """
 
+from pathlib import Path
+
+
+def preload(script: Path, scratch: Path, env: dict[str, str]) -> list[str]:
+    """The probe is executable input. Only its receipts belong in writable TEMP."""
+    env["COSCRIBE_OUTPUT_DIR"] = str(scratch)
+    if script.suffix == ".py":
+        script.with_name("output.py").write_text(PYTHON, encoding="utf-8")
+        return ["--office-outputs"]
+    probe = script.with_name("output.cjs")
+    probe.write_text(NODE, encoding="utf-8")
+    return ["--require", str(probe)]
+
+
 # openpyxl, python-docx and python-pptx finish their ZIP on close. A duplicate handle stays on that
 # archive even if a different writer has already replaced the directory entry.
 PYTHON = r"""
 import base64, hashlib, os, zipfile
+
+output_dir = os.environ['COSCRIBE_OUTPUT_DIR']
 
 def label(digest):
     return base64.urlsafe_b64encode(digest.digest()).rstrip(b'=').decode('ascii')
@@ -32,7 +48,7 @@ def observed_close(archive):
             handle.seek(0)
             for block in iter(lambda: handle.read(65536), b''):
                 digest.update(block)
-            marker = os.path.join(os.path.dirname(__file__), key + '.' + label(digest))
+            marker = os.path.join(output_dir, key + '.' + label(digest))
             open(marker, 'xb').close()
         except (OSError, ValueError):
             pass
@@ -46,6 +62,7 @@ zipfile.ZipFile.close = observed_close
 # Resolve the spelling here. The host checks the actual binding before adoption.
 NODE = r"""
 const fs = require('fs'), path = require('path'), crypto = require('crypto')
+const outputDir = process.env.COSCRIBE_OUTPUT_DIR
 const sha = data => crypto.createHash('sha256').update(data).digest('base64url')
 const office = target => typeof target === 'string' && /\.(xlsx|pptx|docx)$/i.test(target)
 function mark(target, digest) {
@@ -53,7 +70,8 @@ function mark(target, digest) {
     try {
         const name = path.resolve(target)
         const key = sha(process.platform === 'win32' ? name.toLowerCase() : name)
-        fs.closeSync(fs.openSync(path.join(__dirname, key + '.' + digest), 'wx'))
+        const marker = path.join(outputDir, key + '.' + digest)
+        fs.closeSync(fs.openSync(marker, 'wx'))
     } catch {}
 }
 const copy = fs.copyFileSync

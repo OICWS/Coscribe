@@ -1,7 +1,9 @@
+import { chat } from "../lib/chatCopy";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { runDoctor } from "../lib/rest";
 import type { DoctorCheck } from "../types/session";
 import { CheckIcon, CloseIcon } from "./icons";
+import { ProblemReportButton } from "./problemReport";
 
 type Report = { status: "running" } | { status: "done"; checks: DoctorCheck[] } | { status: "failed"; message: string };
 
@@ -69,21 +71,21 @@ function DoctorCard({
   const problems = checks.filter((check) => check.state === "problem").length;
   const summary =
     report.status === "running"
-      ? "Checking…"
+      ? chat("checking")
       : report.status === "failed"
-        ? "Could not run"
+        ? chat("errorChecking")
         : problems
-          ? `${problems} ${problems === 1 ? "problem" : "problems"}`
-          : "Everything works";
+          ? chat("problems", { count: problems })
+          : chat("good");
   return (
     <section
       ref={ref}
       style={room === null ? undefined : { maxHeight: `min(60vh, ${room}px)` }}
-      aria-label="Coscribe check"
+      aria-label={chat("check")}
       className="absolute bottom-full left-0 right-0 z-20 mb-2 flex max-h-[60vh] flex-col overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--bg)] shadow-[var(--shadow)]"
     >
       <header className="flex items-center gap-2 border-b border-[var(--border)] px-4 py-2.5">
-        <h2 className="text-sm font-medium">Coscribe check</h2>
+        <h2 className="text-sm font-medium">{chat("check")}</h2>
         <span
           className={`text-xs ${report.status === "done" ? (problems ? "text-[var(--danger)]" : "text-[var(--success)]") : "text-[var(--muted)]"}`}
         >
@@ -91,7 +93,7 @@ function DoctorCard({
         </span>
         <button
           type="button"
-          aria-label="Close"
+          aria-label={chat("close")}
           onClick={onClose}
           className="ml-auto rounded-md p-1 text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
         >
@@ -101,7 +103,7 @@ function DoctorCard({
       {report.status === "running" && (
         <p role="status" className="flex items-center gap-2.5 px-4 py-4 text-sm text-[var(--muted)]">
           <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--accent)] motion-reduce:animate-none" />
-          Asking the model and looking for Python, Node.js, Office or LibreOffice, a browser and the sandbox.
+          {chat("test")}
         </p>
       )}
       {report.status === "failed" && <p className="px-4 py-4 text-sm text-[var(--danger)]">{report.message}</p>}
@@ -111,6 +113,9 @@ function DoctorCard({
             <CheckRow key={check.id} check={check} onOpenSettings={onOpenSettings} />
           ))}
         </ul>
+      )}
+      {report.status !== "running" && (
+        <footer className="border-t border-[var(--border)] px-4 py-2 text-xs"><ProblemReportButton check={report.status === "failed"} className="text-[var(--accent)] hover:underline" /></footer>
       )}
     </section>
   );
@@ -131,7 +136,7 @@ function CheckRow({ check, onOpenSettings }: { check: DoctorCheck; onOpenSetting
             {check.fix && <span>{check.fix}</span>}
             {page && (
               <button type="button" onClick={() => onOpenSettings(page)} className="text-[var(--accent)] hover:underline">
-                Open Settings
+                {chat("openSettings")}
               </button>
             )}
           </p>
@@ -144,15 +149,15 @@ function CheckRow({ check, onOpenSettings }: { check: DoctorCheck; onOpenSetting
 function StateMark({ state }: { state: DoctorCheck["state"] }) {
   if (state === "ok")
     return (
-      <span aria-label="Works" className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--success)_15%,transparent)] text-[var(--success)]">
+      <span aria-label={chat("works")} className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--success)_15%,transparent)] text-[var(--success)]">
         <CheckIcon className="h-3 w-3" />
       </span>
     );
   if (state === "problem")
     return (
-      <span aria-label="Problem" className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[var(--danger)] text-[11px] font-semibold text-white">
+      <span aria-label={chat("problem")} className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[var(--danger)] text-[11px] font-semibold text-white">
         !
       </span>
     );
-  return <span aria-label="Not set up" className="mt-0.5 h-[18px] w-[18px] shrink-0 rounded-full border-2 border-[var(--border-hover)]" />;
+  return <span aria-label={chat("unset")} className="mt-0.5 h-[18px] w-[18px] shrink-0 rounded-full border-2 border-[var(--border-hover)]" />;
 }

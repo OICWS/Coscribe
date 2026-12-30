@@ -1,4 +1,5 @@
 {
+ "unchanged": {"may_change": ["Budget!D1:D7", "Budget!A8:D8"]},
  "facts": [
   "Variance",
   "Total"
@@ -77,5 +78,6 @@
  "untouched": [
   "Budget!A1:C7"
  ],
- "conditional_formats_min": 1
+ "conditional_formats_min": 1,
+ "edit_checks": ["facts", "cells", "formulas", "number_formats", "bold", "recalc"]
 }

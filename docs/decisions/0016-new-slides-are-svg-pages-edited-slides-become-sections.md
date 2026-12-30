@@ -1,6 +1,6 @@
 # 0016: New slides are written as SVG pages; a slide becomes an HTML section when it is first edited
 
-Status: accepted (2026-10-17, by the maintainer). Supersedes the part of 0015 that has the model
+Status: accepted (2026-10-17, by the maintainer), narrowed by 0082 for grouped icons. Supersedes the part of 0015 that has the model
 write new slides as HTML sections. Measurement: `docs/log/2026-10-17-slides-sections-part-4.md`.
 
 ## Context

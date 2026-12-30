@@ -1,3 +1,4 @@
+import { navCopy } from "../lib/navigationCopy";
 import { STATUS_LABEL } from "../lib/threadStatus";
 import type { ThreadStatus } from "../types/session";
 import { EyeIcon, HandIcon } from "./icons";
@@ -6,7 +7,7 @@ import { EyeIcon, HandIcon } from "./icons";
  * while it works, a hand when it waits on you, an eye when its reply is
  * ready to read. */
 export function ThreadStatusIcon({ status, className = "h-4 w-4" }: { status: ThreadStatus; className?: string }) {
-  const label = STATUS_LABEL[status];
+  const label = navCopy(STATUS_LABEL[status]);
   if (status === "working") {
     return (
       <span

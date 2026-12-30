@@ -2,7 +2,7 @@
 # generated block of `.github/CODEOWNERS` come from it (`python office-agent/scripts/gen_components.py`);
 # `tests/test_components_map.py` fails when they are stale or the map disagrees with the tree.
 #
-# layer: the import layer from the root AGENTS.md; a component imports only from layers below.
+# layer: the import layer from [tool.importlinter] in office-agent/pyproject.toml; a component imports only from layers below.
 # owner: a GitHub login or team that reviews changes here.
 # core: part of the core whose size 0009 budgets (`quality/budgets.json`, `scripts/ratchet.py`):
 #       the runtime, the conversation, the server, approvals and secrets. Growth goes into the
@@ -100,24 +100,28 @@ protected_modules = [
     "coscribe.tools.plugin_sources",
     "coscribe.tools.pptx_templates",
     "coscribe.tools.presentations",
+    "coscribe.tools._change_notes", "coscribe.tools._changed_slides",
     "coscribe.tools._chart_data",
     "coscribe.tools._check_document",
-    "coscribe.tools._compare_documents",
+    "coscribe.tools._compare_documents", "coscribe.tools._deck_texts",
     "coscribe.tools._doc_marker",
     "coscribe.tools._document_commit",
     "coscribe.tools._docx_chart",
     "coscribe.tools._edit_every_format",
     "coscribe.tools._file_locks",
     "coscribe.tools._files_written",
+    "coscribe.tools._known_fields",
     "coscribe.tools._move_doc",
     "coscribe.tools._native_docx_tracks",
     "coscribe.tools._office_bins",
     "coscribe.tools._office_com",
+    "coscribe.tools._office_layout",
     "coscribe.tools._office_search",
     "coscribe.tools._output_truncation",
     "coscribe.tools._page_check",
     "coscribe.tools._panel_commit",
     "coscribe.tools._pdfium",
+    "coscribe.tools._plugin_components",
     "coscribe.tools._pptx_shapes",
     "coscribe.tools._pptx_text",
     "coscribe.tools._presentation_record",
@@ -127,7 +131,7 @@ protected_modules = [
     "coscribe.tools._svg_preview",
     "coscribe.tools._svg_slide",
     "coscribe.tools._thumbnail",
-    "coscribe.tools._workspace",
+    "coscribe.tools._table_row", "coscribe.tools._what_changed", "coscribe.tools._workspace",
 ]
 
 [[component]]
@@ -199,6 +203,7 @@ card = "office-agent/src/coscribe/runtime/AGENTS.md"
 protected_modules = [
     "coscribe.runtime.compaction",
     "coscribe.runtime.dotenv_file",
+    "coscribe.runtime.effects",
     "coscribe.runtime.environments",
     "coscribe.runtime.hooks",
     "coscribe.runtime.llm_client",
@@ -241,6 +246,13 @@ core = true
 owner = ["@OICWS"]
 
 [[component]]
+name = "state_files"
+path = "office-agent/src/coscribe/state_files.py"
+layer = "runtime | config"
+core = true
+owner = ["@OICWS"]
+
+[[component]]
 name = "tool_titles"
 path = "office-agent/src/coscribe/tool_titles.py"
 layer = "runtime | config"
@@ -271,6 +283,12 @@ requires = "Install the app's development dependencies."
 [[component]]
 name = "frontend.artifacts"
 path = "office-agent/frontend/src/components/artifacts"
+layer = "ui"
+owner = ["@OICWS"]
+
+[[component]]
+name = "frontend.browser"
+path = "office-agent/frontend/src/components/browser"
 layer = "ui"
 owner = ["@OICWS"]
 
@@ -313,6 +331,12 @@ owner = ["@OICWS"]
 [[component]]
 name = "frontend.onboarding"
 path = "office-agent/frontend/src/components/onboarding"
+layer = "ui"
+owner = ["@OICWS"]
+
+[[component]]
+name = "frontend.problemReport"
+path = "office-agent/frontend/src/components/problemReport"
 layer = "ui"
 owner = ["@OICWS"]
 
@@ -375,6 +399,26 @@ tests = ["scripts/smoke.mjs"]
 requires = "Windows, built frontend, Electron and COSCRIBE_SERVER_BIN as in .github/workflows/desktop-smoke.yml"
 
 [[component]]
+name = "coscribe-dashboard"
+path = "office-agent/packages/coscribe-dashboard"
+layer = "engine"
+owner = ["@OICWS"]
+guide = "office-agent/packages/coscribe-dashboard/README.md"
+interface = "office-agent/packages/coscribe-dashboard/src/coscribe_dashboard/__init__.py"
+consumers = [
+  "office-agent/packages/coscribe-mcp/src/coscribe_mcp/dashboards.py",
+  "office-agent/src/coscribe/conversation/page_tools.py",
+  "office-agent/src/coscribe/tools/document_files.py",
+  "office-agent/src/coscribe/web/routes/design.py",
+]
+
+[[component.checks]]
+cwd = "office-agent"
+run = "uv run --python 3.11 --no-project --isolated --with-editable ./packages/coscribe-dashboard --with pytest python -m pytest -q -c packages/coscribe-dashboard/pyproject.toml"
+tests = ["packages/coscribe-dashboard/tests/test_*.py"]
+requires = "uv. Also run tests/test_dashboard.py and the dashboard Playwright spec for the app."
+
+[[component]]
 name = "coscribe-pdf"
 path = "office-agent/packages/coscribe-pdf"
 layer = "engine"
@@ -401,15 +445,56 @@ owner = ["@OICWS"]
 guide = "office-agent/packages/coscribe-pptx/README.md"
 interface = "office-agent/packages/coscribe-pptx/src/coscribe_pptx/__init__.py"
 consumers = [
+  "office-agent/packages/coscribe-mcp/src/coscribe_mcp/comparison.py",
   "office-agent/src/coscribe/tools/office/pptx/engine/build.py",
+  "office-agent/src/coscribe/tools/office/pptx/engine/native_edit.py",
   "office-agent/src/coscribe/tools/office/docx/toolkit.py",
 ]
 
 [[component.checks]]
 cwd = "office-agent"
 run = "python -m pytest -q"
-tests = ["tests/test_deck_engine*.py", "tests/test_deck_sections.py", "tests/test_ooxml_validate.py"]
+tests = ["tests/test_deck_engine*.py", "tests/test_deck_sections.py", "tests/test_deck_native_edit.py", "tests/test_ooxml_validate.py"]
 requires = "Check the standalone wheel on Linux and Windows with .github/workflows/mcp-wheel.yml."
+
+[[component]]
+name = "coscribe-xlsx"
+path = "office-agent/packages/coscribe-xlsx"
+layer = "engine"
+owner = ["@OICWS"]
+guide = "office-agent/packages/coscribe-xlsx/README.md"
+interface = "office-agent/packages/coscribe-xlsx/src/coscribe_xlsx/__init__.py"
+consumers = [
+  "office-agent/packages/coscribe-mcp/src/coscribe_mcp/comparison.py",
+  "office-agent/src/coscribe/tools/office/xlsx/guard.py",
+  "office-agent/src/coscribe/tools/office/xlsx/scope.py",
+  "office-agent/evals/preservation.py",
+]
+
+[[component.checks]]
+cwd = "office-agent"
+run = "python -m pytest -q packages/coscribe-xlsx/tests tests/test_verified_xlsx.py tests/test_xlsx_calculation_verification.py tests/test_xlsx_pivots.py tests/test_evals_preservation.py tests/test_edit_check_mutations.py"
+tests = ["packages/coscribe-xlsx/tests/test_*.py", "tests/test_verified_xlsx.py", "tests/test_xlsx_calculation_verification.py", "tests/test_xlsx_pivots.py", "tests/test_evals_preservation.py", "tests/test_edit_check_mutations.py"]
+requires = "Install the local workspace engines with the app."
+
+[[component]]
+name = "coscribe-docx"
+path = "office-agent/packages/coscribe-docx"
+layer = "engine"
+owner = ["@OICWS"]
+guide = "office-agent/packages/coscribe-docx/README.md"
+interface = "office-agent/packages/coscribe-docx/src/coscribe_docx/__init__.py"
+consumers = [
+  "office-agent/packages/coscribe-mcp/src/coscribe_mcp/comparison.py",
+  "office-agent/src/coscribe/tools/office/docx/_verified.py",
+  "office-agent/evals/preservation.py",
+]
+
+[[component.checks]]
+cwd = "office-agent"
+run = "python -m pytest -q packages/coscribe-docx/tests tests/test_verified_docx.py tests/test_evals_preservation.py tests/test_edit_check_mutations.py"
+tests = ["packages/coscribe-docx/tests/test_*.py", "tests/test_verified_docx.py", "tests/test_evals_preservation.py", "tests/test_edit_check_mutations.py"]
+requires = "Install the local workspace engines with the app."
 
 [[component]]
 name = "coscribe-mcp"
@@ -425,6 +510,6 @@ consumers = [
 
 [[component.checks]]
 cwd = "office-agent"
-run = "uv run --python 3.11 --no-project --isolated --with-editable ./packages/coscribe-pdf --with-editable ./packages/coscribe-mcp --with pytest --with reportlab python -m pytest -q -c packages/coscribe-mcp/pyproject.toml"
+run = "uv run --python 3.11 --no-project --isolated --with-editable ./packages/coscribe-dashboard --with-editable ./packages/coscribe-pdf --with-editable ./packages/coscribe-pptx --with-editable ./packages/coscribe-xlsx --with-editable ./packages/coscribe-docx --with-editable ./packages/coscribe-mcp --with pytest --with reportlab python -m pytest -q -c packages/coscribe-mcp/pyproject.toml"
 tests = ["packages/coscribe-mcp/tests/test_*.py"]
 requires = "uv. The stdio test launches a separate Python process. Verify built wheels with .github/workflows/mcp-wheel.yml."

@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useLayoutEffect, useRef } from "react";
 import type { InspectedElement } from "../../lib/boardInspector";
 
@@ -36,7 +37,7 @@ export function BoardTextEditor({ element, onDone }: { element: InspectedElement
   return (
     <textarea
       ref={field}
-      aria-label="Edit text"
+      aria-label={copy("editText")}
       defaultValue={element.content ?? ""}
       rows={1}
       className="absolute z-20 m-0 resize-none overflow-hidden border-0 bg-transparent outline outline-2 outline-[var(--accent)]"
@@ -46,6 +47,8 @@ export function BoardTextEditor({ element, onDone }: { element: InspectedElement
       onBlur={(e) => finish(e.currentTarget.value)}
       onKeyDown={(e) => {
         e.stopPropagation();
+        // Enter and Escape belong to the input method until the word is confirmed.
+        if (e.nativeEvent.isComposing) return;
         if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           finish(e.currentTarget.value);

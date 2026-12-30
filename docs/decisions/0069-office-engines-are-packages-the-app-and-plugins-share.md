@@ -17,8 +17,12 @@ and an app that depends on a transport.
 - **The app uses the engine from this checkout** as a uv workspace member and a dependency, and
   keeps no second copy: a change to how a format is read or built is made in the engine.
 - **Adapters are thin.** `coscribe-mcp` maps each engine's functions to MCP tools, one module per
-  engine, and adds only the shared-folder scope and the transports. A Claude or Codex plugin
+  engine, and adds only the shared-folder scope and the transports. A plugin using an engine
   (0058) is a skill plus that server. The app never imports an adapter.
+- **Copied upstream scripts are an exception.** A skill such as `plugins/pdf` may ship the
+  original scripts with their license and source revision, without an MCP server. Keep the
+  upstream copy intact in the first commit. Each correction needs a failing test and a
+  modification notice. Coscribe's own Office engines remain shared packages.
 - **Engines come one at a time** in the order of `docs/plan.md` item 6. PDF reading went first
   because it was small and already written; PPTX Pages is next.
 - An engine and its adapter are versioned together; the adapter pins the engine version.

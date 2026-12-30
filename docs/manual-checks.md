@@ -7,8 +7,9 @@ time given. Tick the check on #844 and say what you saw; a failure becomes its o
 
 Scripted parts run in `.github/workflows/windows-more-checks.yml` (`real-windows`, the tests in
 `office-agent/tests/test_windows_real.py`; `codeowners`), nightly and on a pull request that
-changes it. The existing jobs stay: `windows.yml` (the whole pytest suite nightly, and on a pull request the tests its change can reach, decision 0059) and
-`windows-checks.yml` (the repository's scripts).
+changes it. The existing jobs stay: `windows.yml` (the whole pytest suite nightly, and before a merge the tests the change can reach, decisions 0059 and 0092) and
+`windows-checks.yml` (the repository's scripts). The separate `windows-python.yml` runs isolation
+and script-guard tests on the latest stable CPython nightly and on relevant pull requests.
 
 Each scripted test was shown to fail when its thing breaks (PR #408, closed). On the Windows
 runner four changes were made on purpose: taskkill without `/T`, the keychain store returning the
@@ -127,7 +128,7 @@ Scripted already: the nightly job measures the Windows fonts and the committed t
 them.
 By hand:
 1. In Settings → General, check Inter with a mixed Chinese and English draft.
-   Switch to Figtree and OpenDyslexic and back to Inter. The draft should
+   Switch to Figtree and System and back to Inter. The draft should
    reflow and the last line should remain visible. Check the tab strip and
    menus at 100% and 125% scaling, then restart with a saved font choice.
 2. Make the approval panel 460 px wide and open an approval card; narrow the window and open the
@@ -154,13 +155,16 @@ A provider nobody has a key for is written on #844 as not verified.
 1. Connect an MCP server whose tool returns an artifact, and call it from a chat. Expected: the
    artifact opens; search its text for the secret you gave the connector: it is not there.
 
-## 12. File conversion and preview through Microsoft Office or WPS (10 min)
+## 12. File conversion and preview through Microsoft Office or WPS (20 min)
 1. On a machine with WPS Office and nothing in Word: `cd office-agent && python
    scripts/check_office.py --require`. Expected: every row passes (it passed with Microsoft Office
    on 2026-10-16).
 2. In the app convert a .doc, .xls, .ppt to their new formats and each of the six types to PDF.
    Expected: each output opens. Open a preview while the same file is open in Word. Expected: the
    file in Word stays open and unchanged.
+3. With Word, Excel and PowerPoint closed: `python scripts/office_open_check.py make DIR`, then
+   `open DIR`, DIR inside `.cache` (about 10 minutes, windows open and close by themselves).
+   Expected: `0 not as they should be`. Run it after a change to how a file is written.
 
 ## 13. Word documents opened in Word (15 min)
 1. Have the app edit a document with comments, tracked changes, a table and a table of contents,

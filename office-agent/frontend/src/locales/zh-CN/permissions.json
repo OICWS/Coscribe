@@ -1,0 +1,17 @@
+{
+  "manualApproval": "每次询问",
+  "acceptEdits": "自动接受编辑",
+  "plan": "先出方案",
+  "auto": "帮我判断",
+  "permissionTitle": "权限模式",
+  "switchingMode": "正在切换",
+  "modeRecommended": "推荐",
+  "modeDefault": "默认",
+  "bypassSettings": "前往设置，允许使用完全访问权限",
+  "fullAccess": "完全访问权限",
+  "manualHelp": "修改文件或运行大多数命令前，先问你。",
+  "acceptEditsHelp": "可直接修改或删除工作区文件，运行命令前通常会问你。",
+  "planHelp": "只查看资料，等你确认方案后再动手。",
+  "autoHelp": "根据风险决定放行还是拦截，必要时会问你。",
+  "bypassHelp": "可跳过确认执行高风险命令，工作区规则仍然有效。"
+}

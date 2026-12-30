@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext } from "react";
 import { PAGE_KINDS } from "../../lib/artifacts";
 import { savedSystems } from "../../lib/savedSystems";
@@ -18,7 +19,7 @@ export function SystemCards({ items }: { items: ToolOrApprovalItem[] }) {
         <button
           key={system.id}
           type="button"
-          title={`Open ${system.name}`}
+          title={chat("open", { file: system.name })}
           className="flex w-full max-w-[460px] items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-left hover:bg-[var(--card-bg)]"
           onClick={() => open(system.id)}
         >
@@ -27,7 +28,7 @@ export function SystemCards({ items }: { items: ToolOrApprovalItem[] }) {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">{system.name}</span>
-            <span className="block truncate text-xs text-[var(--muted)]">Design system{system.summary && ` · ${system.summary}`}</span>
+            <span className="block truncate text-xs text-[var(--muted)]">{chat("brand")}{system.summary && ` · ${system.summary}`}</span>
           </span>
           <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
         </button>

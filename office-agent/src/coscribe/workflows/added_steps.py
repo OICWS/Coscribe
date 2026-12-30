@@ -20,10 +20,6 @@ from dataclasses import replace
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-from langgraph.config import get_config
-from langgraph.errors import GraphBubbleUp
-from langgraph.runtime import get_runtime
-from langgraph.types import interrupt
 from pydantic import ValidationError
 
 from ..needs_permission import NeedsPermission
@@ -45,6 +41,7 @@ from ..workflow_spec import (
     walk,
     workflow_error,
 )
+from . import graph_runner as runner
 from .healing import _loop_items, _same, _strings
 from .run_task import _alone, _Builder
 from .solidify import READ_TOOLS, STEP_FORMAT, _reply_object, _reply_text, check_draft
@@ -75,8 +72,8 @@ PLANNER_INSTRUCTIONS = (
 
 
 def eligible(workflow: Workflow, step: Step, ctx: StepContext) -> bool:
-    """Whether a failure of `step` that would stop the run may add steps instead; a person's no
-    and a folder or site the run may not use are never worked around."""
+    """Whether a failure of `step` that would stop the run may add steps instead; a person's no,
+    a call their rules stop and a folder or site the run may not use are never worked around."""
     return (
         ctx.adds_steps
         and workflow.effective_autonomy() in _LEVELS
@@ -232,7 +229,9 @@ class AddedSteps:
         self.caller = caller
 
     def eligible(self, step: Step, exc: Exception | None = None) -> bool:
-        if isinstance(exc, NeedsPermission) or (isinstance(exc, StepFailed) and exc.declined):
+        if isinstance(exc, NeedsPermission) or (
+            isinstance(exc, StepFailed) and (exc.declined or exc.blocked)
+        ):
             return False
         return eligible(self.caller, step, self.builder.ctx)
 
@@ -254,15 +253,12 @@ class AddedSteps:
             else:
                 raw, why, tokens = await make_plan(self.caller, step, error, values,
                                                    self.builder.ctx)  # fmt: skip
-        except GraphBubbleUp:
+        except runner.Suspended:
             raise
         except Exception as no:
             # Whatever went wrong, the run stops with the step's own error and why.
             raise StepFailed(f"{error} -- adding steps for it didn't work: {no}") from no
-        info = get_runtime().execution_info
-        assert info is not None  # set for every node LangGraph runs
-        caller = get_config()["configurable"]["thread_id"]
-        thread = f"{caller}~{step.id}~{ADDED}~{info.task_id}"
+        thread = runner.child_thread(f"{step.id}~{ADDED}")
         plan = {"steps": raw, "why": why}
         await self.builder.emit(StepRecord(
             step.id, "failed", started, now_text(), error=error, iteration=it, attempts=tries,
@@ -298,7 +294,7 @@ class AddedSteps:
             request = outcome.request or {}
             key = f"{thread}@{await _alone(run.checkpoint_id())}"
             inner_id = prefix + str(request.get("step_id"))
-            answer = interrupt({**request, "step_id": inner_id, "call_id": key})
+            answer = runner.pause({**request, "step_id": inner_id, "call_id": key})
             if not isinstance(answer, dict) or answer.get("call_id") != key:
                 continue  # an answer to an earlier pause, replayed
             if answer.get("woke"):
@@ -309,7 +305,8 @@ class AddedSteps:
                 outcome = await _alone(run.answer(approved, note, answer.get("values")))
         if outcome.status == "failed":
             failed = StepFailed(f"{held['error']} -- the steps added for it didn't work either: "
-                                f"{outcome.error}", declined=outcome.declined)  # fmt: skip
+                                f"{outcome.error}", declined=outcome.declined,
+                                blocked=outcome.blocked)  # fmt: skip
             failed.step_id = step.id
             raise failed
         name = step_output(step)

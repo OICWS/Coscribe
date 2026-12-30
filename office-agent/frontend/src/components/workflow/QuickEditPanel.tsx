@@ -1,3 +1,6 @@
+import { valuesText } from "../../lib/valuesCopy";
+import { quickText } from "../../lib/quickCopy";
+import { editText } from "../../lib/editorCopy";
 import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { inputClass, primaryButton, secondaryButton } from "../../lib/formStyles";
@@ -13,12 +16,13 @@ import { CloseIcon, ExpandIcon } from "../icons";
 import { AutoTextarea, FieldLabel } from "./fields";
 import { InputValueControl } from "./InputValueControl";
 import { SelectMenu } from "../SelectMenu";
+import { ToggleRow } from "../ToggleSwitch";
 
 function ListField({ id, value, onChange }: { id: string; value: string[]; onChange: (next: string[]) => void }) {
   return (
     <>
       <AutoTextarea id={id} value={value.join("\n")} onChange={(text) => onChange(text.split("\n"))} />
-      <p className="mt-1 text-xs text-[var(--muted)]">One per line.</p>
+      <p className="mt-1 text-xs text-[var(--muted)]">{quickText("onePerLine")}</p>
     </>
   );
 }
@@ -60,13 +64,7 @@ function FieldControl({ field, onChange }: { field: QuickField; onChange: (value
   if (field.kind === "lock") {
     const on = field.value === true;
     return (
-      <label className="flex cursor-pointer items-start gap-2 text-sm">
-        <input type="checkbox" className="mt-0.5" checked={on} disabled={on} onChange={() => onChange(true)} />
-        <span>
-          {field.label}
-          {field.hint && <span className="block text-xs text-[var(--muted)]">{field.hint}</span>}
-        </span>
-      </label>
+      <ToggleRow label={field.label} hint={field.hint} on={on} disabled={on} onChange={() => onChange(true)} />
     );
   }
   return (
@@ -109,14 +107,14 @@ function FlowSummary({ workflow, step }: { workflow: Workflow; step: WorkflowSte
     <div className="flex gap-2">
       <span className="w-32 shrink-0 text-[var(--muted)]">{label}</span>
       <span style={{ color: items.length ? color : undefined }} className={items.length ? "" : "text-[var(--muted)]"}>
-        {items.length ? items.join(", ") : "Nothing"}
+        {items.length ? items.join(", ") : quickText("nothing")}
       </span>
     </div>
   );
   return (
     <div className="flex flex-col gap-1 rounded-lg bg-[var(--card-bg)] px-3 py-2 text-[13px]">
-      {row("Gets values from", from, "var(--kind-script)")}
-      {row("Its result goes to", to, "var(--kind-check)")}
+      {row(quickText("getsValuesFrom"), from, "var(--kind-script)")}
+      {row(quickText("itsResultGoesTo"), to, "var(--kind-check)")}
     </div>
   );
 }
@@ -180,14 +178,14 @@ function QuickSheet({
         <div className="-mr-1 flex shrink-0 items-center gap-0.5">
           <button
             type="button"
-            title="Open in the full editor"
-            aria-label="Open in the full editor"
+            title={quickText("openInTheFullEditor")}
+            aria-label={quickText("openInTheFullEditor")}
             className={headerButton}
             onClick={onOpenEditor}
           >
             <ExpandIcon className="h-4 w-4" />
           </button>
-          <button type="button" title="Close" aria-label="Close" className={headerButton} onClick={onClose}>
+          <button type="button" title={editText("close")} aria-label={editText("close")} className={headerButton} onClick={onClose}>
             <CloseIcon className="h-4 w-4" />
           </button>
         </div>
@@ -198,10 +196,10 @@ function QuickSheet({
       </div>
       <footer className="flex items-center justify-end gap-2 border-t border-[var(--border)] px-4 py-3">
         <button type="button" className={secondaryButton} onClick={onClose}>
-          Cancel
+          {valuesText("cancel")}
         </button>
         <button type="button" className={primaryButton} disabled={!canSave} onClick={onSave}>
-          Save
+          {valuesText("save")}
         </button>
       </footer>
     </aside>,
@@ -244,7 +242,7 @@ export function QuickEditPanel({
   const changed = JSON.stringify(draft) !== JSON.stringify(step);
   return (
     <QuickSheet
-      title="Change this step"
+      title={quickText("changeThisStep")}
       subtitle={`${plainKind(step)}${detail ? ` · ${detail}` : ""}`}
       error={error}
       canSave={changed && !saving}
@@ -275,7 +273,7 @@ export function InputQuickPanel({
   const next = { ...draft, ...(draft.type === "choice" ? { options } : {}) };
   return (
     <QuickSheet
-      title="Change what it asks for"
+      title={quickText("changeWhatItAsksFor")}
       subtitle={INPUT_TYPE_LABEL[input.type]}
       error={error}
       canSave={changed && !saving}
@@ -284,7 +282,7 @@ export function InputQuickPanel({
       onOpenEditor={onOpenEditor}
     >
       <div>
-        <FieldLabel htmlFor="quick-input-label">Name</FieldLabel>
+        <FieldLabel htmlFor="quick-input-label">{valuesText("name")}</FieldLabel>
         <input
           id="quick-input-label"
           className={inputClass}
@@ -294,7 +292,7 @@ export function InputQuickPanel({
       </div>
       {draft.type === "choice" && (
         <div>
-          <FieldLabel htmlFor="quick-input-options">Options</FieldLabel>
+          <FieldLabel htmlFor="quick-input-options">{quickText("options")}</FieldLabel>
           <ListField
             id="quick-input-options"
             value={draft.options ?? []}
@@ -306,28 +304,24 @@ export function InputQuickPanel({
         <FieldLabel
           hint={
             draft.type === "date" && isRelativeDate(draft.default)
-              ? `${resolveDate(draft.default)} if it ran today`
+              ? quickText("ifItRanToday", { v1: resolveDate(draft.default) })
               : undefined
           }
         >
-          Usually
+          {quickText("usually")}
         </FieldLabel>
         <InputValueControl
           input={{ ...draft, options }}
-          label="Usually"
+          label={quickText("usually")}
           value={draft.default}
           onChange={(value) => setDraft({ ...draft, default: value === "" ? null : value })}
         />
       </div>
-      <label className="flex cursor-pointer items-start gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="mt-0.5"
-          checked={draft.required === false}
-          onChange={(e) => setDraft({ ...draft, required: !e.target.checked })}
-        />
-        <span>May be left blank</span>
-      </label>
+      <ToggleRow
+        label={quickText("mayBeLeftBlank")}
+        on={draft.required === false}
+        onChange={(blank) => setDraft({ ...draft, required: !blank })}
+      />
     </QuickSheet>
   );
 }

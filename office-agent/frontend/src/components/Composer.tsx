@@ -1,14 +1,16 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { formatNumber } from "../lib/i18n";
+import { chat } from "../lib/chatCopy";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { PAGE_KINDS, type PageKind } from "../lib/artifacts";
 import { withAnnotatedCopy } from "../lib/annotation";
-import { useAppearance } from "../lib/appearance";
 import { useComposerAction } from "../lib/menuCommands";
 import { isCommand, useCommandMenu } from "../lib/useCommandMenu";
 import { CommandMenu, CommandsAfterReply } from "./CommandMenu";
 import { useWindowFileDrop } from "../lib/useWindowFileDrop";
 import { ArtifactChip } from "./ArtifactChip";
-import { uploadFile } from "../lib/rest";
+import { useComposerUploads } from "../lib/useComposerUploads";
 import { ThreadIdContext } from "./threadContext";
+import { useRestoredDraft } from "./chatlog/index";
 import type { CommandInfo } from "../types/session";
 import type { BrowserCapture } from "./BrowserPanel";
 import { attachedFilesNote, attachmentKind, type AttachmentView } from "../lib/attachments";
@@ -25,21 +27,7 @@ import type { CompactionState } from "../state/reducer";
  * turn (see session.py's _handle_user_message_locked). */
 const INSTANT_COMMANDS = new Set(["/plan", "/accept-edits", "/compact", "/clear"]);
 
-export interface ComposerSendPayload {
-  /** What the chat-log bubble shows. The raw typed text, plus any pasted
-   * content collapsed into a "Pasted content" chip below it (see submit()
-   * in Composer.tsx) -- unlike a file attachment (which points at a path
-   * already on disk) or an image (rendered from its own `images` field
-   * below), pasted text has nowhere else to live once the turn is sent, so
-   * dropping it here would make it permanently unrecoverable from the chat
-   * log, not just temporarily hidden. */
-  displayText: string;
-  /** What actually gets sent as user_message.text -- includes the
-   * workspace attachment note, if any. */
-  outgoingText: string;
-  images?: string[];
-  /** Workspace paths of the files sent along, shown as cards in the conversation. */
-  files?: string[];
+export interface ComposerSendPayload extends SteerDraft {
   isInstant: boolean;
 }
 
@@ -57,15 +45,6 @@ interface PendingImage {
   /** Where a picture attached from the computer was saved in the workspace, for the note that
    * tells the model; absent when it couldn't be saved, and the picture is still sent. */
   path?: string;
-}
-
-function readDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
 }
 
 function pickNote(img: PendingImage): string {
@@ -93,43 +72,10 @@ interface PendingPaste {
 const PASTE_CARD_MIN_CHARS = 1000;
 const PASTE_CARD_MIN_LINES = 12;
 
-// Explicit cap: images and files share this limit (both are literal file
-// attachments, unlike a pasted-text card, which isn't).
-const MAX_ATTACHED_FILES = 5;
-
-// A draft can wrap differently after a panel resize or font switch. A
-// bundled font can finish loading after the preference has been applied.
-function useDraftBox(value: string) {
-  const { interfaceFont } = useAppearance();
-  const box = useRef<HTMLTextAreaElement>(null);
-  const fit = () => {
-    const el = box.current;
-    if (!el || !el.clientWidth) return;
-    el.style.height = "auto";
-    if (el.value) el.style.height = `${el.scrollHeight}px`;
-  };
-  useLayoutEffect(fit, [value, interfaceFont]);
-  useLayoutEffect(() => {
-    if (!box.current || typeof ResizeObserver === "undefined") return;
-    let width = 0;
-    const observer = new ResizeObserver(([entry]) => {
-      const next = entry.contentRect.width;
-      if (next === width) return;
-      width = next;
-      fit();
-    });
-    observer.observe(box.current);
-    document.fonts?.addEventListener("loadingdone", fit);
-    return () => {
-      observer.disconnect();
-      document.fonts?.removeEventListener("loadingdone", fit);
-    };
-  }, []);
-  return box;
-}
-
-// Center the h-7 buttons on the last text line inside the p-3 frame.
-const besideLastLine = "bottom-[calc(0.75rem+(var(--chat-line-height)-1.75rem)/2)]";
+// The Send/Stop button's middle on the middle of the last text line: the box's 0.75rem padding
+// less half of what the h-7 button is taller than a 0.9rem line at leading-normal (1.35rem).
+// bottom-3 alone left it 3px above the text.
+const besideLastLine = "bottom-[calc(0.75rem-(1.75rem-1.35rem)/2)]";
 
 interface ComposerProps {
   turnInFlight: boolean;
@@ -232,10 +178,12 @@ export function Composer({
   const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
   const [pendingPastes, setPendingPastes] = useState<PendingPaste[]>([]);
+  const { uploading, choose: onFileChosen } = useComposerUploads(threadId, pendingImages.length + pendingFiles.length, onLocalError,
+    (image) => setPendingImages((prev) => [...prev, image]), (file) => setPendingFiles((prev) => [...prev, file]));
   const [openAttachment, setOpenAttachment] = useState<AttachmentView | null>(null);
   const [pastePreview, setPastePreview] = useState<string | null>(null);
   const menu = useCommandMenu(commands, value);
-  const textareaRef = useDraftBox(value);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   useComposerAction("open-file", () => fileInputRef.current?.click());
 
@@ -243,7 +191,7 @@ export function Composer({
   // During a reply a command would reach the model as a note; it waits in the box instead.
   const heldDuringReply = (text: string) => turnInFlight && !/^\/stop\s*$/i.test(text.trim()) && isCommand(text, commands);
   const showReplyNote = turnInFlight && !/^\/stop$/i.test(value) && /^\/\S*$/.test(value);
-  useReportDraft(onHasDraftChange, value.trim() !== "" || [pendingImages, pendingFiles, pendingPastes].some((list) => list.length > 0));
+  useReportDraft(onHasDraftChange, value.trim() !== "" || [pendingImages, pendingFiles, pendingPastes, uploading].some((list) => list.length > 0));
 
   useEffect(() => {
     if (!externalImage) return;
@@ -257,28 +205,40 @@ export function Composer({
     onExternalPptxCaptureConsumed();
   }, [externalPptxCapture, onExternalPptxCaptureConsumed]);
 
+  useRestoredDraft(externalDraft, onExternalTextConsumed, setValue, setPendingImages, setPendingFiles, () => {
+    resize();
+    textareaRef.current?.focus();
+  });
+
+  const resize = () => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  };
+
   useEffect(() => {
-    if (externalDraft === null) return;
-    setValue(externalDraft.text);
-    const images = externalDraft.images ?? [];
-    if (images.length > 0) {
-      setPendingImages((prev) => [...prev, ...images.map((dataUrl, i) => ({ name: `Image ${prev.length + i + 1}`, dataUrl }))]);
-    }
-    const files = externalDraft.files ?? [];
-    if (files.length > 0) {
-      setPendingFiles((prev) => [...prev, ...files.map((path) => ({ name: path.split(/[\\/]/).pop() ?? path, path }))]);
-    }
-    onExternalTextConsumed();
-    requestAnimationFrame(() => textareaRef.current?.focus());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [externalDraft, onExternalTextConsumed]);
+    const field = textareaRef.current;
+    if (!field || typeof ResizeObserver === "undefined") return;
+    let width = field.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === field.clientWidth) return;
+      width = field.clientWidth;
+      resize();
+    });
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, []);
 
   const selectAutocomplete = (index: number) => {
     const cmd = menu.matches[index];
     if (!cmd) return;
     setValue(`/${cmd.name} `);
     menu.hide();
-    requestAnimationFrame(() => textareaRef.current?.focus());
+    requestAnimationFrame(() => {
+      resize();
+      textareaRef.current?.focus();
+    });
   };
 
   const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0 || pendingPastes.length > 0;
@@ -289,6 +249,8 @@ export function Composer({
   const submit = (override?: string) => {
     if (isCompacting) return;
     const text = override ?? value;
+    // Sent now, the message would leave its file behind for the next one.
+    if (uploading.length > 0 && text.trim().toLowerCase() !== "/stop") return;
     if (
       !text.trim() &&
       pendingImages.length === 0 &&
@@ -336,16 +298,14 @@ export function Composer({
     // locator, not just a loose description -- see PptxShapeOverlay's
     // own comment), so it's used verbatim instead of wrapped in the
     // browser-panel-specific phrasing.
-    const picksWithText = pendingImages.filter((img) => img.text);
-    if (picksWithText.length > 0) {
-      const note = picksWithText.map(pickNote).join("\n");
-      outgoingText = outgoingText ? `${outgoingText}\n\n${note}` : note;
-    }
+    const pickText = pendingImages.filter((img) => img.text).map(pickNote).join("\n");
+    if (pickText) outgoingText = outgoingText ? `${outgoingText}\n\n${pickText}` : pickText;
     const commandWord = text.trim().split(/\s+/, 1)[0]?.toLowerCase();
     const message = {
       // With only attachments the bubble has no text: the cards say what was sent.
       displayText: displayText || (pendingImages.length > 0 || pendingFiles.length > 0 ? "" : "(attachment sent)"),
       outgoingText,
+      ...(pickText ? { recoveryText: [displayText, pickText].filter(Boolean).join("\n\n") } : {}),
       images: pendingImages.length > 0 ? pendingImages.map((f) => f.dataUrl) : undefined,
       files: savedPaths.length > 0 ? savedPaths : undefined,
     };
@@ -361,6 +321,7 @@ export function Composer({
     setPendingImages([]);
     setPendingFiles([]);
     setPendingPastes([]);
+    requestAnimationFrame(resize);
   };
 
   const performSend = () => {
@@ -375,7 +336,7 @@ export function Composer({
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // The chip sits where the text would start, so Backspace in an empty box takes it off.
     if (event.key === "Backspace" && artifact && !value && !event.nativeEvent.isComposing) return onArtifactRemoved();
-    if (autocompleteOpen) {
+    if (autocompleteOpen && !event.nativeEvent.isComposing) {
       if (event.key === "ArrowDown") {
         event.preventDefault();
         menu.move(1);
@@ -406,6 +367,7 @@ export function Composer({
         const el = event.currentTarget;
         requestAnimationFrame(() => {
           if (el.value === ghost) el.selectionStart = el.selectionEnd = ghost.length; // else a key typed meanwhile placed it
+          resize();
         });
         return;
       }
@@ -429,6 +391,7 @@ export function Composer({
       setValue(next);
       requestAnimationFrame(() => {
         el.selectionStart = el.selectionEnd = start + 1;
+        resize();
       });
       return;
     }
@@ -459,32 +422,12 @@ export function Composer({
     setPendingPastes((prev) => [...prev, { text, charCount: text.length }]);
   };
 
-  const onFileChosen = async (file: File, pasted = false) => {
-    if (pendingImages.length + pendingFiles.length >= MAX_ATTACHED_FILES) {
-      onLocalError(`Up to ${MAX_ATTACHED_FILES} attachments at a time -- remove one first.`);
-      return;
-    }
-    if (file.type.startsWith("image/")) {
-      const [dataUrl, saved] = await Promise.all([
-        readDataUrl(file),
-        uploadFile(file, threadId, pasted).catch(() => null),
-      ]);
-      setPendingImages((prev) => [...prev, { name: file.name, dataUrl, path: saved && !("error" in saved) ? saved.path : undefined }]);
-      return;
-    }
-    const result = await uploadFile(file, threadId);
-    if ("error" in result) {
-      onLocalError(`couldn't attach ${file.name} -- ${result.error}`);
-      return;
-    }
-    setPendingFiles((prev) => [...prev, { name: file.name, path: result.path }]);
-  };
-
   const dropping = useWindowFileDrop((files) => files.forEach((file) => void onFileChosen(file)), !isCompacting);
 
-  let sendTitle = "Send";
-  if (turnInFlight) sendTitle = "Add to the reply in progress";
-  const canSend = value.trim().length > 0 || hasAttachments;
+  let sendTitle = chat("send");
+  if (turnInFlight) sendTitle = chat("add");
+  if (uploading.length > 0) sendTitle = chat("sendAfterUpload");
+  const canSend = (value.trim().length > 0 || hasAttachments) && uploading.length === 0;
 
   return (
     <>
@@ -493,7 +436,7 @@ export function Composer({
         data-testid="drop-overlay"
         className="pointer-events-none fixed inset-1 z-[60] flex items-center justify-center rounded-xl border-2 border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] text-sm font-medium text-[var(--accent)]"
       >
-        Drop files to attach
+        {chat("drop")}
       </div>
     )}
     <div
@@ -506,14 +449,14 @@ export function Composer({
           e.preventDefault(); textareaRef.current.focus();
           textareaRef.current.setSelectionRange(textareaRef.current.value.length, textareaRef.current.value.length);
         }}
-        className={`relative rounded-2xl p-3 shadow-[var(--tab-shadow)] transition-colors @max-[400px]:pb-11 ${
+        className={`relative rounded-2xl p-3 shadow-sm transition-colors ${
           turnInFlight
             ? // Running-turn indicator: a rose->sage wave sweeping around
               // the composer's *entire* outline, not just the top edge --
               // explicit correction, see index.css's .running-wave-ring
               // for the animated-gradient-border technique itself.
               "running-wave-ring bg-[var(--bg)]"
-            : "border border-[var(--border)] bg-[var(--field-bg)] hover:border-[var(--border-hover)] focus-within:border-[var(--border-hover)]"
+            : "border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-hover)] focus-within:border-[var(--border-hover)]"
         }`}
       >
         {autocompleteOpen && <CommandMenu menu={menu} onPick={selectAutocomplete} />}
@@ -523,7 +466,7 @@ export function Composer({
         {/* Attachment tray -- inside the composer box now (used to sit
          * above it, outside the border, reading as a separate element),
          * explicit correction. Each item stays click-to-preview/remove. */}
-        {(pendingImages.length > 0 || pendingFiles.length > 0 || pendingPastes.length > 0) && (
+        {(hasAttachments || uploading.length > 0) && (
           <div className="mb-2 flex flex-wrap gap-2">
             {pendingImages.map((img, i) => (
               <AttachmentCard
@@ -546,6 +489,11 @@ export function Composer({
                 />
               );
             })}
+            {uploading.map((name, i) => (
+              <span key={`upload-${i}`} role="status" className="max-w-[220px] animate-pulse truncate rounded-full border border-[var(--border)] bg-[var(--card-bg)] px-3 py-1.5 text-xs text-[var(--muted)]">
+                {chat("uploading", { file: name })}
+              </span>
+            ))}
             {pendingPastes.map((p, i) => (
               <span
                 key={`paste-${i}`}
@@ -553,15 +501,15 @@ export function Composer({
               >
                 <button
                   type="button"
-                  title="Preview pasted content"
+                  title={chat("paste")}
                   className="min-w-0 flex-1 truncate text-left hover:underline"
                   onClick={() => setPastePreview(p.text)}
                 >
-                  Pasted ({p.charCount.toLocaleString()} chars)
+                  {chat("pasted", { size: formatNumber(p.charCount) })}
                 </button>
                 <button
                   type="button"
-                  aria-label="Remove pasted content"
+                  aria-label={chat("removePaste")}
                   className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--border)]"
                   onClick={() => setPendingPastes((prev) => prev.filter((_, idx) => idx !== i))}
                 >
@@ -572,50 +520,32 @@ export function Composer({
           </div>
         )}
 
-        <div className="flex items-start @max-[560px]:flex-col @max-[560px]:gap-2 @[400px]:pl-8">
-          <input
-            ref={fileInputRef}
-            type="file"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) onFileChosen(file);
-              e.target.value = "";
-            }}
-          />
-          <button
-            type="button"
-            title="Attach a file or photo"
-            disabled={isCompacting}
-            className={`absolute ${besideLastLine} left-2 flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]`}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <PlusIcon className="h-[18px] w-[18px]" />
-          </button>
+        <div className="flex items-start">
           {artifact && <ArtifactChip kind={artifact} designSystem={designSystem} onDesignSystem={onDesignSystem} onManageDesignSystems={onManageDesignSystems} onRemove={onArtifactRemoved} />}
           <textarea
-            ref={textareaRef}
-            className={`chat-text max-h-40 min-w-0 flex-1 resize-none bg-transparent px-0.5 @[400px]:pr-9 @max-[560px]:w-full @max-[560px]:flex-none outline-none placeholder:text-[var(--muted)] ${artifact ? "mt-[3px]" : ""}`}
-            rows={1}
-            disabled={isCompacting}
-            value={value}
-            placeholder={ghost ?? ((artifact && PAGE_KINDS[artifact].placeholder) || "Type / for commands")}
-            onChange={(event) => {
-              if (suggestion) onSuggestionDismiss();
-              setValue(event.target.value);
-              if (event.target.value === "/") onCommandsWanted?.();
-              menu.update(event.target.value);
-            }}
-            onKeyDown={onKeyDown}
-            onPaste={onPaste}
-          />
+          ref={textareaRef}
+          className={`chat-text max-h-40 min-w-0 flex-1 resize-none bg-transparent px-0.5 pr-9 text-[0.9rem] leading-normal outline-none ${artifact ? "mt-[3px]" : ""}`}
+          rows={1}
+          disabled={isCompacting}
+          value={value}
+          placeholder={ghost ?? ((artifact && PAGE_KINDS[artifact].placeholder) || chat("prompt"))}
+          onChange={(event) => {
+            if (suggestion) onSuggestionDismiss();
+            setValue(event.target.value);
+            if (event.target.value === "/") onCommandsWanted?.();
+            menu.update(event.target.value);
+            resize();
+          }}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
+        />
         </div>
 
         {turnInFlight && !value.trim() ? (
           <button
             type="button"
             // Still pressable while stopping: a second Stop is how a page that missed the end asks again.
-            title={stopping ? "Stopping…" : "Stop"} aria-label={stopping ? "Stopping…" : "Stop"}
+            title={stopping ? chat("stopping") : chat("stop")} aria-label={stopping ? chat("stopping") : chat("stop")}
             className={`absolute ${besideLastLine} right-3 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--card-bg)] ${stopping ? "text-[var(--muted)]" : "text-[var(--fg)]"}`}
             onClick={() => (onStop(), textareaRef.current?.focus())}
           >
@@ -634,14 +564,34 @@ export function Composer({
         )}
       </div>
 
-      {sendFailed && canSend && <p role="alert" className="pt-2 text-sm text-[var(--danger)]">Your message wasn't sent. Try again.</p>}
-      <div data-testid="composer-tools" className="relative flex items-center justify-between gap-x-2 gap-y-1 whitespace-nowrap pt-1 @max-[600px]:flex-wrap">
+      {sendFailed && canSend && <p role="alert" className="pt-2 text-sm text-[var(--danger)]">{chat("sendFailed")}</p>}
+      <div data-testid="composer-tools" className="relative flex items-center justify-between gap-1 whitespace-nowrap pt-2 @max-[600px]:flex-wrap">
+        {/* ml-1.5 puts the + under the first letter typed in the box above. */}
         <div className="flex min-w-0 items-center gap-0.5 @[400px]:ml-1 @max-[600px]:max-w-[46%]">
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onFileChosen(file);
+              e.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            title={chat("attach")}
+            disabled={isCompacting}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <PlusIcon className="h-[18px] w-[18px]" />
+          </button>
           {environmentPicker}
           {modePill}
         </div>
         <RunStatus key={threadId} threadId={threadId} turnInFlight={turnInFlight} compaction={compaction} serverStartedAt={turnStartedAt} totalTokens={totalTokens} workflowTest={workflowTest} stopping={stopping} />
-        <div className="flex min-w-0 items-center gap-0.5 @[520px]:gap-1.5 @[400px]:@max-[600px]:max-w-[50%] @max-[400px]:max-w-[calc(100%-6.75rem)]">
+        <div className="flex min-w-0 items-center gap-0.5 @[520px]:gap-1.5 @max-[400px]:max-w-[calc(100%-6.75rem)]">
           {modelPicker}
           {effortPicker}
           {usageRing}

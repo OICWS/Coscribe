@@ -14,7 +14,7 @@ Rights, per folder:
   (`scratch_temp_env`), and Windows opens `NamedTemporaryFile` with delete-on-close, so they
   need DELETE.
 
-Every grant is recorded in `folder-grants.json` before `icacls` writes it, so a crash between the
+Save each lasting grant in `folder-grants.json` before `icacls` writes it. A crash between the
 two leaves an entry that `revoke` still removes. Volumes without ACLs (FAT, exFAT) cannot be
 closed this way; SMB shares are not reachable from a container at all.
 """
@@ -32,12 +32,15 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+import time
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PureWindowsPath
 from typing import Literal
 
 from ...runtime import Environments, NetworkGuard
+from ...state_files import keep_damaged, read_state, write_state
 from . import _appcontainer
 from ._appcontainer import NETWORK_CAPABILITIES, ContainerProcess, ContainerUnavailable
 from .env_allowlist import child_env
@@ -50,6 +53,8 @@ _ACCESSES: tuple[Access, ...] = ("read", "write", "scratch")
 _RIGHTS: dict[Access, str] = {"read": "RX", "write": "RX,W", "scratch": "RX,W,D"}
 _REGISTRY = "folder-grants.json"
 _SELF_TEST = "isolation-self-test.json"
+# Generous for a cold machine: a first start under a virus scanner takes several seconds.
+_SELF_TEST_SECONDS = 60.0
 _lock = threading.Lock()
 
 
@@ -57,7 +62,7 @@ _lock = threading.Lock()
 class Isolation:
     """The folders and the network one run may use. `runtime` is what the interpreter needs to
     start (the venv, its base installation, the npm directory): read only, like `readable`.
-    `scratch` is coscribe's own folder for the run's files and TEMP: writable, and deletable."""
+    `scratch` is coscribe's own folder for TEMP: writable, and deletable."""
 
     state_dir: Path
     writable: tuple[Path, ...] = ()
@@ -65,6 +70,25 @@ class Isolation:
     readable: tuple[Path, ...] = ()
     runtime: tuple[Path, ...] = ()
     network: bool = True
+    inputs: Path | None = None
+    edit_job: int | None = None
+    script_job: int | None = None
+
+    def with_run_inputs(self, scratch: Path) -> Isolation:
+        """Bind the launch to the input folder paired by the server, never by child env."""
+        return replace(self, inputs=self.script_inputs(scratch))
+
+    @staticmethod
+    def script_inputs(scratch: Path) -> Path:
+        """Pair the two directories by the server's run name, never by following scratch links."""
+        return scratch.parent.parent / "script-inputs" / scratch.name
+
+    @staticmethod
+    def remove_run_dirs(scratch: Path) -> None:
+        """The foreground owner or its background successor removes both after exit."""
+        if scratch.parent.name in {"script-scratch", "script-edits"}:
+            shutil.rmtree(Isolation.script_inputs(scratch), ignore_errors=True)
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def available() -> bool:
@@ -125,21 +149,19 @@ class FolderGrants:
     _grants: dict[tuple[str, Access], _Grant] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
+        # Saved again after most uses; a grant forgotten here would stay on the person's folder.
+        path = self.state_dir / _REGISTRY
+        raw = read_state(path, dict, changing=True)
         try:
-            raw = json.loads((self.state_dir / _REGISTRY).read_text(encoding="utf-8"))
             for entry in raw.get("grants", []):
                 grant = _Grant(**entry)
                 self._grants[grant.key()] = grant
-        except (OSError, ValueError, TypeError):
-            pass
+        except TypeError:
+            keep_damaged(path)
 
     def _save(self) -> None:
-        self.state_dir.mkdir(parents=True, exist_ok=True)
-        target = self.state_dir / _REGISTRY
         data = {"grants": [vars(g) for g in self._grants.values()]}
-        temp = target.with_suffix(".tmp")
-        temp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-        os.replace(temp, target)
+        write_state(self.state_dir / _REGISTRY, data, indent=1)
 
     def entries(self) -> list[tuple[str, Access]]:
         return [(g.path, g.access) for g in self._grants.values()]
@@ -204,6 +226,15 @@ def capabilities_for(isolation: Isolation) -> tuple[list[str], list[Path]]:
     grants = FolderGrants(isolation.state_dir)
     names: list[str] = []
     failed: list[Path] = []
+    if isolation.edit_job is not None:
+        # A shared scratch grant also opens every other run's private data.
+        (scratch,) = isolation.scratch
+        name = capability_name(scratch, "scratch")
+        sid = _appcontainer.capability_sid(name)
+        if not _icacls(str(scratch), "/grant", f"*{sid}:(OI)(CI)(RX,W,D)"):
+            raise IsolationRefused("Windows could not grant private script storage.")
+        names.append(name)
+        isolation = replace(isolation, scratch=())
     wanted: list[tuple[Path, Access]] = [
         *((p, "write") for p in isolation.writable),
         *((p, "scratch") for p in isolation.scratch),
@@ -217,6 +248,14 @@ def capabilities_for(isolation: Isolation) -> tuple[list[str], list[Path]]:
             names.append(name)
         else:
             failed.append(path)
+    if isolation.inputs is not None:
+        # This folder lasts only until process exit. The directory and its ACE go
+        # away together, so a registry sweep cannot revoke it during a long run.
+        name = capability_name(isolation.inputs, "read")
+        sid = _appcontainer.capability_sid(name)
+        if not _icacls(str(isolation.inputs), "/grant", f"*{sid}:(OI)(CI)(RX)"):
+            raise IsolationRefused("Windows could not grant access to this run's script.")
+        names.append(name)
     if isolation.network:
         names.extend(NETWORK_CAPABILITIES)
     return names, failed
@@ -243,7 +282,47 @@ def start(
     if env.get("TEMP"):
         env = {**env, SCRATCH_TEMP_VAR: env["TEMP"]}
     capabilities, _failed = capabilities_for(isolation)
-    return _appcontainer.start(argv, str(Path(cwd).resolve()), env, capabilities)
+    job = isolation.edit_job or isolation.script_job
+    if job is None:
+        return _appcontainer.start(argv, str(Path(cwd).resolve()), env, capabilities)
+    return _appcontainer.start(argv, str(Path(cwd).resolve()), env, capabilities, job=job)
+
+
+# The machine test cannot rule out an ambient ACL grant on this particular document.
+# Ask for each right separately, without opening the file for truncation.
+_CHECK_LIVE = r"""
+import ctypes, os, sys
+from ctypes import wintypes
+open_file = ctypes.WinDLL("kernel32", use_last_error=True).CreateFileW
+open_file.restype = wintypes.HANDLE
+open_file.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                      wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+live = sys.argv[1]
+for path, rights in ((live, [2, 4, 16, 256]), (os.path.dirname(live), [2, 64])):
+    for right in rights + [0x10000, 0x40000, 0x80000]:
+        handle = open_file(path, right, 7, None, 3, 0x02000000, None)
+        if handle != wintypes.HANDLE(-1).value or ctypes.get_last_error() != 5:
+            sys.exit(1)
+print("protected")
+"""
+
+
+@contextmanager
+def edit_isolation(spec: Isolation, scratch: Path, live: Path) -> Iterator[Isolation]:
+    with _appcontainer.edit_job() as job:
+        private = replace(
+            spec, writable=(), scratch=(scratch,), readable=(), network=False, edit_job=job
+        ).with_run_inputs(scratch)
+        python = venv_python(spec.state_dir / "script-env")
+        check = start(
+            [str(python), "-I", "-S", "-c", _CHECK_LIVE, str(live)],
+            str(scratch),
+            child_env(),
+            private,
+        )
+        if check.wait(30) != 0 or check.stdout.read().strip() != b"protected":
+            raise IsolationRefused("Could not verify that the live file is protected.")
+        yield private
 
 
 # ---- Self-test -----------------------------------------------------------------------------
@@ -287,7 +366,8 @@ class SelfTest:
 
 
 # Raised when the probe or what it checks changes, so every machine tests again.
-_PROBE_REVISION = "1"
+# Recheck results from before profile creation was serialized across processes.
+_PROBE_REVISION = "2"
 
 
 def _machine_key(python: Path) -> dict[str, str]:
@@ -319,9 +399,7 @@ def self_test(
             return cached
     key = _machine_key(python)
     result = _run_self_test(state_dir, python, runtime)
-    (state_dir / _SELF_TEST).write_text(
-        json.dumps({"key": key, "result": vars(result)}), encoding="utf-8"
-    )
+    write_state(state_dir / _SELF_TEST, {"key": key, "result": vars(result)})
     _tested[json.dumps(key, sort_keys=True)] = result
     return result
 
@@ -374,7 +452,7 @@ def sweep_folder_grants(state_dir: Path, folders: Sequence[Path] | None) -> list
 
 
 def scratch_root(state_dir: Path) -> Path:
-    """Where a run's own files go (the script text, TEMP): one folder granted once, instead of
+    """Where a run's temporary files go: one folder granted once, instead of
     the system temp folder, which a container cannot reach."""
     # Child processes start in the workspace, which can differ from the CLI launch folder.
     root = state_dir.absolute() / "script-scratch"
@@ -382,16 +460,29 @@ def scratch_root(state_dir: Path) -> Path:
     return root
 
 
-def new_scratch_dir(state_dir: Path, prefix: str) -> Path:
+def new_scratch_dir(state_dir: Path, prefix: str, *, private: bool = False) -> Path:
     """A new folder for one run under `scratch_root`. Not `tempfile.mkdtemp`: from Python 3.13 on
     Windows its mode 0o700 gives the folder an owner-only ACL that drops the inherited container
     grant, so a contained run cannot open its own script."""
-    root = scratch_root(state_dir)
+    root = state_dir.absolute() / "script-edits" if private else scratch_root(state_dir)
+    if private:
+        root.mkdir(parents=True, exist_ok=True)
+        if root.resolve() != root or (root.parent / "script-inputs").resolve() != (
+            root.parent / "script-inputs"
+        ):
+            raise IsolationRefused("Private script folders cannot be linked.")
+    # The server grants read access on the individual input folder at launch.
+    (root.parent / "script-inputs").mkdir(mode=0o700, exist_ok=True)
     while True:
         folder = root / f"{prefix}{secrets.token_hex(6)}"
         try:
             folder.mkdir()
         except FileExistsError:
+            continue
+        try:
+            Isolation.script_inputs(folder).mkdir(mode=0o700)
+        except FileExistsError:
+            folder.rmdir()
             continue
         return folder
 
@@ -501,6 +592,32 @@ def denied_note(stderr: str) -> str:
     )
 
 
+def _output_of(proc: ContainerProcess, seconds: float) -> tuple[bytes, bytes]:
+    """What a process wrote to both pipes until it ended. One limit covers the reading and the
+    end: a process that hangs, or leaves a pipe open, is stopped and raises `TimeoutExpired`."""
+    until = time.monotonic() + seconds
+    out, err = bytearray(), bytearray()
+    # Both pipes at once: a child blocked on a full stderr would never finish stdout.
+    readers = [
+        threading.Thread(target=lambda s=stream, into=into: into.extend(s.read()), daemon=True)
+        for stream, into in ((proc.stdout, out), (proc.stderr, err))
+    ]
+    for reader in readers:
+        reader.start()
+    try:
+        for reader in readers:
+            reader.join(max(0.0, until - time.monotonic()))
+            if reader.is_alive():
+                raise subprocess.TimeoutExpired("the isolation test", seconds)
+        proc.wait(max(0.0, until - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        subprocess.run(  # noqa: S603, S607 -- our own child
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False
+        )
+        raise
+    return bytes(out), bytes(err)
+
+
 def _run_self_test(state_dir: Path, python: Path, runtime: Sequence[Path]) -> SelfTest:
     state_dir.mkdir(parents=True, exist_ok=True)
     base = Path(tempfile.mkdtemp(prefix="isolation-test-", dir=state_dir)).resolve()
@@ -519,14 +636,7 @@ def _run_self_test(state_dir: Path, python: Path, runtime: Sequence[Path]) -> Se
                 {**child_env(), "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"},
                 isolation,
             )
-            # Both pipes at once: a child blocked on a full stderr would never finish stdout.
-            errors: list[bytes] = []
-            reader = threading.Thread(target=lambda: errors.append(proc.stderr.read()))
-            reader.start()
-            out = proc.stdout.read()
-            reader.join()
-            err = errors[0] if errors else b""
-            proc.wait(60)
+            out, err = _output_of(proc, _SELF_TEST_SECONDS)
         except (ContainerUnavailable, OSError, subprocess.TimeoutExpired) as exc:
             return SelfTest(False, "start a script in isolation", str(exc)[:300])
         rows = {}

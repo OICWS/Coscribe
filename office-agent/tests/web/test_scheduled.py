@@ -312,7 +312,11 @@ def test_run_now_returns_at_once_and_the_run_finishes_in_the_background_lg(
     assert state["turn_in_flight"] is False
     assert history["entries"][0]["kind"] == "user"
     assert history["entries"][0]["text"].startswith('[Scheduled run of "Report"')
-    assert history["entries"][-1] == {"kind": "agent", "text": "report written"}
+    from datetime import datetime
+
+    reply = history["entries"][-1]
+    assert datetime.fromisoformat(reply["sent_at"]).tzinfo is not None
+    assert reply == {"kind": "agent", "text": "report written", "sent_at": reply["sent_at"]}
 
 
 def test_deleting_a_task_deletes_its_run_conversations_lg(
@@ -1583,3 +1587,77 @@ def test_scheduler_stop_cancels_runs_still_in_flight(tmp_path: Path) -> None:
     task = asyncio.run(_run())
 
     assert task.cancelled()
+
+
+@pytest.mark.parametrize(
+    ("executor", "typed"), [("python", True), ("python", False), ("default", False)]
+)
+def test_scheduled_python_read_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, executor: str, typed: bool
+) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    (root / "notes.txt").write_text("one two three", encoding="utf-8")
+    read = _tool_call("read", "Read", {"path": "notes.txt"})
+    model = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(content="", tool_calls=[read]),
+            AIMessage(content='{"outcome":"done","words":3}' if typed else "Three words."),
+        ]
+    )
+    options = {"workflow_agent_executor": "python"} if executor == "python" else {}
+    with _client_lg(tmp_path, monkeypatch, model, **options) as client:
+        created = client.post(
+            "/api/scheduled-tasks",
+            json={
+                "name": "Count words",
+                "kind": "manual",
+                "at": "",
+                "workflow": {
+                    "version": 2,
+                    "steps": [
+                        {
+                            "id": "count",
+                            "kind": "agent",
+                            "title": "Count words",
+                            "goal": "Count the words in notes.txt",
+                            "tools": ["Read"],
+                            "fields": [{"name": "words", "type": "number"}] if typed else [],
+                            "save_as": "counted",
+                        }
+                    ],
+                },
+            },
+        )
+        key = created.json()["trigger_id"]
+        run = client.post(f"/api/scheduled-tasks/{key}/run", json={}).json()["run"]
+        result = _wait_for_run_status(client, key, run["run_id"])
+        assert result["status"] == "completed", result
+        assert "one two three" in str(model.received[1][-1].content)
+        assert bool(list((tmp_path / "state/workflow_agents").glob("*.python.json"))) == (
+            executor == "python"
+        )
+
+
+def test_scheduled_retry_and_approval_across_two_restarts(tmp_path, monkeypatch):
+    (tmp_path / "workspace").mkdir()
+    (tmp_path / "workspace" / "notes.txt").write_text("one two", encoding="utf-8")
+    model = FakeToolCallingChatModel(
+        responses=[_structured({"words": 0}), _structured({"words": 2})]
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        tid = _create_workflow_task(client)["trigger_id"]
+        task_url = f"/api/scheduled-tasks/{tid}"
+        rid = client.post(f"{task_url}/run", json={}).json()["run"]["run_id"]
+        assert _wait_for_run_status(client, tid, rid)["status"] == "failed"
+    assert (tmp_path / "state" / "chats" / "runtime_lg_checkpoints.sqlite").is_file()
+    assert not (tmp_path / "state" / "runtime_lg_checkpoints.sqlite").exists()
+    url = f"{task_url}/runs/{rid}"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        assert client.post(f"{url}/retry", json={"step_id": "count"}).status_code == 200
+        assert _wait_for_run_status(client, tid, rid)["status"] == "needs_approval"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        assert client.post(f"{url}/answer", json={"approved": True}).status_code == 200
+        assert _wait_for_run_status(client, tid, rid)["status"] == "completed"
+        assert client.post(f"{url}/answer", json={"approved": True}).status_code == 409
+    assert (tmp_path / "workspace" / "out.md").read_text(encoding="utf-8") == "2 words"

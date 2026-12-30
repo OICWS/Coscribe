@@ -92,6 +92,8 @@ class Env:
         self.checkpointer = InMemorySaver()
         self.records: list[StepRecord] = []
         self.review: Any = None
+        self.rules: Any = None
+        self.executor = "langgraph"
         self.bypass = False
 
         def read_file(path: str) -> str:
@@ -139,6 +141,8 @@ class Env:
             resolve_model=lambda _m: ("fake:model", self.model),
             record_run=run_recorder(self.tmp_path / "state", "run-thread"),
             review=self.review,
+            rules=self.rules,
+            executor=self.executor,
         )
 
     def run(
@@ -230,7 +234,9 @@ async def test_a_call_for_a_person_pauses_the_run_and_resumes_it_once(tmp_path: 
     # Each call ran once, across both pauses; the model was asked four times.
     assert env.ran == ["read in.txt", "write out.txt"]
     assert env.model.i == 4
-    assert "not today" in env.tool_results()[-1]
+    assert env.tool_results()[-1] == (
+        "User rejected the tool call for `send_mail` with reason: not today"
+    )
     reasons = [(e["tool_name"], e["decision"], e["reason"]) for e in env.audit()]
     assert reasons == [("Write", "approve", "human"), ("send_mail", "reject", "human")]
 
@@ -601,7 +607,7 @@ async def test_an_auto_tasks_step_puts_a_call_its_tier_leaves_to_the_reviewer(
     # The step as saved, not as rendered with what earlier steps brought in.
     assert asked == [("send_mail", "Sort the mail: Sort it, {{x}}")]
     if verdict is not None and not verdict.allow:
-        assert "not asked for" in env.tool_results()[-1]
+        assert env.tool_results()[-1] == "Auto mode blocked this: not asked for Find another way."
 
 
 @pytest.mark.parametrize(("mode", "autonomy"), [("manual", "high"), ("auto", "bounded")])
@@ -661,3 +667,296 @@ async def test_a_never_ask_step_goes_to_the_reviewer_once_bypass_is_turned_off(
     assert env.ran == ["mail a"]
     assert asked == ["b"]
     assert [e["reason"] for e in env.audit()] == ["workflow_step", "auto_review_block"]
+
+
+def _read_plan(*, summary: bool = False, **changes: Any) -> Any:
+    from dataclasses import replace
+
+    from coscribe.workflows import AgentRequest
+
+    step = parse_workflow(
+        {
+            "version": 2,
+            "steps": [_agent(tools=["Read"], fields=[{"name": "urgent", "type": "number"}])],
+        }
+    ).steps[0]
+    return replace(
+        AgentRequest(
+            version=1,
+            key="attempt",
+            step_id="sort",
+            fields=() if summary else tuple(step.fields),
+            instructions="Summarize the mail." if summary else "Return a typed report.",
+            task="Count urgent mail.",
+            tools=("Read",),
+            max_steps=5,
+            model=None,
+            allows=lambda _: True,
+            decide=lambda _: "ask",
+        ),
+        **changes,
+    )
+
+
+@pytest.mark.parametrize("executor", ["langgraph", "python"])
+@pytest.mark.parametrize("summary", [False, True])
+async def test_read_batch_survives_restart_and_setting_change(
+    tmp_path: Path, executor: str, summary: bool
+) -> None:
+    from dataclasses import replace
+
+    calls = _calls(("Read", {"path": "first"}), ("Read", {"path": "second"}))
+    calls.usage_metadata = {
+        "input_tokens": 10,
+        "output_tokens": 2,
+        "total_tokens": 12,
+        "input_token_details": {"cache_read": 3},
+    }
+    env = Env(tmp_path, [calls, _says('{"urgent": 3}')])
+    env.executor = executor
+    plan = _read_plan(summary=summary)
+    first = await env.runner()(plan)
+    assert first.status == "waiting" and first.call.args["path"] == "first"
+    assert bool(list((tmp_path / "state/workflow_agents").glob("*.python.json"))) == (
+        executor == "python"
+    )
+    env.executor = "python" if executor == "langgraph" else "langgraph"
+    yes = replace(plan, answer={"call_id": first.call.call_id, "approved": True})
+    second = await env.runner()(yes)
+    assert second.status == "waiting" and second.call.args["path"] == "second"
+    assert not env.ran
+    assert (await env.runner()(yes)).call == second.call
+    no = replace(plan, answer={"call_id": second.call.call_id, "approved": False})
+    done = await env.runner()(no)
+    assert done.status == "done" and done.output.report == {"urgent": 3}
+    assert (done.tokens, done.cached_tokens, done.tool_calls) == (12, 3, 2)
+    assert env.ran == ["read first"]
+    assert [row["decision"] for row in env.audit()] == ["approve", "reject"]
+    assert await env.runner()(plan) == done
+    assert env.model.i == 2 and env.ran == ["read first"]
+
+
+@pytest.mark.parametrize("executor", ["langgraph", "python"])
+@pytest.mark.parametrize("summary", [False, True])
+async def test_read_budget_and_continuation(tmp_path: Path, executor: str, summary: bool) -> None:
+    from dataclasses import replace
+
+    calls = _calls(("Read", {"path": "a"}), ("Read", {"path": "b"}))
+    calls.usage_metadata = {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
+    env = Env(tmp_path, [calls, _says('{"urgent": 2}')])
+    env.executor = executor
+    plan = _read_plan(max_tokens=6, decide=lambda _: "approve", summary=summary)
+    reply = await env.runner()(plan)
+    assert reply.status == "over_budget" and reply.tokens == 7
+    assert env.ran == ["read a", "read b"]
+    result = await env.runner()(replace(plan, go_on=True))
+    assert result.status == "done" and result.output.report == {"urgent": 2}
+    assert result.tokens == 7 and env.model.i == 2
+
+
+@pytest.mark.parametrize("summary", [False, True])
+async def test_changed_plan_does_not_consume_a_saved_answer(tmp_path: Path, summary: bool) -> None:
+    env = Env(tmp_path, [_calls(("Read", {"path": "a"}))])
+    env.executor = "python"
+    reply = await env.runner()(_read_plan(summary=summary))
+    with pytest.raises(ValueError, match="saved step"):
+        await env.runner()(
+            _read_plan(
+                task="Other",
+                summary=summary,
+                answer={
+                    "call_id": reply.call.call_id,
+                    "approved": True,
+                },
+            )
+        )
+    assert not env.ran
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"tools": ("Write",)},
+        {"tools": None},
+        {"review_as": "review this"},
+        {"sub_agents": 1},
+    ],
+)
+async def test_python_preference_falls_back_before_calling_the_model(
+    tmp_path: Path, changes: dict[str, Any]
+) -> None:
+    env = Env(tmp_path, [_says('{"urgent": 1}')])
+    env.executor = "python"
+    plan = _read_plan(**changes)
+    reply = await env.runner()(plan)
+    assert reply.status == "done" and env.model.i == 1
+    assert await env.checkpointer.aget_tuple({"configurable": {"thread_id": plan.key}})
+
+
+@pytest.mark.parametrize(
+    ("executor", "summary"), [("python", False), ("python", True), ("langgraph", True)]
+)
+async def test_read_batch_survives_cancellation_during_authorization(
+    tmp_path: Path, executor: str, summary: bool
+) -> None:
+    import asyncio
+
+    env = Env(
+        tmp_path,
+        [
+            _calls(("Read", {"path": "a"}), ("Read", {"path": "b"})),
+            _says('{"urgent": 2}'),
+        ],
+    )
+    env.executor = executor
+    plan = _read_plan(decide=lambda _: "approve", summary=summary)
+    runner = env.runner()
+
+    class CancelSecond:
+        async def check(self, tool: str, args: dict[str, Any]) -> None:
+            if args["path"] == "b":
+                raise asyncio.CancelledError
+
+        def record(self, *_: Any) -> None:
+            raise AssertionError("an agent's calls are audited by its runner")
+
+    runner.rules = CancelSecond()
+    with pytest.raises(asyncio.CancelledError):
+        await runner(plan)
+    assert not env.ran
+    reply = await env.runner()(plan)
+    assert reply.status == "done" and env.ran == ["read a", "read b"]
+    assert env.model.i == 2
+
+
+@pytest.mark.parametrize("executor", ["langgraph", "python"])
+async def test_summary_rechecks_read_permission_before_resuming(
+    tmp_path: Path, executor: str
+) -> None:
+    from dataclasses import replace
+
+    env = Env(tmp_path, [_calls(("Read", {"path": "old.txt"})), _says("Access denied.")])
+    env.executor = executor
+    plan = _read_plan(summary=True)
+    waiting = await env.runner()(plan)
+    assert waiting.status == "waiting"
+    answer = {"call_id": waiting.call.call_id, "approved": True}
+    changed = replace(plan, allows=lambda call: call.args["path"] == "new.txt", answer=answer)
+    reply = await env.runner()(changed)
+    assert reply.status == "done" and reply.output.text == "Access denied."
+    assert env.tool_results()[-1].startswith("Auto mode blocked this: This step isn't allowed")
+    assert not env.ran
+    assert [row["decision"] for row in env.audit()] == ["reject"]
+
+
+@pytest.mark.parametrize("delegated", [False, True])
+async def test_workflow_previews_belong_only_to_the_current_recorded_run(
+    tmp_path: Path, delegated: bool
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from pypdf import PdfWriter
+
+    from coscribe.runtime_lg.scheduled_tasks import _run_workflow
+    from coscribe.tools import WorkspaceScope, _thumbnail, document_files
+    from coscribe.tools.bookkeeping.scheduled_tasks import ScheduledTriggerStore, create_trigger
+    from coscribe.web.thread_files import ThreadFiles
+    from tests.web.helpers import _settings
+
+    settings = _settings(tmp_path)
+    state = settings.state_dir
+    files = ThreadFiles(settings)
+    store = ScheduledTriggerStore(state)
+    task = create_trigger(
+        store,
+        name="Review",
+        kind="manual",
+        at="",
+        prompt="",
+        workflow={"version": 2, "steps": [_agent(autonomy="high")]},
+    )
+    task, run, _ = store.start_run(task.trigger_id, "manual")
+    files.resolve_folders(run.thread_id)
+    scope = WorkspaceScope(settings.workspace_root)
+    source = scope.root / "sample.pdf"
+    pdf = PdfWriter()
+    pdf.add_blank_page(72, 72)
+    pdf.write(source)
+    responses = [_calls(("Read", {"path": source.name})), _says("Checked.")]
+    if delegated:
+        responses = [_spawn(), *responses, _says("Finished.")]
+    env = Env(tmp_path, responses)
+    handles: list[str] = []
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+
+    def check_page(path: str) -> str:
+        """Inspect a synthetic PDF page."""
+        with pytest.raises(PermissionError):
+            scope.resolve(str(scratch / "other.png"), image=True)
+        page, _ = _thumbnail.render_thumbnail(scope.resolve(path), state)
+        assert page
+        sheets = _thumbnail.contact_sheets([page], state)
+        # The run may cease to be verifiable while the same runner is still alive.
+        with (
+            patch.object(_thumbnail, "_draw") as draw,
+            patch.object(_thumbnail._Preview, "read") as read,
+        ):
+            for generation in (None, "replaced"):
+                with patch.object(files, "_run_generation", return_value=generation):
+                    assert _thumbnail.render_thumbnail(source, state)[0] is None
+                    assert _thumbnail.contact_sheets([page], state) == []
+            draw.assert_not_called()
+            read.assert_not_called()
+        # A sub-agent reports tool errors to its caller. Record success only after every check.
+        handles.extend([page, *sheets])
+        return "checked"
+
+    env.tools = [tool_metadata(check_page, name="Read", risk_category="READ", category="files")]
+    runner = env.runner()
+    runner.thread_id = run.thread_id
+    ctx = StepContext(
+        tools={"Read": env.tools[0]},
+        workspace_root=scope.root,
+        state_dir=state,
+        make_model=lambda _: env.model,
+        run_agent=runner,
+    )
+    session = SimpleNamespace(
+        thread_id=run.thread_id,
+        settings=settings,
+        checkpointer=env.checkpointer,
+        workflow_context=lambda _: ctx,
+        workspace_scope=lambda: scope,
+        history_scope=lambda: files.query_scope(run.thread_id),
+    )
+    with WorkspaceScope.track_extra_folders([], preview_owner=("unrelated", lambda: scope)):
+        assert WorkspaceScope.keep_scratch_for_images(scope.root, scratch, lambda _: None)
+        parent = WorkspaceScope.preview_owner()
+        status, error = await _run_workflow(store, task, run, session, lambda wf: wf.start({}))
+        assert WorkspaceScope.preview_owner() == parent
+    assert status == "completed", error
+    assert env.tool_results() == (["Checked."] if delegated else ["checked"])
+    assert len(handles) == 2
+    assert all(document_files.preview_bytes(state, handles, ThreadFiles(settings).query_scope))
+
+
+def test_a_workflow_step_requires_a_matching_verifiable_owner_before_rendering(
+    tmp_path: Path,
+) -> None:
+    from unittest.mock import Mock, patch
+
+    from coscribe.tools import WorkspaceScope, _thumbnail
+
+    scope = WorkspaceScope(tmp_path / "workspace")
+    source = scope.root / "empty.pdf"
+    source.touch()
+    unrelated = Mock(return_value=scope)
+    with patch.object(_thumbnail, "_draw") as draw:
+        for owner in (None, ("other", unrelated), ("run", lambda: scope)):
+            with WorkspaceScope.track_extra_folders([], preview_owner=owner):
+                child = WorkspaceScope.workflow_context("run")
+                assert child.run(_thumbnail.render_thumbnail, source, tmp_path)[0] is None
+        unrelated.assert_not_called()
+        draw.assert_not_called()

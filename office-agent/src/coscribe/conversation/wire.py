@@ -1,22 +1,13 @@
-"""The chat WebSocket's messages, one TypedDict per `type`.
+"""Chat on /ws/{thread_id}. Requests such as saved and legacy edits can share a type.
 
-This is the per-thread chat socket (`/ws/{thread_id}`); the browser panel's socket and the
-desktop shell's background-event stream speak their own protocols. The server sends plain
-dicts, so this module is the one place their shape is written down: `tests/wire_check.py`
-validates every payload the test suite sends against it, and a field renamed in
-`session.py` without a change here fails a test. A new event is added here first, then sent.
-
-Stdlib only: `conversation` must not import FastAPI or pydantic. A docstring on a
-TypedDict says what the message means; keep the types to what a TypeScript
-interface can say (str, bool, int, float, None, list, dict, Literal, unions and
-other TypedDicts).
+Use stdlib types supported by scripts/gen_wire_ts.py. tests/wire_check.py checks chat payloads.
 """
 
 from typing import Any, Literal, NotRequired, TypedDict, get_args, get_type_hints
 
-# ---------------------------------------------------------------------------
+from . import receipt_fields as _receipts
+
 # Server -> client
-# ---------------------------------------------------------------------------
 
 # How hard the model thinks (runtime_lg/effort.py LEVELS; a test keeps the two equal).
 Effort = Literal["low", "medium", "high", "extra", "max", "ultra"]
@@ -74,28 +65,33 @@ class StateEvent(TypedDict):
     workspace_update: NotRequired[dict[str, str] | None]
     # The connected connectors' tool names.
     connector_tools: list[str]
-    # Only on the state sent right after connecting, or after a Stop that found no turn:
-    # whether a turn is running on this thread (typically a scheduled run), so the page
-    # shows it as running, or stops waiting for one that is not.
+    # On connect or an idle Stop, tell the tab whether a turn is running.
     turn_in_flight: NotRequired[bool]
-    # With turn_in_flight: when that turn started, in ms since the epoch, so a page that opens
-    # mid-turn times it from there.
+    # With turn_in_flight, in milliseconds since the epoch.
     turn_started_at: NotRequired[float]
+
+
+class OpenFile(TypedDict):
+    """Recheck the original viewer binding before editing or resending."""
+
+    path: str
+    type: str
+    revision: str
 
 
 class UserEntry(TypedDict):
     kind: Literal["user"]
+    message_id: NotRequired[str]
     text: str
+    open_file: NotRequired[OpenFile]
     images: NotRequired[list[str]]
-    # Workspace paths of the files sent with the message: shown as cards, not as text.
+    # Attached workspace paths.
     files: NotRequired[list[str]]
-    # When it was sent, ISO 8601 in UTC; absent for a message from before it was recorded.
+    # UTC ISO 8601 when recorded.
     sent_at: NotRequired[str]
 
 
 class SteerEntry(TypedDict):
-    """A note the user added while a reply was being worked on."""
-
     kind: Literal["steer"]
     text: str
     images: NotRequired[list[str]]
@@ -106,6 +102,8 @@ class SteerEntry(TypedDict):
 class AgentEntry(TypedDict):
     kind: Literal["agent"]
     text: str
+    # Model completion time in UTC. Older replies have no timestamp.
+    sent_at: NotRequired[str]
 
 
 class ToolEntry(TypedDict):
@@ -125,23 +123,18 @@ class SystemEntry(TypedDict):
 HistoryEntry = UserEntry | SteerEntry | AgentEntry | ToolEntry | SystemEntry
 
 
-class HistoryEvent(TypedDict):
-    """The thread's checkpointed messages, replayed once after connecting."""
-
-    type: Literal["history"]
+class HistoryEvent(_receipts.HistoryEnvelope):
+    # Only active pages have a cursor. Older compacted epochs stay read-only.
+    page_cursor: NotRequired[str]
     entries: list[HistoryEntry]
-    # Whether the checkpoint starts with a compaction note, i.e. whether
-    # load_older_messages has anything to find.
     has_older: bool
     older_entries: NotRequired[list[HistoryEntry]]
 
 
 class OlderMessagesEvent(TypedDict):
-    """Answer to load_older_messages: one whole pre-/compact epoch. `has_more` is a
-    "try again" hint, true whenever this call found a batch; an empty `entries` is
-    the one unambiguous "nothing earlier"."""
-
     type: Literal["older_messages"]
+    page_cursor: NotRequired[str]
+    next_cursor: NotRequired[str]
     entries: list[HistoryEntry]
     has_more: bool
 
@@ -193,6 +186,8 @@ class ToolResultEvent(TypedDict):
 
 class ApprovalRequiredEvent(TypedDict):
     type: Literal["approval_required"]
+    # Only refusal is available while the file inputs cannot be verified.
+    restricted: NotRequired[bool]
     id: str
     tool_name: str
     arguments: dict[str, Any]
@@ -469,6 +464,7 @@ class TaskDraftRequiredEvent(TypedDict):
 class UsageEvent(TypedDict):
     type: Literal["usage"]
     total_tokens: int
+    total_is_estimated: NotRequired[bool]
     # The three cache fields are present only when the provider reported prompt-cache
     # stats for this call; absent, not zero, when nothing was reported.
     cache_read_tokens: NotRequired[int]
@@ -476,7 +472,7 @@ class UsageEvent(TypedDict):
     cache_hit_rate: NotRequired[float]
 
 
-class TasksChangedEvent(TypedDict):
+class TasksChangedEvent(_receipts.StoppedReceipt):
     type: Literal["tasks_changed"]
 
 
@@ -514,14 +510,13 @@ class SaveOfferEvent(TypedDict):
 class ErrorEvent(TypedDict):
     type: Literal["error"]
     message: str
+    stale_open_file: NotRequired[bool]
 
 
 class AgentMessageEvent(TypedDict):
-    """A chat bubble from the assistant: the final answer to a turn, and also the
-    /create-skill curator's questions and previews."""
-
     type: Literal["agent_message"]
     text: str
+    unrecorded: NotRequired[bool]
 
 
 class CompactedEvent(TypedDict):
@@ -539,10 +534,17 @@ class ClearedEvent(TypedDict):
 
 
 class RewoundEvent(TypedDict):
-    """Confirms a rewind_message truncation happened."""
-
     type: Literal["rewound"]
     index: int
+    message_id: NotRequired[str]
+    view_id: NotRequired[str]
+
+
+class MessageSavedEvent(TypedDict):
+    type: Literal["message_saved"]
+    request_id: str
+    view_id: str
+    message_id: str
 
 
 class SkillSavedEvent(TypedDict):
@@ -602,33 +604,46 @@ ServerEvent = (
     | CompactedEvent
     | ClearedEvent
     | RewoundEvent
+    | MessageSavedEvent
     | SkillSavedEvent
     | SteersDeliveredEvent
     | SteersRequeuedEvent
 )
 
-# ---------------------------------------------------------------------------
 # Client -> server (parsed in web/routes/ws.py)
-# ---------------------------------------------------------------------------
 
 
 class UserMessageOut(TypedDict):
-    """Slash commands are plain `text` here, parsed server-side. `images` are base64
-    data URLs; uploaded files go through POST /api/upload instead."""
+    """Slash commands use text. Images are data URLs. Files go through /api/upload."""
 
     type: Literal["user_message"]
+    request_id: NotRequired[str]
     text: str
+    open_file: NotRequired[OpenFile]
     images: NotRequired[list[str]]
-    # The first message of a conversation started from the Artifacts page: what it is to make.
+    # Only on the first input from Artifacts.
     artifact: NotRequired[Literal["docs", "slides", "design", "dashboard", "design-system"]]
-    # With `artifact: "slides"`: the library design system the deck is to follow.
+    # Design system for a new deck.
     design_system: NotRequired[str]
 
 
+class EditSavedMessageOut(TypedDict):
+    type: Literal["edit_message"]
+    message_id: str
+    view_id: str
+    request_id: str
+    text: str
+    images: NotRequired[list[str]]
+
+
+class RewindSavedMessageOut(TypedDict):
+    type: Literal["rewind_message"]
+    message_id: str
+    view_id: str
+
+
 class EditMessageOut(TypedDict):
-    """Edit an earlier user turn and regenerate from there. `index` is 0-based over
-    the history's "user" entries. The same events a fresh user_message would produce
-    follow; there is no dedicated confirmation."""
+    """Legacy ordinal edits and rewinds are recognized only to refuse them and replay history."""
 
     type: Literal["edit_message"]
     index: int
@@ -637,9 +652,6 @@ class EditMessageOut(TypedDict):
 
 
 class RewindMessageOut(TypedDict):
-    """Truncate back to before the user turn at `index` without rerunning it;
-    answered with `rewound`."""
-
     type: Literal["rewind_message"]
     index: int
 
@@ -737,14 +749,12 @@ class AddFolderOut(TypedDict):
 
 
 class LoadOlderMessagesOut(TypedDict):
-    """Reveals one more pre-/compact epoch; answered with `older_messages`."""
-
     type: Literal["load_older_messages"]
+    page_cursor: NotRequired[str]
 
 
 class SteerOut(TypedDict):
-    """A note for the turn in progress: the model reads it, with its pictures (data URLs), before
-    its next step. A null text takes the note back."""
+    """A mid-turn note with optional images. Null text withdraws it."""
 
     type: Literal["steer"]
     id: str
@@ -764,13 +774,12 @@ ClientMessage = (
     UserMessageOut
     | SteerOut
     | DetachCommandOut
+    | EditSavedMessageOut
+    | RewindSavedMessageOut
     | EditMessageOut
     | RewindMessageOut
     | ApprovalResponseOut
-    | QuestionAnswerOut
-    | QuestionAnswersOut
-    | QuestionDismissedOut
-    | QuestionRepliedOut
+    | QuestionResponseOut
     | StopOut
     | SwitchModelOut
     | SetEnvironmentOut
@@ -787,7 +796,5 @@ def _by_type(union: Any) -> dict[str, list[Any]]:
     return classes
 
 
-# A `type` literal to the TypedDicts that carry it (several only for
-# question_response, whose three shapes differ by key).
 SERVER_EVENTS = _by_type(ServerEvent)
 CLIENT_MESSAGES = _by_type(ClientMessage)

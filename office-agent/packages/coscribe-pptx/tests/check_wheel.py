@@ -1,15 +1,54 @@
 """Exercise the installed PowerPoint command without the app or MCP adapter."""
 
+import hashlib
 import json
 import shutil
 import subprocess
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
-from coscribe_pptx import check_file, compile_pages, compile_sections
+from coscribe_pptx import DeckSnapshot, check_file, compile_pages, compile_sections, inspect_deck
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE
 from pptx.util import Emu
+
+
+def test_inspect_an_imported_deck(tmp_path: Path) -> None:
+    path = tmp_path / "customer.pptx"
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    box = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, Emu(3000000), Emu(400000))
+    box.text = "Before"
+    other = prs.slides.add_slide(prs.slide_layouts[6])
+    other.shapes.add_textbox(0, 0, Emu(3000000), Emu(400000)).text = "Second"
+    other.shapes[0].text_frame.paragraphs[0].add_run().text = " run"
+    ids = prs._element.sldIdLst
+    ids.insert(0, ids[1])
+    prs.save(path)
+    original = path.read_bytes()
+    snapshot = inspect_deck(original)
+    assert isinstance(snapshot, DeckSnapshot) and snapshot.reason is None
+    assert snapshot.revision == hashlib.sha256(original).hexdigest()
+    assert (snapshot.width_emu, snapshot.height_emu) == (prs.slide_width, prs.slide_height)
+    first, second = snapshot.slides
+    assert (first.id, second.id) == (257, 256)
+    assert first.objects[0].id == second.objects[0].id == 2
+    assert "text" in first.objects[0].refusals and "text" not in first.objects[0].actions
+    assert second.objects[0].text == "Before"
+    assert second.objects[0].actions == ("text", "fill", "delete", "move", "resize", "format")
+    assert second.actions == ("picture",)
+    assert path.read_bytes() == original
+
+    slide._element.set("show", "0")
+    prs.save(path)
+    hidden = inspect_deck(path.read_bytes())
+    assert hidden.reason and not hidden.slides
+    with ZipFile(path, "a") as package:
+        package.writestr("_xmlsignatures/sig1.xml", b"<signature/>")
+    protected = inspect_deck(path.read_bytes())
+    assert "Signed" in protected.reason and not protected.slides
 
 
 def test_a_group_moved_on_the_slide_is_checked_where_it_is_drawn(tmp_path: Path) -> None:
@@ -45,9 +84,62 @@ def test_a_placeholder_placed_by_its_layout_is_checked(tmp_path: Path) -> None:
     original = path.read_bytes()
     report = check_file(path)
     assert path.read_bytes() == original
-    assert not report.ok and any(
-        "drawn over each other" in error for error in report.pages[0].errors
-    ), report.as_dict()
+    assert report.ok and any("may overlap" in warning for warning in report.pages[0].warnings), (
+        report.as_dict()
+    )
+
+
+def _edit_copy(command: str, folder: Path) -> None:
+    def call(*args: str, code: int = 0) -> dict:
+        run = subprocess.run([command, *args], cwd=folder, capture_output=True)
+        assert run.returncode == code, (run.stdout, run.stderr)
+        return json.loads(run.stdout)
+
+    path = folder / "input.pptx"
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    slide.shapes.add_textbox(0, 0, Emu(3000000), Emu(400000)).text = "Before"
+    prs.save(path)
+    original = path.read_bytes()
+    snapshot = call("inspect", path.name)
+    page = snapshot["slides"][0]
+    change = {
+        "slide_id": page["id"],
+        "shape_id": page["objects"][0]["id"],
+        "action": "text",
+        "value": "深圳",
+    }
+    batch = folder / "changes.json"
+    batch.write_text(json.dumps([change]), encoding="utf-8")
+    args = ("edit", path.name, "new.pptx", "--operations", batch.name, "--revision")
+    output = folder / "new.pptx"
+    assert not call(*args, "0" * 64, code=2)["ok"] and not output.exists()
+    result = call(*args, snapshot["revision"])
+    assert result["ok"] and result["affected"] == [[page["id"], change["shape_id"]]]
+    reopened = call("inspect", output.name)
+    assert reopened["revision"] == result["revision"] != snapshot["revision"]
+    assert reopened["slides"][0]["objects"][0]["text"] == "深圳"
+    change["action"] = "format"
+    change["value"] = json.dumps({"selection": [0, 1], "bold": True})
+    batch.write_text(json.dumps([change]), encoding="utf-8")
+    formatted = call(
+        "edit",
+        output.name,
+        "formatted.pptx",
+        "--operations",
+        batch.name,
+        "--revision",
+        reopened["revision"],
+    )
+    assert formatted["ok"]
+    slide = Presentation(folder / "formatted.pptx").slides[0]
+    runs = slide.shapes[0].text_frame.paragraphs[0].runs
+    assert [r.text for r in runs] == ["深", "圳"]
+    assert runs[0].font.bold and not runs[1].font.bold
+    assert call("inspect", output.name)["revision"] == reopened["revision"]
+    output.write_bytes(b"keep")
+    assert not call(*args, snapshot["revision"], code=2)["ok"]
+    assert path.read_bytes() == original and output.read_bytes() == b"keep"
 
 
 def check() -> None:
@@ -57,6 +149,8 @@ def check() -> None:
     assert command is not None, "The standalone wheel did not install its command"
 
     with TemporaryDirectory(prefix="coscribe pptx ") as folder:
+        _edit_copy(command, Path(folder))
+        test_inspect_an_imported_deck(Path(folder))
         test_a_group_moved_on_the_slide_is_checked_where_it_is_drawn(Path(folder))
         test_a_placeholder_placed_by_its_layout_is_checked(Path(folder))
 
@@ -80,4 +174,9 @@ def check() -> None:
 
 
 if __name__ == "__main__":
+    from coscribe_ooxml import CHART_SCHEMA, WORD_SCHEMA
+    from coscribe_pptx.rendering import chart_color
+
+    assert CHART_SCHEMA.is_file() and WORD_SCHEMA.is_file()
+    assert len(chart_color(0)) == 6
     check()

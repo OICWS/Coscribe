@@ -2,10 +2,24 @@
 
 from __future__ import annotations
 
+import os
+import uuid
+from collections.abc import AsyncIterator
 from typing import Any
 
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from pydantic import SecretStr
+
+from ..runtime import request_headers
+from ..runtime.models import model_info
+
+# langchain-openai (1.2+) ends a stream after 120 s without a parsed chunk,
+# and SSE keep-alives don't count. DeepSeek queues a request at peak load by
+# sending only keep-alives for up to 10 minutes, so a healthy turn died with
+# the library's own advice shown as the error (bug 47 in #1609). A dead
+# connection still ends: the openai SDK's read timeout and the provider's own
+# limit cover it.
+NO_CHUNK_TIMEOUT = None
 
 
 def resolve_chat_model(
@@ -13,7 +27,9 @@ def resolve_chat_model(
 ) -> Any:
     """Return a LangChain BaseChatModel for a "provider:model" string.
 
-    Custom connections use the settings returned by load_custom_providers.
+    Custom connections use the settings returned by load_custom_providers, or by
+    `providers_for_session` for a conversation's own; a "{session_id}" still in a header gets an
+    id drawn for this model alone.
     """
     if not model:
         # No provider is added yet. A conversation still opens; the chat socket keeps a message
@@ -29,16 +45,7 @@ def resolve_chat_model(
     if provider_key in custom_providers:
         return _custom_chat_model(model_name, custom_providers[provider_key])
     if provider_key == "anthropic":
-        from langchain_anthropic import ChatAnthropic
-
-        # ChatAnthropic's pydantic field is `model` aliased to `model_name` --
-        # only the alias is accepted as a constructor kwarg (confirmed via
-        # ChatAnthropic.model_fields; mypy rejects `model=` here). timeout/stop
-        # are genuinely optional at runtime (pydantic fields with None
-        # defaults) but mypy's generated __init__ stub treats them as
-        # required without the pydantic mypy plugin configured -- passing
-        # None explicitly is the accurate, not-a-workaround value anyway.
-        return ChatAnthropic(model_name=model_name, timeout=None, stop=None)
+        return _anthropic_chat_model(model_name)
     if provider_key == "gemini":
         from langchain_google_genai import ChatGoogleGenerativeAI
 
@@ -90,16 +97,105 @@ def resolve_chat_model(
         # remaining budget on one 429 before the process gave up."
         return ChatGoogleGenerativeAI(model=model_name, max_retries=2)
     if provider_key == "openai":
-        from langchain_openai import ChatOpenAI
-
-        return ChatOpenAI(model=model_name)
+        return _openai_chat_model(model_name)
 
     raise ValueError(f"Unsupported provider {provider_key!r}.")
+
+
+def _openai_chat_model(model_name: str) -> Any:
+    from langchain_openai import ChatOpenAI as BaseChatOpenAI
+
+    class ChatOpenAI(BaseChatOpenAI):
+        def _reasoning_tools(self, payload: dict[str, Any]) -> bool:
+            # LangChain chooses the streaming endpoint before building the payload, when
+            # effort can still be on the conversation's model rather than in the kwargs.
+            return (
+                self.use_responses_api is None
+                and self.model_name.startswith(("gpt-5.5", "gpt-5.6"))
+                and bool(payload.get("tools"))
+                and payload.get("reasoning_effort", self.reasoning_effort) not in (None, "none")
+            )
+
+        def _use_responses_api(self, payload: dict[str, Any]) -> bool:
+            return super()._use_responses_api(payload) or self._reasoning_tools(payload)
+
+        def _get_request_payload(self, input_: Any, **kwargs: Any) -> dict[str, Any]:
+            if self._reasoning_tools(kwargs):
+                kwargs.setdefault("store", False)
+            payload = super()._get_request_payload(input_, **kwargs)
+            # A model_copy for review or workflow drafting bypasses constructor validation.
+            # Only apply a native-provider capability here; a compatible gateway may differ.
+            if payload.get("temperature") == 0:
+                info = model_info(self.model_name, provider="openai")
+                supports = info.zero_temperature if info is not None else None
+                if supports is False or (
+                    supports is None and self.model_name.startswith("gpt-6-luna")
+                ):
+                    # Preserve the previously supported Luna aliases absent from the catalog.
+                    del payload["temperature"]
+            return payload
+
+    # An environment override can point even the built-in provider at a compatible gateway.
+    gateway = os.getenv("OPENAI_API_BASE") or os.getenv("OPENAI_BASE_URL")
+    adapter = BaseChatOpenAI if gateway else ChatOpenAI
+    return adapter(model=model_name, stream_chunk_timeout=NO_CHUNK_TIMEOUT)
+
+
+def _anthropic_chat_model(model_name: str) -> Any:
+    """Messages can report input and cache counts only at message_start."""
+    from langchain_anthropic import ChatAnthropic as BaseChatAnthropic
+    from langchain_core.messages.ai import subtract_usage
+
+    # Effort and picture support identify this adapter by its class name.
+    class ChatAnthropic(BaseChatAnthropic):
+        def _make_message_chunk_from_anthropic_event(
+            self, event: Any, *, block_start_event: Any = None, stream_usage: bool = True, **kw: Any
+        ) -> tuple[Any, Any]:
+            # Both LangChain loops pass the converter's second result back on this stream alone.
+            # Keep the original block intact even when two streams share the same model.
+            block, usage, reported = block_start_event or (None, None, None)
+            if stream_usage and event.type == "message_start":
+                usage = getattr(event.message, "usage", None)
+            elif stream_usage and event.type == "message_delta":
+                if (delta := getattr(event, "usage", None)) is not None:
+                    missing = {}
+                    for key in (
+                        "input_tokens",
+                        "cache_read_input_tokens",
+                        "cache_creation_input_tokens",
+                        "output_tokens",
+                    ):
+                        previous = getattr(usage, key, None)
+                        if previous is not None and getattr(delta, key, None) is None:
+                            missing[key] = previous
+                    usage = delta.model_copy(update=missing)
+                # The adapter would turn missing counts into zero. Let it calculate
+                # total input (including both kinds of cache tokens) once we know both.
+                stream_usage = all(
+                    getattr(usage, key, None) is not None
+                    for key in ("input_tokens", "output_tokens")
+                )
+                if stream_usage:
+                    event = event.model_copy(update={"usage": usage})
+
+            chunk, block = super()._make_message_chunk_from_anthropic_event(
+                event, block_start_event=block, stream_usage=stream_usage, **kw
+            )
+            if chunk is not None and chunk.usage_metadata is not None:
+                # Messages reports cumulative totals. LangChain adds the chunks.
+                current = chunk.usage_metadata
+                chunk.usage_metadata = subtract_usage(current, reported)
+                reported = current
+            return chunk, (block, usage, reported)
+
+    return ChatAnthropic(model_name=model_name, timeout=None, stop=None)
 
 
 def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
     from langchain_openai import ChatOpenAI
 
+    # Sent as the client's own headers, never in a prompt or a tool's schema.
+    headers = request_headers(config, uuid.uuid4().hex) or None
     api_format = config.get("api_format")
     if api_format == "azure":
         from langchain_openai import AzureChatOpenAI
@@ -119,6 +215,8 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
             # A redirect could forward Azure's custom API-key header to a different host.
             http_client=DefaultHttpxClient(follow_redirects=False),
             http_async_client=DefaultAsyncHttpxClient(follow_redirects=False),
+            default_headers=headers,
+            stream_chunk_timeout=NO_CHUNK_TIMEOUT,
         )
     if api_format == "responses":
         return ChatOpenAI(
@@ -126,10 +224,13 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
             base_url=config["base_url"],
             api_key=SecretStr(config["api_key"]),
             use_responses_api=True,
+            require_finish_signal=True,
             store=False,
+            default_headers=headers,
+            stream_chunk_timeout=NO_CHUNK_TIMEOUT,
         )
     model_class = _deepseek_chat_model_class() if _is_deepseek(config["base_url"]) else ChatOpenAI
-    return model_class(
+    model = model_class(
         model=model_name,
         base_url=config["base_url"],
         api_key=SecretStr(config["api_key"]),
@@ -144,7 +245,54 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
         # openai: -- see runtime_lg/README.md's "usage bar" section.
         stream_usage=True,
         use_responses_api=False if api_format == "chat_completions" else None,
+        default_headers=headers,
+        stream_chunk_timeout=NO_CHUNK_TIMEOUT,
     )
+    _check_chat_streams(model.async_client)
+    return model
+
+
+def _check_chat_streams(completions: Any) -> None:
+    """A compatible server may send only [DONE]. The SDK consumes it before
+    LangChain sees the chunks, making a dropped connection look identical."""
+    from langchain_core.exceptions import IncompleteStreamError
+    from openai import AsyncStream
+    from openai._streaming import ServerSentEvent
+    from openai.types.chat import ChatCompletionChunk
+
+    class ChatStream(AsyncStream[ChatCompletionChunk]):
+        _done = False
+
+        async def _iter_events(self) -> AsyncIterator[ServerSentEvent]:
+            async for event in super()._iter_events():
+                if event.data.rstrip() == "[DONE]":
+                    self._done = True
+                yield event
+
+        async def __stream__(self) -> AsyncIterator[ChatCompletionChunk]:
+            finished = False
+            async for chunk in super().__stream__():
+                if chunk.choices:
+                    choice = chunk.choices[0]
+                    reason = choice.finish_reason
+                    if choice.index in (0, None) and isinstance(reason, str) and reason.strip():
+                        finished = True
+                yield chunk
+            # Usage can follow the finish reason. Check only normal exhaustion
+            # so Stop and transport errors propagate through the SDK unchanged.
+            if not finished and not self._done:
+                raise IncompleteStreamError()
+
+    # The generated completions resource supplies stream_cls itself. Only
+    # this model's async resource needs the guard, never the shared HTTP pool.
+    post = completions._post
+
+    async def checked_post(path: str, **kwargs: Any) -> Any:
+        if path == "/chat/completions" and kwargs.get("stream"):
+            kwargs["stream_cls"] = ChatStream
+        return await post(path, **kwargs)
+
+    completions._post = checked_post
 
 
 def with_prompt_cache_key(model: Any, key: str) -> Any:
@@ -163,19 +311,22 @@ def with_prompt_cache_key(model: Any, key: str) -> Any:
 
 def for_conversation(
     model: Any,
-    thread_id: str,
+    thread_id: str | None,
     effort: str,
     model_string: str = "",
     custom_providers: dict[str, Any] | None = None,
 ) -> tuple[Any, str | None, tuple[str, ...] | None]:
     """`model` as one conversation runs it: at its effort level, with that conversation's
-    prompt-cache key; also the level it runs as and the levels it offers (None both when it
-    takes none). `model_string` and `custom_providers` find it in the bundled catalog."""
+    prompt-cache key. A connection check passes None for the thread. Also return the effective
+    level and those offered (None for both when the model takes none). `model_string` and
+    `custom_providers` find it in the bundled catalog."""
     from .effort import catalog_levels, with_effort
 
     catalog = catalog_levels(model_string, custom_providers or {}) if model_string else None
     model, runs_as, levels = with_effort(model, effort, catalog)
-    return with_prompt_cache_key(model, thread_id), runs_as, levels
+    if thread_id is not None:
+        model = with_prompt_cache_key(model, thread_id)
+    return model, runs_as, levels
 
 
 def keeps_tool_list_fixed(model: str, custom_providers: dict[str, dict[str, str]]) -> bool:

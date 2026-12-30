@@ -20,6 +20,7 @@ from ..config import Settings
 from ..coordinator import CORE_TOOL_NAMES
 from ..runtime import get_tool_metadata, tool_metadata
 from ..runtime_lg import (
+    ExecPolicy,
     WorkflowAgentRunner,
     chat_turn,
     keeps_tool_list_fixed,
@@ -51,7 +52,9 @@ from ..workflows import (
     walk,
 )
 from .approval_scope import step_reviewer
+from .approvals import ApprovalDecider
 from .events import EventSink
+from .step_rules import StepRules
 from .turn_lock import TurnLock
 from .turn_record import run_recorder
 
@@ -106,7 +109,7 @@ class WorkflowDraftingHost(Protocol):
     _extra_tools: list[Callable[..., Any] | BaseTool]
     _model_string: str
     _custom_providers: Any
-    hooks_config: dict[str, list[str]]
+    _gated_tool_risks: dict[str, str]
     _turn_lock: TurnLock
     _live_websocket: EventSink | None
     _turn_websocket: Any
@@ -124,7 +127,12 @@ class WorkflowDraftingHost(Protocol):
     @property
     def checkpointer(self) -> Any: ...
 
+    @property
+    def _approvals(self) -> ApprovalDecider: ...
+
     async def _run_pre_tool_use_hooks(self, name: str, args: dict[str, Any]) -> str | None: ...
+
+    def _load_exec_policy(self) -> ExecPolicy: ...
 
 
 class WorkflowDrafting:
@@ -305,8 +313,8 @@ class WorkflowDrafting:
             result["next"] = {
                 "passed": "Tell the user it passed; they review it on the card.",
                 "stopped_at_approval": "It ran up to an approval step, or a step that asks "
-                "for a value with no default, where a test stops; tell the user the steps before "
-                "it passed.",
+                "for a value with no default, or one a rule of the workspace asks about, where a "
+                "test stops; tell the user the steps before it passed.",
                 "stopped_before_irreversible": "It ran up to a step that can't be taken back "
                 "(stopped_before), where a test stops. Tell the user the steps before it "
                 "passed. Only if they ask for the rest to be checked too, and agree that it "
@@ -410,28 +418,31 @@ class WorkflowDrafting:
                 and get_tool_metadata(cast(Any, t)).risk_category == "READ"
             ),
             adds_steps=True,
+            rules=StepRules(self._host),
         )
 
     def _agent_runner(self, tools: list[Any], model: str | None) -> WorkflowAgentRunner:
-        """Agent steps run as sub-agents of this thread, under its hooks."""
+        """Agent steps run as sub-agents of this thread, under the person's rules."""
         host = self._host
 
         def resolve_model(step_model: str | None) -> tuple[str, Any]:
             chosen = step_model or model or host._model_string
             return chosen, host._resolve_model(chosen)
 
-        hooks = host._run_pre_tool_use_hooks if host.hooks_config["PreToolUse"] else None
         return WorkflowAgentRunner(
             thread_id=host.thread_id,
             state_dir=Path(host.settings.state_dir),
             checkpointer=host.checkpointer,
             tools=tools,
             resolve_model=resolve_model,
+            executor=(
+                host.settings.workflow_agent_executor if host.is_workflow_run() else "langgraph"
+            ),
             defer_tools=host.settings.defer_tools,
             core_tool_names=CORE_TOOL_NAMES,
             fixed_tool_names=frozenset(tool_name(t) for t in host._base_tools),
             keeps_tool_list_fixed=lambda m: keeps_tool_list_fixed(m, host._custom_providers),
-            pre_tool_use=hooks,
+            rules=StepRules(host),
             record_run=run_recorder(host.settings.state_dir, host.thread_id),
             review=step_reviewer(host),
         )

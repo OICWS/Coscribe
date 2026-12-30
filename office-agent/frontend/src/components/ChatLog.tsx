@@ -1,4 +1,7 @@
+import { chat } from "../lib/chatCopy";
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { filesPending } from "../lib/fileMentions";
+import { previewPaths } from "../lib/draftPages";
 import { groupToolRuns, groupTurns, currentWorkflowDrafts, draftsInTheWorks, workflowTests, type WorkflowDraftEntry } from "../lib/transcriptGrouping";
 import { type LogItem } from "../state/reducer";
 import { useFollowEnd } from "../lib/useFollowEnd";
@@ -6,12 +9,8 @@ import { type PptxShapeCapture } from "./PptxShapeOverlay";
 import { type PlanChoice, type PlanItem } from "./PlanCard";
 import { type FolderActions } from "./folderActions";
 import { type DraftCards } from "./workflow";
-import { type TaskDraftItem } from "./chatlog/index";
-import { MessageActionsContext, NO_CONNECTOR_TOOLS } from "./chatlog/index";
-import { useMessageActions } from "../lib/messageActions";
-import { ChatContexts } from "./chatlog/index";
-import { ToolRunGroupView } from "./chatlog/index";
-import { TurnView, LogItemView } from "./chatlog/index";
+import { useMessageActions, type MessageActions } from "../lib/messageActions";
+import { ChatContexts, ConversationSkeleton, HistorySkeleton, LogItemView, MessageActionsContext, NO_CONNECTOR_TOOLS, ToolRunGroupView, TurnView, type TaskDraftItem } from "./chatlog/index";
 import type { ApprovalScope } from "../types/session";
 
 interface ChatLogProps {
@@ -25,11 +24,12 @@ interface ChatLogProps {
   onAnswerPlan?: (item: PlanItem, choice: PlanChoice, feedback: string) => void;
   onOpenPlan?: () => void;
   /** Edit a sent message and run from it. Undefined while a turn is in flight, which it would race. */
-  onEditMessage?: (turnIndex: number, text: string) => void;
+  onEditMessage?: MessageActions["edit"];
   /** Take a sent message and what follows out of the conversation. Undefined while a turn is in flight. */
-  onRewindMessage?: (turnIndex: number, text: string) => void;
-  /** True until this thread's history has arrived -- an existing
-   * thread shows a spinner then, not the brand-new-thread greeting. */
+  onRewindMessage?: MessageActions["rewind"];
+  /** True until this thread's history has arrived: an empty log then means "not here yet",
+   * not "nothing said", so it shows the conversation's skeleton. */
+  loading?: boolean;
   onReviewTaskDraft: (item: TaskDraftItem) => void;
   onDismissTaskDraft: (item: TaskDraftItem) => void;
   onReviewWorkflowDraft?: (entry: WorkflowDraftEntry) => void;
@@ -79,10 +79,12 @@ export function ChatLog({
   onLoadOlder,
   turnInFlight = false,
   connectorTools = NO_CONNECTOR_TOOLS,
+  loading = false,
 }: ChatLogProps) {
   const endRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const turns = groupTurns(items);
+  const building = filesPending(items, turnInFlight) ? previewPaths(turns.at(-1)?.items ?? []) : [];
   const olderTurns = groupTurns(olderItems);
   const allItems = [...olderItems, ...items];
   const cards: DraftCards = {
@@ -97,47 +99,30 @@ export function ChatLog({
 
   const messageActions = useMessageActions(items, turnInFlight, onEditMessage, onRewindMessage);
   const onScroll = useFollowEnd(scrollRef, endRef, items, items[items.length - 1]?.kind === "user");
-  // Revealing older history above never moves the viewport (see the scroll-anchoring effect
-  // below, which handles that case on its own terms).
-
-  // Keeps whatever the user was already looking at pinned in place when
-  // a new batch of older messages is prepended above it -- without this,
-  // the browser's own default scroll-anchoring is inconsistent across a
-  // prepend this large (a whole turn's worth of new DOM nodes above the
-  // current scrollTop), and the viewport visibly jumps. Captures height
-  // *before* the prepend (in onLoadOlder's own caller, App.tsx, via the
-  // ref read here at layout time -- scrollHeight already reflects the
-  // old, pre-prepend DOM on this effect's first run for a given
-  // olderItems change) and restores the equivalent scrollTop after.
-  const prevOlderScrollHeight = useRef<number | null>(null);
+  // Keep a real row in place across a prepend, even if the window was resized
+  // since the previous batch. A fresh replay removes that row and its anchor.
+  const anchor = useRef<{ row: Element; offset: number } | null>(null);
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
-    if (prevOlderScrollHeight.current !== null) {
-      el.scrollTop += el.scrollHeight - prevOlderScrollHeight.current;
+    const saved = anchor.current;
+    if (!el || !saved || olderStatus === "loading") return;
+    anchor.current = null;
+    if (el.contains(saved.row)) {
+      const offset = saved.row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+      el.scrollTop += offset - saved.offset;
     }
-    prevOlderScrollHeight.current = el.scrollHeight;
-  }, [olderItems]);
+  }, [items, olderItems, olderStatus]);
 
-  // Auto-loads on scroll-up instead of a manual button -- a ref (not
-  // onLoadOlder in the dependency array) holds the latest callback so
-  // this effect only re-subscribes when olderStatus itself actually
-  // changes, not on every unrelated parent re-render (App.tsx's
-  // onLoadOlderMessages is a fresh closure each render); without that,
-  // a render happening to land while still "idle" and still scrolled
-  // near the top would fire a duplicate load before the first one's own
-  // "loading" status had a chance to propagate back down and stop it.
-  // Checks once immediately on entering "idle" (not just on a scroll
-  // event) so a thread short enough that its content doesn't even fill
-  // the viewport -- already effectively "at the top" -- still loads
-  // without requiring an actual scroll gesture first.
   const onLoadOlderRef = useRef(onLoadOlder);
   onLoadOlderRef.current = onLoadOlder;
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || olderStatus !== "idle") return;
     const checkAndLoad = () => {
-      if (el.scrollTop < SCROLL_LOAD_OLDER_THRESHOLD_PX) onLoadOlderRef.current();
+      if (anchor.current || el.scrollTop >= SCROLL_LOAD_OLDER_THRESHOLD_PX) return;
+      const row = el.firstElementChild?.firstElementChild;
+      if (row) anchor.current = { row, offset: row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop };
+      onLoadOlderRef.current();
     };
     checkAndLoad();
     el.addEventListener("scroll", checkAndLoad);
@@ -145,20 +130,23 @@ export function ChatLog({
   }, [olderStatus]);
 
   if (items.length === 0) {
+    if (loading && olderItems.length === 0) return <ConversationSkeleton />;
     return <div data-testid="chat-log" className="flex-1 overflow-y-auto" />;
   }
 
   return (
     <ChatContexts connectorTools={connectorTools} folderActions={folderActions ?? null} cards={cards} items={items} olderItems={olderItems}>
-    <div data-testid="chat-log" className="flex-1 overflow-y-auto" ref={scrollRef} onScroll={onScroll}>
+    <div data-testid="chat-log" className={olderStatus === "none" ? "flex-1 overflow-y-auto" : "flex-1 overflow-y-auto [overflow-anchor:none]"} ref={scrollRef} onScroll={onScroll}>
       <div className="mx-auto flex w-full max-w-[880px] flex-col gap-3 px-4 py-4">
         {olderStatus === "loading" && (
-          <p className="self-center text-xs text-[var(--muted)]">Loading earlier messages...</p>
+          <p className="self-center text-xs text-[var(--muted)]">{chat("earlier")}</p>
         )}
+        {loading && !turns.some((turn) => turn.userItem) && <HistorySkeleton />}
         {olderTurns.map((turn, i) => (
           // Read-only: the server's history starts after the compaction, so these can't be cut.
           <TurnView
             key={turn.id}
+            building={building}
             turn={turn}
             compactAfter={i === olderTurns.length - 1 && items[0]?.kind === "system" && items[0].text.startsWith("Context compacted")}
             onApprove={onApprove}
@@ -169,6 +157,7 @@ export function ChatLog({
           {turns.map((turn, i) => (
             <TurnView
               key={turn.id}
+              building={building}
               turn={turn}
               onApprove={onApprove}
               onAnswerPlan={onAnswerPlan} onOpenPlan={onOpenPlan}

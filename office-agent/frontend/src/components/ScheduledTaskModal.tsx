@@ -1,3 +1,4 @@
+import { taskText } from "../lib/scheduleCopy";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { createScheduledTask, getProviders, patchScheduledTask, providerModelIds } from "../lib/rest";
@@ -9,6 +10,7 @@ import {
   fileInputs,
   initialSchedule,
   scheduleProblem,
+  scheduleChanges,
   schedulePayload,
   webhookTaskId,
   type ScheduleForm,
@@ -21,9 +23,9 @@ import { SelectMenu } from "./SelectMenu";
 import { DIALOG_INSET_CLASS } from "../lib/titleBar";
 
 const APPROVAL_OPTIONS: { value: ApprovalMode; label: string }[] = [
-  { value: "manual", label: "Ask before every action" },
-  { value: "auto", label: "Automatically approve" },
-  { value: "skip", label: "Never ask" },
+  { value: "manual", get label() { return taskText("askBeforeEveryAction"); } },
+  { value: "auto", get label() { return taskText("automaticallyApprove"); } },
+  { value: "skip", get label() { return taskText("neverAsk"); } },
 ];
 
 // No banner for "manual" -- it's the safe default, and no reference
@@ -31,8 +33,8 @@ const APPROVAL_OPTIONS: { value: ApprovalMode; label: string }[] = [
 // "Claude" -- this app's own product name, not a verbatim copy of the
 // reference's own wording (that screenshot is Claude Cowork's own UI).
 const APPROVAL_BANNER: Partial<Record<ApprovalMode, string>> = {
-  auto: "For this task, Coscribe will create and edit files without asking. Before it runs code or uses connectors, a reviewer checks the action against this task and skips what it doesn't need.",
-  skip: "For this task, Coscribe will never pause for approval -- it runs code and uses connectors on its own. Only your blocking rules still apply. This needs \"Allow bypass permissions mode\" in Settings; without it the task runs as \"Automatically approve\".",
+  get auto() { return taskText("forThisTaskCoscribeWillCreate"); },
+  get skip() { return taskText("forThisTaskCoscribeWillNever"); },
 };
 
 const APPROVAL_VALUES = new Set<string>(APPROVAL_OPTIONS.map((o) => o.value));
@@ -76,15 +78,15 @@ function RunLimits({
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="w-24 shrink-0 text-sm font-medium">Permissions</label>
-        <SelectMenu ariaLabel="Permissions" variant="field" className="w-56" value={approvalMode} options={APPROVAL_OPTIONS} onChange={onApprovalMode} />
+        <label className="w-24 shrink-0 text-sm font-medium">{taskText("permissions")}</label>
+        <SelectMenu ariaLabel={taskText("permissions")} variant="field" className="w-56" value={approvalMode} options={APPROVAL_OPTIONS} onChange={onApprovalMode} />
       </div>
       {APPROVAL_BANNER[approvalMode] && (
         <div className="rounded-md border border-[var(--border)] px-3 py-2 text-sm text-[var(--muted)]">{APPROVAL_BANNER[approvalMode]}</div>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor="task-max-steps" className="w-24 shrink-0 text-sm font-medium">
-          Most steps
+          {taskText("mostSteps")}
         </label>
         <input
           id="task-max-steps"
@@ -95,26 +97,26 @@ function RunLimits({
           value={maxSteps}
           onChange={(e) => onMaxSteps(Math.min(MOST_STEPS, Math.max(1, Math.round(Number(e.target.value) || 1))))}
         />
-        <span className="text-sm text-[var(--muted)]">A run stops after this many steps, since nobody is watching it.</span>
+        <span className="text-sm text-[var(--muted)]">{taskText("aRunStopsAfterThisMany")}</span>
       </div>
     </>
   );
 }
 
 function modalTitle(isEdit: boolean, fromDraft: boolean, newWorkflow: Workflow | undefined): string {
-  if (isEdit && fromDraft) return "Review changes";
-  if (isEdit) return "Edit scheduled task";
-  if (fromDraft) return "Review scheduled task";
-  if (!newWorkflow) return "Create scheduled task";
-  return newWorkflow.steps.length > 0 ? "Save workflow" : "Build a workflow";
+  if (isEdit && fromDraft) return taskText("reviewChanges");
+  if (isEdit) return taskText("editScheduledTask");
+  if (fromDraft) return taskText("reviewScheduledTask");
+  if (!newWorkflow) return taskText("createScheduledTask");
+  return newWorkflow.steps.length > 0 ? taskText("saveWorkflow") : taskText("buildAWorkflow");
 }
 
 function workflowSummary(workflow: Workflow, isEdit: boolean): string {
   const count = allSteps(workflow).length;
-  if (count === 0) return "You'll add the workflow's steps on its page after saving.";
-  const steps = count === 1 ? "1 step" : `${count} steps`;
-  if (isEdit) return `This task runs a workflow of ${steps}. Edit its steps on the task page.`;
-  return `Runs its ${steps}. Choose when it runs; you can keep editing the steps on its page.`;
+  if (count === 0) return taskText("youLlAddTheWorkflowS");
+  const steps = taskText("stepCount", { count });
+  if (isEdit) return taskText("thisTaskRunsAWorkflowOf", { v1: steps });
+  return taskText("runsItsChooseWhenIt", { v1: steps });
 }
 
 interface ScheduledTaskModalProps {
@@ -185,21 +187,14 @@ export function ScheduledTaskModal({
   const save = async () => {
     const trimmedName = name.trim();
     const trimmedInstructions = instructions.trim();
-    if (!trimmedName) {
-      setError("Name is required.");
-      return;
-    }
-    if (!trimmedInstructions && !workflow) {
-      setError("Instructions are required.");
-      return;
-    }
+    if (!trimmedName) return setError(taskText("nameIsRequired"));
+    if (!trimmedInstructions && !workflow) return setError(taskText("instructionsAreRequired"));
     const missing = scheduleProblem(schedule);
     if (missing) return setError(missing);
     const payload = {
       name: trimmedName,
-      ...schedulePayload(schedule, fileInputs(workflow)),
       prompt: trimmedInstructions,
-      ...(model ? { model } : {}),
+      model: model || null,
       approval_mode: approvalMode,
       ...(workflow ? {} : { max_steps: maxSteps }),
       notes_enabled: task?.notes_enabled ?? true,
@@ -213,7 +208,10 @@ export function ScheduledTaskModal({
     // An edit leaves the steps and notes to their own editors, which may
     // have saved since this form loaded.
     const { workflow: _steps, notes_enabled: _notes, ...formFields } = payload;
-    const result = isEdit ? await patchScheduledTask(task.trigger_id, formFields) : await createScheduledTask(payload);
+    const inputs = fileInputs(workflow);
+    const result = isEdit
+      ? await patchScheduledTask(task.trigger_id, { ...formFields, ...scheduleChanges(schedule, task, inputs) })
+      : await createScheduledTask({ ...payload, ...schedulePayload(schedule, inputs) });
     setSaving(false);
     if ("error" in result) {
       setError(result.error);
@@ -235,14 +233,14 @@ export function ScheduledTaskModal({
             {draft && (
               <p className="mt-0.5 text-sm text-[var(--muted)]">
                 {isEdit
-                  ? "Proposed in your conversation -- the task is unchanged until you save."
-                  : "Drafted from your conversation -- adjust anything before saving."}
+                  ? taskText("proposedInYourConversationTheTask")
+                  : taskText("draftedFromYourConversationAdjustAnything")}
               </p>
             )}
           </div>
           <button
             type="button"
-            aria-label="Close"
+            aria-label={taskText("close")}
             className="flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border)] text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
             onClick={onClose}
           >
@@ -253,11 +251,11 @@ export function ScheduledTaskModal({
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
           <div>
             <label className="mb-1 block text-sm font-medium">
-              Name <span className="text-[var(--danger)]">*</span>
+              {taskText("name")} <span className="text-[var(--danger)]">*</span>
             </label>
             <input
               className="w-full rounded-md border border-[var(--border)] bg-transparent px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
-              placeholder="Daily briefing"
+              placeholder={taskText("dailyBriefing")}
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -268,12 +266,12 @@ export function ScheduledTaskModal({
           ) : (
             <div>
               <label className="mb-1 block text-sm font-medium">
-                Instructions <span className="text-[var(--danger)]">*</span>
+                {taskText("instructions")} <span className="text-[var(--danger)]">*</span>
               </label>
               <div className="overflow-hidden rounded-md border border-[var(--border)]">
                 <textarea
                   className="w-full resize-none bg-transparent px-3 py-2 text-sm outline-none"
-                  placeholder="Summarize my calendar and unread emails. Flag anything urgent."
+                  placeholder={taskText("summarizeMyCalendarAndUnreadEmails")}
                   rows={5}
                   value={instructions}
                   onChange={(e) => setInstructions(e.target.value)}
@@ -282,10 +280,10 @@ export function ScheduledTaskModal({
               <div className="-ml-0.5 flex items-center justify-between pt-1.5 text-sm">
                 <EnvironmentPicker current={environment} disabled={false} onPick={setEnvironment} forTask />
                 <SelectMenu
-                  ariaLabel="Model"
+                  ariaLabel={taskText("model")}
                   value={model}
                   options={[
-                    { value: "", label: "Default model" },
+                    { value: "", label: taskText("defaultModel") },
                     ...models.map((value) => {
                       const [provider, ...rest] = value.split(":");
                       return { value, label: rest.join(":"), group: provider };
@@ -310,7 +308,7 @@ export function ScheduledTaskModal({
             className="rounded-md border border-[var(--border)] px-4 py-1.5 text-sm hover:bg-[var(--card-bg)]"
             onClick={onClose}
           >
-            Cancel
+            {taskText("cancel")}
           </button>
           <button
             type="button"
@@ -318,7 +316,7 @@ export function ScheduledTaskModal({
             className="rounded-md bg-[var(--primary)] px-4 py-1.5 text-sm font-medium text-[var(--primary-fg)] disabled:opacity-60"
             onClick={save}
           >
-            Save
+            {taskText("save")}
           </button>
         </div>
       </div>

@@ -6,7 +6,7 @@ deliberately short; it's a map, not the content.
 
 ## Where the real context lives
 
-- `README.md` -- what coscribe is, setup, feature docs.
+- `README.md` -- what Coscribe is, setup, feature docs.
 - `../ARCHITECTURE.md` -- why the runtime is built the way it is.
 - `../docs/plan.md` -- what is open now; `../docs/decisions/` -- why the
   load-bearing decisions were made; `../docs/log/` -- what shipped, one file
@@ -63,18 +63,13 @@ synthetic test. Favor precision over recall per the rule set's own
 instruction -- only raise something you're actually confident about.
 
 This is the author's self-check, and it is the same model reviewing its own
-work. A pull request that touches an invariant path also needs an independent
-review by a session that did not write it, posted on the pull request so its page
-shows that the review happened and what it found. Ask Codex first, since it is
-another model family: comment `@codex review` after the last push, with anything it
-should focus on. Codex submits a GitHub review only when it has findings; when it
-finds none it reacts with a thumbs-up and comments, and that is enough. The
-`independent-review` check passes once Codex's summary comment shows the head
-commit reviewed with no unresolved findings, and `Codex review rerun` runs the
-check again when Codex finishes. Don't ask Codex to "submit a review": it can't.
-Answer its findings with a fix and a new `@codex review`. Where Codex can't do the
-review, another session's GitHub review (`/code-review <PR number> --comment`)
-linked in the PR body under `## Independent review` passes the check instead.
+work. Every pull request needs a clean Codex review of its current head unless all
+changed paths are documentation under `scripts/ci_scope.py`. Comment `@codex review`
+after the last push. Answer findings in their threads, resolve the ones you fixed and
+request review again. The `independent-review` check reads the bot's summary or clean
+receipt and runs again when Codex comments. A pending review, unresolved findings or
+a link to another review cannot satisfy the check.
+
 Invariant paths: `runtime/secrets*.py`, `runtime/secret_store.py`,
 `runtime_lg/tool_deferral.py`, `runtime_lg/mcp_oauth.py`,
 `code_runtime/permissions.py`, `coordinator.py` (the instructions and the core
@@ -151,8 +146,9 @@ Nothing is pushed to `main` directly.
   `frontend/src/types/*.ts`), look at the open PRs; if someone is changing the
   same part, tell the maintainer instead of racing.
 - One area per PR, about 600 changed lines at most (generated catalogs and
-  icons excepted). Land partial work behind an unused code path ("part 1:
-  nothing applies it yet") instead of stacking PRs.
+  icons excepted). `PR text` warns above that (`scripts/pr_size.py`): split it or say why not. Land partial work behind an unused code path ("part 1:
+  nothing applies it yet") by default. Under `docs/workflow.md`, "Starting a task", an executor may
+  stack on its own open PR from the same batch. Merge the prerequisite first, then sync, retarget and recheck on `main`.
 - The description names the documents the change was checked against: `docs/doc-map.toml` maps
   each living document to the code it describes, and for each one whose code changed the PR
   edits the document or adds `Docs checked: <path> (<why it still holds>)`. The `docs-checked`
@@ -160,7 +156,8 @@ Nothing is pushed to `main` directly.
 - The `PR text` check fails a title that is not `[area] goal`, a branch that is not `<area>/<slug>`
   (areas as above) and a description missing a section of the template that every PR fills in, or
   an `## Issue` with no `Closes #N`, `Part of #N` or `none: <why>` (`scripts/pr_format.py`;
-  Dependabot is exempt).
+  Dependabot is exempt). It also reports a PR without a task ID, or with one that an older open PR
+  has, and fails it once `required_from` in `scripts/pr_labels.toml` is set (`scripts/pr_task.py`).
 - A change to `office-agent/frontend/src/` (not its tests) shows screenshots under `## Screenshots`
   in the description (before and after, light and dark where colours changed), or says
   `Screenshots: none (<why>)`; the `PR text` check fails without one (`scripts/screenshots.py`).
@@ -170,9 +167,14 @@ Nothing is pushed to `main` directly.
   session's GitHub integration adds to a description are removed by that check before it reads
   it (`scripts/strip_footer.py`; `strip-footer.yml` does the same for issues, comments and
   reviews).
+- A PR that loosens a limit only the maintainer raises (decision 0009: the ratchet baseline, the
+  size budgets in `quality/budgets.json`, import exceptions, the coverage floor, checks turned off
+  in `pyproject.toml`, a browser spec that stops running before a merge) says why on a `Loosened:` line and waits for the maintainer's
+  `loosening-approved` label (`scripts/loosened.py`, the `loosened` check). A session never adds
+  that label.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
-- **Never enable auto-merge or push to `main`.** An executor never merges; who merges an accepted
-  PR is in `docs/workflow.md`, once its checks and `main`'s latest run are green.
+- **Never push to `main`.** Only the merger (`docs/coordination.md`) merges an accepted PR
+  or turns on its auto-merge after reading the diff (decisions 0085 and 0089).
 - **`main` is red:** nothing merges except the fix. If the cause is the last
   merged PR and no fix PR is open within 15 minutes, open a `git revert` PR.
 
@@ -181,6 +183,9 @@ cached read -- if the branch state looks wrong, cross-check with
 `git ls-remote origin main` (a live query) before trusting `fetch`.
 
 ## Test discipline
+
+What a script could check on Windows goes into the Windows job in CI rather than into a person's
+"Not verified"; the maintainer tests the app by using it and reports what is wrong.
 
 Tests of the web server live in `tests/web/test_<domain>.py` (chat, threads,
 connectors, settings, skills, scheduled, subagents, internal; chat and threads are split
@@ -196,23 +201,30 @@ same PR: `UPDATE_TOOL_SCHEMAS=1 pytest tests/test_tool_schema_snapshot.py` rewri
 Python (descriptions are hashed without their indentation). One file per tool and no totals, so
 two PRs that change different tools never conflict there.
 
+A new Office tool, operation or chart kind needs an edit in `tests/openxml/`. CI checks what the
+edits write against Microsoft's schema (`scripts/openxml_check/README.md`).
+
 A test that fails and then passes on the one rerun CI allows (`--reruns 1`) is a flake, not a
 pass: the run lists it at the end and in the job summary. Open an issue for it and mark it
 `@pytest.mark.quarantine(issue=N, until="YYYY-MM-DD")`, at most a week out. It keeps running and
 may fail meanwhile; after the date it fails with the issue's number (`tests/flaky_policy.py`).
 Do not assert on elapsed wall-clock time.
 
-A pull request's CI runs only the tests its change can reach through imports (decision 0059,
-`scripts/ci_scope.py`); `main` runs them all. A changed file that is not Python is matched to
+A code pull request's CI selects the tests its change can reach through imports, or runs the
+full suite when needed (decision 0059, `scripts/ci_scope.py`). Documentation-only pull requests
+and documentation-only pushes to `main` run the documentation checks; other pushes to `main`
+and nightly CI run the full suite. A changed file that is not Python is matched to
 the tests whose text names it, and one no test names runs every test: name a fixture file in
 the test that reads it rather than building its path from parts. To see what a branch runs:
-`git diff --name-only origin/main... | python scripts/ci_scope.py --tests`.
+`git diff --name-only origin/main... | python scripts/ci_scope.py --tests`. The browser tests
+(`E2E`) run before the merge instead, in the merge candidate (decision 0092); run them by hand on
+your branch when you change what they cover.
 
 Three checks read what the tests prove (`scripts/pr_gates.py`): a pull request that changes
 code under `src/` changes a test, and one of its changed test files fails on the base's code
 (`PR tests`); the lines it changed are at least 80% covered once 5 or more are measurable (the
-`test` job); a change to an invariant path has Codex's clean review of its head commit or
-links a GitHub review posted on it (`PR text`). A line in the description says why a rule does not apply: `Fails before: <why>` (a pure move, a
+`test` job); every code PR has Codex's clean review of its head commit (`PR text`).
+A line in the description says why a rule does not apply: `Fails before: <why>` (a pure move, a
 Windows-only branch) or `Changed-line coverage: <why>` (the `test` job reads it when it starts,
 so run the job again after editing); the review has no such line. A fourth reports only:
 `Mutation of the changes` mutates the functions the pull request changed and lists the
@@ -223,9 +235,9 @@ A component card 20 or more commits behind its code (`scripts/card_freshness.py`
 the code and its `## Reviewed` section updated.
 
 CI is the gate. Before pushing run `bash scripts/check.sh --fast` (frontend
-build, oxlint, ruff, mypy) and the test files for what you touched; before
-marking a PR ready, wait for a green CI run (or run the full
-`bash scripts/check.sh`, about 4 minutes on 4 CPUs). A test that
+build, oxlint, ruff, mypy) and the test files for what you touched; then open
+the PR and go on to other work rather than waiting for CI or running the full
+suite locally (`docs/workflow.md`, "Scope, verification and stopping"). A test that
 writes real files must `monkeypatch.chdir(tmp_path)` first if it (or
 code it calls) can fall back to a relative path -- a real, live-hit
 mistake this session made once already (see `tests/web/test_settings.py`'s
@@ -259,7 +271,9 @@ Live runs: `coscribe-web` (port 8000) started from a scratch directory
 holding its own `.env` and workspace, `npx vite --host 127.0.0.1` in
 `frontend/` (port 5173), then `npx playwright test <spec>`. Start both with the same
 `COSCRIBE_LAUNCH_TOKEN=<anything>`: the Vite page has no token of its own, so Vite adds it to
-what it proxies.
+what it proxies. To reproduce the hosted browser suite, follow `.github/workflows/e2e.yml`,
+which starts `scripts/e2e_server.py` with the local stub model. The Discover spec can still
+fetch public, commit-pinned plugin files without a model key.
 
 Which model a test run of ours uses: DeepSeek with `reasoning_effort: "low"`
 by default (measured 2026-10-13 on generated decks: judged level with the

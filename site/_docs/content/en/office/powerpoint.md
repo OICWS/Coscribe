@@ -1,25 +1,33 @@
 ---
-title: PowerPoint decks
-description: Turn material into a presentation, on your own template or design system, and revise decks without losing your edits.
+title: Turn a report into PowerPoint slides
+description: Prepare a quarterly review from a spreadsheet, use your team’s template and revise individual slides.
 ---
 
-Coscribe makes `.pptx` files you can open and edit in PowerPoint or WPS: real text, shapes, tables, native charts, pictures, icons, speaker notes, animations and transitions.
+Attach a report or spreadsheet. Tell Coscribe who will see the presentation, how many slides you need and which point to lead with.
 
-## Make a new deck
+> Use the attached sales spreadsheet to make four PowerPoint slides for our store managers. Start with the quarterly total, then show the monthly trend, compare stores and list questions for the meeting.
 
-Describe the audience and what the deck should say, and attach the material, such as a spreadsheet or a report. For example:
+## Review a new presentation {#make-a-new-deck}
 
-> Make a 7-slide quarterly review for the leadership meeting from `Q3 sales.xlsx`: summary, monthly trend, regions, product mix, customers, risks and the Q4 plan.
+In the **Slides** panel, check the layout, figures and wording page by page. If the reviewer reports “Layout not checked”, inspect the rendered slides yourself. The `.pptx` file opens in PowerPoint or WPS. You can ask for editable text, shapes, tables and native charts, as well as pictures and icons.
 
-Coscribe designs each slide, builds the deck, then renders the slides and looks at them to check the layout before giving it to you.
+## Edit on the slide {#edit-on-the-slide}
 
-## Use your own look
+Open a presentation Coscribe made and click **Expand Viewer**. On slides that support editing, drag a selectable object to move it or drag a corner handle to resize it. Drag from empty space around several objects to select them together. Use **Undo** to reverse the last edit.
 
-- **Your template**: attach a `.pptx` template and ask Coscribe to use it. It reads the template's layouts, colors and fonts.
-- **A design system**: save your colors, fonts, logo and pictures once under **Settings › Design systems**, and ask for a deck "in our design system". See [Design systems](../customize/design-systems.md).
+After a change, click **Saved** to open **Save details**. Check what changed and anything marked **Not verified**.
 
-## Change an existing deck
+If you reopen the presentation and see an unsaved draft, review it before choosing **Apply draft**. If the presentation has changed, you may only be able to download the draft content as text for comparison or choose **Discard draft**.
 
-Coscribe can edit any slide: change text, tables and charts, replace or crop pictures, add or remove slides, reorder them, change the theme colors, add speaker notes, animations and transitions.
+## Use your team’s template or colors {#use-your-own-look}
 
-When you ask it to revise a deck it made, it changes that deck in place. If you edited the file yourself in PowerPoint since, Coscribe keeps your edits; when it can't, it asks before replacing them. Ask for a "new version" if you want a separate file.
+- For an existing template, attach the `.pptx` and ask Coscribe to use its layouts, colors and fonts.
+- For a look you use often, save colors, fonts, logos and pictures under **Settings › Design systems**. Name the [design system](../customize/design-systems.md) in your request.
+
+## Revise specific slides {#change-an-existing-deck}
+
+> Update the chart on slide 3 with June sales. Add speaker notes to slide 4. Save a separate version and keep the original.
+
+You can also change text and tables, replace or crop pictures, add, remove or reorder slides, change theme colors and add animations or transitions.
+
+By default, Coscribe updates a presentation it made in place. If you have since edited it in PowerPoint, Coscribe tries to keep those edits and asks before replacing changes it cannot preserve.

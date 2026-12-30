@@ -19,16 +19,18 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 from ..runtime import SAVED_STEP, current_agent, get_tool_metadata, tool_metadata
-from ._doc_marker import is_doc
+from . import document_files
 from ._edit_every_format import fold_office_editors
-from ._file_locks import file_lock, locked_by_path, write_atomically
+from ._file_locks import file_lock, locked_by_path
+from ._known_fields import refuse_unknown_fields
 from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
-from ._read_every_format import fold_office_readers
-from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations
+from ._read_every_format import PreviewHandles, fold_office_readers
+from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations, save_with_undo
 from ._send_user_file import build_send_user_file_tools
+from ._what_changed import after_a_tool
 from ._workspace import WorkspaceScope
-from .document_files import OnMove, move_document, publish_text
+from .document_files import OnMove, interrupted_doc_moves, move_document, publish_text
 
 DEFAULT_IGNORES = {".git", "__pycache__", ".venv", "node_modules"}
 
@@ -38,17 +40,6 @@ LEGACY_TEXT_ENCODING = "gb18030"
 # zip (OOXML), PDF, OLE (legacy .doc/.xls/.ppt)
 _BINARY_MAGIC = (b"PK\x03\x04", b"%PDF", b"\xd0\xcf\x11\xe0")
 _PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff")
-
-
-def _save_text(path: Path, text: str, encoding: str, previous: str) -> None:
-    if path.name.lower().endswith((".design.json", ".html", ".htm")) or any(
-        parent.name.lower().endswith(".dashboard") for parent in path.parents
-    ):
-        publish_text(path, text, encoding)
-    elif path.suffix.lower() == ".md" and (is_doc(text) or is_doc(previous)):
-        write_atomically(path, lambda draft: draft.write_text(text, encoding=encoding))
-    else:
-        path.write_text(text, encoding=encoding)
 
 
 def _glob_part(part: str) -> str:
@@ -153,6 +144,7 @@ class FileToolkit:
         )
 
         self._on_move = on_move
+        self.previews = PreviewHandles()
         self._by_agent = revisions if revisions is not None else {}
 
     @property
@@ -201,20 +193,28 @@ class FileToolkit:
         return done
 
     def changed_by(self, path: str, change: Callable[[], dict[str, object]]) -> dict[str, object]:
-        """Run another format's editor on `path` under the file's lock, once this conversation
-        read the file as it is, and record what it saved."""
+        """Run another format's editor on `path` under the file's lock and record what it saved."""
         file_path = self._resolve(path, write=True)
         with file_lock(file_path):
             if not file_path.is_file():
                 raise ValueError(f"File does not exist: {path}")
-            self._check_revision(file_path, file_path.read_bytes())
-            result = change()
+            self._check_revision(file_path, before := file_path.read_bytes())
+            result = self.previews.describe(change())
+            after_a_tool(result, path, before, file_path, file_path)
             self._revisions[file_path] = hashlib.sha256(file_path.read_bytes()).digest()
         return result
 
-    def _save(self, path: Path, text: str, encoding: str, previous: str) -> None:
+    def _save(self, path: Path, text: str, encoding: str, previous: str | None) -> None:
         data = text.replace("\n", os.linesep).encode(encoding)
-        _save_text(path, text, encoding, previous)
+        # The revision the caller just checked, so a program that replaced the file since is
+        # caught where the file is published.
+        publish_text(
+            path,
+            text,
+            encoding,
+            expected=self._revisions.get(path),
+            create_only=previous is None,
+        )
         self._revisions[path] = hashlib.sha256(data).digest()
 
     @property
@@ -242,8 +242,10 @@ class FileToolkit:
         matches = _glob_regex(f"**/{pattern}" if recursive else pattern).fullmatch
         depth = None if recursive or "**" in pattern else pattern.count("/") + 1
         found: list[tuple[float, str]] = []
+        warnings = []
         for folder, dirs, names in os.walk(base):
             here = Path(folder)
+            warnings.extend(interrupted_doc_moves(self._scope, here, dirs, names))
             level = len(here.relative_to(base).parts) + 1
             keep = depth is None or level < depth
             dirs[:] = sorted(d for d in dirs if d not in DEFAULT_IGNORES)
@@ -267,6 +269,7 @@ class FileToolkit:
             "files": results[:200],
             "truncated": len(results) > 200,
             "total_count": len(results),
+            **({"warnings": warnings} if warnings else {}),
         }
 
     def read_file(
@@ -288,7 +291,7 @@ class FileToolkit:
             raise ValueError("start_line goes with head, not tail.")
         file_path = self._resolve(path)
         if not file_path.exists():
-            raise ValueError(f"File does not exist: {path}")
+            return self.previews.missing(path)
         if not file_path.is_file():
             raise ValueError(f"Path is not a file: {path}")
         if file_path.suffix.lower() in _PICTURES:
@@ -348,7 +351,7 @@ class FileToolkit:
             raise FileExistsError(f"File already exists: {path}")
         data = file_path.read_bytes() if file_path.exists() else None
         self._check_revision(file_path, data)
-        old_content = ""
+        old_content = None if data is None else ""
         if data is not None:
             try:
                 old_content = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
@@ -356,8 +359,10 @@ class FileToolkit:
                 # A non-UTF-8 file can be replaced, but has no meaningful line diff.
                 pass
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        self._save(file_path, content, "utf-8", old_content)
-        added, removed = _line_diff_stat(old_content, content)
+        save_with_undo(
+            file_path, data, lambda: self._save(file_path, content, "utf-8", old_content)
+        )
+        added, removed = _line_diff_stat(old_content or "", content)
         return {
             "path": self._relative(file_path),
             "bytes_written": len(content.encode("utf-8")),
@@ -417,9 +422,8 @@ class FileToolkit:
 
     @locked_by_path
     def edit_file_batch(self, path: str, edits: Sequence[Mapping[str, Any]]) -> dict[str, object]:
-        """Apply Edit's (old_text, new_text, replace_all) edits to one file in order, each
-        against the result of the ones before it, and write once: nothing is written unless
-        every edit applies."""
+        """Apply Edit's edits to one file in order, each against the result of the ones before
+        it, and write once: nothing is written unless every edit applies."""
         if not edits:
             raise ValueError("edits needs at least one {old_text, new_text} edit.")
         file_path = self._resolve(path, write=True)
@@ -430,15 +434,14 @@ class FileToolkit:
         original_content, encoding = self._read_for_edit(path, file_path)
         content = original_content
         for index, edit in enumerate(edits):
+            refuse_unknown_fields(edit, {"old_text", "new_text", "replace_all"}, f"edit {index}")
             old_text, new_text = edit.get("old_text"), edit.get("new_text")
             if not isinstance(old_text, str) or not old_text:
                 raise ValueError(f"edit {index} has no old_text.")
             if not isinstance(new_text, str):
                 raise ValueError(f'edit {index} has no new_text (to delete the text, pass "").')
             if old_text == new_text:
-                raise ValueError(
-                    f"edit {index}: old_text and new_text are identical -- nothing to change."
-                )
+                raise ValueError(f"edit {index}: old_text and new_text are identical.")
             occurrences = content.count(old_text)
             if occurrences == 0:
                 raise ValueError(
@@ -469,8 +472,9 @@ class FileToolkit:
             raise ValueError(f"File does not exist: {path}")
         if file_path.is_dir():
             raise ValueError(
-                f"Path is a directory: {path} -- DeleteFile only removes a single "
-                "file; use RunPython for a whole directory."
+                f"{path} is a folder. DeleteFile only removes a single file by sending it "
+                "to the Recycle Bin. It cannot delete folders. Do not retry with a script or "
+                "command. Leave it intact and tell the user they can remove it in File Explorer."
             )
         # Loaded on first use: only a delete needs it.
         from send2trash import send2trash
@@ -494,7 +498,7 @@ class FileToolkit:
                 raise ValueError(
                     f"Destination already exists and is a directory: {destination} "
                     "-- MoveFile won't merge into or replace an existing "
-                    "directory; use RunPython for that."
+                    "directory. Give the full, new destination path instead."
                 )
             if not overwrite:
                 raise FileExistsError(f"Destination already exists: {destination}")
@@ -528,12 +532,21 @@ class FileToolkit:
             )
         if dest_path.exists() and not overwrite:
             raise FileExistsError(f"Destination already exists: {destination}")
+        if dest_path.is_dir():
+            raise ValueError(
+                f"Destination is a directory: {destination} -- give the copy's own file name."
+            )
         dest_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(str(source_path), str(dest_path))
+        read, written = document_files.copy_document(
+            source_path, dest_path, self._revisions.get(dest_path), self._scope
+        )
         self._carry_revision(source_path, dest_path)
+        if dest_path in self._revisions:
+            self._revisions[dest_path] = bytes.fromhex(written)
         return {
             "source": self._relative(source_path),
             "destination": self._relative(dest_path),
+            "receipt": {"source_sha256": read, "output_sha256": written},
         }
 
 
@@ -553,7 +566,7 @@ def build_file_tools(
 ) -> list[Callable[..., Any]]:
     """File tools and Office readers folded into Read. Protected paths are never written."""
     revisions = revisions if revisions is not None else {}
-    office_tools = bind_revisions(office_tools, revisions)
+    office_tools = bind_revisions(office_tools, revisions, after_a_tool)
     toolkit = FileToolkit(
         root, protected=protected, extra_deletable=extra_deletable, revisions=revisions,
         extra_readable=extra_readable, extra_writable=extra_writable, on_move=on_move,
@@ -633,31 +646,31 @@ def build_file_tools(
         context: int = 0,
         head_limit: int = 100,
         offset: int = 0,
+        additional_queries: tuple[str, ...] = (),
     ) -> dict[str, Any]:
-        """Search files under the workspace (or an allowed extra folder): text files by line,
-        Word by paragraph or table cell, Excel by sheet and cell (saved values), PowerPoint by
-        slide, PDF by page and line. Use it to find where something is before reading a
-        whole document; change what it finds with Edit, or RunPython for a bulk rewrite.
-
-        "content" returns `matches` (`{"path", location, "text"}`, with `before`/`after`
-        when `context` is set), "files_with_matches" `files`, "count" `counts`. When
-        `truncated` is true there is more: raise `offset` or narrow `path`/`pattern`.
-        `skipped`, `partly_searched` and `not_searched` say what was not (fully) searched.
+        """Search text by line, Word by paragraph or cell (including headers and notes,
+        excluding list numbers), Excel by saved cell value, PowerPoint by slide and PDF by
+        page and line. With extra terms, `results` includes duplicates and misses in input
+        order. Each term has its own page within 500 entries and 80,000 characters total.
+        Retry a `truncated` term alone, adding its shown count to `offset`. Check `skipped`,
+        `partly_searched` and `not_searched` for gaps.
 
         Args:
-            query: text to find, or (regex=True) a Python regular expression
-            path: file or directory to search, relative to the workspace root
-            pattern: glob pattern to filter files by, e.g. "*.docx"
-            regex: treat query as a regular expression instead of literal text
+            query: first or only term, treated as literal text by default
+            path: workspace file or directory, or an allowed absolute path
+            pattern: file glob, e.g. "*.docx"
+            regex: treat each term as a Python regular expression
             ignore_case: match regardless of letter case
-            output_mode: "content", "files_with_matches" or "count"
-            context: lines (or paragraphs, cells) to show around each match, up to 10
-            head_limit: how many results to return, up to 500
-            offset: how many results to skip, to page through a long result
+            output_mode: content (matches with location and text), files_with_matches (files)
+                or count (counts)
+            context: up to 10 lines, paragraphs or cells before and after each match
+            head_limit: results per term, up to 500
+            offset: results to skip per term
+            additional_queries: up to 19 more terms for one .docx or .pdf (1 to 20 total)
         """
         request = GrepRequest(
             query, path, pattern, regex, ignore_case, output_mode, min(max(context, 0), 10),
-            head_limit, offset,
+            head_limit, offset, additional_queries,
         )  # fmt: skip
         return toolkit.search_files(request)
 
@@ -742,8 +755,7 @@ def build_file_tools(
         delete"; the destination in any writable folder. `destination` must not already exist unless
         `overwrite=True` -- and even then, an existing *directory* at
         `destination` is always rejected (moving into vs. replacing it is
-        ambiguous either way overwrite is set); use RunPython for
-        that case.
+        ambiguous either way overwrite is set). Give the full, new destination path.
 
         Args:
             source: file or directory to move, relative to the workspace
@@ -782,7 +794,7 @@ def build_file_tools(
             for f, n in writes
         ),
         *build_send_user_file_tools(root, extra_readable=extra_readable),
-        *office,
+        *(toolkit.previews.bind(tool) for tool in office),
     ]
     get_tool_metadata(read).observed_revision = lambda path: observations(revisions).get(path)
     return tools

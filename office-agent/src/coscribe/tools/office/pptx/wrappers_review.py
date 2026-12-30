@@ -79,6 +79,14 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         `preview_paths` comes back empty and `preview_skipped_reason` says
         why; this is never an error.
 
+        After an edit the changed slides come in one numbered picture when
+        the model can read images and the current revision and page numbers
+        are verified; otherwise the result states that visual verification
+        did not occur. `contact_sheets` holds every slide drawn small, nine to a
+        numbered sheet: to look at the whole deck, ViewImage the sheets
+        (all in one reply), and open a single slide's preview only for a
+        detail a sheet doesn't show.
+
         Pass the returned `preview_paths_csv` straight through as
         ReviewWork's `preview_name` argument to have the reviewer look at
         every rendered slide in one call.

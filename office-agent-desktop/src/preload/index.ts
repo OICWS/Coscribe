@@ -36,6 +36,13 @@ const PICK_FILE_CHANNEL = "dialog:pick-file";
 // Keep in sync with docPdf.ts.
 const DOC_PDF_CHANNEL = "doc:print-to-pdf";
 
+interface StartFailureWords {
+  title: string;
+  detail: string;
+  log: string;
+  report: string;
+}
+
 // Keep these in sync with browserPanel.ts's own exported channel/event
 // constants -- same "cannot be a shared import" constraint.
 const BROWSER_PANEL_OPEN_CHANNEL = "browser-panel:open";
@@ -115,6 +122,9 @@ const SESSION_ATTENTION_CHANNEL = "session:attention";
 contextBridge.exposeInMainWorld("coscribeDesktop", {
   /** The page draws the window's top bar (see main/windowChrome.ts). */
   platform: process.platform,
+  readUiPreference: (key: string): string | null | undefined => ipcRenderer.sendSync("ui-preference:read", key),
+  writeUiPreference: (key: string, value: string): boolean => ipcRenderer.sendSync("ui-preference:write", key, value),
+  setUiArtifactPin: (id: string, pinned: boolean): string | undefined => ipcRenderer.sendSync("ui-preference:pin", id, pinned),
 
   changeInterfaceZoom(request: "sync" | "in" | "out" | number): void {
     ipcRenderer.send("window:interface-zoom", request);
@@ -136,6 +146,10 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
   /** coscribe needs the person: flashes the taskbar button if the window is not in front. */
   requestAttention(): void {
     ipcRenderer.send(SESSION_ATTENTION_CHANNEL);
+  },
+
+  setUiLanguage(language: "en" | "zh-CN"): void {
+    ipcRenderer.send("window:set-ui-language", language);
   },
 
   setThemeSource(theme: string): void {
@@ -194,10 +208,27 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
   },
 
   /** Fires once, only on a real startup failure (sidecar process
-   * exited, or a 180s timeout) -- mirrors the splash page's own
-   * "sidecar-status" Tauri-event listener, see mainWindow.ts. */
-  onSidecarStatus(callback: (reason: "exited" | "timeout") => void): void {
-    ipcRenderer.on("sidecar-status", (_event, reason: "exited" | "timeout") => callback(reason));
+   * exited, or a 180s timeout), with the words the splash page shows. */
+  onSidecarStatus(callback: (words: StartFailureWords) => void): void {
+    ipcRenderer.on("sidecar-status", (_event, words: StartFailureWords) => callback(words));
+  },
+
+  /** The report of a start that failed (startUpReportWindow.ts). The splash and recovery pages open
+   * it; only the window it opens in can read or save it. */
+  startUpReport: {
+    /** The button's words, for the recovery page, which the server writes. */
+    label(): Promise<string | null> {
+      return ipcRenderer.invoke("start-up-report:label");
+    },
+    open(): void {
+      ipcRenderer.send("start-up-report:open");
+    },
+    read(): Promise<Record<string, string> | null> {
+      return ipcRenderer.invoke("start-up-report:read");
+    },
+    save(): Promise<"saved" | "cancelled" | "failed"> {
+      return ipcRenderer.invoke("start-up-report:save");
+    },
   },
 
   /** Native OS folder picker -- mirrors `pickFolderNative()` in the
@@ -219,6 +250,9 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
   },
 
   /** Clears the built-in browser's cookies and site data after the person confirms; true once done. */
+  openLinksInBuiltIn(enabled?: boolean): Promise<boolean> {
+    return ipcRenderer.invoke("browser-panel:open-links", enabled);
+  },
   clearBrowsingData(): Promise<boolean> {
     return ipcRenderer.invoke("browser-panel:clear-data");
   },
@@ -284,6 +318,12 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
   },
   requestPendingBrowserPermission(): Promise<void> {
     return ipcRenderer.invoke(PENDING_PERMISSION_CHANNEL);
+  },
+  getChatSiteGrants(): Promise<{ threadId: string; host: string }[]> {
+    return ipcRenderer.invoke("browser-panel:chat-site-grants");
+  },
+  revokeChatSiteGrant(threadId: string, host: string): Promise<void> {
+    return ipcRenderer.invoke("browser-panel:revoke-chat-site-grant", threadId, host);
   },
   getAllowedSites(): Promise<string[]> {
     return ipcRenderer.invoke(GET_ALLOWED_SITES_CHANNEL);

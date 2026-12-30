@@ -1,3 +1,4 @@
+import { cx } from "../../../lib/connectionsCopy";
 import type { McpCatalogEntry, McpServersResponse, SecretInfo } from "../../../types/settings";
 import type { ConnectorRow } from "./types";
 
@@ -44,9 +45,9 @@ export function secretProblems(text: string, secrets: SecretInfo[], host: string
   const problems: string[] = [];
   for (const match of text.matchAll(SECRET_PLACEHOLDER)) {
     const secret = secrets.find((s) => s.name === match[1]);
-    if (!secret) problems.push(`There is no secret named ${match[1]}.`);
+    if (!secret) problems.push(cx("missing", { name: match[1] }));
     else if (host && !secret.hosts.some((pattern) => hostAllowed(pattern, host))) {
-      problems.push(`${match[1]} may only be sent to ${secret.hosts.join(", ")}, not ${host}.`);
+      problems.push(cx("denied", { name: match[1], detail: secret.hosts.join(", "), total: host }));
     }
   }
   return problems;

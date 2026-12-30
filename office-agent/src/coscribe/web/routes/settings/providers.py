@@ -2,27 +2,32 @@
 
 from __future__ import annotations
 
-import json
 import os
+import re
+import uuid
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from dotenv import dotenv_values, set_key
+from dotenv import dotenv_values
 from fastapi import (
     APIRouter,
+    HTTPException,
 )
 
 from ....config import Settings
 from ....runtime import (
+    HEADER_PREFIX,
+    EnvSaveError,
     delete_secret,
-    env_delete_secret_if_ref,
-    env_value_for_storage,
-    harden_file_permissions,
+    dotenv_path,
+    edit_env,
+    request_headers,
     resolve_secret,
     store_secret,
 )
+from ....state_files import write_state
 from ...provider_catalog import (
     BUILTIN_CATALOG,
     BUILTIN_PROVIDERS,
@@ -32,6 +37,7 @@ from ...provider_catalog import (
     model_row,
 )
 from ...schemas import (
+    ProviderHeader,
     ProviderModelsRequest,
     ProviderTestRequest,
     ProviderTestResult,
@@ -42,26 +48,25 @@ from ..shared import _read_providers_raw
 from .provider_checks import check_provider_connection
 
 
-def _save_builtin_key(env_key: str, api_key: str) -> bool:
-    """Store a built-in provider's new key, or keep the saved one when `api_key` is blank.
-    False when it is blank and nothing is saved."""
-    if not api_key.strip():
-        return bool(os.environ.get(env_key))
-    set_key(".env", env_key, env_value_for_storage(f"builtin-provider:{env_key}", api_key))
-    harden_file_permissions(Path(".env"))
-    # os.environ gets the real value, not whatever .env just got (a keyring ref sentinel
-    # there) -- this live process needs the actual key now, not after the next
-    # resolve_env_keyring_refs() startup pass.
-    os.environ[env_key] = api_key
-    return True
-
-
-def _save_builtin(provider: dict[str, str], api_key: str, models: tuple[list[str], str]) -> bool:
-    """`_save_builtin_key`, then the models turned on and the default one."""
-    if not _save_builtin_key(provider["api_key_env"], api_key):
+def _save_builtin(
+    provider: dict[str, str], api_key: str, models: tuple[list[str], str], settings: Settings
+) -> bool:
+    key = provider["api_key_env"]
+    if not api_key.strip() and not os.environ.get(key):
         return False
-    set_key(".env", provider["models_env"], ",".join(models[0]))
-    set_key(".env", provider["default_model_env"], models[1])
+    default = f"{provider['key']}:{models[1]}"
+    with edit_env() as update:
+        if api_key.strip():
+            update.provider(key, api_key)
+        update.changes[provider["models_env"]] = ",".join(models[0])
+        update.changes[provider["default_model_env"]] = models[1]
+        if not settings.default_model:
+            update.changes["COSCRIBE_DEFAULT_MODEL"] = default
+    # SDKs read the live environment. Publish nothing to them before the file commits.
+    if api_key.strip():
+        os.environ[key] = api_key
+    if not settings.default_model:
+        settings.default_model = default
     return True
 
 
@@ -112,7 +117,7 @@ def _models_to_save(
     default = payload.default_model.strip()
     if not models and not default:
         if builtin is not None:
-            models, default = builtin_models(builtin, dotenv_values(".env"))
+            models, default = builtin_models(builtin, dotenv_values(dotenv_path()))
         else:
             models, default = (
                 custom_models(existing or {}),
@@ -165,6 +170,72 @@ def _protocol_to_save(payload: ProviderUpdate, existing: dict[str, Any]) -> dict
     return options
 
 
+# RFC 9110's token characters.
+_HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+# Coscribe sets these itself; a second copy would replace the key or break the request.
+_RESERVED_HEADERS = frozenset(
+    {
+        "api-key",
+        "authorization",
+        "connection",
+        "content-length",
+        "content-type",
+        "cookie",
+        "host",
+        "transfer-encoding",
+    }
+)
+_MAX_HEADERS = 20
+
+
+def _headers_to_save(
+    headers: list[ProviderHeader] | None, existing: dict[str, Any]
+) -> list[dict[str, str]] | str:
+    """The extra request headers providers.json keeps (the saved ones when `headers` is None),
+    or why they can't be saved."""
+    if headers is None:
+        return list(existing.get("extra_headers") or [])
+    if len(headers) > _MAX_HEADERS:
+        return f"Add at most {_MAX_HEADERS} extra request headers."
+    saved: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for header in headers:
+        name, value = header.name.strip(), header.value.strip()
+        if not _HEADER_NAME.match(name):
+            return f"Enter a valid header name instead of {name!r}."
+        if name.lower() in _RESERVED_HEADERS:
+            return f"Coscribe sets {name} itself; remove it from the extra headers."
+        if name.lower() in seen:
+            return f"The header {name} is listed twice."
+        if any(c in value for c in "\r\n\0"):
+            return f"The value of {name} must be on one line."
+        # HTTP clients send header values as ASCII; anything else fails at the first request.
+        if not value.isascii() or not value.isprintable():
+            return f"The value of {name} can use only English letters, digits and symbols."
+        seen.add(name.lower())
+        saved.append({"name": name, "value": value})
+    return saved
+
+
+def _header_settings(headers: list[dict[str, str]]) -> dict[str, str]:
+    """`headers` as the runtime settings carry them (see load_custom_providers)."""
+    return {HEADER_PREFIX + h["name"]: h["value"] for h in headers}
+
+
+def _request_headers(
+    payload: ProviderModelsRequest, providers_config_path: Path | None
+) -> dict[str, str] | str:
+    """The settings for the payload's extra headers (the saved ones when it has none), or why
+    they can't be used."""
+    saved: dict[str, Any] = {}
+    if payload.extra_headers is None and providers_config_path is not None:
+        saved = _read_providers_raw(providers_config_path)["providers"].get(
+            payload.name.strip(), {}
+        )
+    headers = _headers_to_save(payload.extra_headers, saved)
+    return headers if isinstance(headers, str) else _header_settings(headers)
+
+
 def _saved_key(entry: dict[str, Any]) -> str:
     try:
         return resolve_secret(entry.get("api_key")) or ""
@@ -172,9 +243,8 @@ def _saved_key(entry: dict[str, Any]) -> str:
         return ""
 
 
-async def _test_provider(
-    payload: ProviderTestRequest, providers_config_path: Path | None
-) -> ProviderTestResult:
+async def _test_provider(payload: ProviderTestRequest, settings: Settings) -> ProviderTestResult:
+    providers_config_path = settings.providers_config_path
     name = payload.name.strip()
     if _builtin_provider(name) is not None:
         return ProviderTestResult(error="Select a custom provider to run this test.")
@@ -194,16 +264,19 @@ async def _test_provider(
             api_key = _saved_key(saved)
     if not api_key:
         return ProviderTestResult(error="Enter the API key for this URL.")
+    headers = _request_headers(payload, providers_config_path)
+    if isinstance(headers, str):
+        return ProviderTestResult(error=headers)
     config = {
         "base_url": base_url,
         "api_key": api_key,
         "api_version": api_version,
+        **headers,
     }
     if payload.api_format is not None:
         config["api_format"] = payload.api_format
-    return ProviderTestResult(
-        error=await check_provider_connection(config, model)
-    )
+    error = await check_provider_connection(config, model, settings.default_effort)
+    return ProviderTestResult(error=error)
 
 
 def _models_target(
@@ -214,10 +287,14 @@ def _models_target(
     name = payload.name.strip()
     api_key = payload.api_key.strip()
     builtin = _builtin_provider(name)
+    extra: dict[str, str] = {}
     if builtin is not None:
         url = _BUILTIN_MODEL_LISTS[builtin["key"]]
         api_key = api_key or os.environ.get(builtin["api_key_env"], "")
     else:
+        headers = _request_headers(payload, providers_config_path)
+        if isinstance(headers, str):
+            return headers
         if payload.api_format == "azure":
             return "Add the Azure deployment name manually."
         base_url = payload.base_url.strip()
@@ -227,9 +304,11 @@ def _models_target(
         if not api_key and providers_config_path is not None:
             stored = _read_providers_raw(providers_config_path)["providers"].get(name, {})
             api_key = _saved_key(stored)
+        # One id per listing: no conversation asked for it.
+        extra = request_headers({"base_url": base_url, **headers}, uuid.uuid4().hex)
     if not api_key:
         return "Enter the API key first."
-    return url, _list_headers(name.lower(), api_key)
+    return url, {**extra, **_list_headers(name.lower(), api_key)}
 
 
 async def list_provider_models(url: str, headers: dict[str, str]) -> dict[str, Any]:
@@ -288,6 +367,9 @@ def _save_custom_provider(
     options = _protocol_to_save(payload, existing)
     if isinstance(options, str):
         return options
+    headers = _headers_to_save(payload.extra_headers, existing)
+    if isinstance(headers, str):
+        return headers
     keys = _custom_key(name, payload, existing)
     if isinstance(keys, str):
         return keys
@@ -304,14 +386,17 @@ def _save_custom_provider(
         "default_model": models[1],
         **options,
     }
+    if headers:
+        # Plain values, not secrets: the form says a key doesn't belong here.
+        entry["extra_headers"] = headers
 
     raw["providers"][name] = entry
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-    harden_file_permissions(path)
-    if state.settings.providers_config_path is None:
-        state.settings.providers_config_path = path
-        set_key(".env", "COSCRIBE_PROVIDERS_CONFIG_PATH", str(path))
+    write_state(path, raw, indent=2, private=True)
+    try:
+        _save_custom_selection(state.settings, path, f"{name}:{models[1]}")
+    except EnvSaveError:
+        return "Could not save the provider. Check the settings file and keychain."
     # Only context_window_client needs live registration -- the next
     # new session's own model resolves this provider by re-reading
     # providers.json fresh (see _get_session above), not through this
@@ -322,12 +407,42 @@ def _save_custom_provider(
     return None
 
 
-def _default_to(settings: Settings, model: str) -> None:
-    """Make `model` the default when there is none yet, i.e. for the first provider added."""
-    if settings.default_model:
+def _save_custom_selection(settings: Settings, path: Path, model: str) -> None:
+    """Keep the first provider and its default in the same settings file startup reads."""
+    if settings.providers_config_path is not None and settings.default_model:
         return
-    settings.default_model = model
-    set_key(".env", "COSCRIBE_DEFAULT_MODEL", model)
+    with edit_env() as update:
+        if settings.providers_config_path is None:
+            update.changes["COSCRIBE_PROVIDERS_CONFIG_PATH"] = str(path)
+        if not settings.default_model:
+            update.changes["COSCRIBE_DEFAULT_MODEL"] = model
+    settings.providers_config_path = path
+    if not settings.default_model:
+        settings.default_model = model
+
+
+def _remove_builtin(key: str) -> None:
+    try:
+        with edit_env() as update:
+            update.changes[key] = ""
+    except EnvSaveError:
+        raise HTTPException(503, "Could not remove the provider.") from None
+    os.environ.pop(key, None)
+
+
+def _add_builtin(
+    builtin: dict[str, str],
+    payload: ProviderUpdate,
+    models: tuple[list[str], str],
+    settings: Settings,
+) -> dict[str, Any]:
+    try:
+        if _save_builtin(builtin, payload.api_key, models, settings):
+            return {"restart_required": False, "rejected": {}}
+        reason = "api_key cannot be blank"
+    except EnvSaveError:
+        reason = "Could not save the provider. Check the settings file and keychain."
+    return {"restart_required": False, "rejected": {payload.name.strip(): reason}}
 
 
 def router(state: AppState) -> APIRouter:
@@ -356,7 +471,7 @@ def router(state: AppState) -> APIRouter:
     router.post("/api/providers/models")(get_provider_models)
 
     async def run_provider_test(payload: ProviderTestRequest) -> ProviderTestResult:
-        return await _test_provider(payload, settings.providers_config_path)
+        return await _test_provider(payload, settings)
 
     router.post("/api/providers/test")(run_provider_test)
 
@@ -365,10 +480,6 @@ def router(state: AppState) -> APIRouter:
         name = payload.name.strip()
         if not name:
             return {"restart_required": False, "rejected": {"name": "cannot be blank"}}
-        # A blank key on a provider already added keeps the saved one, so changing only its
-        # default model or base URL doesn't make the person type the key again.
-        blank_key = {"restart_required": False, "rejected": {name: "api_key cannot be blank"}}
-
         builtin = _builtin_provider(name)
         # Persist an absolute path so a later working directory cannot change the config file.
         path = settings.providers_config_path or Path("./providers.json").resolve()
@@ -378,25 +489,16 @@ def router(state: AppState) -> APIRouter:
             return {"restart_required": False, "rejected": {name: "models cannot be empty"}}
 
         if builtin is not None:
-            if not _save_builtin(builtin, payload.api_key, models):
-                return blank_key
-            _default_to(settings, f"{builtin['key']}:{models[1]}")
-            # Nothing caches the key: resolve_chat_model and the context-window lookup
-            # both build their client fresh on every call.
-            return {"restart_required": False, "rejected": {}}
+            return _add_builtin(builtin, payload, models, settings)
 
         problem = _save_custom_provider(state, path, raw, name, payload, models)
-        if problem is None:
-            _default_to(settings, f"{name}:{models[1]}")
         return {"restart_required": False, "rejected": {name: problem} if problem else {}}
 
     @router.delete("/api/providers/{name}")
     async def remove_provider(name: str) -> dict[str, Any]:
         builtin = _builtin_provider(name)
         if builtin is not None:
-            env_delete_secret_if_ref(dotenv_values(".env").get(builtin["api_key_env"]))
-            set_key(".env", builtin["api_key_env"], "")
-            os.environ.pop(builtin["api_key_env"], None)
+            _remove_builtin(builtin["api_key_env"])
             return {"restart_required": False}
         if settings.providers_config_path is None or not settings.providers_config_path.is_file():
             return {"restart_required": False}
@@ -404,8 +506,7 @@ def router(state: AppState) -> APIRouter:
         removed = raw["providers"].pop(name, None)
         if removed is not None:
             delete_secret(removed.get("api_key"))
-        settings.providers_config_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-        harden_file_permissions(settings.providers_config_path)
+        write_state(settings.providers_config_path, raw, indent=2, private=True)
         context_window_client.deregister_custom_provider(name)
         return {"restart_required": False}
 

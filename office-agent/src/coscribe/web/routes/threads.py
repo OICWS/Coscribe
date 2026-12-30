@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from fastapi import (
     APIRouter,
+    Request,
 )
 from fastapi.responses import FileResponse, JSONResponse, Response
 
@@ -22,6 +23,7 @@ from ...conversation import (
     failed_turns,
     find_turn,
     open_in_os,
+    renamed_away,
 )
 from ...runtime import DEFAULT_ENVIRONMENT, Environments
 from ...runtime_lg import AuditLog, CheckpointConversations
@@ -42,6 +44,7 @@ from ...tools import (
 from ...workflows import DraftFailed
 from ..artifact_adoption import ArtifactAdoption
 from ..schemas import (
+    CompactThreshold,
     FailedTurnExport,
     FolderBriefRequest,
     GroupRename,
@@ -50,6 +53,7 @@ from ..schemas import (
     ThreadFork,
     ThreadMetaPatch,
     ThreadRename,
+    ThreadSearch,
     WorkflowDraftRequest,
 )
 from ..state import AppState
@@ -57,6 +61,8 @@ from ..state import AppState
 logger = logging.getLogger(__name__)
 
 SIDE_CHAT_FAILED = "The model could not answer. Try again, or check the model in Settings."
+# Results a person would read; past them, another word finds the chat sooner.
+SEARCH_LIMIT = 50
 
 
 async def _threads_waiting_for_input(state: AppState) -> set[str]:
@@ -89,16 +95,22 @@ def _thread_status(state: AppState, thread_id: str, waiting: set[str], meta: dic
     return "ready" if meta["unseen"] else "idle"
 
 
-def _thread_file(state: AppState, thread_id: str, path: str) -> Path | None:
+async def _thread_file(
+    state: AppState, thread_id: str, path: str, *, current: bool
+) -> Path | None:
+    """The file a conversation means by `path`, None when that one was renamed: another file may
+    hold its old path since. `current` asks for whatever is at the path now."""
     try:
-        session = state.get_session(thread_id)
+        session = await state.get_session(thread_id)
         scope = state.thread_files.review_scope(thread_id, session.workspace_scope())
         if scope is None:
             return None
         resolved = scope.resolve(path)
     except (PermissionError, OSError, ValueError):
         return None
-    return resolved if resolved.is_file() else None
+    if not resolved.is_file():
+        return None
+    return None if not current and await renamed_away(session, resolved) else resolved
 
 
 def _listing_routes(router: APIRouter, state: AppState) -> None:
@@ -156,6 +168,20 @@ def _listing_routes(router: APIRouter, state: AppState) -> None:
                 if is_thread_id(thread_id) and not thread_id.startswith(SCHEDULED_THREAD_PREFIX)
             }
         }
+
+
+def _search_route(router: APIRouter, state: AppState) -> None:
+    async def search_threads(body: ThreadSearch) -> dict[str, Any]:
+        """What was said in the listed conversations, for the ones that say `query`. A POST, so
+        that the words searched for stay out of the addresses a log keeps."""
+        reader = CheckpointConversations(
+            state.checkpointer_holder["checkpointer"], state.thread_files.query_scope
+        )
+        wanted = [tid for tid in body.thread_ids if not tid.startswith(SCHEDULED_THREAD_PREFIX)]
+        found, unreadable, more = await reader.search(body.query, wanted, limit=SEARCH_LIMIT)
+        return {"results": [m._asdict() for m in found], "unreadable": unreadable, "more": more}
+
+    router.add_api_route("/api/threads/search", search_threads, methods=["POST"])
 
 
 def _archive_inactive(state: AppState, summaries: list[dict[str, Any]]) -> None:
@@ -341,10 +367,11 @@ def _task_and_draft_routes(router: APIRouter, state: AppState) -> None:
 
     @router.get("/api/threads/{thread_id}/activity")
     async def get_thread_activity(thread_id: str) -> dict[str, Any]:
-        session = _get_session(thread_id)
+        session = await _get_session(thread_id)
         activity = await session.get_activity(
             lambda scope: state.thread_files.review_scope(thread_id, scope)
         )
+        activity.pop("renamed", None)
         return {
             "tasks": TaskToolkit(thread_id, settings.state_dir).list_tasks(),
             **activity,
@@ -356,7 +383,7 @@ def _task_and_draft_routes(router: APIRouter, state: AppState) -> None:
         thread_id: str, body: FolderBriefRequest
     ) -> dict[str, Any] | JSONResponse:
         """Writes the brief of one of the conversation's folders again."""
-        session = _get_session(thread_id)
+        session = await _get_session(thread_id)
         folder = next((f for f in session._assembly.folders() if str(f) == body.path), None)
         if folder is None:
             return JSONResponse({"error": "Not a folder of this conversation"}, status_code=404)
@@ -374,7 +401,7 @@ def _task_and_draft_routes(router: APIRouter, state: AppState) -> None:
     ) -> dict[str, Any] | JSONResponse:
         """The person accepts the notes and skills one of the conversation's folders keeps in
         `.coscribe/`, as they are now (decision 0044)."""
-        session = _get_session(thread_id)
+        session = await _get_session(thread_id)
         folder = next((f for f in session._assembly.folders() if str(f) == body.path), None)
         if folder is None:
             return JSONResponse({"error": "Not a folder of this conversation"}, status_code=404)
@@ -463,7 +490,7 @@ def _file_and_context_routes(router: APIRouter, state: AppState) -> None:
 
     @router.post("/api/threads/{thread_id}/files/open")
     async def open_thread_file(thread_id: str, body: OpenFileRequest) -> JSONResponse:
-        resolved = _thread_file(state, thread_id, body.path)
+        resolved = await _thread_file(state, thread_id, body.path, current=body.current)
         if resolved is None:
             return JSONResponse({"error": f"No file {body.path!r}"}, status_code=404)
         if not body.reveal and resolved.suffix.lower() not in OPENABLE_EXTENSIONS:
@@ -483,11 +510,15 @@ def _file_and_context_routes(router: APIRouter, state: AppState) -> None:
         return JSONResponse({"opened": body.path})
 
     @router.get("/api/threads/{thread_id}/files/download")
-    async def download_thread_file(thread_id: str, path: str) -> Response:
-        resolved = _thread_file(state, thread_id, path)
+    async def download_thread_file(
+        request: Request, thread_id: str, path: str, current: bool = False
+    ) -> Response:
+        # Only versioned image previews have a content revision in the URL.
+        headers = {"Cache-Control": "no-store"} if "v" not in request.query_params else {}
+        resolved = await _thread_file(state, thread_id, path, current=current)
         if resolved is None:
-            return JSONResponse({"error": f"No file {path!r}"}, status_code=404)
-        return FileResponse(resolved, filename=resolved.name)
+            return JSONResponse({"error": f"No file {path!r}"}, status_code=404, headers=headers)
+        return FileResponse(resolved, filename=resolved.name, headers=headers)
 
     router.add_api_route(
         "/api/threads/{thread_id}/files/download", download_thread_file, methods=["HEAD"]
@@ -500,8 +531,23 @@ def _file_and_context_routes(router: APIRouter, state: AppState) -> None:
         # ChatSessionLG -- the whole point is reporting *this* thread's
         # real, currently-bound tool/skill/MCP set and its actual last
         # usage report, not a generic recomputation from scratch.
-        session = _get_session(thread_id)
+        session = await _get_session(thread_id)
         return await session.get_context_breakdown()
+
+    async def set_context_compact(thread_id: str, body: CompactThreshold) -> JSONResponse:
+        session = await _get_session(thread_id)
+        try:
+            if not session.set_compact_percent(body.percent):
+                return JSONResponse({"error": "The conversation is busy."}, status_code=409)
+        except ValueError:
+            return JSONResponse({"error": "Invalid compaction threshold."}, status_code=422)
+        except OSError:
+            return JSONResponse({"error": "Could not save the threshold."}, status_code=503)
+        return JSONResponse(await session.get_context_breakdown())
+
+    router.add_api_route(
+        "/api/threads/{thread_id}/context-compact", set_context_compact, methods=["PUT"]
+    )
 
 
 def _subagent_routes(router: APIRouter, state: AppState) -> None:
@@ -574,6 +620,7 @@ def _background_task_routes(router: APIRouter, state: AppState) -> None:
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
     _listing_routes(router, state)
+    _search_route(router, state)
     _group_and_lifecycle_routes(router, state)
     _delete_and_rename_routes(router, state)
     _fork_route(router, state)

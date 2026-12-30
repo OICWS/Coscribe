@@ -1,9 +1,10 @@
 import type { StepRecord, TaskMemoryValues, Workflow } from "./workflow";
 
-/** REST shapes are maintained alongside the settings routes under coscribe/web. */
+/** Settings REST types are maintained by hand. Match the fields and optional values
+ * returned by the handlers in coscribe/web/routes/settings. */
 
 // ---------------------------------------------------------------------
-// Config (the General and Environments pages)
+// Config, including the immediate Web search preference on the Providers page
 // ---------------------------------------------------------------------
 
 export interface MaskedKey {
@@ -18,6 +19,7 @@ export interface ConfigResponse {
   COSCRIBE_ANTHROPIC_DEFAULT_MODEL: string | null;
   COSCRIBE_OPENAI_DEFAULT_MODEL: string | null;
   COSCRIBE_GEMINI_DEFAULT_MODEL: string | null;
+  COSCRIBE_UI_LANGUAGE: "en" | "zh-CN" | null;
   COSCRIBE_DEFAULT_MODEL: string | null;
   COSCRIBE_WORKSPACE_ROOT: string | null;
   COSCRIBE_SKILLS_DIR: string | null;
@@ -34,6 +36,7 @@ export interface ConfigResponse {
   COSCRIBE_SIDE_MODEL: string | null;
   COSCRIBE_CODE_MODULE_ENABLED: string | null;
   COSCRIBE_PROMPT_SUGGESTIONS: string | null;
+  COSCRIBE_PAID_WEB_SEARCH_ENABLED?: "true" | "false";
   COSCRIBE_ALLOW_BYPASS_MODE: string | null;
   COSCRIBE_DEFAULT_PERMISSION_MODE: string | null;
   COSCRIBE_BACKGROUND_AGENTS: string | null;
@@ -55,6 +58,7 @@ export interface ConfigResponse {
    * "false" means the default (keep running) is in effect. No-op in
    * browser mode, where there's no window to hide in the first place. */
   COSCRIBE_BACKGROUND_ON_CLOSE: string | null;
+  COSCRIBE_UPDATE_CHECK?: "true" | "false" | null;
 }
 
 // ---------------------------------------------------------------------
@@ -108,64 +112,6 @@ export interface ToolInfo {
 export interface ToolsResponse {
   tools: ToolInfo[];
 }
-
-// ---------------------------------------------------------------------
-// Skills tab
-// ---------------------------------------------------------------------
-
-export interface SkillInfo {
-  name: string;
-  description: string;
-  /** builtin: ships with coscribe; anthropic: added from Discover; custom: yours. */
-  source: "builtin" | "anthropic" | "github" | "custom";
-  enabled: boolean;
-  /** When its SKILL.md last changed, ISO 8601. */
-  updated: string;
-  /** Its plugin, if any: then it is removed only with the whole plugin. */
-  plugin: string | null;
-  plugin_info: InstalledPluginInfo | null;
-}
-
-/** A Claude or Codex plugin's manifest (decision 0058); `unused`: parts Coscribe keeps, unused. */
-export interface InstalledPluginInfo { name: string; description: string; version: string; author: string; tools: string[]; unused: string[] }
-
-export interface SkillPlugin {
-  id: string;
-  title: string;
-  author: string;
-  repo: string;
-  version: string;
-  description: string;
-  license: string;
-  /** ISO date of the pinned commit. */
-  updated: string;
-  skills: string[];
-  /** How many of `skills` are already added. */
-  added: number;
-  /** The repository of a source the person added; null for Discover's own catalog. */
-  source: string | null;
-}
-
-export interface SkillPluginDetail extends SkillPlugin { files: string[]; skill_details: { name: string; description: string }[] }
-
-export type SkillsResponse = SkillInfo[];
-
-export type UploadSkillResult = Pick<SkillInfo, "name" | "description"> | { error: string };
-
-/** GET /api/skills/{name}/files -- flat, relative posix paths under that
- * skill's own real directory (a skill is a folder: SKILL.md plus
- * whatever reference docs/scripts it needs). The frontend folds this
- * into a tree client-side, see SkillsTab.tsx's buildFileTree. */
-export interface SkillFilesResponse {
-  files: string[];
-}
-
-/** GET /api/skills/{name}/files/{path} -- one file's raw text content
- * for the Skills tab's own preview pane. `error` covers every rejection
- * shape that endpoint can return (missing file, path traversal, binary
- * content, too large) -- one discriminated field, not a different HTTP
- * status per case the frontend has to branch on separately. */
-export type SkillFileContentResult = { path: string; content: string } | { error: string };
 
 // ---------------------------------------------------------------------
 // Connectors tab (MCP)
@@ -331,6 +277,7 @@ export interface ProviderInfo {
   builtin: boolean;
   api_format?: ProviderFormat;
   api_version?: string;
+  extra_headers?: { name: string; value: string }[];
   /** The models turned on, the default one first. */
   models: ModelRow[];
 }
@@ -560,8 +507,8 @@ export interface CreateScheduledTaskPayload {
   prompt: string;
   weekday?: number;
   day_of_month?: number;
-  start_date?: string;
-  model?: string;
+  start_date?: string | null;
+  model?: string | null;
   approval_mode?: ApprovalMode;
   max_steps?: number;
   notes_enabled?: boolean;
@@ -698,7 +645,7 @@ export interface NetworkAccess {
   mode: "none" | "limited" | "full";
   /** For limited: a domain covers its subdomains; "*" is every site. */
   domains: string[];
-  /** The built-in browser's level for a site the workspace reaches; a site not named asks. */
+  /** The most specific matching browser rule applies. With no match, the browser asks. */
   browser?: Record<string, BrowserLevel>;
 }
 

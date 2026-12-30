@@ -1,10 +1,10 @@
 """Refresh the bundled model catalog from models.dev and say what changed (decision 0055).
 
-    python office-agent/scripts/update_model_catalog.py [--summary FILE]
+    python office-agent/scripts/update_model_catalog.py [--summary FILE] [--pr-body FILE]
 
 Writes `src/coscribe/runtime/models/catalog.json` from https://models.dev/api.json and prints the
 models added and removed and the capabilities that changed; `--summary` also writes that as
-Markdown, which the scheduled job puts in its pull request. Exits 0 either way.
+Markdown. `--pr-body` writes the complete pull request description. Exits 0 either way.
 """
 
 from __future__ import annotations
@@ -68,18 +68,56 @@ def changes(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     return lines
 
 
+def pr_body(summary: str) -> str:
+    """The scheduled job uses the same description for a new PR and an existing one."""
+    return f"""## What and why
+
+Refresh the bundled catalog so Coscribe can look up current models and capabilities offline.
+
+## Issue
+
+none: the routine catalog refresh under decision 0055.
+
+## Area
+
+runtime
+Touches: `office-agent/src/coscribe/runtime/models/catalog.json` only (generated).
+
+## How it was checked
+
+`update_model_catalog.py` fetched models.dev, rebuilt the catalog and compared it with the
+previous snapshot. The summary below lists additions, removals and capability changes.
+
+## Follow-ups
+
+Review removals and changed capabilities before merging. Correct inaccurate entries in
+`office-agent/src/coscribe/runtime/models/overrides.json`.
+
+## Not verified
+
+The refresh does not call individual model providers or confirm their reported capabilities.
+
+## What changed in models.dev
+
+{summary}"""
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--summary", type=Path, help="also write the changes here, as Markdown")
+    parser.add_argument("--pr-body", type=Path, help="write the pull request description here")
     args = parser.parse_args()
 
     old = json.loads(CATALOG_PATH.read_text(encoding="utf-8")) if CATALOG_PATH.exists() else {}
     new = trim(fetch())
     CATALOG_PATH.write_text(dumps(new), encoding="utf-8")
     lines = changes(old, new) or ["No change."]
-    print("\n".join(lines))
+    summary = "\n".join(lines) + "\n"
+    print(summary, end="")
     if args.summary:
-        args.summary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        args.summary.write_text(summary, encoding="utf-8")
+    if args.pr_body:
+        args.pr_body.write_text(pr_body(summary), encoding="utf-8")
     return 0
 
 

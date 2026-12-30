@@ -1,5 +1,6 @@
-import { EditorContent, useEditor } from "@tiptap/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { copy } from "./copy";
+import { useEditor } from "@tiptap/react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DocCommentMarks } from "../../lib/docCommentMarks";
 import { askAboutWords, deleteDocComment, editDocComment, replyToDocComment, resolveDocComment } from "../../lib/docComments";
@@ -7,7 +8,7 @@ import type { DocRead } from "../../lib/docFile";
 import { loadLook, saveLook, type DocLook } from "../../lib/docLook";
 import { DocChartPreview } from "../../lib/docChartPreview";
 import { DocTableLook } from "../../lib/docTableLook";
-import { docContent, editorExtensions, loadedOf } from "../../lib/docModel";
+import { docContent, editorExtensions, loadedOf } from "./docModel";
 import { DocPictureDrop, choosePicture, pictureUrl } from "../../lib/docPictures";
 import type { CommentLink } from "../../lib/slideComments";
 import { DocPage } from "./DocReading";
@@ -19,13 +20,13 @@ import { useDocCommentFlow } from "./useDocCommentFlow";
 import { useAddPicture } from "./useAddPicture";
 import { useDocSave, type SaveState } from "./useDocSave";
 
-const SAVE_LABELS: Record<SaveState["kind"], string> = {
-  saved: "Saved",
-  unsaved: "Unsaved changes",
-  saving: "Saving…",
+const saveLabels = (): Record<SaveState["kind"], string> => ({
+  saved: copy("saved"),
+  unsaved: copy("unsavedChanges"),
+  saving: copy("saving"),
   conflict: "",
   error: "",
-};
+});
 
 export function DocEditor({
   threadId,
@@ -33,6 +34,7 @@ export function DocEditor({
   refreshKey,
   doc,
   unsaved,
+  wordVersion,
   version,
   onReload,
   onDismissStep,
@@ -48,6 +50,7 @@ export function DocEditor({
   scroll: HTMLDivElement | null;
   frame: HTMLDivElement | null;
   previewing: boolean;
+  wordVersion: { current: (() => Promise<string>) | null };
   unsaved: { current: boolean };
   version: { current: string };
   onReload: () => void;
@@ -60,18 +63,19 @@ export function DocEditor({
     saveLook(next);
   }, []);
   const content = useMemo(() => docContent(doc.blocks), [doc]);
-  const addPicture = useRef<(file: File) => void>(() => undefined);
+  const addPicture = useRef<(file: File, at?: number) => void>(() => undefined);
   const extensions = useMemo(
-    () => [...editorExtensions((src) => pictureUrl(threadId, path, src)), DocCommentMarks, DocChartPreview, DocTableLook, DocPictureDrop.configure({ onFile: (file) => addPicture.current(file) })],
+    () => [...editorExtensions((src) => pictureUrl(threadId, path, src)), DocCommentMarks, DocChartPreview, DocTableLook, DocPictureDrop.configure({ onFile: (file, at) => addPicture.current(file, at) })],
     [threadId, path],
   );
   const editor = useEditor({
     extensions,
     content,
-    editorProps: { attributes: { class: "doc-editor", "aria-label": "Document" } },
+    editorProps: { attributes: { class: "doc-editor", "aria-label": copy("document") } },
   });
   const initial = useMemo(() => (editor ? loadedOf(editor.state.doc, doc.blocks) : new Map()), [editor, doc]);
-  const { state, loaded, flush, recovery } = useDocSave(editor, threadId, path, version, initial, onReload);
+  const { state, loaded, flush, recovery, forExport } = useDocSave(editor, threadId, path, version, initial, onReload);
+  useImperativeHandle(wordVersion, () => forExport, [forExport]);
   const comments = useDocCommentFlow({ editor, threadId, path, refreshKey, saveState: state.kind, loaded, flush, onAsk });
   const { store } = comments;
   useAddPicture(addPicture, editor, threadId, path, comments.setProblem);
@@ -92,11 +96,11 @@ export function DocEditor({
 
   return (
     <>
-      {slot && createPortal(SAVE_LABELS[state.kind], slot)}
+      {slot && createPortal(saveLabels()[state.kind], slot)}
       <CommentsToggle shown={comments.show} dot={comments.open.length > 0} onToggle={() => comments.setShow((now) => !now)} />
       {editor && <div inert={previewing || state.kind === "conflict"}><DocToolbar editor={editor} look={look} onLook={changeLook} onPicture={() => choosePicture((file) => addPicture.current(file))} /></div>}
       {editor && !previewing && state.kind !== "conflict" && (
-        <DocBubble editor={editor} onAsk={onAsk && ((instruction, words) => onAsk(`${askAboutWords(path, words)}\n\n${instruction}`))} onComment={(text, send) => void comments.add(text, send)} />
+        <DocBubble editor={editor} onAsk={onAsk && ((instruction, words) => onAsk(`${askAboutWords(path, words)}\n\n${instruction}`))} onComment={comments.add} />
       )}
       <DocNotices
         problem={comments.problem ?? store.failed}
@@ -113,12 +117,12 @@ export function DocEditor({
             hintFor={comments.hintFor}
             onSendUnsent={onAsk && comments.sendUnsent}
             onResolve={(id, resolved) => void store.act(resolveDocComment(threadId, path, id, resolved))}
-            onReply={(id, text) => void store.act(replyToDocComment(threadId, path, id, text))}
-            onEdit={(id, text) => void store.act(editDocComment(threadId, path, id, text))}
+            onReply={(id, text) => store.act(replyToDocComment(threadId, path, id, text))}
+            onEdit={(id, text) => store.act(editDocComment(threadId, path, id, text))}
             onDelete={(id) => void store.act(deleteDocComment(threadId, path, id))}
             onClose={() => comments.setShow(false)}
           />, frame)}
-      {scroll && createPortal(<DocPage hidden={previewing} look={look}><EditorContent editor={editor} /></DocPage>, scroll)}
+      {scroll && createPortal(<DocPage hidden={previewing} look={look} editor={editor} />, scroll)}
     </>
   );
 }

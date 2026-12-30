@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext, useRef, useState } from "react";
 import { ChatPlot, PiePlot } from "./ChatPlot";
 import type { LogItem } from "../../state/reducer";
@@ -75,9 +76,9 @@ function ChartFigure({ chart }: { chart: Chart }) {
           {chart.unit && !chart.percent && <div className="chat-chart-unit">{chart.unit}</div>}
         </div>
         <div className="chat-chart-tools">
-          <div className="chat-chart-view" role="group" aria-label="Spreadsheet chart view">
-            <button type="button" aria-pressed={view === "chart"} onClick={() => setView("chart")}>Chart</button>
-            <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}>Table</button>
+          <div className="chat-chart-view" role="group" aria-label={chat("sheetChart")}>
+            <button type="button" aria-pressed={view === "chart"} onClick={() => setView("chart")}>{chat("chart")}</button>
+            <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}>{chat("table")}</button>
           </div>
           <VisualExport title={chart.title} body={body} />
         </div>
@@ -109,7 +110,7 @@ function ChartFigure({ chart }: { chart: Chart }) {
           <div className="chat-chart-table chat-chart-scroll">
             <table aria-label={chart.title}>
               <thead><tr>
-                <th scope="col">Category <span>{chart.label_range}</span></th>
+                <th scope="col">{chat("category")} <span>{chart.label_range}</span></th>
                 {chart.series.map((series, i) => <th key={i} scope="col">{series.name} <span>{series.range}</span></th>)}
               </tr></thead>
               <tbody>{chart.labels.map((label, i) => (
@@ -123,15 +124,15 @@ function ChartFigure({ chart }: { chart: Chart }) {
         )}
       </div>
       {actions && (
-        <div className="chat-chart-actions" role="group" aria-label="Use this chart">
-          <button type="button" disabled={!!asked} onClick={() => ask("workbook")}>Add to workbook</button>
-          <button type="button" disabled={!!asked} onClick={() => ask("presentation")}>Add to a presentation</button>
-          <button type="button" disabled={!!asked} onClick={() => ask("document")}>Add to a Word document</button>
+        <div className="chat-chart-actions" role="group" aria-label={chat("useChart")}>
+          <button type="button" disabled={!!asked} onClick={() => ask("workbook")}>{chat("toWorkbook")}</button>
+          <button type="button" disabled={!!asked} onClick={() => ask("presentation")}>{chat("toSlides")}</button>
+          <button type="button" disabled={!!asked} onClick={() => ask("document")}>{chat("toDoc")}</button>
         </div>
       )}
       <footer className="chat-chart-footer">
-        <span>Source</span> <FileChip path={chart.path} /> <span aria-hidden="true">·</span> {chart.sheet}
-        {!!chart.grouped && <> <span aria-hidden="true">·</span> {chart.grouped} smaller categories added up as “{chart.labels[chart.labels.length - 1]}”</>}
+        <span>{chat("source")}</span> <FileChip path={chart.path} /> <span aria-hidden="true">·</span> {chart.sheet}
+        {!!chart.grouped && <> <span aria-hidden="true">·</span> {chat("grouped", { count: chart.grouped, label: chart.labels[chart.labels.length - 1] })}</>}
       </footer>
     </figure>
   );

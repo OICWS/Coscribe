@@ -1,3 +1,4 @@
+import { setLocale } from "./i18n";
 import { describe, expect, it } from "vitest";
 import type { LogItem } from "../state/reducer";
 import type { Workflow } from "../types/workflow";
@@ -420,42 +421,70 @@ describe("currentWorkflowDrafts", () => {
   });
 });
 
+function completed(name: string, args: Record<string, unknown> = {}) {
+  return tool(name, { arguments: args, result: "ok", isError: false });
+}
+
 describe("summarizeItem for the file tools", () => {
+  it("reports the outcome of a write in both approval and tool rows", () => {
+    const file = { arguments: { path: "out/report.docx" } };
+    expect(summarizeItem(approval("Write", "denied", file))).toBe("Not allowed to write report.docx");
+    expect(summarizeItem(approval("Write", "pending", file))).toBe("Write report.docx");
+    const failure = { ...file, isError: true, result: "Access refused" };
+    expect(summarizeItem(tool("Write", failure))).toBe("Failed to write report.docx");
+    expect(summarizeItem(approval("WriteDocument", "approved", failure))).toBe("Failed to write report.docx");
+    expect(summarizeItem(tool("Write", { ...file, isError: false }))).toBe("Wrote report.docx");
+  });
+
+  it("does not count refused writes as files written in a collapsed group", () => {
+    const refused = approval("Write", "denied", { arguments: { path: "a.txt" } });
+    const other = tool("Write", { arguments: { path: "b.txt" }, isError: false });
+    expect(summarizeGroupParts([refused, other]).shown).toMatchObject([
+      { verb: "Not allowed to write", object: "a.txt" }, { verb: "Wrote", object: "b.txt" },
+    ]);
+    const edit = approval("EditSlideText", "denied", { arguments: { path: "a.pptx" }, result: "Not run", isError: true });
+    expect(summarizeGroupParts([edit]).shown).toEqual([{ verb: "Not allowed to change text in", object: "a.pptx" }]);
+    expect(summarizeGroupParts([edit, { ...edit, id: "e2" }]).shown).toEqual([{ verb: "Not allowed: 2 actions", object: null }]);
+    expect(summarizeGroupParts([{ ...other, isError: true }, other]).shown[0]).toMatchObject({
+      verb: "Tried to write", object: "b.txt", failedCount: 1,
+    });
+  });
+
   it("reads as one human line", () => {
-    expect(summarizeItem(tool("Read", { arguments: { path: "notes/plan.md" } }))).toBe("Read plan.md");
-    expect(summarizeItem(tool("WriteDocument", { arguments: { path: "out/report.docx" } }))).toBe("Wrote report.docx");
-    expect(summarizeItem(tool("Glob", { arguments: { path: "docs/notes" } }))).toBe("Listed notes");
+    expect(summarizeItem(completed("Read", { path: "notes/plan.md" }))).toBe("Read plan.md");
+    expect(summarizeItem(completed("WriteDocument", { path: "out/report.docx" }))).toBe("Wrote report.docx");
+    expect(summarizeItem(completed("Glob", { path: "docs/notes" }))).toBe("Listed notes");
   });
 
   it("quotes a desktop notification's message", () => {
-    expect(summarizeItem(tool("PushNotification", { arguments: { message: "The deck is ready." } }))).toBe("Sent a notification: The deck is ready.");
-    expect(summarizeItem(tool("CheckAgent"))).toBe("Checked on a sub-agent");
-    expect(summarizeItem(tool("Monitor", { arguments: { task_id: "ab12" } }))).toBe("Watching the output of task ab12");
+    expect(summarizeItem(completed("PushNotification", { message: "The deck is ready." }))).toBe("Sent a notification: The deck is ready.");
+    expect(summarizeItem(completed("CheckAgent"))).toBe("Checked on a sub-agent");
+    expect(summarizeItem(completed("Monitor", { task_id: "ab12" }))).toBe("Watched the output of a background task");
   });
 
   it("keeps the PowerPoint tools' own wording under their new ids", () => {
-    const deck = { arguments: { path: "deck.pptx" } };
-    expect(summarizeItem(tool("SetSlideBackground", deck))).toBe("Set a slide background image");
-    expect(summarizeItem(tool("AddTextBackdrop", deck))).toBe("Added a text-legibility overlay");
-    expect(summarizeItem(tool("AddSlideChart", deck))).toBe("Added a chart");
-    expect(summarizeItem(tool("AddSlideImage", deck))).toBe("Added an image");
+    const deck = { path: "deck.pptx" };
+    expect(summarizeItem(completed("SetSlideBackground", deck))).toBe("Set a slide background in deck.pptx");
+    expect(summarizeItem(completed("AddTextBackdrop", deck))).toBe("Added a text backdrop to deck.pptx");
+    expect(summarizeItem(completed("AddSlideChart", deck))).toBe("Added a chart to deck.pptx");
+    expect(summarizeItem(completed("AddSlideImage", deck))).toBe("Added an image to deck.pptx");
   });
 
   it("says the model turned plan mode on", () => {
-    expect(summarizeItem(tool("EnterPlanMode"))).toBe("Turned plan mode on");
+    expect(summarizeItem(completed("EnterPlanMode"))).toBe("Turned plan mode on");
   });
 
   it("distinguishes finding names from searching text, documents and the web", () => {
     const arguments_ = { query: "renewal" };
-    expect(summarizeItem(tool("Glob", { arguments: { pattern: "*.docx" } }))).toBe("Found files matching *.docx");
-    expect(summarizeItem(tool("Grep", { arguments: arguments_ }))).toBe("Searched files: renewal");
-    expect(summarizeItem(tool("WebSearch", { arguments: arguments_ }))).toBe("Searched the web: renewal");
+    expect(summarizeItem(completed("Glob", { pattern: "*.docx" }))).toBe("Found files matching *.docx");
+    expect(summarizeItem(completed("Grep", arguments_))).toBe("Searched files: renewal");
+    expect(summarizeItem(completed("WebSearch", arguments_))).toBe("Searched the web: renewal");
     expect(activityOf(tool("Grep", { arguments: arguments_ }))).toBe("Searching");
     expect(activityOf(tool("Glob"))).toBe("Reading");
     expect(activityOf(tool("Read"))).toBe("Reading");
     expect(activityOf(tool("Write"))).toBe("Writing");
     expect(activityOf(tool("MultiEdit"))).toBe("Editing");
-    expect(summarizeItem(tool("DeleteFile", { arguments: { path: "old.txt" } }))).toBe("Deleted old.txt");
+    expect(summarizeItem(completed("DeleteFile", { path: "old.txt" }))).toBe("Deleted old.txt");
   });
 
   it("reads a Word tool's kind from its PascalCase id", () => {
@@ -468,8 +497,8 @@ describe("summarizeItem for the file tools", () => {
   });
 
   it("lists the workspace itself without a name", () => {
-    expect(summarizeItem(tool("Glob", { arguments: { path: "." } }))).toBe("Listed files");
-    expect(summarizeItem(tool("Glob"))).toBe("Listed files");
+    expect(summarizeItem(completed("Glob", { path: "." }))).toBe("Listed files");
+    expect(summarizeItem(completed("Glob"))).toBe("Listed files");
   });
 });
 
@@ -478,8 +507,26 @@ describe("looking at pictures", () => {
 
   it("names the picture or page one call showed", () => {
     expect(summarizeItem(view("scans/page1.png"))).toBe("Viewed page1.png");
-    expect(summarizeItem(tool("ViewPage", { arguments: { path: "site/index.html" } }))).toBe("Viewed index.html");
-    expect(summarizeItem(tool("ViewImage"))).toBe("Viewed an image");
+    expect(summarizeItem(completed("ViewPage", { path: "site/index.html" }))).toBe("Viewed index.html");
+    expect(summarizeItem(completed("ViewImage"))).toBe("Viewed an image");
+  });
+
+  it("counts successful images separately from failed attempts and an active retry", () => {
+    const failed = { ...view("draft/proof.png"), isError: true, result: "Permission denied" };
+    const retry = tool("ViewImage", { arguments: failed.arguments });
+    const group = summarizeGroupParts([view("sent/proof.png"), failed, view("other.png"), retry], true);
+    expect(group.shown).toEqual([
+      { verb: "Viewed 2 images", object: "proof.png, other.png", glue: ": " },
+      { verb: "Couldn’t view", object: "proof.png", failed: true },
+    ]);
+    expect(group.active).toMatchObject({ verb: "Viewing", object: "proof.png" });
+  });
+
+  it("never counts an all-failed group as viewed", () => {
+    const failures = ["a.png", "b.png"].map(path => ({ ...view(path), isError: true }));
+    expect(summarizeGroupParts(failures).shown).toEqual([
+      { verb: "Couldn’t view 2 images", object: "a.png, b.png", glue: ": ", failed: true },
+    ]);
   });
 
   it("folds a run of views into one line that still names the pictures", () => {
@@ -490,6 +537,21 @@ describe("looking at pictures", () => {
       more: 0,
       active: null,
     });
+  });
+
+  it("counts opaque preview-like images without listing their names in a grouped headline", () => {
+    const paths = Array.from({ length: 5 }, (_, i) => `preview/bf38e1c93a554e28aa8b1fd779c9231${i}.png`);
+    const previews = paths.map(view);
+    expect(summarizeGroupParts(previews).shown).toEqual([{ verb: "Viewed 5 images", object: null }]);
+    expect(summarizeGroupParts([view("reference.png"), ...previews]).shown).toEqual([
+      { verb: "Viewed 6 images", object: "reference.png", glue: ": " },
+    ]);
+    const failed = previews.slice(0, 2).map(item => ({ ...item, isError: true }));
+    expect(summarizeGroupParts([...previews.slice(2), ...failed]).shown).toEqual([
+      { verb: "Viewed 3 images", object: null },
+      { verb: "Couldn’t view 2 images", object: null, failed: true },
+    ]);
+    expect(summarizeItem(previews[0])).toBe(`Viewed ${paths[0].split("/").at(-1)}`);
   });
 
   it("counts one picture viewed twice once, and pages apart from images", () => {
@@ -514,4 +576,17 @@ describe("an approval's summary", () => {
     expect(summarizeItem(waiting as Extract<LogItem, { kind: "approval" }>)).toBe("Run a command: Print one");
     expect(summarizeItem(approved as Extract<LogItem, { kind: "approval" }>)).toBe("Ran a command: Print one");
   });
+});
+
+it("distinguishes pending, denied, failed and completed writes without translating file names", () => {
+  const file = { arguments: { path: "out/report.docx" } };
+  try {
+    setLocale("zh-CN");
+    expect(summarizeItem(approval("Write", "pending", file))).toBe("写入 report.docx");
+    expect(summarizeItem(approval("Write", "denied", file))).toBe("未允许写入 report.docx");
+    expect(summarizeItem(tool("Write", { ...file, isError: true }))).toBe("写入失败 report.docx");
+    expect(summarizeItem(completed("Write", file.arguments))).toBe("已写入 report.docx");
+  } finally {
+    setLocale("en");
+  }
 });

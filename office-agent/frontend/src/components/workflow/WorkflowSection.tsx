@@ -1,3 +1,4 @@
+import { editText } from "../../lib/editorCopy";
 import { useState, type ReactNode } from "react";
 import type { Workflow } from "../../types/workflow";
 import { WorkflowCanvas } from "./WorkflowCanvas";
@@ -25,8 +26,8 @@ export function WorkflowSection({
   tabs?: ExtraTab[];
 }) {
   const views = [
-    { view: "canvas", label: "Overview" },
-    { view: "edit", label: "Edit steps" },
+    { view: "canvas", label: editText("overview") },
+    { view: "edit", label: editText("editSteps") },
     ...tabs.map(({ view, label }) => ({ view, label })),
   ];
   const [view, setView] = useState<string>(focusStepId ? "edit" : "canvas");
@@ -42,7 +43,7 @@ export function WorkflowSection({
   }
   return (
     <div className="flex flex-col gap-3">
-      <ViewToggle label="Workflow view" views={views} value={view} onChange={setView} />
+      <ViewToggle label={editText("workflowView")} views={views} value={view} onChange={setView} />
       {view === "canvas" && (
         <WorkflowCanvas
           workflow={workflow}

@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { ChevronDownIcon, LinkIcon, MessageCircleIcon } from "../icons";
@@ -35,50 +36,50 @@ export function DocFormatRow({
   return (
     <div
       role="toolbar"
-      aria-label="Format selected text"
+      aria-label={copy("formatSelectedText")}
       className="flex items-center gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1 shadow-[0_8px_28px_rgba(0,0,0,0.12)]"
       onMouseDown={(e) => e.preventDefault()}
     >
-      <button type="button" aria-haspopup="menu" title="Text style" className="flex h-8 items-center gap-1 rounded-md px-2 text-sm hover:bg-[var(--card-bg)]" onClick={menu(styleEntries(editor))}>
-        {now.style}
+      <button type="button" aria-haspopup="menu" title={copy("textStyle")} className="flex h-8 items-center gap-1 rounded-md px-2 text-sm hover:bg-[var(--card-bg)]" onClick={menu(styleEntries(editor))}>
+        {now.style === "Text" ? copy("text") : now.style}
         <ChevronDownIcon className="h-3 w-3 text-[var(--muted)]" />
       </button>
       {divider}
-      <button type="button" title="Bold" aria-label="Bold" aria-pressed={now.bold} className={tool(now.bold)} onClick={mark("toggleBold")}>
+      <button type="button" title={copy("bold")} aria-label={copy("bold")} aria-pressed={now.bold} className={tool(now.bold)} onClick={mark("toggleBold")}>
         <BoldIcon className="h-4 w-4" />
       </button>
-      <button type="button" title="Italic" aria-label="Italic" aria-pressed={now.italic} className={tool(now.italic)} onClick={mark("toggleItalic")}>
+      <button type="button" title={copy("italic")} aria-label={copy("italic")} aria-pressed={now.italic} className={tool(now.italic)} onClick={mark("toggleItalic")}>
         <ItalicIcon className="h-4 w-4" />
       </button>
-      <button type="button" title="Strikethrough" aria-label="Strikethrough" aria-pressed={now.strike} className={tool(now.strike)} onClick={mark("toggleStrike")}>
+      <button type="button" title={copy("strikethrough")} aria-label={copy("strikethrough")} aria-pressed={now.strike} className={tool(now.strike)} onClick={mark("toggleStrike")}>
         <StrikeIcon className="h-4 w-4" />
       </button>
-      <button type="button" title="Code" aria-label="Code" aria-pressed={now.code} className={tool(now.code)} onClick={mark("toggleCode")}>
+      <button type="button" title={copy("code")} aria-label={copy("code")} aria-pressed={now.code} className={tool(now.code)} onClick={mark("toggleCode")}>
         <CodeInlineIcon className="h-4 w-4" />
       </button>
       {divider}
       <button
         type="button"
         aria-haspopup="menu"
-        title="List"
-        aria-label="List"
+        title={copy("list")}
+        aria-label={copy("list")}
         className="flex h-8 items-center gap-0.5 rounded-md px-1.5 hover:bg-[var(--card-bg)]"
         onClick={menu(listEntries(editor))}
       >
         <ListIcon className="h-4 w-4" />
         <ChevronDownIcon className="h-3 w-3 text-[var(--muted)]" />
       </button>
-      <button type="button" title="Link" aria-label="Link" aria-pressed={now.link} className={tool(now.link)} onClick={onLink}>
+      <button type="button" title={copy("link")} aria-label={copy("link")} aria-pressed={now.link} className={tool(now.link)} onClick={onLink}>
         <LinkIcon className="h-4 w-4" />
       </button>
       {divider}
-      <button type="button" title="Comment" aria-label="Comment" className={tool(false)} onClick={onComment}>
+      <button type="button" title={copy("comment")} aria-label={copy("comment")} className={tool(false)} onClick={onComment}>
         <CommentPlusIcon className="h-4 w-4" />
       </button>
       {canAsk && (
         <button type="button" className="flex h-8 items-center gap-1.5 rounded-md px-2 text-sm hover:bg-[var(--card-bg)]" onClick={onAsk}>
           <MessageCircleIcon className="h-4 w-4" />
-          Ask coscribe
+          {copy("askCoscribe")}
         </button>
       )}
     </div>

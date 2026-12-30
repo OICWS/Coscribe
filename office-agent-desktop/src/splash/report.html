@@ -1,0 +1,125 @@
+<!doctype html>
+<!-- The start-up report, shown before it is saved (startUpReportWindow.ts). Colors match index.html. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+    />
+    <title>Coscribe</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fcfcfb;
+        --fg: #201e1d;
+        --muted: #6b6767;
+        --accent: #2a78d6;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #232120;
+          --fg: #f7f5f3;
+          --muted: #a19d9b;
+          --accent: #2f74cc;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 20px;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          13px/1.5 -apple-system,
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+      }
+      h1 {
+        font-size: 16px;
+        margin: 0;
+      }
+      p {
+        margin: 0;
+        color: var(--muted);
+      }
+      pre {
+        flex: 1;
+        min-height: 0;
+        margin: 0;
+        padding: 12px;
+        overflow: auto;
+        border: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
+        border-radius: 8px;
+        font:
+          12px/1.5 Consolas,
+          ui-monospace,
+          monospace;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      footer {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      #result {
+        flex: 1;
+      }
+      button {
+        font: inherit;
+        color: var(--fg);
+        background: transparent;
+        border: 1px solid color-mix(in srgb, var(--fg) 25%, transparent);
+        border-radius: 8px;
+        padding: 6px 14px;
+      }
+      #save {
+        color: #fff;
+        background: var(--accent);
+        border-color: transparent;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 id="title"></h1>
+    <p id="info"></p>
+    <p id="whole"></p>
+    <pre id="file" tabindex="0" aria-labelledby="whole"></pre>
+    <footer>
+      <span id="result" role="status"></span>
+      <button type="button" id="close"></button>
+      <button type="button" id="save"></button>
+    </footer>
+    <script>
+      const at = (id) => document.getElementById(id);
+      const report = window.coscribeDesktop.startUpReport;
+      at("close").addEventListener("click", () => window.close());
+      addEventListener("keydown", (event) => {
+        if (event.key === "Escape") window.close();
+      });
+      report.read().then((words) => {
+        if (!words) return;
+        for (const id of ["title", "info", "whole", "close", "save", "file"]) at(id).textContent = words[id];
+        document.title = words.title;
+        at("save").addEventListener("click", async () => {
+          at("result").textContent = "";
+          const result = await report.save();
+          if (result !== "cancelled") at("result").textContent = words[result];
+        });
+        at("save").focus();
+      });
+    </script>
+  </body>
+</html>

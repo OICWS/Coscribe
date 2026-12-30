@@ -19,8 +19,15 @@ test("sessions can be grouped, filtered, archived and brought back", async ({ pa
     const rows = page.getByTestId("thread-row");
     await expect(rows.first()).toBeVisible();
 
-    // Right-click: move into a new group.
-    await rows.first().click({ button: "right" });
+    await expect(rows.first()).toHaveAttribute("data-status", "idle");
+    const options = rows.first().getByRole("button", { name: /^Options for/ });
+    await page.getByTitle("Filter sessions").hover();
+    await expect(rows.first().getByRole("img")).toHaveCount(0);
+    await expect(options).toHaveCSS("opacity", "0");
+    await rows.first().hover();
+    await expect(options).toHaveCSS("opacity", "1");
+    await expect(rows.nth(1).getByRole("button", { name: /^Options for/ })).toHaveCSS("opacity", "0");
+    await options.click();
     await page.getByRole("menuitem", { name: "Move to group" }).click();
     await page.getByRole("menuitem", { name: "New group…" }).click();
     await page.getByLabel("New group name").fill("E2E group");
@@ -70,9 +77,18 @@ test("a deleted session shows it is being deleted, then leaves; a failed delete 
   const first = await startThread(page, "del-a");
   const second = await startThread(page, "del-b");
   try {
+    // Reply titles and update timestamps can coincide. Name the two routed sessions explicitly.
+    for (const id of [first, second]) {
+      const result = await page.request.post(`/api/threads/${id}/rename`, { data: { title: id } });
+      expect(result.ok()).toBe(true);
+    }
+    await page.reload();
+    await waitForConnected(page);
     await page.getByTitle("Pin navigation open").click();
     const rows = page.getByTestId("thread-row");
-    await expect(rows.first()).toBeVisible();
+    const row = (id: string) => rows.filter({ hasText: id });
+    await expect(row(first)).toBeVisible();
+    await expect(row(second)).toBeVisible();
     const before = await rows.count();
 
     // Held until the row has shown that it is being deleted.
@@ -85,20 +101,32 @@ test("a deleted session shows it is being deleted, then leaves; a failed delete 
     await page.route(`**/api/threads/${second}`, (route) =>
       route.request().method() === "DELETE" ? route.fulfill({ status: 500, json: { error: "x" } }) : route.continue(),
     );
-    const deleteRow = async (index: number) => {
-      await rows.nth(index).click({ button: "right" });
+    const deleteRow = async (id: string) => {
+      await row(id).click({ button: "right" });
       await page.getByRole("menuitem", { name: "Delete" }).click();
-      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      const [sent] = await Promise.all([
+        page.waitForRequest((req) =>
+          req.method() === "DELETE" && new URL(req.url()).pathname === `/api/threads/${id}`,
+        ),
+        page.getByRole("button", { name: "Delete", exact: true }).click(),
+      ]);
+      return sent;
     };
 
-    // The newest row is `second`, the one after it `first`.
-    await deleteRow(1);
-    await expect(page.locator('[data-deleting="true"]')).toHaveText(/Deleting…/);
-    release();
+    const removing = await deleteRow(first);
+    try {
+      await expect(row(first)).toHaveAttribute("data-deleting", "true");
+      await expect(row(first)).toHaveText(/Deleting…/);
+    } finally {
+      release();
+    }
+    expect((await removing.response())?.ok()).toBe(true);
+    await expect(row(first)).toHaveCount(0);
     await expect(rows).toHaveCount(before - 1);
 
-    await deleteRow(0);
-    await expect(rows.first()).toContainText("Not deleted");
+    const failing = await deleteRow(second);
+    expect((await failing.response())?.status()).toBe(500);
+    await expect(row(second)).toContainText("Not deleted");
     await expect(rows).toHaveCount(before - 1);
   } finally {
     for (const id of [first, second]) await request.delete(`/api/threads/${id}`);

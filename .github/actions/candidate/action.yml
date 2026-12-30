@@ -1,0 +1,27 @@
+name: Check out a merge candidate
+description: >-
+  Switch a full checkout of trusted main to the tree that squash-merging the pinned heads gives.
+  Run it after setup-python and before any step that runs the pull requests' code.
+inputs:
+  heads:
+    description: Ordered `<number>:<sha>` entries from scripts/merge_candidate.py plan
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: prepare
+      shell: bash
+      working-directory: .
+      env:
+        GH_TOKEN: ${{ github.token }}
+        HEADS: ${{ inputs.heads }}
+        GIT_AUTHOR_NAME: Candidate
+        GIT_AUTHOR_EMAIL: candidate@example.invalid
+        GIT_COMMITTER_NAME: Candidate
+        GIT_COMMITTER_EMAIL: candidate@example.invalid
+      run: python -I office-agent/scripts/merge_candidate.py prepare
+    - shell: bash
+      working-directory: .
+      env:
+        COMMIT: ${{ steps.prepare.outputs.commit }}
+      run: git switch --detach "$COMMIT"

@@ -1,3 +1,4 @@
+import { hooksText } from "../lib/hooksCopy";
 import { MAX_PER_HOUR, type ScheduleForm } from "../lib/scheduleForm";
 import { matchingField } from "../lib/itemFields";
 import type { WorkflowInput } from "../types/workflow";
@@ -16,7 +17,7 @@ function sample(value: unknown): string {
 }
 
 export function InputsFromItem({
-  what = "new item",
+  what = hooksText("newItem"),
   inputs,
   fields,
   form,
@@ -32,8 +33,8 @@ export function InputsFromItem({
   const paths = Object.keys(fields);
   const saved = Object.values(form.inputsFrom).filter((path) => path && path !== WHOLE_ITEM && !(path in fields));
   const options = [
-    { value: "", label: "Its default" },
-    { value: WHOLE_ITEM, label: "The whole item" },
+    { value: "", label: hooksText("itsDefault") },
+    { value: WHOLE_ITEM, label: hooksText("theWholeItem") },
     ...[...paths, ...saved].map((path) => ({
       value: path,
       label: path in fields ? `${path} · ${sample(fields[path])}` : path,
@@ -41,13 +42,13 @@ export function InputsFromItem({
   ];
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-sm text-[var(--muted)]">Each {what} fills in</span>
+      <span className="text-sm text-[var(--muted)]">{hooksText("each")} {what} {hooksText("fillsIn")}</span>
       <div className="grid grid-cols-[minmax(0,140px)_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5">
         {inputs.map((input) => (
           <div key={input.name} className="contents">
             <span className="truncate text-sm">{input.label || input.name}</span>
             <SelectMenu
-              ariaLabel={`${input.label || input.name} from`}
+              ariaLabel={hooksText("from", { v1: input.label || input.name })}
               variant="field"
               value={form.inputsFrom[input.name] ?? matchingField(input, paths)}
               options={options}
@@ -63,9 +64,9 @@ export function InputsFromItem({
 export function PerHour({ form, onChange }: { form: ScheduleForm; onChange: (form: ScheduleForm) => void }) {
   return (
     <>
-      <span className="text-[var(--muted)]">At most</span>
+      <span className="text-[var(--muted)]">{hooksText("atMost")}</span>
       <input
-        aria-label="Runs an hour at most"
+        aria-label={hooksText("runsAnHourAtMost")}
         type="number"
         min={1}
         max={MAX_PER_HOUR}
@@ -75,7 +76,7 @@ export function PerHour({ form, onChange }: { form: ScheduleForm; onChange: (for
           onChange({ ...form, perHour: Math.max(1, Math.min(MAX_PER_HOUR, Number(e.target.value) || 1)) })
         }
       />
-      <span className="text-[var(--muted)]">runs an hour</span>
+      <span className="text-[var(--muted)]">{hooksText("runsAnHour")}</span>
     </>
   );
 }

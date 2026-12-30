@@ -131,7 +131,7 @@ def test_the_catalog_names_what_is_connected_and_connecting_with_each_title(tmp_
     assert _directory(tmp_path, {}, set(), set()).connecting() == []
 
 
-def test_a_connection_wakes_the_conversation_that_offered_it_once(tmp_path: Path) -> None:
+async def test_a_connection_wakes_the_conversation_that_offered_it_once(tmp_path: Path) -> None:
     directory = _directory(tmp_path, {}, {"notion"}, set())
     log = OfferLog(tmp_path)
     log.mark("t1", "notion", "offered")
@@ -145,8 +145,11 @@ def test_a_connection_wakes_the_conversation_that_offered_it_once(tmp_path: Path
         def tell(self, key: str, text: str) -> None:
             told.append((self.thread_id, key, text))
 
-    directory.carry_on_offers(_Session)
-    directory.carry_on_offers(_Session)
+    async def opened(thread_id: str) -> _Session:
+        return _Session(thread_id)
+
+    await directory.carry_on_offers(opened)
+    await directory.carry_on_offers(opened)
 
     assert told == [("t1", "connector:notion", connected_note("Notion"))]
     assert log.state("t1", "notion") == "connected"

@@ -64,7 +64,11 @@ async def stream_turn(
     pass starts by running them. `recorder` counts the pass's model calls,
     tokens and tools."""
     stream = sub_agent.astream(
-        turn_input, config=child_config, stream_mode=["updates", "messages"]
+        turn_input,
+        config=child_config,
+        stream_mode=["updates", "messages"],
+        # Same reason as the chat pass: a refused checkpoint must stop the step before it acts.
+        durability="sync",
     ).__aiter__()
     try:
         while True:

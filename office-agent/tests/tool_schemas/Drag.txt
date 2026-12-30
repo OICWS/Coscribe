@@ -1,0 +1,6 @@
+Drag
+found through ToolSearch
+EXTERNAL | browser
+parameters: by_x?:integer, by_y?:integer, ref:string, tab_id?:integer|string, target?:string, timeout?:number
+parameter schema: 746 chars, sha256 2a074166f8
+description: 216 chars, sha256 a0874da464

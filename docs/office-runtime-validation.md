@@ -10,9 +10,12 @@ An HTTP success or a worker's exit status alone is insufficient.
 
 ## First slice for #1384
 
+Done: #1384 closed on 2026-12-17 and the durable answer below shipped (`pdf_approval.pause_id`,
+[job protocol](office-runtime.md)). Keep its tests as regression gates.
+
 Keep the existing single approval followed by one literal PDF insertion. Extend the
 [scheduled route tests](../office-agent/tests/web/test_scheduled_pdf.py) and [tool tests](../office-agent/tests/test_approved_pdf.py).
-The next reviewable change is one **durable answer** for this shape in Python. Record
+The first change was one **durable answer** for this shape in Python. Record
 the live pause and accepted answer with the bound action before resuming the graph.
 Use it to answer recovery queries even if a checkpoint lags. A future adapter may
 replay the recorded continuation for that exact pause. It cannot consume the next one.
@@ -81,9 +84,9 @@ the import statements alone would leave those storage assumptions in place.
 | Exercise | Control and pass condition |
 |---|---|
 | Query migration | Compare ordered messages, tool calls and results, attachments, decisions, identity and usage on frozen histories. Include compaction, stopped and deleted turns, a pending pause and loss of permission. Neither reader writes. Compare scoped results without logging personal content. |
-| Independent execution | Deny LangGraph imports in a fresh interpreter. Today workflow_spec loads but workflows, runtime_lg, conversation, web startup and CLI still need the framework. A replacement must run the same fixed read, check and report plan without it. Compare output digests, status, replay after interruption and denied inputs. |
+| Independent execution | Deny LangGraph imports in a fresh interpreter. At df52a6d5 only workflow_spec loaded; since the workflow and checkpoint moves six application files, all in runtime_lg, import the framework ([job protocol](office-runtime.md)). A replacement must run the same fixed read, check and report plan without it. Compare output digests, status, replay after interruption and denied inputs. |
 | Old pauses | Open an old version with its matching reader. Exercise a pending answer, missing called version, known receipt, changed grant and an uncertain effect. A missing proof blocks execution. A legacy graph alone cannot lend an answer to a new run. |
-| Standalone tools | Build both wheels from source distributions. Install in a clean environment without the application, LangChain or LangGraph. Discover and read the same PDF through the engine, SDK stdio and authenticated loopback HTTP. Check page numbers, truncation and continuation, text parity, rejected access and portable files. Test the next engine separately before publishing it. |
+| Standalone tools | Build every engine wheel (six with `coscribe-mcp` at 0.2.1) from source distributions. Install in a clean environment without the application, LangChain or LangGraph. Discover and read the same PDF through the engine, SDK stdio and authenticated loopback HTTP. Check page numbers, truncation and continuation, text parity, rejected access and portable files. Test the next engine separately before publishing it. |
 | Delegated work | With two independent real clients, submit a read-only job, disconnect one, repeat a key, reconnect after a cursor gap, answer, cancel and fetch results. Try a foreign job and revoked file reference. Require no disclosure or duplicate work. Before adding writes repeat every authority and recovery case through this adapter. |
 
 **Small parity experiment.** Run the same three-step definition against two identical
@@ -97,9 +100,9 @@ wrong order failed. Refused access, revocation after interruption and a changed 
 released no report. The test loop can recompute read-only work. This does not demonstrate
 production recovery, arbitrary workflow support or safe replay of a write.
 
-Importing the presentation engine loaded 275 application modules in a clean interpreter.
-Of its 37 files, 26 imported other application code. Extract the smallest engine and
-explicit inputs before treating it as distributable. A passing PDF adapter proves neither
+At df52a6d5, importing the presentation engine loaded 275 application modules in a clean
+interpreter, and 26 of its 37 files imported other application code. It has since become the
+standalone `coscribe-pptx` package (#1280), kept independent by `lint-imports`. A passing PDF adapter proves neither
 presentation portability nor delegated job support.
 
 ## Windows host decision
@@ -109,6 +112,11 @@ isolated? Compare the current in-process Python arrangement with a separate Pyth
 and with a Rust host. Give the last two the same Python worker, workload, receipt store,
 permissions, admission limits and crash points. Use a recorded input corpus and alternate
 all six orders on the same machine. Retain every trial, including timeouts and failures.
+
+**Answered on 2026-12-16: no.** The [paired trial](#one-paired-trial) missed every
+requirement for faster delivery, so Collins ended the Rust trial and the owner stays in Python
+([decision 0079](decisions/0079-the-office-runtime-host-stays-in-python.md)). Only a measured,
+compute-heavy component with a stable interface may move to Rust, on its own evidence.
 
 The [initial Linux comparison](https://github.com/OICWS/Coscribe/issues/1384) used a
 minimal relay. Both separate processes survived all 24 worker exits. The Rust relay
@@ -183,9 +191,10 @@ interval. The Windows artifact holds the raw JSON lines, including a partial tri
 on failure. A timing miss is a decision result. Incorrect work fails the job.
 
 The [2026-12-16 trial](log/2026-12-16-runtime-owner-trial.md) missed the delivery,
-win-count and interval requirements. The recommendation to Collins is to keep Python.
-Another paired run requires selecting `rust_trial` on manual dispatch. Ordinary checks
-compile the trial binary and run the original Python modes.
+win-count and interval requirements. Collins accepted the recommendation to keep Python
+and ended the trial; no further paired run is planned. The manual `rust_trial` input stays
+only to reproduce this result. Ordinary checks compile the trial binary and run the original
+Python modes.
 
 ### Packaged Windows tests
 
@@ -206,11 +215,10 @@ compile the trial binary and run the original Python modes.
    interrupted update, crash diagnostics with redaction, old receipt reading, rollback
    and uninstall with user documents intact. Record payload size, additional build steps
    and time to diagnose and restore a failed job from supported logs.
-4. **Before choosing.** Agree a user-visible improvement and acceptable regressions
-   before the Windows comparison. Require a repeatable advantage over isolated Python
-   on that measure as well as correctness, operability and a demonstrated rollback.
-   If isolation accounts for the benefit, retain Python. Continue reducing framework
-   coupling independently.
+4. **Before switching owners.** Agree a user-visible improvement and acceptable regressions
+   before moving the product from the in-process owner to a separate Python owner. Require a
+   repeatable advantage on that measure as well as correctness, operability and a
+   demonstrated rollback. Continue reducing framework coupling independently.
 5. **Roll back by owner.** Halt new assignment to the candidate on any violated invariant.
    Preserve current owners, operation IDs, grants to recheck and evidence. Drain live jobs
    or reconcile them exclusively before transferring ownership. Incompatible state stays

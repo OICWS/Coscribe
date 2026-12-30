@@ -69,6 +69,34 @@ def test_a_deck_is_checked_slide_by_slide(tmp_path: Path) -> None:
     assert fonts["evidence"] == "Comic Sans MS" and fonts["severity"] == "warning"
 
 
+@pytest.mark.parametrize("place", ["group", "nested", "table", "grouped table"])
+@pytest.mark.parametrize("font", ["Budget Brand Sans", "Arial", "+mn-lt"])
+def test_a_font_is_named_wherever_its_text_stands(tmp_path: Path, place: str, font: str) -> None:
+    path = _deck(tmp_path)
+    prs = Presentation(str(path))
+    shapes = prs.slides[0].shapes
+    box = (Emu(914400), Emu(3000000), Emu(3000000), Emu(500000))
+    if "table" in place:
+        frame = shapes.add_table(1, 1, *box)
+        text = frame.table.cell(0, 0).text_frame
+        if place == "grouped table":
+            shapes.add_group_shape()._element.append(frame._element)
+    else:
+        group = shapes.add_group_shape()
+        group = group.shapes.add_group_shape() if place == "nested" else group
+        text = group.shapes.add_textbox(*box).text_frame
+    run = text.paragraphs[0].add_run()
+    run.text, run.font.name = "Total", font
+    prs.save(str(path))
+
+    named = [
+        f["evidence"]
+        for f in _check(tmp_path, "deck.pptx")["findings"]
+        if f["where"] == {"part": "fonts"}
+    ]
+    assert named == ([font] if font == "Budget Brand Sans" else [])
+
+
 def test_a_group_moved_on_the_slide_is_checked_where_it_is_drawn(tmp_path: Path) -> None:
     path = _deck(tmp_path)
     prs = Presentation(str(path))
@@ -133,7 +161,8 @@ def test_a_placeholder_placed_by_its_layout_is_checked(tmp_path: Path) -> None:
 
     findings = _check(tmp_path, "plain.pptx")["findings"]
 
-    assert any("drawn over each other" in f["problem"] for f in findings)
+    assert any("may overlap" in f["problem"] and f["severity"] == "warning" for f in findings)
+    assert not any("drawn over each other" in f["problem"] for f in findings)
 
 
 def test_heavy_media_names_the_largest_files(
@@ -170,6 +199,79 @@ def test_a_damaged_package_is_an_error_and_stops_the_rest(tmp_path: Path) -> Non
     assert finding["evidence"] == "ppt/slides/slide1.xml"
     assert not_office["findings"][0]["problem"].startswith("the file is not an Office file")
     assert "the rest" in not_office["not_checked"]
+
+
+def _with_header(root: Path, edits: dict[str, tuple[str, str]]) -> Path:
+    """A Word file with two sections, each with a first and a default header and a footer."""
+    from docx import Document
+
+    document = Document()
+    document.add_section()
+    for section in document.sections:
+        section.different_first_page_header_footer = True
+        for story in (section.header, section.first_page_header, section.footer):
+            story.is_linked_to_previous = False
+            story.paragraphs[0].text = "ACME"
+    document.save(str(root / "plain.docx"))
+    path = root / "report.docx"
+    with zipfile.ZipFile(root / "plain.docx") as source, zipfile.ZipFile(path, "w") as target:
+        for name in source.namelist():
+            text = source.read(name).decode("utf-8", "surrogateescape")
+            if name in edits:
+                assert edits[name][0] in text
+                text = text.replace(*edits[name], 1)
+            target.writestr(name, text.encode("utf-8", "surrogateescape"))
+    return path
+
+
+_FOOTER = "application/vnd.openxmlformats-officedocument.wordprocessingml.footer"
+
+
+@pytest.mark.parametrize(
+    ("part", "old", "new", "problem", "where"),
+    [
+        (
+            "[Content_Types].xml",
+            "</Types>",
+            f'<Override PartName="/word/Footer1.xml" ContentType="{_FOOTER}+xml"/></Types>',
+            "parts of the file are declared twice",
+            "word/footer1.xml",
+        ),
+        (
+            "[Content_Types].xml",
+            f"{_FOOTER}+xml",
+            f"{_FOOTER}1+xml",
+            "a footer is declared as another kind of part",
+            "word/footer1.xml",
+        ),
+        (
+            "word/document.xml",
+            '<w:headerReference w:type="first"',
+            '<w:headerReference w:type="default"',
+            "a section has 2 default headers",
+            "section 1",
+        ),
+    ],
+)
+def test_a_header_or_footer_word_cannot_read_is_named(
+    tmp_path: Path, part: str, old: str, new: str, problem: str, where: str
+) -> None:
+    _with_header(tmp_path, {part: (old, new)})
+
+    (finding,) = [
+        f for f in _check(tmp_path, "report.docx")["findings"] if f["severity"] == "error"
+    ]
+
+    assert finding["problem"].startswith(problem)
+    assert finding["evidence"] == where
+
+
+def test_a_first_and_a_default_header_in_each_section_are_right(tmp_path: Path) -> None:
+    _with_header(tmp_path, {})
+
+    findings = _check(tmp_path, "report.docx")["findings"]
+
+    assert not any(f["severity"] == "error" for f in findings)
 
 
 def test_a_check_that_cannot_read_the_file_is_not_checked_not_failed(tmp_path: Path) -> None:
@@ -273,10 +375,10 @@ def test_formulas_the_engine_could_not_compute_are_not_checked(
 
     Workbook().save(str(tmp_path / "book.xlsx"))
     unchecked = {"status": "success", "unchecked": {"cells": ["S!A1"], "why": "no such function"}}
-    monkeypatch.setattr(check, "recalculate", lambda _: unchecked)
+    monkeypatch.setattr(check, "recalculate", lambda _, **kw: unchecked)
     partly = _check(tmp_path, "book.xlsx")["not_checked"]
     monkeypatch.setattr(
-        check, "recalculate", lambda _: {"status": "skipped", "skipped_reason": "x"}
+        check, "recalculate", lambda _, **kw: {"status": "skipped", "skipped_reason": "x"}
     )
     skipped = _check(tmp_path, "book.xlsx")["not_checked"]
 
@@ -468,10 +570,6 @@ def test_the_full_page_doc_fills_exactly_one_page_in_libreoffice(tmp_path: Path)
         ("- Item:\n\n  ```\n  line one\n  line two\n  ```", "code blocks"),
         ("To: Dana  \nFrom: Lee", "line breaks inside a paragraph"),
         ("To: Dana\\\nFrom: Lee", "line breaks inside a paragraph"),
-        ("- One\n  - Two\n    - Three", "lists or quotes nested more than two deep"),
-        ("1. One\n   - Two\n     1. Three", "lists or quotes nested more than two deep"),
-        ("> One\n>> Two\n>>> Three", "lists or quotes nested more than two deep"),
-        ("- One\n\n  > Two\n  >\n  > - Three", "lists or quotes nested more than two deep"),
     ],
 )
 def test_a_doc_the_export_lays_out_differently_is_not_counted(
@@ -488,30 +586,33 @@ def test_a_doc_the_export_lays_out_differently_is_not_counted(
 
 
 @pytest.mark.parametrize(
-    "nested", ["- One\n  - Two\n- Three\n  1. Four", "> One\n>> Two", "- One\n\n  > Two"]
-)
-def test_lists_and_quotes_nested_two_deep_are_still_counted(nested: str) -> None:
-    # Their PDF column, two indents in, is still wider than Word's by more than the font is.
-    assert _check_document._lost_in_export(f"---\ncoscribe: doc\n---\n\n{nested}\n") == ""
-
-
-@pytest.mark.parametrize(
-    ("extra", "run_together"),
+    "extra",
     [
-        ("Appendix\n========", "headings"),
-        ("#### Fine print", "headings"),
+        "Appendix\n========",
+        "Details\n-------",
+        "#### Fine print",
+        "###### Small print",
+        "> ## Section",
+        "- Parent\n  - #### Detail",
+        "- One\n  - Two\n- Three\n  1. Four",
+        "> One\n>> Two",
+        "- One\n\n  > Two",
+        "- One\n  - Two\n    - Three",
+        "1. One\n   - Two\n     1. Three",
+        "> One\n>> Two\n>>> Three",
+        "- One\n\n  > Two\n  >\n  > - Three",
     ],
 )
-def test_a_doc_whose_export_runs_its_parts_together_is_not_counted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: str, run_together: str
+def test_doc_headings_and_nested_blocks_are_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: str
 ) -> None:
     memo = _MEMO_DOC.read_text(encoding="utf-8")
     (tmp_path / "memo.md").write_text(f"{memo}\n{extra}\n", encoding="utf-8")
-    monkeypatch.setattr(_check_document, "lay_out_as_pdf", lambda *_: pytest.fail("laid out"))
 
+    def office(file_path: Path, pdf_path: Path, state_dir: Path | None) -> str:
+        _pdf(pdf_path, [_FULL])
+        return "Word"
+
+    monkeypatch.setattr(_check_document, "lay_out_as_pdf", office)
     report = _check(tmp_path, "memo.md")
-
-    assert "pages" not in report
-    assert report["not_checked"]["layout"].startswith(
-        f"the Doc's Word export runs some of its {run_together} into other text"
-    )
+    assert report["checked"] == ["layout"] and report["pages"] == 1

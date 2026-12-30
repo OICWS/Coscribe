@@ -875,11 +875,7 @@ def test_locked_overwrite_preserves_both_docs_across_volumes(tmp_path: Path) -> 
 
     from .test_file_move import _doc, _snapshot
 
-    # The hosted runner keeps the checkout and the user profile on different volumes.
-    candidates = [Path.cwd(), Path.home(), Path(os.environ["LOCALAPPDATA"])]
-    other = next((p for p in candidates if p.stat().st_dev != tmp_path.stat().st_dev), None)
-    assert other is not None, "Windows move check requires two distinct writable volumes"
-    with TemporaryDirectory(dir=other) as destination:
+    with TemporaryDirectory(dir=_other_volume(tmp_path)) as destination:
         folder = Path(destination).resolve()
         source = tmp_path / "report.md"
         target = folder / source.name
@@ -898,6 +894,27 @@ def test_locked_overwrite_preserves_both_docs_across_volumes(tmp_path: Path) -> 
         files.move_file(source.name, str(target), overwrite=True)
         assert not _snapshot(tmp_path)
         assert _snapshot(folder) == before
+
+
+def _other_volume(tmp_path: Path) -> Path:
+    # The hosted runner keeps the checkout and the user profile on different volumes.
+    candidates = [Path.cwd(), Path.home(), Path(os.environ["LOCALAPPDATA"])]
+    other = next((p for p in candidates if p.stat().st_dev != tmp_path.stat().st_dev), None)
+    assert other is not None, "Windows move check requires two distinct writable volumes"
+    return other
+
+
+@real
+def test_a_cross_volume_move_stopped_after_publication_keeps_both_docs(tmp_path: Path) -> None:
+    from tempfile import TemporaryDirectory
+
+    from .test_file_move import _check_stopped_move
+
+    with TemporaryDirectory(dir=_other_volume(tmp_path)) as destination:
+        folder = Path(destination).resolve()
+        assert tmp_path.stat().st_dev != folder.stat().st_dev
+        _check_stopped_move(tmp_path, folder)
+        assert not list(folder.glob(".coscribe-move-*"))
 
 
 def _short_name(path: Path) -> Path:

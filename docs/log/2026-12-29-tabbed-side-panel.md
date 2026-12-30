@@ -11,8 +11,7 @@ Opening several tools on a laptop can leave too little height for each one.
 - Tabbed hides duplicate tool buttons while open. Side chat marks unread
   replies. Approval alerts leave the active tool alone. The amber count
   opens the oldest request. The tab itself restores the previous view.
-- Background tasks separates pending reviews from running and finished
-  work. Task details shows the current step and collapses empty sections.
+- Background tasks counts pending reviews separately from running work. Task details shows the current step and collapses empty sections.
   Manual choices take priority without changing Flexible preferences.
 - Narrow browser toolbars group secondary actions. The web browser fits
   the page to the Tabbed panel once a drag settles. Flexible keeps the
@@ -21,7 +20,7 @@ Opening several tools on a laptop can leave too little height for each one.
   toolbar. Flexible keeps its More menu. Browser users can open Keyboard
   shortcuts from either menu or press `?` outside a text field.
 - The composer responds to the width of the conversation. It reflows a draft,
-  moves the attach and send buttons below the text and reduces toolbar labels
+  reduces toolbar labels and keeps the send button beside the last line
   as the panel grows. The dock keeps at least 320px for a visible conversation.
 - Files can show two previews at once. The previews stack below 640px of
   available preview space. In panels narrower than 544px the tree sits below

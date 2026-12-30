@@ -16,6 +16,7 @@ from .slides import router as slides_router
 from .threads import router as threads_router
 from .webhooks import router as webhooks_router
 from .workspace import router as workspace_router
+from .workspace_memory import router as memory_router
 from .ws import router as ws_router
 
 
@@ -34,6 +35,7 @@ def include_routers(app: FastAPI, state: AppState) -> None:
         skills_router,
         files_router,
         workspace_router,
+        memory_router,
         connectors_router,
         ws_router,
     ):

@@ -3,8 +3,10 @@ each tool's start and result, and the running token count."""
 
 from __future__ import annotations
 
+import contextlib
 import functools
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any, Protocol, TypeVar, cast
 from uuid import uuid4
 
@@ -12,10 +14,10 @@ from ..runtime_lg import chat_turn
 from ..tool_titles import current_tool_name
 from ..tools import QUESTION_TOOL_NAMES, TASK_DRAFT_TOOL_NAMES, WorkspaceScope
 from .doc_drafts import DocDrafts
-from .events import EventSink
+from .events import EventSink, SendReceipts, TurnSocket
 from .stopped_turn import keep_stopped_turn
 from .turn_record import TurnRecorder
-from .turn_text import format_reply, usage_event
+from .turn_text import failed_turn_event, format_reply, usage_event
 
 
 class TurnStreamHost(Protocol):
@@ -26,12 +28,16 @@ class TurnStreamHost(Protocol):
     thread_id: str
     settings: Any
     _turn_websocket: Any
+    _live_websocket: Any
+    send_receipts: SendReceipts
     plan_mode: bool
     _stop_requested: bool
     _gated_tool_risks: dict[str, str]
     # Per tool name: (call id, arguments) of each call whose result hasn't come back yet.
     _pending_tool_args: dict[str, list[tuple[str, dict[str, Any]]]]
     _last_usage_metadata: chat_turn.UsageMetadata | None
+
+    def reset_context_usage(self, tokens_saved: int | None = None) -> None: ...
 
     def workspace_scope(self) -> WorkspaceScope: ...
 
@@ -42,6 +48,14 @@ class TurnStreamHost(Protocol):
     async def _send_tool_started(
         self, name: str, args: dict[str, Any], websocket: EventSink
     ) -> None: ...
+
+
+def _timing_scope(host: TurnStreamHost) -> WorkspaceScope | None:
+    # Reopening the workspace can fail even if the turn log is still writable.
+    try:
+        return host.workspace_scope()
+    except (OSError, ValueError, RuntimeError):
+        return None
 
 
 class TurnStreamer:
@@ -58,16 +72,75 @@ class TurnStreamer:
         # which runtime_lg's turn_checks marks "ends_turn" in the result's response_metadata.
         self.ended_at_tool = False
 
+    def wrote(self, path: Path) -> None:
+        if self.record:
+            self.record.wrote(path)
+
+    def moved(self, source: Path, destination: Path) -> None:
+        if self.record:
+            self.record.moved(source, destination)
+
     def reply(self, text: str) -> str:
         """The finished turn's reply as the page shows it. A turn a tool ended has said what it
         had to; no words then is not a model that went quiet."""
+        if self.record and text.strip():
+            self.record.reply()
         return "" if self.ended_at_tool and not text.strip() else format_reply(text)
+
+    async def publish_failure(
+        self,
+        socket: EventSink,
+        message_id: str | None,
+        error: BaseException,
+        confirm: Callable[[], Awaitable[None]],
+    ) -> None:
+        await confirm()
+        host = self._host
+        if (
+            isinstance(socket, TurnSocket)
+            and host._live_websocket is None
+            and not host._stop_requested
+        ):
+            host.send_receipts.note_offline_failure(message_id)
+        with contextlib.suppress(Exception):  # The tab may have closed mid-turn.
+            await socket.send_json(failed_turn_event(error))
+
+    async def publish_final(
+        self, socket: EventSink, shown: str, confirm: Callable[[], Awaitable[None]]
+    ) -> None:
+        """The joining tab gets a canonical replay, not a rival terminal reply."""
+        host = self._host
+        displaced = (
+            isinstance(socket, TurnSocket)
+            and socket.reconcile_on_rejoin
+            and host._live_websocket is not socket.origin
+        )
+        if not displaced:
+            await socket.send_json({"type": "agent_message", "text": shown})
+        await confirm()
+        # Do not invent usage for a provider which did not supply it.
+        if host._last_usage_metadata is not None:
+            await socket.send_json(usage_event(host._last_usage_metadata))
+        if not displaced:
+            await socket.send_json({"type": "tasks_changed"})
 
     async def stopped(self, text: str | None = None) -> str:
         """What the page shows for a turn that ended on a stop, after keeping its work in the
         history. `text` is the finished reply; a hard stop passes none and keeps what streamed."""
         said = "".join(self.streamed) if text is None else text
         return await keep_stopped_turn(self._host, said, keep=self.keep_stopped_work)
+
+    async def send_cancelled(self, websocket: EventSink, *, before_stream: bool) -> None:
+        # Until streaming starts the buffer and checkpoint belong to the preceding turn.
+        # Report any independent work, but never replay or rewrite that earlier reply.
+        with contextlib.suppress(Exception):  # the client may already be gone
+            shown = (
+                await keep_stopped_turn(self._host, "", keep=False)
+                if before_stream
+                else await self.stopped()
+            )
+            await websocket.send_json({"type": "agent_message", "text": shown})
+            await websocket.send_json({"type": "tasks_changed"})
 
     async def stream_turn(
         self, turn_input: chat_turn.ChatInput | chat_turn.ChatAnswer, websocket: EventSink
@@ -105,6 +178,7 @@ class TurnStreamer:
                     )
                 if isinstance(event, chat_turn.ChatUpdate):
                     if info := event.compacted:
+                        host.reset_context_usage(info["tokens_saved"])
                         await websocket.send_json(
                             {
                                 "type": "compacted",
@@ -116,6 +190,8 @@ class TurnStreamer:
                                 "retained_user_turns": info["retained_user_turns"],
                             }
                         )
+                        if host._last_usage_metadata is not None:
+                            await websocket.send_json(usage_event(host._last_usage_metadata))
                     for call in event.calls:
                         if call.tool not in host._gated_tool_risks:
                             await host._send_tool_started(call.tool, call.args, websocket)
@@ -130,6 +206,8 @@ class TurnStreamer:
                     text_parts.clear()
                     name = result.name
                     args = _take_args(host._pending_tool_args[name], result.call_id)
+                    if self.record and (scope := _timing_scope(host)) is not None:
+                        self.record.result(name, result.value, result.error, scope, args)
                     await host._run_post_tool_use_hooks(name, args, result.value)
                     if name not in QUESTION_TOOL_NAMES and name not in TASK_DRAFT_TOOL_NAMES:
                         await websocket.send_json(
@@ -137,7 +215,7 @@ class TurnStreamer:
                                 "type": "tool_result",
                                 "tool_name": name,
                                 "arguments": args,
-                                "result": result.value,
+                                "result": result.shown,
                                 "is_error": result.error,
                             }
                         )
@@ -184,14 +262,17 @@ def recorded_turn(run: _Turn) -> _Turn:
         )
         drafts = session._turn_streamer.doc_drafts = DocDrafts(websocket)
         try:
-            with WorkspaceScope.track_extra_folders(session.extra_folders):
+            with session.track_extra_folders():
                 await run(session, text, websocket, *args, **kwargs)
         except Exception as error:
             recorder.failed(error)
             raise
         finally:
-            recorder.finish(stopped=session._stop_requested)
+            session._turn_streamer.record = None
             session._turn_streamer.doc_drafts = None
+            # A lost trace must never hide the turn's outcome or strand its preview (0045).
+            with contextlib.suppress(Exception):
+                recorder.finish(stopped=session._stop_requested, scope=_timing_scope(session))
             await drafts.close()
 
     return cast(_Turn, wrapper)

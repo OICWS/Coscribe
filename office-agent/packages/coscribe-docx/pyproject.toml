@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "coscribe-docx"
+version = "0.2.1"
+description = "Inspect, edit and verify Word document copies"
+readme = "README.md"
+requires-python = ">=3.11.5"
+license = "MIT"
+dependencies = ["lxml", "Pillow>=10.0.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/coscribe_docx"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.hatch.build.hooks.custom]

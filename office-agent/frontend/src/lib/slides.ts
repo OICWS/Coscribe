@@ -1,12 +1,17 @@
+import { currentFileDownloadUrl } from "./threadFileUrl";
 import type { NativeDeck } from "./nativeSlides";
 import type { SlideElement } from "./slideComments";
 import type { SlideHistory } from "./slideEditing";
 
 /** A deck built from pages, as the server reads it (`GET /api/threads/{id}/slides`). */
 export interface SlideInfo {
+  pageSize?: string;
   name: string;
   /** Generated page identity and source at the time the preview was read. */
   version?: string | null;
+  /** Exact picture inputs, separate from the editor concurrency guard. Absent when uncertain. */
+  pictureRevision?: string | null;
+  draftFingerprint?: string;
   /** "page": an unedited SVG page. "section": a slide that was edited. Both are drawn as images. */
   kind: "page" | "section";
   notes: string;
@@ -14,11 +19,13 @@ export interface SlideInfo {
   transition: string | null;
   /** "#RRGGBB", or null when the slide has no background of its own. */
   background: string | null;
+  effective_background?: string | null;
   /** What a comment can be put on. */
   elements: SlideElement[];
 }
 
 export interface SlideDeck {
+  fileRevision?: string;
   title: string;
   folder: string;
   /** The .pptx or a page changed since the last build: what is shown may differ from the file. */
@@ -28,13 +35,23 @@ export interface SlideDeck {
   history?: SlideHistory;
   /** Lock page-source edits. Imported decks may advertise separate native actions. */
   readOnly?: boolean;
-  native?: NativeDeck | null;
+  draftReadOnly?: boolean;
+  native?: (Omit<NativeDeck, "slides"> & {
+    slides: (NativeDeck["slides"][number] & { draftFingerprint?: string })[];
+  }) | null;
   slides: SlideInfo[];
 }
 
-/** The slide's own size in the panel's units: 100% zoom draws it 1920 pixels wide. */
-export const SLIDE_WIDTH = 1920;
-export const SLIDE_HEIGHT = 1080;
+/** Section coordinates use 144 pixels per inch. Unmarked slides retain the default. */
+const SLIDE_WIDTH = 1920;
+const SLIDE_HEIGHT = 1080;
+export function slideCanvas(size?: string | null) {
+  if (size === "960x720") return { width: 1440, height: 1080 };
+  if (size === "1600x900") return { width: 2400, height: 1350 };
+  if (size === "1920x1080") return { width: 2880, height: 1620 };
+  return { width: SLIDE_WIDTH, height: SLIDE_HEIGHT };
+}
+
 export const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2];
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 2;
@@ -57,14 +74,23 @@ export async function getSlideDeck(threadId: string, path: string): Promise<Slid
   return (await response.json()) as SlideDeck;
 }
 
-/** The slide as one SVG with nothing outside it; `version` changes when the deck is rebuilt. */
-export function slideImageUrl(threadId: string, path: string, index: number, version: string): string {
-  return `${base(threadId)}/${index}/svg?path=${encodeURIComponent(path)}&v=${encodeURIComponent(version)}`;
+/** Only use a stable picture identity for a successfully loaded image. A fresh attempt can
+ * retry a failed or interrupted load even when the picture inputs have not changed. */
+export function slideImageUrl(threadId: string, path: string, index: number, version: string, picture?: string | null): string {
+  const url = `${base(threadId)}/${index}/svg?path=${encodeURIComponent(path)}&v=`;
+  return picture ? `${url}${encodeURIComponent(`picture:${picture}`)}&attempt=${encodeURIComponent(version)}` : `${url}${encodeURIComponent(version)}`;
+}
+
+export function slidePictureKey(src: string): string | null {
+  const marker = "&attempt=";
+  const at = src.lastIndexOf(marker);
+  return at >= 0 && src.includes("&v=picture%3A") ? src.slice(0, at) : null;
 }
 
 /** The zoom that fits a slide inside `width` × `height`. */
-export function fitZoom(width: number, height: number): number {
-  const zoom = Math.min(width / SLIDE_WIDTH, height / SLIDE_HEIGHT);
+export function fitZoom(width: number, height: number, size?: string): number {
+  const canvas = slideCanvas(size);
+  const zoom = Math.min(width / canvas.width, height / canvas.height);
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
 }
 
@@ -86,7 +112,7 @@ export function transitionLabel(name: string | null): string {
 /** What the Download menu offers; "png" is the current slide, drawn here. */
 export type SlideExport = "pdf" | "html" | "png" | "pptx" | "pptx-basic";
 
-/** The file for a download: from the server, or for "png" the slide `index` drawn at 1920 × 1080. */
+/** The file for a download: from the server, or for "png" the slide `index` drawn to fit within 1920 × 1080. */
 export async function slideExport(
   threadId: string,
   path: string,
@@ -98,7 +124,7 @@ export async function slideExport(
   if (kind === "png") return { blob: await drawSlide(slideUrl), name: `${stem} - slide ${index + 1}.png` };
   const url =
     kind === "pptx"
-      ? `/api/threads/${encodeURIComponent(threadId)}/files/download?path=${encodeURIComponent(path)}`
+      ? currentFileDownloadUrl(threadId, path)
       : `${base(threadId)}/export?path=${encodeURIComponent(path)}&format=${kind}`;
   const response = await fetch(url);
   if (!response.ok) {
@@ -114,9 +140,10 @@ async function drawSlide(url: string): Promise<Blob> {
   image.src = url;
   await image.decode();
   const canvas = document.createElement("canvas");
-  canvas.width = SLIDE_WIDTH;
-  canvas.height = SLIDE_HEIGHT;
-  canvas.getContext("2d")?.drawImage(image, 0, 0, SLIDE_WIDTH, SLIDE_HEIGHT);
+  const scale = Math.min(SLIDE_WIDTH / image.naturalWidth, SLIDE_HEIGHT / image.naturalHeight);
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve, reject) =>
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The slide could not be drawn"))), "image/png"),
   );

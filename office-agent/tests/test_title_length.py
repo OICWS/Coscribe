@@ -56,3 +56,10 @@ def test_reasoning_and_markup_around_the_title_are_dropped() -> None:
 
 def test_a_comparison_in_the_title_is_not_taken_for_markup() -> None:
     assert clean_title("Check if a < b and c > d") == "Check if a < b and c > d"
+
+
+def test_title_cleanup_bounds_model_output_and_preserves_tool_markers() -> None:
+    assert clean_title("<think>" + "notes " * 1000 + "</think>Late title") == ""
+    assert clean_title("Sales < /  FUNCTION_CALL>details") == "Sales"
+    assert clean_title("Sales <|tool_call|>details") == "Sales"
+    assert clean_title("<title>Budget</title> <|end|>") == "Budget"

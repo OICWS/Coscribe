@@ -132,3 +132,31 @@ def test_reading_a_workbook_lets_write_replace_it(tmp_path: Path) -> None:
         tools["Write"](path="book.xlsx", content="a,b")
     tools["Read"](path="book.xlsx")
     tools["Write"](path="book.xlsx", content="a,b")
+
+
+def test_excel_layout_counts_formulas_not_literal_text_starting_with_equals(tmp_path: Path) -> None:
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Examples"
+    sheet.append(["Instructions", "Calculations", "Price", "Other text"])
+    sheet.append(["=SUM(B1:B5)", "=B4+1", 10, " =1+1"])
+    sheet["A2"].data_type = sheet["B2"].data_type = "s"
+    sheet.append(["中文", "=1+2", 12, "'=A1"])
+    sheet.append(["=optional", "=3+4", 14])
+    sheet["A4"].data_type = "s"
+    sheet["C2"].number_format = "0.00"
+    workbook.create_sheet("Archive")["A1"] = "untouched"
+    path = tmp_path / "examples.xlsx"
+    workbook.save(path)
+    original = path.read_bytes()
+
+    report = _read(tmp_path)(path=path.name, sheet="Examples")
+    table, layout = report.split("Layout:", 1)
+    assert "=SUM(B1:B5)" in table and "=B4+1" in table
+    assert " =1+1" in table and "'=A1" in table and "D2:D3" not in layout
+    assert "A2:A4" not in layout, "the instructions column contains only text"
+    assert "B2:B4; 2 formulas, first B3 =1+2" in layout
+    assert "C2:C4 format 0.00" in layout
+    assert path.read_bytes() == original

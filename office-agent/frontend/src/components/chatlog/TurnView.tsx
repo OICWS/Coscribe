@@ -1,9 +1,11 @@
+import { chat } from "../../lib/chatCopy";
 import { lazy, Suspense, useState } from "react";
+import { filesPending } from "../../lib/fileMentions";
 import { foldTaskCard } from "../../lib/taskCard";
 import { groupToolRuns, type Turn } from "../../lib/transcriptGrouping";
 import { takeReaction } from "../../lib/reactions";
 import { useAppearance } from "../../lib/appearance";
-import { simpleEntries, waitsOnThePerson } from "../../lib/simpleView";
+import { simpleEntries, waitsOnTheModel, waitsOnThePerson } from "../../lib/simpleView";
 import { type LogItem } from "../../state/reducer";
 import { CopyButton } from "../CopyButton";
 import { type PptxShapeCapture } from "../PptxShapeOverlay";
@@ -18,7 +20,7 @@ import {
   ScheduledRunCard,
 } from "../ScheduledRunCard";
 import { CONVERSATION_MESSAGE_PREFIX, ConversationMessageCard } from "../ConversationMessageCard";
-import { BACKGROUND_REPORT_PREFIX, BackgroundTaskReportCard, MONITOR_PREFIX } from "../BackgroundTaskReportCard";
+import { BACKGROUND_REPORT_PREFIX, BackgroundTaskReportCard, MONITOR_PREFIX } from "./BackgroundTaskReportCard";
 import { SUBAGENT_REPORT_PREFIX, SubAgentReportCard } from "../SubAgentReportCard";
 import { TaskDraftCard } from "../TaskDraftCard";
 import { TaskCard } from "./TaskCard";
@@ -37,6 +39,7 @@ import { FileCards } from "./FileCards";
 import { SystemCards } from "./SystemCards";
 import { splitStopped } from "./helpers";
 import { StoppedNote } from "./StoppedNote";
+import { WaitingForModel } from "./Elapsed";
 import { HoverTip } from "./HoverTip";
 import { fullTime } from "../../lib/messageActions";
 import { timeAgo } from "../../lib/sessionList";
@@ -56,6 +59,7 @@ const Markdown = lazy(() => import("../Markdown").then((m) => ({ default: m.Mark
 export function TurnView({
   turn,
   compactAfter = false,
+  building,
   onApprove,
   onAnswerPlan,
   onOpenPlan,
@@ -66,6 +70,7 @@ export function TurnView({
 }: {
   turn: Turn;
   compactAfter?: boolean;
+  building?: string[];
   /** This turn is the one a reply is still being generated for. */
   live?: boolean;
   onApprove: (id: string, approved: boolean, scope?: ApprovalScope) => void;
@@ -122,14 +127,15 @@ export function TurnView({
           <LogItemView key={entry.id} item={entry} reaction={entry.kind === "user" ? reaction : null} />
         ),
       )}
-      <FileCards items={calls} />
+      {(!waiting || (live && !!building?.length)) && <FileCards items={calls} pending={filesPending(turn.items, live)} building={building} />}
       <SystemCards items={calls} />
       {simple && live && !waitsOnThePerson(turn) && <SimpleStatus turn={turn} />}
+      {!simple && live && waitsOnTheModel(turn) && <WaitingForModel key={turn.items.at(-1)?.id} />}
       {canFooter && !(simple && live) && (
         <div className={`${compactAfter ? "absolute left-0 top-full mt-1" : "-mt-2"} flex items-center gap-0.5 self-start opacity-0 transition-opacity group-hover/turn:opacity-100`}>
           <CopyButton
             getText={() => splitStopped(finalAgentItem.text).said}
-            title="Copy reply"
+            title={chat("copyReply")}
             className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
           />
           {finalAgentItem.doneAt && (
@@ -157,6 +163,15 @@ const CARD_PREFIXES = [
 
 function isCardMessage(text: string): boolean {
   return CARD_PREFIXES.some((prefix) => text.startsWith(prefix)) || isAnswerMessage(text);
+}
+
+function CompactionNote({ text }: { text: string }) {
+  const { uiLanguage } = useAppearance();
+  return (
+    <div role="note" className="w-full px-7 py-1 text-center text-xs text-[var(--muted)]">
+      {uiLanguage === "zh-CN" ? chat("compacted") : text}
+    </div>
+  );
 }
 
 export function LogItemView({
@@ -208,9 +223,7 @@ export function LogItemView({
     );
   }
 
-  if (item.text.startsWith("Context compacted")) return (
-    <div role="note" className="w-full px-7 py-1 text-center text-xs text-[var(--muted)]">{item.text}</div>
-  );
+  if (item.text.startsWith("Context compacted")) return <CompactionNote text={item.text} />;
 
   return (
     <div className="self-start text-xs text-[var(--muted)]">

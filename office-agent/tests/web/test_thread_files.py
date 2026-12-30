@@ -315,11 +315,11 @@ async def test_a_file_another_chat_mentioned_before_it_was_compacted_is_not_offe
     tmp_path: Path,
 ) -> None:
     from langchain_core.messages import HumanMessage
-    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
     from coscribe.conversation.chat_files import named_elsewhere
+    from coscribe.runtime_lg import CheckpointConversations
 
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "c.db")) as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         await saver.setup()
         config = {"configurable": {"thread_id": "other", "checkpoint_ns": "", "checkpoint_id": "1"}}
         await saver.aput_writes(
@@ -329,6 +329,30 @@ async def test_a_file_another_chat_mentioned_before_it_was_compacted_is_not_offe
         own = await named_elsewhere(saver, "other", {"季度 deck.pptx"})
 
     assert found == {"季度 deck.pptx"}
+    assert own == set()
+
+
+async def test_a_file_a_trimmed_chat_mentioned_is_still_seen(tmp_path: Path) -> None:
+    from langchain_core.messages import AIMessage, HumanMessage
+    from langgraph.graph import START, MessagesState, StateGraph
+
+    from coscribe.conversation.chat_files import named_elsewhere
+    from coscribe.runtime_lg import CheckpointConversations
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("reply", lambda state: {"messages": [AIMessage("ok")]})
+    graph.add_edge(START, "reply")
+    config = {"configurable": {"thread_id": "other"}}
+    async with CheckpointConversations.open(tmp_path) as saver:
+        agent = graph.compile(checkpointer=saver)
+        for text in ("hello", "keep Budget-2026.xlsx", "next", "next"):
+            await agent.ainvoke({"messages": [HumanMessage(text)]}, config)
+        # Trimming drops the writes that held the message; its text stays in the latest state.
+        assert await CheckpointConversations.prune(saver, "other") > 0
+        found = await named_elsewhere(saver, "mine", {"budget-2026.xlsx", "notes.md"})
+        own = await named_elsewhere(saver, "other", {"budget-2026.xlsx"})
+
+    assert found == {"budget-2026.xlsx"}
     assert own == set()
 
 
@@ -408,6 +432,42 @@ def test_query_scope_never_recreates_an_unavailable_workspace(tmp_path: Path) ->
     assert files.query_scope("t2").root == other
 
 
+def test_held_workspace_only_loses_access_as_settings_change(tmp_path: Path) -> None:
+    from unittest.mock import Mock
+
+    main, extra = tmp_path / "project", tmp_path / "shared"
+    main.mkdir()
+    extra.mkdir()
+    settings = _settings(tmp_path, extra_deletable_dirs=[extra])
+    in_environment(settings.state_dir, "t1", folders=[str(main), str(extra)])
+    files = ThreadFiles(settings)
+    held = files.workspace_scope("t1")
+    path = str(extra / "example")
+    assert held.resolve(path, delete=True) == Path(path)
+    settings.extra_writable_dirs = [extra]
+    settings.extra_deletable_dirs = []
+    assert held.resolve(path, write=True) == Path(path)
+    with pytest.raises(PermissionError):
+        held.resolve(path, delete=True)
+    settings.extra_readable_dirs = [extra]
+    settings.extra_writable_dirs = []
+    limited = files.workspace_scope("t1")
+    for scope in (held, limited):
+        assert scope.resolve(path) == Path(path)
+        with pytest.raises(PermissionError):
+            scope.resolve(path, write=True)
+    settings.extra_writable_dirs = [extra]
+    with pytest.raises(PermissionError):
+        limited.resolve(path, write=True)
+    Environments(settings.state_dir).drop_folders({str(extra)})
+    reader = Mock()
+    for scope in (held, limited, files.workspace_scope("t1")):
+        with pytest.raises(PermissionError):
+            reader(scope.resolve(path))
+        assert scope.resolve("example", write=True) == main / "example"
+    reader.assert_not_called()
+
+
 def test_query_scope_honours_only_current_conversation_grants(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     settings.workspace_root.mkdir(exist_ok=True, parents=True)
@@ -474,20 +534,254 @@ def test_replay_checks_skill_references_inside_the_plugin(tmp_path: Path, tool: 
     assert not visible("../../../other.txt")
 
 
-def test_state_files_belong_to_one_conversation(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "quoted,filename", [(True, "review%20draft.json"), (False, "review draft.json")]
+)
+def test_state_files_belong_to_one_conversation(
+    tmp_path: Path, quoted: bool, filename: str
+) -> None:
     from coscribe.thread_paths import InvalidThreadId, thread_file
 
     root = tmp_path / "state"
     root.mkdir()
     other = root / "other.json"
     other.write_text("other")
-    for quoted in (True, False):
-        record = thread_file(root, "review", ".json", quoted=quoted)
-        assert record == root / "review.json"
-        record.write_text("review")
-        with pytest.raises(InvalidThreadId):
-            thread_file(root, "invalid?name", ".json", quoted=quoted)
-        assert {file.name: file.read_text() for file in root.iterdir()} == {
-            "review.json": "review",
-            "other.json": "other",
-        }
+    record = thread_file(root, "review draft", ".json", quoted=quoted)
+    assert record == root / filename
+    record.write_text("review")
+    with pytest.raises(InvalidThreadId):
+        thread_file(root, "invalid?name", ".json", quoted=quoted)
+    assert {file.name: file.read_text() for file in root.iterdir()} == {
+        filename: "review",
+        "other.json": "other",
+    }
+
+
+def test_chat_cleanup_recycles_and_restores_only_complete_owned_groups(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools import deck_files, read_doc_file
+    from tests.test_deck_engine import COVER
+
+    project = tmp_path / "workspace"
+    project.mkdir()
+    doc = "---\ncoscribe: doc\n---\n\n# Notes\n\n![pic](notes.doc/assets/pic.svg)"
+    model = FakeToolCallingChatModel(
+        responses=[
+            _writes(
+                ("pages/01.svg", COVER),
+                ("notes.md", doc),
+                ("notes.doc/assets/pic.svg", COVER),
+                ("shared.md", doc),
+                ("shared.doc/assets/used.txt", "still needed"),
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    _tool_call(
+                        "build", "BuildPresentation", {"pages_dir": "pages", "path": "deck.pptx"}
+                    )
+                ],
+            ),
+            AIMessage(content="done"),
+            AIMessage(
+                content="",
+                tool_calls=[_tool_call("read", "Read", {"path": "shared.doc/assets/used.txt"})],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+
+    def recycle(location: str) -> None:
+        path = Path(location)
+        path.rename(bin_dir / path.name)
+
+    monkeypatch.setattr("send2trash.send2trash", recycle)
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        _run_turn(client, "mine", "Make a deck and notes")
+        _run_turn(client, "other", "Read the shared asset")
+        deck, pages = deck_files(project / "deck.pptx")
+        original = {p: p.read_bytes() for p in project.rglob("*") if p.is_file()}
+        url = "/api/threads/mine"
+        offered = client.get(url + "/own-files").json()
+        assert {f["name"] for f in offered["files"]} == {"deck.pptx", "notes.md"}
+        extra = pages / "not-mine.txt"
+        extra.write_text("personal", encoding="utf-8")
+        params = {"files": "trash", "revision": offered["revision"]}
+        assert client.delete(url, params=params).status_code == 409
+        assert not list(bin_dir.iterdir())
+        extra.unlink()
+        assert client.delete(url, params=params).status_code == 200
+
+    assert {p.name for p in bin_dir.iterdir()} == {"deck.pptx", "pages", "notes.md", "notes.doc"}
+    assert (project / "shared.doc/assets/used.txt").read_bytes() == b"still needed"
+    assert (project / "shared.md").is_file()
+    for item in list(bin_dir.iterdir()):
+        item.rename(project / item.name)
+    assert deck_files(deck) == [deck, pages]
+    assert read_doc_file(project / "notes.md")["title"] == "Notes"
+    assert {p: p.read_bytes() for p in original} == original
+
+
+def test_cleanup_never_offers_new_members_of_someone_elses_artifact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.conversation.chat_files import MadeFiles
+    from coscribe.tools.office.pptx.engine import build_deck
+    from tests.test_deck_engine import CARDS, COVER
+
+    project = tmp_path / "workspace"
+    pages = project / "pages"
+    pages.mkdir(parents=True)
+    (pages / "01.svg").write_text(COVER, encoding="utf-8")
+    assert build_deck(pages, project / "deck.pptx", resource_root=project).ok
+    (project / "plan.md").write_text("---\ncoscribe: doc\n---\n\n# Plan", encoding="utf-8")
+    model = FakeToolCallingChatModel(
+        responses=[
+            _writes(
+                ("pages/02.svg", CARDS), ("plan.doc/assets/logo.svg", COVER), ("mine.txt", "ok")
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    _tool_call(
+                        "build", "BuildPresentation", {"pages_dir": "pages", "path": "deck.pptx"}
+                    )
+                ],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        _run_turn(client, "editor", "Add a slide")
+        created = MadeFiles(tmp_path / "state", "editor").unchanged()
+        snapshot = pages / ".history/2/02.svg"
+        assert snapshot in {Path(f["location"]) for f in created}
+        url = "/api/threads/editor"
+        offered = client.get(url + "/own-files").json()
+        assert [item["name"] for item in offered["files"]] == ["mine.txt"]
+        monkeypatch.setattr("send2trash.send2trash", lambda path: Path(path).unlink())
+        params = {"files": "trash", "revision": offered["revision"]}
+        assert client.delete(url, params=params).status_code == 200
+        assert snapshot.read_text(encoding="utf-8") == CARDS
+        assert (project / "plan.doc/assets/logo.svg").is_file()
+
+
+async def test_only_committed_lines_protect_files_even_after_a_clear(tmp_path):
+    from langchain_core.messages import HumanMessage, ToolMessage
+    from langgraph.checkpoint.base import empty_checkpoint
+
+    from coscribe.conversation.chat_files import named_elsewhere
+    from coscribe.runtime_lg import CheckpointConversations
+
+    cfg = {"configurable": {"thread_id": "other", "checkpoint_ns": "nested"}}
+    async with CheckpointConversations.open(tmp_path) as saver:
+        for chat in (
+            [
+                HumanMessage("file 中文.docx"),
+                ToolMessage("keep Other.txt", tool_call_id="c", artifact=b"\x00"),
+            ],
+            [],
+        ):
+            cp = empty_checkpoint()
+            cp["channel_values"]["messages"] = chat
+            await saver.aput(cfg, cp, {}, {})
+        path = next((tmp_path / "chats").glob("*.jsonl"))
+        with path.open("ab") as stream:
+            stream.write(b'{"n":3,"message":"absent.txt"}\n')
+        names = {"中文.docx", "other.txt", "absent.txt"}
+        assert await named_elsewhere(saver, "mine", names) == {"中文.docx", "other.txt"}
+        assert await named_elsewhere(saver, "other", names) == set()
+        path.unlink()
+        assert await named_elsewhere(saver, "mine", names) == names
+
+
+async def test_workflow_file_references_survive_without_messages(tmp_path):
+    from langgraph.checkpoint.base import empty_checkpoint
+
+    from coscribe.conversation.chat_files import named_elsewhere
+    from coscribe.runtime_lg import CheckpointConversations
+
+    cfg = {"configurable": {"thread_id": "run~step", "checkpoint_ns": ""}}
+    async with CheckpointConversations.open(tmp_path) as saver:
+        cp = empty_checkpoint()
+        cp["channel_values"]["values"] = {"input": "docs/Report.xlsx"}
+        saved = await saver.aput(cfg, cp, {}, {})
+        await saver.aput_writes(saved, [("values", {"result": "out.docx"})], "task")
+        await saver.aput(saved, empty_checkpoint(), {}, {})
+    assert not list((tmp_path / "chats").glob("*.jsonl"))
+    async with CheckpointConversations.open(tmp_path) as saver:
+        names = {"report.xlsx", "out.docx", "unrelated.txt"}
+        assert await named_elsewhere(saver, "mine", names) == {"report.xlsx", "out.docx"}
+        assert await named_elsewhere(saver, "run~step", names) == set()
+
+
+def test_folder_restrictions_update_live_folder_lists_before_the_next_turn(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from typing import cast
+
+    from coscribe.conversation.reconfigure import ReconfigureHost, SessionReconfigurer
+
+    main, retained, removed = (tmp_path / name for name in ("main", "retained", "removed"))
+    for folder in (main, retained, removed):
+        folder.mkdir()
+    settings = _settings(tmp_path)
+    environments = Environments(settings.state_dir)
+    thread_ids = ("first", "second")
+    for thread in thread_ids:
+        in_environment(settings.state_dir, thread, folders=[str(main), str(retained), str(removed)])
+    live = [
+        SimpleNamespace(
+            settings=settings,
+            thread_id=thread,
+            workspace_root=main,
+            extra_folders=[retained, removed],
+        )
+        for thread in thread_ids
+    ]
+    lists = [host.extra_folders for host in live]
+    environments.drop_folders({str(removed)})
+    for host, folders in zip(live, lists, strict=True):
+        SessionReconfigurer(cast(ReconfigureHost, host)).folders_changed()
+        assert host.extra_folders is folders
+        assert folders == [retained]
+        assert host.workspace_root == main
+        assert ThreadFiles(settings).workspace_folders(host.thread_id) == [main, retained]
+
+
+def test_only_actual_runs_own_scheduled_previews(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    from coscribe.tools import WorkspaceScope, _thumbnail, document_files
+    from coscribe.tools.bookkeeping.scheduled_tasks import (
+        ScheduledTriggerStore,
+        create_trigger,
+        run_thread_id,
+    )
+
+    settings = _settings(tmp_path)
+    state = settings.state_dir
+    files = ThreadFiles(settings)
+    store = ScheduledTriggerStore(state)
+    task = create_trigger(store, name="t", kind="manual", at="", prompt="p")
+    _, run, _ = store.start_run(task.trigger_id, "manual")
+    files.resolve_folders(run.thread_id)
+    scope = WorkspaceScope(settings.workspace_root)
+    source = scope.root / "document.docx"
+    source.touch()
+
+    def publish(owner: str) -> str:
+        with WorkspaceScope.track_extra_folders([], preview_owner=(owner, lambda: scope)):
+            return _thumbnail._publish(state, b"synthetic", {source})
+
+    owner = (run.thread_id, lambda: files.query_scope(run.thread_id))
+    with WorkspaceScope.track_extra_folders([], preview_owner=owner):
+        name = _thumbnail._publish(state, b"synthetic", {source})
+    assert document_files.preview_bytes(state, [name], files.query_scope) == [b"synthetic"]
+    with patch.object(_thumbnail._Preview, "read", return_value=b"canary") as read:
+        for owner in ["other", "scheduled-unknown", run_thread_id(task.trigger_id, "unknown")]:
+            with pytest.raises(PermissionError):
+                document_files.preview_bytes(state, [publish(owner)], files.query_scope)
+        read.assert_not_called()

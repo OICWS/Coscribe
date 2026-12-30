@@ -101,15 +101,16 @@ def package_digest(deck: Path) -> str:
 def slide_hashes(deck: Path) -> list[str]:
     """One hash per slide over its XML and everything it points to, so a changed picture
     counts as a changed slide too."""
-    hashes = []
-    for slide in Presentation(str(deck)).slides:
-        digest = hashlib.sha256(slide.part.blob)
-        for rel in sorted(slide.part.rels.values(), key=lambda r: r.rId):
-            digest.update(f"{rel.rId} {rel.reltype} {rel.target_ref}".encode())
-            if not rel.is_external:
-                digest.update(rel.target_part.blob)
-        hashes.append(digest.hexdigest())
-    return hashes
+    return [slide_digest(slide) for slide in Presentation(str(deck)).slides]
+
+
+def slide_digest(slide: Any) -> str:
+    digest = hashlib.sha256(slide.part.blob)
+    for rel in sorted(slide.part.rels.values(), key=lambda r: r.rId):
+        digest.update(f"{rel.rId} {rel.reltype} {rel.target_ref}".encode())
+        if not rel.is_external:
+            digest.update(rel.target_part.blob)
+    return digest.hexdigest()
 
 
 def picture_inputs(pages: list[PageReport]) -> dict[str, str]:
@@ -124,6 +125,7 @@ def picture_inputs(pages: list[PageReport]) -> dict[str, str]:
                 # Neither observed version is evidence for a subsequent card edit.
                 inputs[key] = ""
                 page.errors.append("A picture changed during the build. Check it and build again.")
+                page.picture_error = True
                 page.unsafe_to_publish = True
     return inputs
 
@@ -146,6 +148,6 @@ def output_digest(out: Path) -> str | None:
 
 
 def source_hash(text: str) -> str:
-    """Of the text as the build reads it: Python's newline translation makes a page saved with
-    CRLF (Windows) the same text as one saved with LF, so the raw bytes must not be hashed."""
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    """Match the builder's universal newlines even for SVG strings decoded from bytes."""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()

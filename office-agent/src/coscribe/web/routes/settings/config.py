@@ -7,17 +7,18 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, get_args
 
-from dotenv import dotenv_values, set_key
+from dotenv import dotenv_values
 from fastapi import (
     APIRouter,
 )
 
-from ....config import PermissionMode
+from ....config import PermissionMode, Settings
 from ....runtime import (
     Environments,
+    EnvSaveError,
+    dotenv_path,
+    edit_env,
     env_resolve_secret_for_display,
-    env_value_for_storage,
-    harden_file_permissions,
 )
 from ...provider_catalog import (
     PROVIDER_DEFAULT_MODEL_ENV_VARS,
@@ -52,6 +53,7 @@ COSCRIBE_ENV_VARS = [
     "COSCRIBE_CODE_MODULE_ENABLED",
     "COSCRIBE_PROMPT_SUGGESTIONS",
     "COSCRIBE_BACKGROUND_AGENTS",
+    "COSCRIBE_PAID_WEB_SEARCH_ENABLED",
     "COSCRIBE_ARCHIVE_INACTIVE_DAYS",
     "COSCRIBE_WEBHOOK_PORT",
 ]
@@ -85,6 +87,7 @@ LIVE_SETTINGS = {
     "COSCRIBE_CODE_MODULE_ENABLED": "code_module_enabled",
     "COSCRIBE_PROMPT_SUGGESTIONS": "prompt_suggestions",
     "COSCRIBE_BACKGROUND_AGENTS": "background_agents",
+    "COSCRIBE_PAID_WEB_SEARCH_ENABLED": "paid_web_search_enabled",
     "COSCRIBE_ARCHIVE_INACTIVE_DAYS": "archive_inactive_days",
     "COSCRIBE_EXTRA_READABLE_DIRS": "extra_readable_dirs",
     "COSCRIBE_EXTRA_WRITABLE_DIRS": "extra_writable_dirs",
@@ -110,6 +113,7 @@ PROFILE_ENV_VARS = ["COSCRIBE_USER_NAME", "COSCRIBE_USER_ROLE"]
 # shell just re-reads the file at the next window-close, live).
 DESKTOP_ENV_VARS = [
     "COSCRIBE_BACKGROUND_ON_CLOSE",
+    "COSCRIBE_UPDATE_CHECK",
     "COSCRIBE_NOTIFICATIONS",
     "COSCRIBE_FLASH_ON_ATTENTION",
     "COSCRIBE_KEEP_AWAKE",
@@ -122,11 +126,24 @@ DESKTOP_ENV_VARS = [
 # doesn't survive an origin change.
 APPEARANCE_ENV_VARS: dict[str, tuple[str, ...]] = {
     "COSCRIBE_THEME": ("system", "light", "dark"),
-    "COSCRIBE_INTERFACE_FONT": ("inter", "default", "system", "dyslexic", "simplified-chinese"),
+    "COSCRIBE_UI_LANGUAGE": ("en", "zh-CN"),
+    "COSCRIBE_INTERFACE_FONT": ("inter", "default", "system"),
     "COSCRIBE_MOTION": ("system", "reduced"),
     "COSCRIBE_CONVERSATION_VIEW": ("detailed", "simple"),
     "COSCRIBE_PANEL_LAYOUT": ("flexible", "tabbed"),
 }
+
+
+# Old installations can keep their .env untouched until the person next chooses a font.
+_INTERFACE_FONT_ALIASES = {
+    "simplified-chinese": "default",
+    "segoe-ui": "system",
+    "dyslexic": "default",
+}
+
+
+def _appearance_value(key: str, value: str) -> str:
+    return _INTERFACE_FONT_ALIASES.get(value, value) if key == "COSCRIBE_INTERFACE_FONT" else value
 
 
 # Blank is a silent footgun for these -- Path("") resolves to Path("."),
@@ -152,10 +169,12 @@ _OPTIONAL_MODEL_KEYS = {"COSCRIBE_CODE_MODEL", "COSCRIBE_SIDE_MODEL"}
 
 
 _BOOLEAN_CODE_KEYS = {
+    "COSCRIBE_UPDATE_CHECK",
     "COSCRIBE_ALLOW_BYPASS_MODE",
     "COSCRIBE_CODE_MODULE_ENABLED",
     "COSCRIBE_PROMPT_SUGGESTIONS",
     "COSCRIBE_BACKGROUND_AGENTS",
+    "COSCRIBE_PAID_WEB_SEARCH_ENABLED",
 }
 
 
@@ -175,8 +194,17 @@ def _live_value(key: str, value: str) -> Any:
 
 
 def _allowed_folders(settings: Any) -> set[str]:
-    lists = (settings.extra_readable_dirs, settings.extra_writable_dirs)
-    return {str(folder) for folders in lists for folder in folders}
+    lists = (
+        settings.extra_readable_dirs,
+        settings.extra_writable_dirs,
+        settings.extra_deletable_dirs,
+    )
+    # Moving between access levels or changing a folder's spelling is not a revocation.
+    return {
+        os.path.normcase(str(folder.expanduser().resolve()))
+        for folders in lists
+        for folder in folders
+    }
 
 
 def _drop_from_workspaces(state: AppState, before: set[str]) -> None:
@@ -184,6 +212,23 @@ def _drop_from_workspaces(state: AppState, before: set[str]) -> None:
     removed = before - _allowed_folders(state.settings)
     if removed:
         Environments(state.settings.state_dir).drop_folders(removed)
+
+
+def _save_settings(settings: Settings, applied: dict[str, str]) -> None:
+    if not applied:
+        return
+    with edit_env() as update:
+        for key, value in applied.items():
+            if key in PROVIDER_KEY_ENV_VARS:
+                update.provider(key, value)
+            else:
+                update.changes[key] = value
+    # The SDKs and live sessions must see only committed settings.
+    for key, value in applied.items():
+        if key in PROVIDER_KEY_ENV_VARS:
+            os.environ[key] = value
+        elif key in LIVE_SETTINGS:
+            setattr(settings, LIVE_SETTINGS[key], _live_value(key, value))
 
 
 def router(state: AppState) -> APIRouter:
@@ -197,19 +242,18 @@ def router(state: AppState) -> APIRouter:
 
     @router.get("/api/config")
     async def get_config() -> dict[str, Any]:
-        values = dotenv_values(".env")
+        values = dotenv_values(dotenv_path())
         result: dict[str, Any] = {}
         for key in PROVIDER_KEY_ENV_VARS:
             value = env_resolve_secret_for_display(values.get(key) or None)
             result[key] = {"set": bool(value), "masked": _mask(value) if value else None}
         for key in PROVIDER_DEFAULT_MODEL_ENV_VARS:
             result[key] = values.get(key) or None
-        for key in (*COSCRIBE_ENV_VARS, *PROFILE_ENV_VARS):
-            result[key] = values.get(key) or None
-        for key in DESKTOP_ENV_VARS:
+        for key in (*COSCRIBE_ENV_VARS, *PROFILE_ENV_VARS, *DESKTOP_ENV_VARS):
             result[key] = values.get(key) or None
         for key in APPEARANCE_ENV_VARS:
-            result[key] = values.get(key) or None
+            result[key] = _appearance_value(key, values.get(key) or "") or None
+        result["COSCRIBE_PAID_WEB_SEARCH_ENABLED"] = str(settings.paid_web_search_enabled).lower()
         return result
 
     @router.post("/api/config")
@@ -222,7 +266,7 @@ def router(state: AppState) -> APIRouter:
             | set(APPEARANCE_ENV_VARS)
         )
         rejected: dict[str, str] = {}
-        applied: set[str] = set()
+        applied: dict[str, str] = {}
         folders_before = _allowed_folders(settings)
         for key, value in payload.updates.items():
             if key not in allowed:
@@ -248,6 +292,7 @@ def router(state: AppState) -> APIRouter:
             if key == "COSCRIBE_DEFAULT_PERMISSION_MODE" and value not in get_args(PermissionMode):
                 rejected[key] = f"must be one of {', '.join(get_args(PermissionMode))}"
                 continue
+            value = _appearance_value(key, value)
             if key in APPEARANCE_ENV_VARS and value not in APPEARANCE_ENV_VARS[key]:
                 rejected[key] = f"must be one of {', '.join(APPEARANCE_ENV_VARS[key])}"
                 continue
@@ -256,29 +301,19 @@ def router(state: AppState) -> APIRouter:
                     'must be a bare model id, e.g. "claude-opus-5" -- no "provider:" prefix'
                 )
                 continue
-            if key in PROVIDER_KEY_ENV_VARS:
-                set_key(".env", key, env_value_for_storage(f"builtin-provider:{key}", value))
-                harden_file_permissions(Path(".env"))
-                # Mirror the real value into the process environment too,
-                # same reason web/app.py's update_config does -- each
-                # provider SDK's own constructor reads straight from
-                # os.environ, and a plain .env-file write (possibly now a
-                # keyring-ref sentinel) is invisible to this already-running
-                # process until a restart. Nothing caches the key:
-                # resolve_chat_model (runtime_lg/providers.py) builds a fresh chat
-                # model on every call, and so does the context-window lookup.
-                os.environ[key] = value
-            else:
-                set_key(".env", key, value)
-                if key in LIVE_SETTINGS:
-                    # Read afresh whenever a session starts, so the running
-                    # server can take the new value without a restart.
-                    setattr(settings, LIVE_SETTINGS[key], _live_value(key, value))
-                if key in _FOLDER_KEYS:
-                    for session in list(state.sessions.values()):
-                        session.allowed_folders_changed()
-            applied.add(key)
+            applied[key] = value
+        try:
+            _save_settings(settings, applied)
+        except EnvSaveError:
+            reason = "Could not save settings. Check the settings file and keychain."
+            rejected.update(dict.fromkeys(applied, reason))
+            return {"restart_required": False, "rejected": rejected}
         _drop_from_workspaces(state, folders_before)
+        # Update each session only after the new limits are recorded. Its live folder list
+        # must drop a removed folder even while its agent waits for a response.
+        if applied.keys() & _FOLDER_KEYS:
+            for session in list(state.sessions.values()):
+                session.allowed_folders_changed()
         restart_required = any(
             key in COSCRIBE_ENV_VARS and key not in LIVE_SETTINGS for key in applied
         )

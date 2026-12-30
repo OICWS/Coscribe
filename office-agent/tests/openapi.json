@@ -336,6 +336,28 @@
         "title": "CommandSandboxSetup",
         "type": "object"
       },
+      "CompactThreshold": {
+        "properties": {
+          "percent": {
+            "anyOf": [
+              {
+                "maximum": 99.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent"
+          }
+        },
+        "required": [
+          "percent"
+        ],
+        "title": "CompactThreshold",
+        "type": "object"
+      },
       "ConfigUpdate": {
         "properties": {
           "updates": {
@@ -393,6 +415,29 @@
         "title": "ConnectorPermissionsUpdate",
         "type": "object"
       },
+      "DeleteRule": {
+        "properties": {
+          "expected_revision": {
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "workspace": {
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace",
+          "expected_revision",
+          "id"
+        ],
+        "title": "DeleteRule",
+        "type": "object"
+      },
       "DocCommentNew": {
         "properties": {
           "block": {
@@ -400,6 +445,17 @@
             "minimum": 0.0,
             "title": "Block",
             "type": "integer"
+          },
+          "block_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Text"
           },
           "path": {
             "title": "Path",
@@ -568,6 +624,19 @@
           "path": {
             "title": "Path",
             "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -976,6 +1045,35 @@
         "title": "MCPVersionBump",
         "type": "object"
       },
+      "MemoryPreferences": {
+        "properties": {
+          "auto": {
+            "title": "Auto",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "goal": {
+            "maxLength": 8000,
+            "title": "Goal",
+            "type": "string"
+          },
+          "workspace": {
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace",
+          "expected_revision",
+          "goal",
+          "auto"
+        ],
+        "title": "MemoryPreferences",
+        "type": "object"
+      },
       "MemoryUpdate": {
         "properties": {
           "content": {
@@ -987,6 +1085,24 @@
           "content"
         ],
         "title": "MemoryUpdate",
+        "type": "object"
+      },
+      "MemoryVersion": {
+        "properties": {
+          "expected_revision": {
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "workspace": {
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace",
+          "expected_revision"
+        ],
+        "title": "MemoryVersion",
         "type": "object"
       },
       "OAuthAppCredentials": {
@@ -1031,6 +1147,11 @@
       },
       "OpenFileRequest": {
         "properties": {
+          "current": {
+            "default": false,
+            "title": "Current",
+            "type": "boolean"
+          },
           "path": {
             "title": "Path",
             "type": "string"
@@ -1102,6 +1223,51 @@
         "title": "PluginSourceAdd",
         "type": "object"
       },
+      "ProblemReport": {
+        "description": "A report on the app itself, for the person to read and save (decision 0102).",
+        "properties": {
+          "check": {
+            "default": false,
+            "title": "Check",
+            "type": "boolean"
+          },
+          "crash": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindowCrash"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "words": {
+            "default": "",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "title": "ProblemReport",
+        "type": "object"
+      },
+      "ProviderHeader": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "ProviderHeader",
+        "type": "object"
+      },
       "ProviderModelsRequest": {
         "properties": {
           "api_format": {
@@ -1129,6 +1295,20 @@
             "default": "",
             "title": "Base Url",
             "type": "string"
+          },
+          "extra_headers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProviderHeader"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Headers"
           },
           "name": {
             "default": "",
@@ -1171,6 +1351,20 @@
             "default": "",
             "title": "Base Url",
             "type": "string"
+          },
+          "extra_headers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProviderHeader"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Headers"
           },
           "model": {
             "title": "Model",
@@ -1250,6 +1444,20 @@
             "default": "",
             "title": "Default Model",
             "type": "string"
+          },
+          "extra_headers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProviderHeader"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Headers"
           },
           "models": {
             "default": [],
@@ -1331,6 +1539,84 @@
           }
         },
         "title": "RunNowRequest",
+        "type": "object"
+      },
+      "SaveNote": {
+        "properties": {
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
+          "text": {
+            "maxLength": 131072,
+            "title": "Text",
+            "type": "string"
+          },
+          "workspace": {
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace",
+          "expected_revision",
+          "text"
+        ],
+        "title": "SaveNote",
+        "type": "object"
+      },
+      "SaveRule": {
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "expected_revision": {
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "rule": {
+            "maxLength": 540,
+            "title": "Rule",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          },
+          "workspace": {
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace",
+          "expected_revision",
+          "id",
+          "rule",
+          "verdict",
+          "description"
+        ],
+        "title": "SaveRule",
         "type": "object"
       },
       "ScheduledTaskCreate": {
@@ -1744,6 +2030,18 @@
             "title": "Edits",
             "type": "array"
           },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[0-9a-f]{64}|unknown)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1805,11 +2103,96 @@
         "title": "SlideHistoryStep",
         "type": "object"
       },
+      "SlideIconSave": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "move",
+              "tint",
+              "delete"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "key": {
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Revision",
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Y"
+          }
+        },
+        "required": [
+          "path",
+          "version",
+          "revision",
+          "key",
+          "action"
+        ],
+        "title": "SlideIconSave",
+        "type": "object"
+      },
       "SlideSave": {
         "properties": {
           "path": {
             "title": "Path",
             "type": "string"
+          },
+          "removed_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 400,
+            "title": "Removed Ids",
+            "type": "array"
           },
           "source": {
             "maxLength": 400000,
@@ -1830,6 +2213,41 @@
           "version"
         ],
         "title": "SlideSave",
+        "type": "object"
+      },
+      "StepWriteEdit": {
+        "properties": {
+          "overwrite": {
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step",
+          "version",
+          "path",
+          "overwrite"
+        ],
+        "title": "StepWriteEdit",
         "type": "object"
       },
       "TaskMemoryUpdate": {
@@ -1922,6 +2340,68 @@
         "title": "ThreadRename",
         "type": "object"
       },
+      "ThreadSearch": {
+        "properties": {
+          "query": {
+            "maxLength": 200,
+            "pattern": "\\S",
+            "title": "Query",
+            "type": "string"
+          },
+          "thread_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Thread Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "query",
+          "thread_ids"
+        ],
+        "title": "ThreadSearch",
+        "type": "object"
+      },
+      "UploadToRecycle": {
+        "properties": {
+          "modified": {
+            "title": "Modified",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "size",
+          "modified"
+        ],
+        "title": "UploadToRecycle",
+        "type": "object"
+      },
+      "UploadsToRecycle": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/UploadToRecycle"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "UploadsToRecycle",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -1986,6 +2466,25 @@
           "waiting"
         ],
         "title": "WebhookSample",
+        "type": "object"
+      },
+      "WindowCrash": {
+        "description": "What the crash screen caught. Only its type and places in Coscribe's own code are kept.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "stack": {
+            "default": "",
+            "title": "Stack",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "WindowCrash",
         "type": "object"
       },
       "WorkflowAnswer": {
@@ -2093,6 +2592,48 @@
           }
         },
         "summary": "Index"
+      }
+    },
+    "/api/app-update": {
+      "get": {
+        "operationId": "app_update_api_app_update_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response App Update Api App Update Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "App Update"
+      }
+    },
+    "/api/app-version": {
+      "get": {
+        "operationId": "app_version_api_app_version_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response App Version Api App Version Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "App Version"
       }
     },
     "/api/artifacts": {
@@ -4552,6 +5093,52 @@
         "summary": "Sign In Mcp Server"
       }
     },
+    "/api/mcp/servers/{name}/tool": {
+      "get": {
+        "operationId": "get_connector_tool_api_mcp_servers__name__tool_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tool",
+            "required": true,
+            "schema": {
+              "title": "Tool",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Connector Tool"
+      }
+    },
     "/api/memory": {
       "get": {
         "operationId": "get_memory_api_memory_get",
@@ -4805,6 +5392,43 @@
           }
         },
         "summary": "Get Preview"
+      }
+    },
+    "/api/problem-report": {
+      "post": {
+        "description": "The file for the person's own window to show and then save; it goes nowhere else.",
+        "operationId": "report_api_problem_report_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProblemReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report"
       }
     },
     "/api/providers": {
@@ -6016,6 +6640,53 @@
         "summary": "Stop Workflow Run"
       }
     },
+    "/api/scheduled-tasks/{trigger_id}/step-write": {
+      "put": {
+        "operationId": "set_write_api_scheduled_tasks__trigger_id__step_write_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trigger_id",
+            "required": true,
+            "schema": {
+              "title": "Trigger Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepWriteEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Write"
+      }
+    },
     "/api/scheduled-tasks/{trigger_id}/versions": {
       "get": {
         "operationId": "task_versions_api_scheduled_tasks__trigger_id__versions_get",
@@ -6808,6 +7479,117 @@
         "summary": "Get Skills"
       }
     },
+    "/api/skills/builtins": {
+      "get": {
+        "operationId": "builtin_plugins_api_skills_builtins_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Builtin Plugins Api Skills Builtins Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Builtin Plugins"
+      }
+    },
+    "/api/skills/connector-setup": {
+      "get": {
+        "description": "Read one declaration for confirmation. Never copy headers, env or saved credentials.",
+        "operationId": "connector_setup_api_skills_connector_setup_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connector Setup"
+      }
+    },
+    "/api/skills/packages": {
+      "get": {
+        "operationId": "packages_api_skills_packages_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Packages Api Skills Packages Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Packages"
+      }
+    },
     "/api/skills/plugins": {
       "get": {
         "operationId": "get_skill_plugins_api_skills_plugins_get",
@@ -6878,6 +7660,22 @@
               "title": "Plugin Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "commit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Commit"
+            }
           }
         ],
         "responses": {
@@ -6924,6 +7722,22 @@
               "title": "Path",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "commit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Commit"
+            }
           }
         ],
         "responses": {
@@ -6947,6 +7761,43 @@
           }
         },
         "summary": "Get Skill Plugin File"
+      }
+    },
+    "/api/skills/plugins/{plugin_id}/resolve": {
+      "post": {
+        "operationId": "resolve_skill_plugin_api_skills_plugins__plugin_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plugin_id",
+            "required": true,
+            "schema": {
+              "title": "Plugin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Skill Plugin"
       }
     },
     "/api/skills/sources": {
@@ -7101,6 +7952,22 @@
               "title": "Plugin",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "source_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Id"
+            }
           }
         ],
         "responses": {
@@ -7137,6 +8004,22 @@
             "schema": {
               "title": "Name",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Id"
             }
           }
         ],
@@ -7195,6 +8078,22 @@
               "title": "Plugin",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "source_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Id"
+            }
           }
         ],
         "responses": {
@@ -7231,6 +8130,32 @@
             "schema": {
               "title": "Name",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "plugin",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Plugin",
+              "type": "boolean"
             }
           }
         ],
@@ -7278,6 +8203,32 @@
               "title": "Path",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "source_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "plugin",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Plugin",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -7301,6 +8252,200 @@
           }
         },
         "summary": "Get Skill File Content"
+      }
+    },
+    "/api/storage": {
+      "get": {
+        "operationId": "get_storage_api_storage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Storage Api Storage Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Storage"
+      }
+    },
+    "/api/storage-uploads": {
+      "get": {
+        "description": "The uploaded files, each with the conversations and scheduled tasks that name it.",
+        "operationId": "get_uploads_api_storage_uploads_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Uploads Api Storage Uploads Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Uploads"
+      }
+    },
+    "/api/storage-uploads/recycle": {
+      "post": {
+        "operationId": "recycle_uploads_api_storage_uploads_recycle_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadsToRecycle"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Recycle Uploads Api Storage Uploads Recycle Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recycle Uploads"
+      }
+    },
+    "/api/storage/{place_id}/clear": {
+      "post": {
+        "operationId": "clear_place_api_storage__place_id__clear_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "place_id",
+            "required": true,
+            "schema": {
+              "title": "Place Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Clear Place Api Storage  Place Id  Clear Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Place"
+      }
+    },
+    "/api/storage/{place_id}/open": {
+      "post": {
+        "operationId": "open_place_api_storage__place_id__open_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "place_id",
+            "required": true,
+            "schema": {
+              "title": "Place Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Open Place Api Storage  Place Id  Open Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Place"
+      }
+    },
+    "/api/storage/{place_id}/size": {
+      "get": {
+        "operationId": "get_size_api_storage__place_id__size_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "place_id",
+            "required": true,
+            "schema": {
+              "title": "Place Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Size Api Storage  Place Id  Size Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Size"
       }
     },
     "/api/subagents/{task_id}/stop": {
@@ -7502,6 +8647,47 @@
           }
         },
         "summary": "List Threads"
+      }
+    },
+    "/api/threads/search": {
+      "post": {
+        "description": "What was said in the listed conversations, for the ones that say `query`. A POST, so\nthat the words searched for stay out of the addresses a log keeps.",
+        "operationId": "search_threads_api_threads_search_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadSearch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Search Threads Api Threads Search Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Threads"
       }
     },
     "/api/threads/status": {
@@ -8302,6 +9488,53 @@
         "summary": "Get Context Breakdown Endpoint"
       }
     },
+    "/api/threads/{thread_id}/context-compact": {
+      "put": {
+        "operationId": "set_context_compact_api_threads__thread_id__context_compact_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompactThreshold"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Context Compact"
+      }
+    },
     "/api/threads/{thread_id}/dashboard": {
       "get": {
         "description": "What the panel shows above a dashboard: its datasets, where each came from and when;\n404 for a page that is not a dashboard.",
@@ -8378,6 +9611,16 @@
             "schema": {
               "default": false,
               "title": "Print",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Revision Only",
               "type": "boolean"
             }
           },
@@ -9275,6 +10518,16 @@
               "title": "Path",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "current",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Current",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -9318,6 +10571,16 @@
             "schema": {
               "title": "Path",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "current",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Current",
+              "type": "boolean"
             }
           }
         ],
@@ -9486,6 +10749,324 @@
         "summary": "Fork Thread"
       }
     },
+    "/api/threads/{thread_id}/memory": {
+      "get": {
+        "operationId": "view_api_threads__thread_id__memory_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response View Api Threads  Thread Id  Memory Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "View"
+      },
+      "put": {
+        "operationId": "configure_api_threads__thread_id__memory_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryPreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Configure Api Threads  Thread Id  Memory Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Configure"
+      }
+    },
+    "/api/threads/{thread_id}/memory/archive": {
+      "post": {
+        "operationId": "archive_api_threads__thread_id__memory_archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryVersion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Archive Api Threads  Thread Id  Memory Archive Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive"
+      }
+    },
+    "/api/threads/{thread_id}/memory/files/{file}": {
+      "delete": {
+        "operationId": "delete_api_threads__thread_id__memory_files__file__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "title": "File",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryVersion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Api Threads  Thread Id  Memory Files  File  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete"
+      },
+      "get": {
+        "operationId": "read_api_threads__thread_id__memory_files__file__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "title": "File",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Api Threads  Thread Id  Memory Files  File  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read"
+      },
+      "put": {
+        "operationId": "save_api_threads__thread_id__memory_files__file__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "title": "File",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveNote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Save Api Threads  Thread Id  Memory Files  File  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save"
+      }
+    },
     "/api/threads/{thread_id}/meta": {
       "post": {
         "operationId": "patch_thread_meta_api_threads__thread_id__meta_post",
@@ -9531,6 +11112,52 @@
           }
         },
         "summary": "Patch Thread Meta"
+      }
+    },
+    "/api/threads/{thread_id}/open-file": {
+      "get": {
+        "operationId": "get_open_file_api_threads__thread_id__open_file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Open File"
       }
     },
     "/api/threads/{thread_id}/own-files": {
@@ -9616,6 +11243,145 @@
           }
         },
         "summary": "Rename Thread"
+      }
+    },
+    "/api/threads/{thread_id}/rules": {
+      "delete": {
+        "operationId": "delete_rule_api_threads__thread_id__rules_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Rule Api Threads  Thread Id  Rules Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Rule"
+      },
+      "get": {
+        "operationId": "rules_api_threads__thread_id__rules_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Rules Api Threads  Thread Id  Rules Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rules"
+      },
+      "put": {
+        "operationId": "save_rule_api_threads__thread_id__rules_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Save Rule Api Threads  Thread Id  Rules Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Rule"
       }
     },
     "/api/threads/{thread_id}/secret": {
@@ -10466,6 +12232,64 @@
         "summary": "Post Native"
       }
     },
+    "/api/threads/{thread_id}/slides/{index}/icon": {
+      "put": {
+        "operationId": "put_icon_api_threads__thread_id__slides__index__icon_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlideIconSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Put Icon Api Threads  Thread Id  Slides  Index  Icon Put"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Icon"
+      }
+    },
     "/api/threads/{thread_id}/slides/{index}/parts": {
       "get": {
         "operationId": "get_parts_api_threads__thread_id__slides__index__parts_get",
@@ -10495,6 +12319,16 @@
             "schema": {
               "title": "Path",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_selection",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Selection",
+              "type": "boolean"
             }
           }
         ],

@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { useState } from "react";
 import { splitChoices, type CardAnswers, type CardState } from "../lib/questionCards";
 import type { QuestionSpec } from "../types/wire";
@@ -41,11 +42,11 @@ function focusComposer() {
 function ReplyInChat() {
   return (
     <div className="px-2.5 pt-2 text-[13px] text-[var(--muted)]">
-      Or just{" "}
+      {chat("or")}
       <button type="button" className="text-[var(--fg)] underline underline-offset-2 hover:text-[var(--accent)]" onClick={focusComposer}>
-        reply in chat
+        {chat("reply")}
       </button>
-      .
+      {chat("end")}
     </div>
   );
 }
@@ -70,7 +71,7 @@ function OptionText({ option, answered = false, note }: { option: QuestionSpec["
         {option.label}
         {option.recommended && !answered && (
           <span className="ml-2 whitespace-nowrap rounded-full bg-[var(--accent-soft)] px-2 py-px align-[1px] text-[12px] text-[var(--accent)]">
-            Recommended
+            {chat("recommended")}
           </span>
         )}
       </span>
@@ -169,9 +170,9 @@ function PagedQuestions({ questions, onAnswer }: { questions: QuestionSpec[]; on
         <Badge mark={<PencilIcon className="h-3.5 w-3.5" />} active={own[index].trim() !== ""} />
         <input
           key={index}
-          aria-label="Your own answer"
+          aria-label={chat("own")}
           className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-transparent px-2.5 py-1.5 text-sm outline-none placeholder:text-[var(--muted)] focus:border-[var(--border-hover)]"
-          placeholder="Other: type your own answer"
+          placeholder={chat("other")}
           value={own[index]}
           onChange={(e) => type(e.target.value)}
           onKeyDown={(e) => {
@@ -191,11 +192,11 @@ function Pager({ index, total, onGo }: { index: number; total: number; onGo: (in
   const arrow = "rounded-md p-1 hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-40 disabled:hover:bg-transparent";
   return (
     <div className="flex shrink-0 items-center gap-1 text-[13px] tabular-nums text-[var(--muted)]">
-      <button type="button" aria-label="Previous question" className={arrow} disabled={index === 0} onClick={() => onGo(index - 1)}>
+      <button type="button" aria-label={chat("previousQuestion")} className={arrow} disabled={index === 0} onClick={() => onGo(index - 1)}>
         <ChevronRightIcon className="h-4 w-4 rotate-180" />
       </button>
       {index + 1} / {total}
-      <button type="button" aria-label="Next question" className={arrow} disabled={index === total - 1} onClick={() => onGo(index + 1)}>
+      <button type="button" aria-label={chat("nextQuestion")} className={arrow} disabled={index === total - 1} onClick={() => onGo(index + 1)}>
         <ChevronRightIcon className="h-4 w-4" />
       </button>
     </div>
@@ -215,7 +216,7 @@ function Progress({ answers, paged, selected, onSubmit }: { answers: CardAnswers
             ))}
           </span>
         )}
-        {paged ? `${count} of ${answers.length} answered` : `${selected} selected`}
+        {paged ? chat("answers", { count, total: answers.length }) : chat("selected", { count: selected })}
       </span>
       {count === answers.length && (
         <button
@@ -223,7 +224,7 @@ function Progress({ answers, paged, selected, onSubmit }: { answers: CardAnswers
           className="rounded-lg bg-[var(--accent)] px-4 py-1.5 text-sm text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
           onClick={onSubmit}
         >
-          Submit
+          {chat("submit")}
         </button>
       )}
     </div>
@@ -235,12 +236,12 @@ function AnsweredCard({ questions, answers, inChat }: { questions: QuestionSpec[
     const question = questions[0];
     const answer = answers[0] ?? null;
     const parts = answer === null ? [] : question.multi_select ? splitChoices(answer, question.options.map((o) => o.label)) : [answer];
-    const note = inChat ? "Answered in chat" : undefined;
+    const note = inChat ? chat("inChat") : undefined;
     return (
       <div className={CARD}>
         <div className="px-1 pb-2 text-[15.5px]">{question.question}</div>
         {answer === null ? (
-          <div className="px-1 pb-1 text-sm text-[var(--muted)]">Not answered</div>
+          <div className="px-1 pb-1 text-sm text-[var(--muted)]">{chat("none")}</div>
         ) : (
           <div className="flex flex-col gap-1.5 pb-1">
             {parts.map((part) => (
@@ -264,14 +265,14 @@ function AnsweredCard({ questions, answers, inChat }: { questions: QuestionSpec[
             {answers[i] ? (
               <AnswerChip question={q} answer={answers[i] ?? ""} />
             ) : (
-              <div className="mt-1.5 text-[14px] text-[var(--muted)]">Skipped</div>
+              <div className="mt-1.5 text-[14px] text-[var(--muted)]">{chat("skipped")}</div>
             )}
           </div>
         </div>
       ))}
       <div className="flex items-center gap-2 px-2.5 pt-2.5 text-[13px] text-[var(--muted)]">
-        <CheckIcon className="h-3.5 w-3.5 text-[var(--accent)]" aria-label="Answered" />
-        {`${count} of ${questions.length} answered${inChat ? " in chat" : ""}`}
+        <CheckIcon className="h-3.5 w-3.5 text-[var(--accent)]" aria-label={chat("answered")} />
+        {chat(inChat ? "answersInChat" : "answers", { count, total: questions.length })}
       </div>
     </div>
   );
@@ -285,7 +286,7 @@ function ChosenRow({ question, part, note }: { question: QuestionSpec; part: str
         {i >= 0 ? letter(i) : <PencilIcon className="h-3.5 w-3.5" />}
       </span>
       <OptionText option={i >= 0 ? question.options[i] : { label: part, description: "", recommended: false }} answered note={note} />
-      <CheckIcon className="ml-auto h-4 w-4 shrink-0 text-[var(--accent)]" aria-label="Answered" />
+      <CheckIcon className="ml-auto h-4 w-4 shrink-0 text-[var(--accent)]" aria-label={chat("answered")} />
     </div>
   );
 }
@@ -319,7 +320,7 @@ function ReplacedCard({ questions }: { questions: QuestionSpec[] }) {
           {q.question}
         </div>
       ))}
-      <div className="mt-1 text-[12.5px]">No longer needed: a newer question replaced it</div>
+      <div className="mt-1 text-[12.5px]">{chat("replaced")}</div>
     </div>
   );
 }

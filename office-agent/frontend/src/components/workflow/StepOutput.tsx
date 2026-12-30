@@ -1,3 +1,4 @@
+import { resultsText } from "../../lib/resultsCopy";
 import { Fragment } from "react";
 import { formatValue } from "../../lib/workflowLabels";
 
@@ -84,7 +85,7 @@ function RecordTable({ rows }: { rows: Record<string, unknown>[] }) {
       </table>
       {rows.length > MAX_ROWS && (
         <div className="border-t border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted)]">
-          and {rows.length - MAX_ROWS} more
+          {resultsText("and")} {rows.length - MAX_ROWS} {resultsText("more")}
         </div>
       )}
     </div>
@@ -95,7 +96,7 @@ function RecordTable({ rows }: { rows: Record<string, unknown>[] }) {
 export function StepOutput({ value }: { value: unknown }) {
   if (isRecord(value)) return <FieldGrid value={value} />;
   if (Array.isArray(value)) {
-    if (value.length === 0) return <p className="text-sm text-[var(--muted)]">Nothing found.</p>;
+    if (value.length === 0) return <p className="text-sm text-[var(--muted)]">{resultsText("nothingFound")}</p>;
     if (value.every(isRecord)) return <RecordTable rows={value} />;
     return <Chips items={value} />;
   }

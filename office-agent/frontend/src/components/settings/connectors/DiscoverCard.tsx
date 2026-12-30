@@ -1,3 +1,5 @@
+import { sk } from "../../../lib/skillsCopy";
+import { cx } from "../../../lib/connectionsCopy";
 import type { McpCatalogEntry } from "../../../types/settings";
 import { CheckIcon, PlusIcon } from "../../icons";
 import { ConnectorIcon } from "../ConnectorIcon";
@@ -23,8 +25,8 @@ export function DiscoverCard({
     <div
       role="button"
       tabIndex={0}
-      aria-label={`Open ${title}`}
-      className="relative flex cursor-pointer gap-4 rounded-xl border border-transparent bg-[color-mix(in_srgb,var(--card-bg)_45%,var(--bg))] p-4 outline-none hover:border-[var(--border-hover)] focus-visible:border-[var(--focus)]"
+      aria-label={cx("open", { name: title })}
+      className="group relative flex min-w-0 cursor-pointer gap-3 border-b border-[var(--border)] py-4 hover:rounded-lg hover:bg-[var(--card-bg)] focus-visible:rounded-lg"
       onClick={onOpen}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -34,25 +36,25 @@ export function DiscoverCard({
         }
       }}
     >
-      <ConnectorIcon name={entry.name} title={title} size="md" />
+      <ConnectorIcon name={entry.name} title={title} size="sm" />
       <div className="min-w-0 flex-1 pr-8">
         <div className="text-[15px] font-medium">{title}</div>
-        <div className="mt-0.5 line-clamp-2 text-sm text-[var(--fg)]">{entry.description}</div>
+        <div className="mt-0.5 truncate text-sm text-[var(--muted)]">{entry.description}</div>
         {entry.made_by && (
-          <div className="mt-1.5 text-sm text-[color-mix(in_srgb,var(--fg)_60%,var(--bg))]">
-            by {entry.made_by}
-            {needsSetup && <span className="ml-2 rounded-full bg-[var(--bg)] px-2 py-0.5 text-xs">Needs setup</span>}
+          <div className="mt-1 truncate text-[13px] text-[color-mix(in_srgb,var(--fg)_60%,var(--bg))]">
+            {sk("connector")} · {cx("by")} {entry.made_by}
+            {needsSetup && <span className="ml-2 rounded-full bg-[var(--bg)] px-2 py-0.5 text-xs">{cx("needsSetup")}</span>}
           </div>
         )}
       </div>
       {added ? (
-        <CheckIcon aria-label="Added" className="absolute right-4 top-4 h-4 w-4 text-[var(--muted)]" />
+        <CheckIcon aria-label={cx("added")} className="absolute right-4 top-4 h-4 w-4 text-[var(--muted)]" />
       ) : (
         <button
           type="button"
-          aria-label={`Add ${title}`}
+          aria-label={cx("addNamed", { name: title })}
           disabled={pending}
-          className={`absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--fg)_8%,var(--bg))] text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--fg)_14%,var(--bg))] ${
+          className={`absolute right-1 top-3 flex opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 h-8 w-8 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--fg)_8%,var(--bg))] text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--fg)_14%,var(--bg))] ${
             pending ? "running-wave-ring" : ""
           }`}
           onClick={(e) => {

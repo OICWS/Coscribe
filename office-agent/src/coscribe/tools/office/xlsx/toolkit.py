@@ -1,37 +1,44 @@
 from __future__ import annotations
 
-import zipfile
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
+from coscribe_xlsx import CellReplacement, EditResult, WorkbookSnapshot, edit_copy, inspect_file
+
+from ..._document_commit import publish_copy, reserve_files
 from ..._file_locks import locked_by_path
 from ..._workspace import WorkspaceScope
-from .build import modify_workbook, write_cells
-from .calc import recalculate
+from .build import modify_workbook, recalculate_workbook, write_cells
 from .chat_chart import ChartKind, read_chat_chart
 from .csv_blocks import expand_blocks
-from .helpers import _render_sheet_table
-from .overview import sheet_layout
+from .read_view import read_workbook
 
 if TYPE_CHECKING:
     from .drafts import CellDrafts
 
 
-def _formulas_or_none(path: Path) -> Any:
-    """The workbook with its formulas, for the layout; a file openpyxl reads only for its values
-    still reads, without one."""
-    from openpyxl import load_workbook
-
-    try:
-        return load_workbook(str(path))
-    except (KeyError, ValueError, TypeError, AttributeError, OSError, zipfile.BadZipFile):
-        return None
+@locked_by_path
+def inspect_xlsx(
+    toolkit: SpreadsheetToolkit, /, path: str, sheet: str | None = None, area: str | None = None
+) -> WorkbookSnapshot:
+    """Bounded copy-edit anchors with the same read grants as the spreadsheet view."""
+    return inspect_file(toolkit._check_readable(path), sheet, area)
 
 
-def _with_layout(table: str, sheet: Any) -> str:
-    layout = sheet_layout(sheet) if hasattr(sheet, "iter_cols") else ""
-    return f"{table}\n\n{layout}" if layout else table
+def edit_xlsx_copy(
+    toolkit: SpreadsheetToolkit,
+    /,
+    path: str,
+    output_path: str,
+    revision: str,
+    operations: Sequence[CellReplacement],
+) -> EditResult:
+    """Publish only a verified new workbook under the App's existing grants."""
+    source = toolkit._check_readable(path)
+    target = toolkit._scope.resolve(output_path, write=True)
+    with reserve_files(source, target):
+        return edit_copy(source, target, revision, operations, publish=publish_copy)
 
 
 class SpreadsheetToolkit:
@@ -65,23 +72,9 @@ class SpreadsheetToolkit:
         return file_path
 
     @locked_by_path
-    def read_xlsx(self, path: str, sheet: Optional[str] = None) -> str:  # noqa: UP045
-        from openpyxl import load_workbook
-
+    def read_xlsx(self, path: str, sheet: str | None = None, cell_range: str | None = None) -> str:
         file_path = self._check_readable(path)
-        workbook = load_workbook(str(file_path), data_only=True)
-        formulas = _formulas_or_none(file_path)
-        if sheet is not None:
-            if sheet not in workbook.sheetnames:
-                raise ValueError(
-                    f"Sheet {sheet!r} not found. Available sheets: {workbook.sheetnames}"
-                )
-            return _with_layout(_render_sheet_table(workbook[sheet]), formulas and formulas[sheet])
-        sections = []
-        for name in workbook.sheetnames:
-            table = _with_layout(_render_sheet_table(workbook[name]), formulas and formulas[name])
-            sections.append(f"## {name}\n\n{table}")
-        return "\n\n".join(sections)
+        return read_workbook(file_path, sheet, cell_range)
 
     @locked_by_path
     def chart_xlsx(
@@ -108,9 +101,10 @@ class SpreadsheetToolkit:
     @locked_by_path
     def recalc_xlsx(self, path: str) -> dict[str, object]:
         file_path = self._check_readable(path)
-        result = recalculate(file_path)
+        result = recalculate_workbook(self._scope.resolve(path, write=True))
         return {
             "path": self._scope.relative(file_path),
+            **({"receipt": result["receipt"]} if "receipt" in result else {}),
             "status": result["status"],
             "skipped_reason": result.get("skipped_reason"),
             "total_formulas": result.get("total_formulas"),

@@ -41,6 +41,7 @@ NOT_LIVING = (
     "site/",
 )
 CODE = (
+    "office-agent/packages/coscribe-mcp/src/",
     "office-agent/packages/coscribe-pptx/src/",
     "office-agent/src/",
     "office-agent/frontend/src/",

@@ -12,7 +12,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..._doc_marker import CALLOUTS as CALLOUTS
-from ..._doc_marker import MARKER_KEY, MARKER_VALUE, doc_blocks, doc_front_matter
+from ..._doc_marker import (
+    MARKER_KEY,
+    MARKER_VALUE,
+    doc_blocks,
+    doc_front_matter,
+    doc_lines,
+    is_blank,
+)
 
 
 class NotADoc(ValueError):
@@ -63,7 +70,7 @@ Edit = Replace | Insert | Delete
 
 
 def read_doc(source: str, *, require_marker: bool = True) -> Doc:
-    lines = source.splitlines(keepends=True)
+    lines = doc_lines(source)
     meta, body_start = doc_front_matter(lines)
     if require_marker and str(meta.get(MARKER_KEY, "")).lower() != MARKER_VALUE:
         raise NotADoc("This file is not a Doc")
@@ -72,7 +79,7 @@ def read_doc(source: str, *, require_marker: bool = True) -> Doc:
 
 
 def _eol(source: str) -> str:
-    return "\r\n" if "\r\n" in source else "\n"
+    return next((eol for eol in ("\r\n", "\n", "\r") if eol in source), "\n")
 
 
 def _as_lines(text: str, eol: str) -> list[str]:
@@ -86,18 +93,33 @@ def _check_expected(block: Block, expected: str) -> None:
 
 
 def _blank_run_after(lines: list[str], end: int) -> int:
-    while end < len(lines) and not lines[end].strip():
+    while end < len(lines) and is_blank(lines[end]):
         end += 1
     return end
 
 
+def _deleted_lines(doc: Doc, lines: list[str], index: int, deleted: set[int]) -> tuple[int, int]:
+    """A block goes with the blank lines after it. The first of the blocks deleted at the end takes
+    those before it instead, so the file does not end in them; the others of that run keep to their
+    own lines, or two deletions would claim the same ones."""
+    block, count = doc.blocks[index], len(doc.blocks)
+    start = block.start
+    if all(later in deleted for later in range(index, count)) and index - 1 not in deleted:
+        while start > doc.body_start and is_blank(lines[start - 1]):
+            start -= 1
+        # Nothing is left before it: the blank lines under the front matter stay.
+        if start == doc.body_start:
+            start = block.start
+    return start, block.end if index == count - 1 else _blank_run_after(lines, block.end)
+
+
 def _ranges(doc: Doc, edits: list[Edit]) -> list[tuple[int, int, list[str]]]:
     """Each edit as the lines it replaces (start, end) and the lines that take their place."""
-    lines = doc.source.splitlines(keepends=True)
+    lines = doc_lines(doc.source)
     eol = _eol(doc.source)
     blocks = doc.blocks
     changed: set[int] = set()
-    deleted: set[int] = set()
+    deleted = {edit.index for edit in edits if isinstance(edit, Delete)}
     ranges: list[tuple[int, int, list[str]]] = []
     for edit in edits:
         index = edit.after if isinstance(edit, Insert) else edit.index
@@ -111,18 +133,12 @@ def _ranges(doc: Doc, edits: list[Edit]) -> list[tuple[int, int, list[str]]]:
         _check_expected(blocks[index], edit.expected)
         block = blocks[index]
         if isinstance(edit, Replace):
-            tail = lines[block.end - 1][len(lines[block.end - 1].rstrip("\r\n")) :]
+            ending = lines[block.end - 1][len(lines[block.end - 1].rstrip("\r\n")) :]
             new = _as_lines(edit.text, eol)
-            new[-1] = new[-1].rstrip("\r\n") + tail
+            new[-1] = new[-1].rstrip("\r\n") + ending
             ranges.append((block.start, block.end, new))
         else:
-            deleted.add(index)
-            last = index == len(blocks) - 1
-            start = block.start
-            while last and start > 0 and not lines[start - 1].strip():
-                start -= 1
-            stop = block.end if last else _blank_run_after(lines, block.end)
-            ranges.append((start if last and start > doc.body_start else block.start, stop, []))
+            ranges.append((*_deleted_lines(doc, lines, index, deleted), []))
     for edit in edits:
         if not isinstance(edit, Insert):
             continue
@@ -131,9 +147,9 @@ def _ranges(doc: Doc, edits: list[Edit]) -> list[tuple[int, int, list[str]]]:
         position = blocks[edit.after].end if edit.after >= 0 else doc.body_start
         new = _as_lines(edit.text, eol)
         if edit.after >= 0:
-            before = [] if lines[position - 1].endswith("\n") else [eol]
+            before = [] if lines[position - 1].endswith(("\n", "\r")) else [eol]
             new = [*before, eol, *new]
-        if position < len(lines) and lines[position].strip():
+        if position < len(lines) and not is_blank(lines[position]):
             new = [*new, eol]
         elif edit.after < 0 and position < len(lines):
             new = [*new, eol] if blocks and blocks[0].start == position else new
@@ -149,7 +165,7 @@ def apply_edits(source: str, edits: list[Edit]) -> str:
     changed is refused rather than written over it.
     """
     doc = read_doc(source)
-    lines = doc.source.splitlines(keepends=True)
+    lines = doc_lines(doc.source)
     ranges = _ranges(doc, edits)
     spans = sorted((r for r in ranges if r[0] != r[1]), key=lambda r: r[0])
     for before, after in zip(spans, spans[1:], strict=False):

@@ -29,7 +29,7 @@ export type TurnEntry = TranscriptEntry | TaskCardEntry;
 
 const STATUSES: readonly string[] = ["pending", "in_progress", "completed"];
 
-function recordOf(value: unknown): Record<string, unknown> | null {
+export function recordOf(value: unknown): Record<string, unknown> | null {
   let parsed = value;
   if (typeof parsed === "string") {
     try {
@@ -50,15 +50,15 @@ function taskOf(value: unknown): ProgressItem | null {
 
 const BACKGROUND_STARTERS: readonly string[] = ["RunScriptInBackground", "RunCommandInBackground"];
 
-/** The background task a call started: one of the starters, or a script that moved to the
- * background (at its time limit, or because the person wrote mid-turn). Not known until the
- * call's result is in; an approved call carries its result on the approval item. */
 /** Whether an Agent call asked to run in the background; the backend's bool also takes "true". */
 export function runsInBackground(args: Record<string, unknown>): boolean {
   return args.run_in_background === true || args.run_in_background === "true";
 }
 
-function startedTaskId(item: ToolOrApprovalItem): string | null {
+/** The background task a call started: one of the starters, or a script that moved to the
+ * background (at its time limit, or because the person wrote mid-turn). Not known until the
+ * call's result is in; an approved call carries its result on the approval item. */
+export function startedTaskId(item: ToolOrApprovalItem): string | null {
   const record = recordOf(item.result);
   const backgroundAgent = item.toolName === "Agent" && runsInBackground(item.arguments);
   const started = BACKGROUND_STARTERS.includes(item.toolName) || backgroundAgent || record?.status === "running_in_background";
@@ -70,11 +70,17 @@ const allDone = (tasks: ProgressItem[]) => tasks.length > 0 && tasks.every((task
 
 const isTaskTool = (name: string) => name === "TaskCreate" || name === "TaskUpdate" || name === "TaskList";
 
+export function isFailedTaskChange(item: ToolOrApprovalItem): boolean {
+  return item.kind === "tool" && (item.toolName === "TaskCreate" || item.toolName === "TaskUpdate") && item.isError === true;
+}
+
 /** One task call applied to the list. A call still running counts from its
  * arguments, so the card moves as soon as the model acts. */
 function applyTaskCall(tasks: ProgressItem[], item: ToolOrApprovalItem): ProgressItem[] {
+  if (item.isError) return tasks;
   if (item.toolName === "TaskCreate") {
-    const created = taskOf(item.result) ?? (typeof item.arguments.content === "string"
+    const pending = item.result === undefined && item.isError === undefined;
+    const created = taskOf(item.result) ?? (pending && typeof item.arguments.content === "string"
       ? { id: `pending-${item.id}`, content: item.arguments.content, status: "pending" as const }
       : null);
     if (!created) return tasks;
@@ -85,13 +91,15 @@ function applyTaskCall(tasks: ProgressItem[], item: ToolOrApprovalItem): Progres
   }
   if (item.toolName === "TaskUpdate") {
     const updated = taskOf(item.result);
+    // Only a call still awaiting its result can borrow the requested status.
+    if (!updated && (item.result !== undefined || item.isError !== undefined)) return tasks;
     const id = updated?.id ?? String(item.arguments.task_id ?? "");
     const status = updated?.status ?? (STATUSES.includes(String(item.arguments.status)) ? (item.arguments.status as ProgressStatus) : null);
     return status ? tasks.map((task) => (task.id === id ? { ...task, status } : task)) : tasks;
   }
   if (item.toolName === "TaskList" && Array.isArray(item.result)) {
     const listed = item.result.map(taskOf).filter((task): task is ProgressItem => task !== null);
-    return listed.length > 0 ? listed : tasks;
+    return item.result.length === 0 || listed.length > 0 ? listed : tasks;
   }
   return tasks;
 }
@@ -107,9 +115,9 @@ export function taskListOf(items: LogItem[], tasks: ProgressItem[] = []): Progre
 
 /** What the Plan panel shows: the list, the plan text last proposed, and that plan's id while
  * it waits for an answer (its list can be edited then). */
-export function planPanelData(items: LogItem[]): { tasks: ProgressItem[]; plan: string | null; pendingPlanId: string | null } {
+export function planPanelData(items: LogItem[]): { tasks: ProgressItem[]; plan: string | null; planId: string | null; pendingPlanId: string | null } {
   const last = items.findLast((item): item is PlanItem => item.kind === "plan");
-  return { tasks: taskListOf(items), plan: last ? last.plan : null, pendingPlanId: last?.status === "pending" ? last.id : null };
+  return { tasks: taskListOf(items), plan: last ? last.plan : null, planId: last?.id ?? null, pendingPlanId: last?.status === "pending" ? last.id : null };
 }
 
 /** Keep the last active snapshot in each turn. Repeating a list in the same
@@ -189,7 +197,11 @@ export function foldTaskCard(entries: TranscriptEntry[], places: Record<string, 
       run = [];
     };
     for (const item of entry.items) {
-      if (item.kind !== "tool" || !isTaskTool(item.toolName)) run.push(item);
+      // Keep the failure independently expandable, even among unrelated calls.
+      if (isFailedTaskChange(item)) {
+        flush();
+        out.push({ kind: "tool_run", id: `run-${item.id}`, items: [item] });
+      } else if (item.kind !== "tool" || !isTaskTool(item.toolName)) run.push(item);
       if (places[item.id]) {
         flush();
         out.push(places[item.id]);

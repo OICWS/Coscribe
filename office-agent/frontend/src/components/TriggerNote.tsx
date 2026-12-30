@@ -1,3 +1,4 @@
+import { triggersText } from "../lib/triggersCopy";
 import { capitalize, formatRunTime } from "../lib/runLabels";
 import type { ConnectorCheckState, ScheduledTask } from "../types/settings";
 import { WebhookAddress } from "./WebhookAddress";
@@ -7,11 +8,11 @@ import { WebhookAddress } from "./WebhookAddress";
 // 0040), and what started no run, each with why, since it has no run of its own to open.
 
 function lastCheckWords(check: NonNullable<ConnectorCheckState["last_check"]>): string {
-  const when = `Last checked ${formatRunTime(check.at)}`;
+  const when = triggersText("lastChecked", { v1: formatRunTime(check.at) });
   if (check.error) return `${when}: ${check.error}`;
-  if (check.found === 0) return `${when}: nothing new`;
-  const held = check.held ? `, ${check.held} waiting for the next checks` : "";
-  return `${when}: ${check.found} new${held}`;
+  if (check.found === 0) return triggersText("nothingNew", { v1: when });
+  const held = check.held ? triggersText("waitingForTheNextChecks", { v1: check.held }) : "";
+  return triggersText("new", { v1: when, v2: check.found, v3: held });
 }
 
 function Missed({ missed }: { missed: ConnectorCheckState["missed"] }) {
@@ -20,7 +21,7 @@ function Missed({ missed }: { missed: ConnectorCheckState["missed"] }) {
     <ul className="flex flex-col">
       {[...missed].reverse().map((entry, index) => (
         <li key={index} className="truncate text-[var(--muted)]" title={entry.reason}>
-          {capitalize(formatRunTime(entry.at))} · “{entry.item}” didn't run: {entry.reason}
+          {capitalize(formatRunTime(entry.at))} · “{entry.item}{triggersText("didnTRun")} {entry.reason}
         </li>
       ))}
     </ul>
@@ -32,7 +33,7 @@ export function WebhookSection({ task }: { task: ScheduledTask }) {
   if (task.schedule.kind !== "webhook") return null;
   return (
     <div>
-      <h2 className="mb-2 text-sm font-medium">Where events come from</h2>
+      <h2 className="mb-2 text-sm font-medium">{triggersText("whereEventsComeFrom")}</h2>
       <WebhookAddress taskId={task.trigger_id} inputs={task.workflow?.inputs ?? []} />
     </div>
   );
@@ -43,7 +44,7 @@ function WebhookNote({ task }: { task: ScheduledTask }) {
   return (
     <div className="mb-2 flex flex-col gap-1 text-[13px]" data-testid="webhook-note">
       <p className={last && last.status >= 400 ? "text-[var(--danger)]" : "text-[var(--muted)]"}>
-        {last ? `Last event ${formatRunTime(last.at)}: ${last.message}` : "No event yet."}
+        {last ? triggersText("lastEvent", { v1: formatRunTime(last.at), v2: last.message }) : triggersText("noEventYet")}
       </p>
       <Missed missed={task.webhook?.missed ?? []} />
     </div>
@@ -58,7 +59,7 @@ export function TriggerNote({ task }: { task: ScheduledTask }) {
   return (
     <div className="mb-2 flex flex-col gap-1 text-[13px]" data-testid="connector-check">
       <p className={check?.error ? "text-[var(--danger)]" : "text-[var(--muted)]"}>
-        {check ? lastCheckWords(check) : "Not checked yet: the first check takes what is there as seen."}
+        {check ? lastCheckWords(check) : triggersText("notCheckedYetTheFirstCheck")}
       </p>
       <Missed missed={state.missed} />
     </div>

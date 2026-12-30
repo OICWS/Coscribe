@@ -35,6 +35,24 @@ def test_add_pptx_chart_adds_a_chart_of_the_right_type(tmp_path: Path) -> None:
     assert charts[0].chart.chart_type == XL_CHART_TYPE.COLUMN_CLUSTERED
 
 
+@pytest.mark.parametrize("chart_type", ["bar", "line"])
+def test_a_negative_bar_keeps_the_colour_of_its_series(tmp_path: Path, chart_type: str) -> None:
+    # Bug 389: with the element left out, PowerPoint fills the bar white.
+    from pptx import Presentation
+
+    tools = _tools_by_name(tmp_path)
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    data = CHART_TABLE.replace("120", "-120")
+    tools["AddSlideChart"](path="deck.pptx", slide=1, chart_type=chart_type, data=data)
+
+    slide = Presentation(tmp_path / "deck.pptx").slides[0]
+    [chart] = [shape.chart for shape in slide.shapes if shape.has_chart]
+    invert = chart._chartSpace.xpath(".//c:ser/c:invertIfNegative/@val")
+    assert invert == (["0", "0"] if chart_type == "bar" else [])
+    # Bug 397: next to the axis, the names of the categories stand on the negative bars.
+    assert chart._chartSpace.xpath(".//c:catAx/c:tickLblPos/@val") == ["low"]
+
+
 def test_add_pptx_chart_rejects_unknown_chart_type(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
@@ -171,3 +189,26 @@ def test_add_pptx_chart_font_color_matches_custom_dark_theme(tmp_path: Path) -> 
     prs = Presentation(tmp_path / "deck.pptx")
     chart = next(s for s in prs.slides[0].shapes if s.has_chart).chart
     assert chart.font.color.rgb == RGBColor.from_string("F8FAFC")  # type: ignore[no-untyped-call]
+
+
+@pytest.mark.parametrize(
+    ("chart_type", "columns", "legend"),
+    [("bar", 2, True), ("line", 2, True), ("bar", 1, False), ("pie", 1, True)],
+)
+def test_a_legend_names_the_colours_where_there_are_several(
+    tmp_path: Path, chart_type: str, columns: int, legend: bool
+) -> None:
+    # Bug 394: nothing said which colour was which.
+    from pptx import Presentation
+
+    tools = _tools_by_name(tmp_path)
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    rows = [line.split("|")[: columns + 2] for line in CHART_TABLE.splitlines()]
+    data = "\n".join("|".join(row) + "|" for row in rows)
+    tools["AddSlideChart"](path="deck.pptx", slide=1, chart_type=chart_type, data=data)
+
+    slide = Presentation(tmp_path / "deck.pptx").slides[0]
+    [chart] = [shape.chart for shape in slide.shapes if shape.has_chart]
+    assert chart.has_legend == legend
+    if legend:
+        assert not chart.legend.include_in_layout

@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import difflib
 import hashlib
-import json
 import os
 from pathlib import Path
 
+from ....state_files import read_state, write_state
 from ..._file_locks import file_lock
 from .blocks import read_doc
 
@@ -39,11 +39,7 @@ def remember_before_edit(path: Path, state_dir: Path) -> None:
     with file_lock(record):
         if record.exists():
             return
-        record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_text(
-            json.dumps({"path": str(path), "lines": _lines(path)}, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        write_state(record, {"path": str(path), "lines": _lines(path)})
 
 
 def _shown(line: str) -> str:
@@ -56,12 +52,14 @@ def edits_since_told(path: Path, state_dir: Path) -> dict[str, list[str]] | None
     again."""
     record = _record_of(path, state_dir)
     with file_lock(record):
-        try:
-            before = json.loads(record.read_text(encoding="utf-8"))["lines"]
-        except (OSError, ValueError, KeyError):
+        if not record.exists():
             return None
+        before = read_state(record, dict, changing=True).get("lines")
+        # Read first: a file that can't be read now is compared at a later turn.
+        after = _lines(path) if isinstance(before, list) else []
         record.unlink(missing_ok=True)
-    after = _lines(path)
+    if not isinstance(before, list):
+        return None
     changed: list[str] = []
     added: list[str] = []
     removed: list[str] = []

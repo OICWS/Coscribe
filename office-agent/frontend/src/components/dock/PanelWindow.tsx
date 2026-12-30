@@ -1,3 +1,4 @@
+import { panelsCopy } from "../../lib/panelsCopy";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SideChatPanel } from "../SideChatPanel";
 import { isViewable } from "../../lib/viewers";
@@ -15,6 +16,7 @@ import { BackgroundTasksPanel } from "../BackgroundTasksPanel";
 import { BrowserPanel } from "../BrowserPanel";
 import { FilesPanel } from "../files";
 import { PlanPanel } from "../PlanPanel";
+import { ViewerAdopted } from "../../lib/useOpenFile";
 import { ViewerPanel } from "../ViewerPanel";
 import { DockBackIcon, PinIcon } from "./windowIcons";
 import { TaskPanel } from "../TaskPanel";
@@ -24,6 +26,16 @@ import { DockPanelContext, type DockPanelApi } from "./dockContext";
 const button =
   "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]";
 const noop = () => {};
+
+function preview(threadId: string, path: string | null) {
+  sendPanelWindowAction({ type: "preview", threadId, path });
+}
+
+const renewPreview = (threadId: string, path: string, fileRevision?: string) =>
+  sendPanelWindowAction({ type: "adopted", threadId, path, fileRevision, inline: true });
+
+const adopted = (threadId: string, path: string, fileRevision?: string) =>
+  sendPanelWindowAction({ type: "adopted", threadId, path, fileRevision });
 
 /** One panel filling a window of its own. Its header is the window's title
  * bar; the main window sends what it shows and gets back what the user does. */
@@ -61,8 +73,8 @@ export function PanelWindow({ panel }: { panel: PanelId }) {
         <div ref={controlsRef} className="flex items-center gap-0.5">
           <button
             type="button"
-            title="Return to the main window"
-            aria-label="Return to the main window"
+            title={panelsCopy("returnWindow")}
+            aria-label={panelsCopy("returnWindow")}
             className={button}
             onClick={dockPanelWindow}
           >
@@ -70,8 +82,8 @@ export function PanelWindow({ panel }: { panel: PanelId }) {
           </button>
           <button
             type="button"
-            title={pinned ? "Stop keeping on top" : "Keep on top"}
-            aria-label="Keep on top"
+            title={pinned ? panelsCopy("unpin") : panelsCopy("pin")}
+            aria-label={panelsCopy("pin")}
             aria-pressed={pinned}
             className={pinned ? `${button} bg-[var(--accent-soft)] !text-[var(--accent-ink)]` : button}
             onClick={() => void setPanelWindowPinned(!pinned).then(setPinned)}
@@ -134,11 +146,12 @@ function PanelContent({ state }: { state: PanelWindowState }) {
         focusTaskId={state.focusTaskId}
         focusRequest={state.focusRequest}
         onApprove={(id, approved, scope) => sendPanelWindowAction({ type: "approve", id, approved, scope })}
+        onCleared={() => sendPanelWindowAction({ type: "tasksCleared" })}
       />
     );
   }
   if (state.panel === "plan") {
-    const plan = state.plan ?? "";
+    const planId = state.planId;
     const review = state.review;
     return (
       <PlanPanel
@@ -146,7 +159,7 @@ function PanelContent({ state }: { state: PanelWindowState }) {
         plan={state.plan}
         busy={state.busy}
         comments={state.comments}
-        onComments={(comments) => sendPanelWindowAction({ type: "planComments", plan, comments })}
+        onComments={(comments) => planId !== null && sendPanelWindowAction({ type: "planComments", planId, comments })}
         review={
           review && { steps: review.steps, onSteps: (steps) => sendPanelWindowAction({ type: "planSteps", planId: review.planId, steps }) }
         }
@@ -155,20 +168,25 @@ function PanelContent({ state }: { state: PanelWindowState }) {
   }
   if (state.panel === "files") {
     const onView = (path: string) => isViewable(path) && (sendPanelWindowAction({ type: "view", path }), true);
-    return <FilesPanel threadId={state.threadId} refreshKey={state.refreshKey} onView={onView} />;
+    return <ViewerAdopted.Provider value={renewPreview}>
+      <FilesPanel threadId={state.threadId} refreshKey={state.refreshKey} onView={onView} onPreview={preview} />
+    </ViewerAdopted.Provider>;
   }
   if (state.panel === "side") return <SideChatPanel key={state.threadId} threadId={state.threadId} />;
   if (state.path) {
     return (
-      <ViewerPanel
-        onSendComment={(text, link) => sendPanelWindowAction({ type: "sendComment", text, link })}
-        key={`${state.threadId}:${state.path}`}
-        threadId={state.threadId}
-        path={state.path}
-        at={state.at}
-        draft={state.draft}
-        refreshKey={state.refreshKey}
-      />
+      <ViewerAdopted.Provider value={adopted}>
+        <ViewerPanel
+          onSendComment={(text, link) => sendPanelWindowAction({ type: "sendComment", text, link })}
+          key={`${state.threadId}:${state.path}`}
+          threadId={state.threadId}
+          path={state.path}
+          at={state.at}
+          receipt={state.receipt}
+          draft={state.draft} generated={state.generated}
+          refreshKey={state.refreshKey}
+        />
+      </ViewerAdopted.Provider>
     );
   }
   return <EmptyViewer />;
@@ -178,7 +196,7 @@ function EmptyViewer() {
   return (
     <ViewerHeader>
       <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-[var(--muted)]">
-        No file is open in this conversation. Open a Word file or a presentation from Task details.
+        {panelsCopy("empty")}
       </div>
     </ViewerHeader>
   );

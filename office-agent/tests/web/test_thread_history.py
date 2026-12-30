@@ -24,6 +24,7 @@ from .helpers import (
     _client_lg,
     _receive_until,
     _tool_call,
+    _turn_event,
     _unstamped,
 )
 
@@ -82,6 +83,12 @@ def test_stop_mid_tool_closes_the_orphaned_tool_call_instead_of_breaking_the_thr
                 ws.receive_json()  # state
                 ws.receive_json()  # history
                 ws.send_json({"type": "user_message", "text": "search the manual"})
+                # The tool's start signal only has meaning once the app announces this call.
+                assert _turn_event(ws) == {
+                    "type": "tool_started",
+                    "tool_name": "Grep",
+                    "arguments": {"query": "Error code"},
+                }
                 assert started.wait(timeout=5), "tool never started"
                 ws.send_json({"type": "stop"})
                 stopped = _receive_until(ws, "agent_message")[-1]
@@ -275,18 +282,28 @@ def test_edit_message_truncates_history_and_regenerates_from_the_edit(
         ]
     )
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
-        with client.websocket_connect("/ws/t_edit1") as ws:
+        with client.websocket_connect("/ws/t_edit1?identity=1") as ws:
             ws.receive_json()  # state
             ws.receive_json()  # history
             ws.send_json({"type": "user_message", "text": "hello"})
             _receive_until(ws, "tasks_changed")
-            ws.send_json({"type": "user_message", "text": "how are you"})
-            _receive_until(ws, "tasks_changed")
+            ws.send_json({"type": "user_message", "text": "how are you", "request_id": "select"})
+            [saved] = [
+                e for e in _receive_until(ws, "tasks_changed") if e["type"] == "message_saved"
+            ]
+            target = {"view_id": saved["view_id"], "message_id": saved["message_id"]}
 
-            # index 1 -- the latest user turn -- edited. That turn onward
+            # Edit the latest user turn. That turn onward
             # ("how are you", "nice to hear") is discarded, and the edited
             # text runs as a fresh turn; the earlier turn is untouched.
-            ws.send_json({"type": "edit_message", "index": 1, "text": "how are you, edited"})
+            ws.send_json(
+                {
+                    "type": "edit_message",
+                    **target,
+                    "request_id": "edit",
+                    "text": "how are you, edited",
+                }
+            )
             messages = _receive_until(ws, "tasks_changed")
 
         # Reconnecting re-reads straight from the checkpointer -- proves
@@ -490,6 +507,40 @@ def test_export_returns_the_conversation_as_a_markdown_download(
     assert "## Coscribe\n\nhi there!" in response.text
 
 
+def test_export_holds_what_each_compaction_folded_away(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    replies = ["one", "two", "SUMMARY", "three", "four", "SUMMARY", "five"]
+    fake_model = FakeToolCallingChatModel(responses=[AIMessage(content=text) for text in replies])
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_all") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            for text in ("q1", "q2", "/compact", "q3", "q4", "/compact", "q5"):
+                ws.send_json({"type": "user_message", "text": text})
+                _receive_until(ws, "compacted" if text == "/compact" else "tasks_changed")
+            # A tab pages back while the conversation is exported.
+            ws.send_json({"type": "load_older_messages"})
+            pages = [_receive_until(ws, "older_messages")[-1]]
+            exported = client.get("/api/threads/t_all/export").text
+            ws.send_json({"type": "load_older_messages"})
+            pages.append(_receive_until(ws, "older_messages")[-1])
+        assert client.get("/api/threads/t_all/export").text == exported
+        fake_model.responses, fake_model.i = [AIMessage(content="Five.")], 0
+        client.post(
+            "/api/threads/t_all/side-chat",
+            json={"messages": [{"role": "user", "text": "What was last?"}]},
+        )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        assert client.get("/api/threads/t_all/export").text == exported
+
+    said = [line for line in exported.splitlines() if line and not line.startswith("#")][1:]
+    assert said == ["q1", "one", "q2", "two", "q3", "three", "q4", "four", "q5", "five"]
+    asked = [[e["text"] for e in page["entries"] if e["kind"] == "user"] for page in pages]
+    assert asked == [["q3", "q4"], ["q1", "q2"]]
+    assert "q1" not in str(fake_model.received[-1])
+
+
 def test_side_chat_answers_from_the_conversation_and_adds_nothing_to_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -595,6 +646,37 @@ def test_fork_copies_the_conversation_and_keeps_its_environment_and_group(
     assert listed[fork_id]["preview"] == "Plan B"
     assert listed[fork_id]["environment"] == env["id"]
     assert listed[fork_id]["group"] == "Q4"
+
+
+@pytest.mark.parametrize("choose_model", [False, True])
+def test_fork_inherits_the_saved_model_and_effort_only_when_chosen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, choose_model: bool
+) -> None:
+    from coscribe.conversation.thread_meta import ThreadModelStore
+    from coscribe.web import app as web_app
+
+    monkeypatch.setattr(web_app, "_configured_models", lambda _: ["fake:model", "fake:other"])
+    model = FakeToolCallingChatModel(responses=[AIMessage(content="Ready.")])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/original") as ws:
+            state = ws.receive_json()
+            ws.receive_json()  # history
+            if choose_model:
+                ws.send_json({"type": "switch_model", "model": "fake:other", "effort": "high"})
+                state = ws.receive_json()
+                assert state["model"] == "fake:other" and state["effort"] == "high"
+            ws.send_json({"type": "user_message", "text": "hello"})
+            _receive_until(ws, "tasks_changed")
+
+        response = client.post("/api/threads/original/fork", json={"title": "Alternative"})
+        assert response.status_code == 200
+        fork_id = response.json()["thread_id"]
+        with client.websocket_connect(f"/ws/{fork_id}") as fork:
+            opened = fork.receive_json()
+            assert (opened["model"], opened["effort"]) == (state["model"], state["effort"])
+
+    store = ThreadModelStore(tmp_path / "state")
+    assert store.get(fork_id) == (("fake:other", "high") if choose_model else None)
 
 
 def test_fork_refuses_a_blank_title_and_an_unknown_thread(

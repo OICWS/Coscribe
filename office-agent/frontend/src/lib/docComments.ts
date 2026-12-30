@@ -31,7 +31,7 @@ const send = (method: string, url: string, body: unknown) => fetch(url, { method
 
 export const getDocComments = async (threadId: string, path: string) => json<DocComment[]>(await fetch(`${base(threadId)}?path=${encodeURIComponent(path)}`));
 
-export const addDocComment = async (threadId: string, comment: { path: string; block: number; text: string; quote: string; sent: boolean }) =>
+export const addDocComment = async (threadId: string, comment: { path: string; block: number; /** The block as this page read it: the file may have changed since. */ block_text?: string; text: string; quote: string; sent: boolean }) =>
   json<DocComment>(await send("POST", base(threadId), comment));
 
 export const replyToDocComment = async (threadId: string, path: string, id: string, text: string, fromCoscribe = false) =>

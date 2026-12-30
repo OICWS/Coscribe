@@ -139,12 +139,7 @@ def test_format_skill_listing(tmp_path: Path) -> None:
     assert "- demo: A demo skill for testing." in listing
 
 
-def test_load_builtin_skills_finds_the_four_shipped_skills() -> None:
-    # Real content shipped with the package (src/coscribe/builtin_skills/),
-    # distinct from load_skills' user-local, gitignored directory -- this
-    # is the only test that touches the real bundled files rather than a
-    # tmp_path fixture, since load_builtin_skills has no dir parameter to
-    # redirect.
+def test_load_builtin_skills_finds_the_shipped_skills() -> None:
     skills = load_builtin_skills()
 
     names = {s.name for s in skills}
@@ -159,6 +154,7 @@ def test_load_builtin_skills_finds_the_four_shipped_skills() -> None:
         "Skill Creator",
         "Design",
         "markdown",
+        "pdf-forms",
     }
     for skill in skills:
         assert skill.description
@@ -174,6 +170,8 @@ def test_load_builtin_skills_bodies_reference_the_real_tool_names() -> None:
     assert "FillTemplate" in by_name["PPTX Slides"].body
     assert "WriteCells" in by_name["Excel Spreadsheets"].body
     assert "EditSpreadsheet" in by_name["Excel Spreadsheets"].body
+    _, read_file = build_skill_tools([by_name["Excel Spreadsheets"]])
+    assert "pie of pie" in read_file("Excel Spreadsheets", "authoring.md")
     assert "[TOC]" in by_name["Word Documents"].body
 
 
@@ -236,6 +234,14 @@ def test_upload_zip_with_skill_md_one_folder_down(tmp_path: Path) -> None:
 
     assert skill.name == "demo"
     assert (tmp_path / "demo" / "scripts" / "run.py").read_text(encoding="utf-8") == "print(1)"
+
+
+def test_only_a_folder_can_supply_an_omitted_skill_name(tmp_path: Path) -> None:
+    text = "---\ndescription: Fix tests\n---\nSteps"
+    with pytest.raises(SkillUploadError):
+        save_uploaded_skill(tmp_path, "SKILL.md", text.encode())
+    archive = _zip_bytes({"fix-test/SKILL.md": text})
+    assert save_uploaded_skill(tmp_path, "bundle.zip", archive).name == "fix-test"
 
 
 def test_upload_zip_without_skill_md_is_rejected(tmp_path: Path) -> None:
@@ -308,13 +314,13 @@ def test_a_manifest_can_name_its_skill_folders_but_not_one_outside_it(tmp_path: 
     assert names == {"inner"}
 
 
-def test_a_plugin_skill_with_a_taken_name_is_skipped(tmp_path: Path) -> None:
+def test_a_plugin_skill_with_a_taken_name_is_qualified(tmp_path: Path) -> None:
     _write_skill(tmp_path, "a-first", _skill_md("same"))
     _write_skill(tmp_path / "b-plugin" / "skills", "same", _skill_md("same"))
 
     skills = load_skills(tmp_path)
 
-    assert [(s.name, s.plugin) for s in skills] == [("same", None)]
+    assert [s.call_name for s in skills] == ["local:a-first", "b-plugin:same"]
 
 
 def test_load_skill_fills_in_the_plugin_root_and_read_skill_file_reaches_it(

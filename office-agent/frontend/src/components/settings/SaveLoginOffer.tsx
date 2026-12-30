@@ -1,3 +1,4 @@
+import { pv } from "../../lib/privacyCopy";
 import { useEffect, useState } from "react";
 import { type BrowserLoginOffer, onBrowserLoginOffer } from "../../lib/electron";
 import { getSecrets, giveThreadSecret, saveSecret } from "../../lib/rest";
@@ -47,16 +48,15 @@ export function SaveLoginOffer({ threadId }: { threadId: string }) {
   };
 
   return (
-    <div role="alertdialog" aria-label="Save login" className="mx-2 mb-1.5 flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]">
+    <div role="alertdialog" aria-label={pv("saveLogin")} className="mx-2 mb-1.5 flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]">
       <div className="flex items-start gap-2.5">
         <KeyIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--muted)]" />
         <div className="min-w-0 text-sm">
           <p className="font-medium">
-            Save the login for <span className="break-all">{offer.host}</span>?
+            <span className="break-all">{pv("offer", { name: offer.host })}</span>
           </p>
           <p className="mt-0.5 text-[13px] text-[var(--muted)]">
-            {offer.username}'s password is kept in this computer's keychain, and Coscribe can sign in here for this workspace's conversations. The
-            assistant never sees the password.
+            {pv("offerHint", { name: offer.username })}
           </p>
           {error && (
             <p role="alert" className="mt-1 text-[13px] text-[var(--danger)]">
@@ -67,7 +67,7 @@ export function SaveLoginOffer({ threadId }: { threadId: string }) {
       </div>
       <div className="flex flex-wrap justify-end gap-1.5">
         <button type="button" className="h-7 rounded-lg border border-[var(--border)] px-2.5 text-[13px] hover:bg-[var(--card-bg)]" onClick={() => setPending(null)}>
-          Not now
+          {pv("later")}
         </button>
         <button
           type="button"
@@ -75,7 +75,7 @@ export function SaveLoginOffer({ threadId }: { threadId: string }) {
           className="h-7 rounded-lg bg-[var(--primary)] px-2.5 text-[13px] font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]"
           onClick={() => void save()}
         >
-          {saving ? "Saving…" : "Save"}
+          {saving ? pv("saving") : pv("save")}
         </button>
       </div>
     </div>

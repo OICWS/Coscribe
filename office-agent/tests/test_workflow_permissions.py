@@ -9,10 +9,11 @@ pytest.importorskip("langgraph", reason="needs the langgraph_spike extra install
 from langgraph.checkpoint.memory import InMemorySaver
 
 from coscribe.needs_permission import NeedsPermission
-from coscribe.workflow_spec import parse_workflow
+from coscribe.workflow_spec import AgentStep, parse_workflow
 from coscribe.workflows.engine import StepContext, StepRecord, WorkflowRun
 from coscribe.workflows.permissions import (
     granted_by,
+    outside_declared,
     site_of,
     summarize,
     untrusted_agent_steps,
@@ -361,6 +362,33 @@ def test_an_agent_steps_declared_folders_and_sites_are_what_saving_allows() -> N
     )
 
     assert granted_by(workflow) == {"folders": ["D:\\mail"], "sites": ["crm.example.com"]}
+
+
+@pytest.mark.parametrize(
+    "tool, args, outside",
+    [
+        ("OpenPage", {"url": "https://other.test/a"}, True),
+        ("WebFetch", {"url": "https://other.test/a"}, True),
+        ("WebFetch", {"url": "https://docs.crm.test/a"}, False),
+        ("DownloadImage", {"url": "https://other.test/a.png", "path": "a.png"}, True),
+        ("DownloadImage", {"url": "https://crm.test/a.png", "path": "a.png"}, False),
+        # A link written into a document opens no site.
+        ("AddLink", {"url": "https://other.test/a", "path": "a.pptx"}, False),
+        ("CopyFile", {"source": "/other/a.txt", "destination": "a.txt"}, True),
+        ("MoveFile", {"source": "/other/a.txt", "destination": "a.txt"}, True),
+        ("MoveFile", {"source": "/mail/a.txt", "destination": "a.txt"}, False),
+        ("AddSlideImage", {"path": "a.pptx", "image_path": "/other/a.png"}, True),
+        ("EditPdf", {"path": "a.pdf", "save_as": "/other/a.pdf"}, True),
+        ("UploadFile", {"paths": ["a.txt", "/other/b.txt"]}, True),
+        ("UploadFile", {"paths": ["a.txt", "/mail/b.txt"]}, False),
+    ],
+)
+def test_a_bounded_steps_call_is_held_to_the_folders_and_sites_it_declares(
+    tool: str, args: dict[str, Any], outside: bool
+) -> None:
+    step = AgentStep(**_agent_step("a", "Sort", folders=["/mail"], sites=["crm.test"]))
+
+    assert outside_declared(step, tool, args, "/workspace") is outside
 
 
 def test_an_agent_step_that_reads_outside_content_is_marked_read_only() -> None:

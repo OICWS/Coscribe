@@ -1,3 +1,6 @@
+import { findChatRanges } from "../lib/chatFindRanges";
+import { panelsCopy } from "../lib/panelsCopy";
+import { formatNumber } from "../lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onFindStep } from "../lib/menuCommands";
 import { ArrowDownIcon, ArrowUpIcon, CloseIcon } from "./icons";
@@ -9,24 +12,6 @@ function chatLog(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[data-testid="chat-log"]');
 }
 
-/** Every case-insensitive occurrence of `query` in the chat's text. A
- * match split across two elements (half bold, say) isn't found. */
-function findRanges(root: HTMLElement, query: string): Range[] {
-  const needle = query.toLocaleLowerCase();
-  const ranges: Range[] = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = (node.nodeValue ?? "").toLocaleLowerCase();
-    for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + needle.length)) {
-      const range = document.createRange();
-      range.setStart(node, at);
-      range.setEnd(node, at + needle.length);
-      ranges.push(range);
-    }
-  }
-  return ranges;
-}
-
 function clearHighlights() {
   CSS.highlights.delete(ALL);
   CSS.highlights.delete(CURRENT);
@@ -35,7 +20,7 @@ function clearHighlights() {
 /** Find in the conversation: matches are highlighted in place without
  * touching the chat's own DOM (the CSS Custom Highlight API), and follow
  * the log as a reply streams in. */
-export function FindInPage({ focusKey, onClose }: { focusKey: number; onClose: () => void }) {
+export function FindInPage({ focusKey, onClose, partial }: { partial?: boolean; focusKey: number; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [ranges, setRanges] = useState<Range[]>([]);
   const [index, setIndex] = useState(0);
@@ -48,14 +33,13 @@ export function FindInPage({ focusKey, onClose }: { focusKey: number; onClose: (
 
   const search = useCallback(() => {
     const root = chatLog();
-    setRanges(root && query ? findRanges(root, query) : []);
+    setRanges(root && query ? findChatRanges(root, query) : []);
   }, [query]);
 
   useEffect(() => {
     const timer = window.setTimeout(search, 80);
     return () => window.clearTimeout(timer);
   }, [search]);
-
   useEffect(() => {
     const root = chatLog();
     if (!root || !query) return;
@@ -102,11 +86,12 @@ export function FindInPage({ focusKey, onClose }: { focusKey: number; onClose: (
       role="search"
       className="absolute right-4 top-12 z-30 flex h-11 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] pl-3 pr-1.5 shadow-[var(--shadow)]"
     >
+      {partial && <span className="absolute right-0 top-full mt-1 whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] px-3 py-1 text-xs text-[var(--muted)]" role="status">{panelsCopy("findLoaded")}</span>}
       <input
         ref={inputRef}
-        aria-label="Find in page"
+        aria-label={panelsCopy("find")}
         className="w-52 bg-transparent text-sm outline-none placeholder:text-[var(--muted)]"
-        placeholder="Find in page"
+        placeholder={panelsCopy("find")}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -123,15 +108,15 @@ export function FindInPage({ focusKey, onClose }: { focusKey: number; onClose: (
         }}
       />
       <span className="min-w-12 text-right text-xs tabular-nums text-[var(--muted)]" aria-live="polite">
-        {query ? `${current + 1}/${ranges.length}` : ""}
+        {query ? `${formatNumber(current + 1)}/${formatNumber(ranges.length)}` : ""}
       </span>
-      <button type="button" aria-label="Previous match" className={iconButton} disabled={ranges.length === 0} onClick={() => step(-1)}>
+      <button type="button" aria-label={panelsCopy("prevMatch")} className={iconButton} disabled={ranges.length === 0} onClick={() => step(-1)}>
         <ArrowUpIcon className="h-4 w-4" />
       </button>
-      <button type="button" aria-label="Next match" className={iconButton} disabled={ranges.length === 0} onClick={() => step(1)}>
+      <button type="button" aria-label={panelsCopy("nextMatch")} className={iconButton} disabled={ranges.length === 0} onClick={() => step(1)}>
         <ArrowDownIcon className="h-4 w-4" />
       </button>
-      <button type="button" aria-label="Close find" className={iconButton} onClick={onClose}>
+      <button type="button" aria-label={panelsCopy("closeFind")} className={iconButton} onClick={onClose}>
         <CloseIcon className="h-4 w-4" />
       </button>
     </div>

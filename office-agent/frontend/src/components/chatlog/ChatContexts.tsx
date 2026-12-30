@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { filesByName } from "../../lib/fileMentions";
 import { type LogItem } from "../../state/reducer";
 import { DraftCardsContext, type DraftCards } from "../workflow";
@@ -23,10 +23,15 @@ export function ChatContexts({
   olderItems: LogItem[];
   children: ReactNode;
 }) {
-  const { files, revision } = useMemo(() => {
+  const { files: nextFiles, revision } = useMemo(() => {
     const calls = [...olderItems, ...items].filter((item) => item.kind === "tool" || item.kind === "approval");
     return { files: filesByName(calls), revision: calls.filter((call) => call.result !== undefined).length };
   }, [items, olderItems]);
+  // A text delta replaces items. Keep the context stable unless a chip name or its target changes.
+  const [files, setFiles] = useState(nextFiles);
+  if (files.size !== nextFiles.size || [...nextFiles].some(([name, path]) => files.get(name) !== path)) {
+    setFiles(nextFiles);
+  }
   const questionCards = useMemo(() => questionCardStates([...olderItems, ...items]), [items, olderItems]);
   return (
     <ConnectorTools.Provider value={connectorTools}>

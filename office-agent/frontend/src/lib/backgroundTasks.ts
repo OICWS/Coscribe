@@ -1,4 +1,6 @@
+import { chat } from "./chatCopy";
 import type { BackgroundScriptTask, SubAgentTask } from "../types/session";
+import type { WsServerEvent } from "../types/wire";
 import { getBackgroundScripts, getSubAgentTasks } from "./rest";
 
 /** One row of the Background tasks panel: a delegated sub-agent or a script
@@ -12,10 +14,38 @@ export const entryId = (entry: BackgroundEntry) => entry.task.task_id;
 export const isEntryActive = (entry: BackgroundEntry) =>
   entry.task.status === "running" || entry.task.status === "needs_approval";
 
-/** What an entry is, in a word: "Agent", "Python", "Node", "Command". */
+/** How a script or command that a call started is doing now, for that call's line in the chat. */
+export interface BackgroundRun {
+  taskId: string;
+  status: BackgroundScriptTask["status"];
+  /** It ended while a turn runs, so the model hears of it only after that turn. */
+  unread: boolean;
+}
+
+/** The runs by task id. A task that Coscribe's own closing cut off gets no report, so the model
+ * never "still has to" read it. */
+export function backgroundRuns(entries: BackgroundEntry[], turnInFlight: boolean): Record<string, BackgroundRun> {
+  const runs: Record<string, BackgroundRun> = {};
+  for (const { kind, task } of entries) {
+    if (kind !== "script") continue;
+    const reports = task.status !== "running" && task.status !== "interrupted";
+    runs[task.task_id] = { taskId: task.task_id, status: task.status, unread: turnInFlight && reports && task.reported === false };
+  }
+  return runs;
+}
+
+/** Whether an event can change what the background tasks list says: one started or ended, a
+ * sub-agent asks for approval, or the model was told how one ended (a turn of its own) or read it. */
+export function changesBackgroundTasks(event: WsServerEvent): boolean {
+  if (event.type === "approval_required") return Boolean(event.subagent_id);
+  if (event.type === "tool_result") return event.tool_name === "CheckBackgroundTask";
+  return event.type === "subagents_changed" || event.type === "background_tasks_changed" || event.type === "turn_started";
+}
+
+/** What an entry is, in a word: chat("agent"), "Python", "Node", chat("command"). */
 export function entryLabel(entry: BackgroundEntry): string {
-  if (entry.kind === "agent") return "Agent";
-  if (entry.task.language === "shell") return "Command";
+  if (entry.kind === "agent") return chat("agent");
+  if (entry.task.language === "shell") return chat("command");
   return entry.task.language === "node" ? "Node" : "Python";
 }
 
@@ -23,17 +53,17 @@ export function entryLabel(entry: BackgroundEntry): string {
 export function scriptOutcome(task: BackgroundScriptTask): string {
   switch (task.status) {
     case "succeeded":
-      return "Finished";
+      return chat("finished");
     case "failed":
-      return task.exit_code === null ? "Failed" : `Failed (exit ${task.exit_code})`;
+      return task.exit_code === null ? chat("failed") : chat("failedCode", { code: task.exit_code });
     case "timed_out":
-      return "Timed out";
+      return chat("timedOut");
     case "killed":
-      return "Stopped";
+      return chat("stopped");
     case "interrupted":
-      return "Interrupted";
+      return chat("interrupted");
     default:
-      return "Running";
+      return chat("running");
   }
 }
 

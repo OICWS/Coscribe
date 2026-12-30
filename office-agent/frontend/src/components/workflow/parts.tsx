@@ -1,3 +1,4 @@
+import { quickText } from "../../lib/quickCopy";
 import type { ReactNode, SVGProps } from "react";
 import { KIND_COLOR, KIND_LABEL, OP_LABEL, formatValue, splitTemplate } from "../../lib/workflowLabels";
 import type { Condition, Operand, StepKind, WorkflowStep } from "../../types/workflow";
@@ -170,7 +171,7 @@ export function OperandText({ operand, inputNames }: { operand: Operand; inputNa
   if ("count" in operand) {
     return (
       <>
-        count of <VarToken name={operand.count} isInput={inputNames.has(operand.count.split(".")[0])} />
+        {quickText("countOf")} <VarToken name={operand.count} isInput={inputNames.has(operand.count.split(".")[0])} />
       </>
     );
   }

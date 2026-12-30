@@ -1,7 +1,7 @@
 import path from "node:path";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -184,4 +184,77 @@ test("an attached and a pasted picture are saved in .coscribe/uploads and the mo
   await waitForConnected(page);
   await expect(page.getByRole("img", { name: /^Attachment / })).toHaveCount(2);
   await expect(page.getByRole("button", { name: /^Open (photo|screenshot)/ })).toHaveCount(0);
+});
+
+test.describe("receiving checklist PDF", () => {
+  const trigger = (page: Page) =>
+    page.getByRole("button", { name: /^Open receiving-checklist.*\.pdf$/ });
+
+  test.beforeEach(async ({ page }) => {
+    const { execFileSync } = await import("node:child_process");
+    const buffer = execFileSync("python", ["-c", `
+import sys
+from reportlab.pdfgen.canvas import Canvas
+pdf = Canvas(sys.stdout.buffer, pagesize=(600, 900))
+for label in ("Receiving", "Inspection", "Sign-off"):
+    pdf.setFont("Helvetica-Bold", 48)
+    pdf.drawString(40, 780, label)
+    pdf.showPage()
+pdf.save()
+`]);
+    await page.goto(freshThreadPath("receiving"));
+    await waitForConnected(page);
+    await page.locator("input[type=file]").setInputFiles({ name: "receiving-checklist.pdf", mimeType: "application/pdf", buffer });
+    await expect(trigger(page)).toBeVisible();
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByRole("button", { name: /^Remove receiving-checklist/ })).toHaveCount(0);
+    await expect(page.getByTitle("Show task details")).toBeVisible();
+    await trigger(page).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("3 pages")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
+    await expect.poll(() => dialog.getByAltText("Page 3").evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+  });
+
+  test("Tab stays inside and Enter cannot open task details", async ({ page }) => {
+    const dialog = page.getByRole("dialog");
+    const inside = () => dialog.evaluate(el => el.contains(document.activeElement));
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press("Tab");
+      expect.soft(await inside()).toBe(true);
+    }
+    await page.keyboard.press("Enter");
+    await expect.soft(page.getByTitle("Hide task details")).toHaveCount(0);
+    await expect(page.getByTitle("Show task details")).toBeVisible();
+    await expect(dialog).toBeVisible();
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press("Shift+Tab");
+      expect.soft(await inside()).toBe(true);
+    }
+  });
+
+  test("Escape restores the opener and Enter reopens a scrollable preview", async ({ page }) => {
+    const dialog = page.getByRole("dialog");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger(page)).toBeFocused({ timeout: 2000 });
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByText("3 pages")).toBeVisible();
+    // The pages load again, and the menu closes when anything scrolls, as it can while they grow.
+    await expect.poll(() => dialog.getByAltText("Page 3").evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+    const first = dialog.getByAltText("Page 1");
+    // A click centred on a tall page can scroll the preview and dismiss its own menu.
+    await first.evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      image.scrollIntoView({ block: "start", behavior: "instant" });
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    });
+    const position = { x: 25, y: 25 };
+    await first.click({ button: "right", position });
+    await expect(dialog.getByRole("menuitem", { name: "Copy Image", exact: true })).toBeVisible();
+    await first.click({ position });
+    await page.mouse.wheel(0, 2000);
+    await expect(dialog.getByAltText("Page 3")).toBeInViewport({ ratio: 0.6 });
+    await expect(dialog.getByAltText("Page 1")).not.toBeInViewport();
+  });
 });

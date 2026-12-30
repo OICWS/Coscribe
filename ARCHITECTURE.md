@@ -3,7 +3,7 @@
 This file records *why* coscribe is built the way it is. How each piece was
 verified, and the bugs found on the way, live elsewhere:
 `docs/decisions/` (the load-bearing decisions, one short record each),
-`docs/log/` and `office-agent/ROADMAP.md` (what shipped; the full old history is
+`docs/log/` (what shipped; `docs/plan.md` holds what is open, and the full old history is
 in `docs/history/`),
 `office-agent/PPTX_DESIGN.md` (presentation decisions) and
 `office-agent/src/coscribe/runtime_lg/README.md` (the runtime's history).
@@ -45,13 +45,16 @@ tools, and repeat work on a schedule. It needs only a model API key.
   hand-written runtime whose own provider adapters kept producing bugs.
 - **Models.** Anthropic, OpenAI and Gemini directly. Custom providers support
   OpenAI-compatible Chat Completions, Responses and versioned Azure OpenAI
-  deployments. Settings › Providers offers
+  deployments, with optional extra request headers. Settings › Providers offers
   presets for the common ones (DeepSeek, Kimi, GLM, Qwen, OpenRouter, local
   runners and more, `web/provider_catalog.py`). The web context-window indicator uses bundled
   model metadata and a conservative estimate when needed, so it can render offline.
 - **Persistence.** Plain files under `state_dir` (JSON records, previews,
-  tasks, memory) and a SQLite checkpointer for conversation state. No
-  database server.
+  tasks, memory). Chat, scheduled and workflow messages live in one append-only JSONL
+  file per thread. SQLite publishes the line references with each checkpoint and holds
+  pending writes and approvals ([decision 0096](docs/decisions/0096-chat-messages.md)).
+  No database server. JSON records go through `coscribe/state_files.py`: one that can't be read is
+  never written over, and a damaged one is kept beside the new one.
 - **Two modes in the nav rail.** Chat, and Scheduled (tasks and workflows); the sidebar also
   opens the Artifacts page and, from "View all", the Sessions page of every conversation.
 - **Workspaces.** A workspace is a folder the person picks (decision 0048): its conversations and
@@ -66,12 +69,21 @@ tools, and repeat work on a schedule. It needs only a model API key.
   An imported presentation keeps its OOXML as the source. The Slides panel can patch supported
   native objects under a package revision check (decision 0072).
 - **Package layers**, top to bottom: `cli`, `web`, `conversation`, `coordinator | runtime_lg`,
-  `workflows | code_runtime`, `tools`, `runtime | config`. A package
-  imports only from below; the rule is checked in CI (`lint-imports`).
+  `workflows | code_runtime`, `tools`, `runtime | config | needs_permission | workflow_spec`,
+  `tool_titles`. A package imports only from below; the rule is checked in CI (`lint-imports`).
 - **Office engines** in `office-agent/packages/` import neither the app nor a transport.
-  The app and `coscribe-mcp` share `coscribe-pdf`. The app and the standalone
-  `coscribe-pptx` command share page discovery, compilation, slide checks and the build
-  manifest. The app reads source documents, keeps history and runs the editor
+  The app and the `coscribe-mcp` adapter share all five: `coscribe-pdf` reads PDFs;
+  `coscribe-pptx`, also a command of its own, does page discovery, compilation, slide checks and
+  the build manifest. Its wheel also carries `coscribe_ooxml`, the standalone schema checks used by Word and PowerPoint.
+  [`coscribe-docx`](office-agent/packages/coscribe-docx/README.md) and
+  [`coscribe-xlsx`](office-agent/packages/coscribe-xlsx/README.md) inspect and compare files.
+  They also verify copies after edits to Word paragraphs, native Word form
+  fields or existing Excel inputs.
+  The Excel engine checks formula results and chart points against the changed inputs.
+  `coscribe-dashboard`, also a command of its own, reads a page's
+  companion data and renders its HTML with embedded datasets, source details and optional d3.
+  The guides in `plugins/` explain how other agents use the tools exposed through MCP.
+  The app handles folder grants, keeps history and runs the editor
   ([decision 0069](docs/decisions/0069-office-engines-are-packages-the-app-and-plugins-share.md)).
 
 ## Key decisions
@@ -86,6 +98,8 @@ standing roster of agents.
   large task outside Plan mode is also put to the user as a plan first, and the
   model can turn Plan mode on itself (`EnterPlanMode`). A
   turn that worked on the list and stops with tasks open gets them back once.
+  A turn that wrote a Word, Excel, PowerPoint or PDF file for a request of many
+  parts gets the request and what the saved file holds back once, to compare.
   A read repeated in a turn gets a note on its result.
 - **Reflection** needs someone who didn't do the work: `ReviewWork` runs a
   fresh reviewer with read-only tools, the rendered pages, and a log of what
@@ -100,8 +114,10 @@ standing roster of agents.
   its model calls: the person watching stops one that runs on, as in Claude Code
   and Codex (`COSCRIBE_MAX_TURNS` can still set one). A scheduled task's run,
   which nobody watches, stops at the task's own number of steps; sub-agents and
-  the reviewer have their own budgets, and each file gets one review and one
-  re-check per turn.
+  the reviewer have their own budgets, and each file gets one review per turn and
+  one re-check, only after a review that found an error. A deck built from pages
+  is looked at once (its previews nine to a sheet) and then delivered, with no
+  `ReviewWork`.
 
 ### Approvals, and a sandbox where it holds
 
@@ -119,21 +135,29 @@ in two stages (decision 0066) and hands the unclear ones to the user; Bypass, a 
 it, approves every gated call. In every mode hooks, the workspace's deny and ask
 rules and the sandbox still hold, and a card can allow similar calls (a command's
 program, another tool's name) for the rest of the conversation (decision 0062).
-Scheduled runs have their own approval tiers.
+Scheduled runs have their own approval tiers. A workflow's steps meet the same hooks,
+script policy and workspace rules, whatever saving them allowed (decision 0103).
 Every decision goes to an audit log, and Hooks (`PreToolUse`,
 `PostToolUse`, `SessionStart`/`End`, `UserPromptSubmit`, compaction and
 interrupt events) let a user add their own checks. How each turn went (its model
 calls, tokens and failed tools, never its words) is kept in a file on the machine
 (decision 0045); one failed turn leaves it only as a file the person saves from the
-conversation's menu (decision 0052).
+conversation's menu (decision 0052), and a problem with the app itself only as a report
+they read and save, which copies no text from a log or an error (decision 0102).
 
 Scripts (`RunPython`, `RunNode`, background scripts and
 commands) are approved like any other action, and on Windows they also run in
 an AppContainer when the machine passed coscribe's self-test (decision 0021):
 they reach only the conversation's folders (read only, or read and write without
 delete) and what their interpreter needs, and their children inherit
-that; to let a script read another place, the person adds it as a read-only folder. coscribe's own process and its
-trusted tools stay outside. Where the self-test failed, scripts are refused
+that. The server stages scripts, wrappers and guard configuration under
+`script-inputs` with read access limited to the folder for that run. Only temporary files and
+output receipts go under the writable `script-scratch` (decision 0056).
+To let a script read another place, the person adds it as a read-only folder. coscribe's own process and its
+trusted tools stay outside. In isolation a script without an edit target can create files but
+opens existing workspace Word, Excel, PowerPoint and PDF files read-only. To edit one, the call
+names its `path` and `scope`: the script works offline on a private copy, and the host checks
+the requested values and the rest of the file before it publishes the copy (decision 0084). Where the self-test failed, scripts are refused
 unless the person lets that one conversation run them without isolation
 (audited). Then, and off Windows, only a folder guard
 remains (Codex's code module runs no commands); it refuses writes outside the folders and is not a security boundary.
@@ -187,9 +211,16 @@ to compare the revision its own edit used under the final reservation. The forma
 validates a candidate. The host supplies current authority. The document layer coordinates
 files, companions and recovery. The user's unacknowledged edits stay with their draft.
 
-This is the migration target. The Doc editor checks blocks and a file version, Slides has
-separate paths for managed pages and imported packages, and one approved PDF insertion
-can already reconcile an interrupted save. Their existing limits and the order for
+Single-file writers now share `SingleFileCommit` (`tools/_document_commit.py`). Under
+[decision 0084](docs/decisions/0084-verified-office-edits.md) the Excel, Word, PowerPoint and PDF
+tools and scoped RunPython and RunNode edits stage a private candidate, compare it with the
+original object by object and field by field, and refuse to publish a collateral change among
+the fields the format engine models. What it cannot model is listed as unverified in the
+receipt, not checked: a PDF edit can publish with page order or other running-text content
+unverified. The tool result carries the receipt. The Slides panel binds
+its staged pages to the deck and returns receipts too. A receipt lasts for the call: only the
+one approved PDF insertion (decision 0074) can reconcile an interrupted save after a restart.
+The Doc editor checks blocks and a file version. Their remaining limits and the order for
 bringing them together are in the [document lifecycle](docs/document-lifecycle.md).
 
 ### Repeated work becomes fixed steps; autonomy is chosen per step
@@ -232,10 +263,13 @@ investigation of the run in a new conversation (which exists now), then the
 repair comes back as a fixed branch and a test case for the user to save, so
 a workflow hardens as it runs. The code module never runs inside a workflow
 (0005). `workflows` imports no agent runtime: an agent step runs through a
-runner `conversation` injects, a sub-agent whose every call stops at the
-approval layer. There a bounded step's allowlist, folders and sites hold (a
-call beyond them waits for the person), and a high or full one runs under the
-task's approval mode. The step editor edits workflows; a read-only canvas
+runner `conversation` injects. Every call goes through the approval layer.
+LangGraph remains the default. With `COSCRIBE_WORKFLOW_AGENT_EXECUTOR=python`,
+[new scheduled L2 read steps](docs/office-runtime.md#scheduled-read-steps)
+with a summary or typed output can use the Python loop. The enclosing workflow keeps its graph. A bounded step waits for calls beyond its declared tools,
+folders and sites. One exception is an exact workspace text report explicitly
+allowed in the saved task's settings (#1106). The runner rechecks that grant on
+each write. A high or full step runs under the task's approval mode. The step editor edits workflows; a read-only canvas
 shows them; there is no general editable graph canvas.
 
 The [Office job design](docs/office-runtime.md) (0077) extends the PDF example to a
@@ -283,7 +317,8 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
 - The tool list is fixed for the whole conversation: most tools start
   hidden, `ToolSearch` returns the ones the model asks for with their
   parameters, and it runs them through `UseTool`, so finding a tool never
-  changes the cached prefix.
+  changes the cached prefix. The first read of a Word, Excel or PowerPoint file
+  also brings the parameters of that format's usual edit tools.
 - Provider quirks that break the cache are handled per provider (DeepSeek
   needs its reasoning sent back; there, all built-in tools are bound up
   front instead of discovered).
@@ -291,10 +326,11 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
 
 ### Built in where an integration would be worse
 
-- **Web search** (`ddgs`): asks the free engines at once and fails within
-  seconds, saying why; where none answers and the person's model provider has
-  a search API of its own (`runtime/models/web_search.json`), it searches
-  there. Used for grounding, not retrieval.
+- **Web search** checks the current network rules and the live paid-search setting.
+  When enabled, it tries the selected model's eligible direct search API
+  (`runtime/models/web_search.json`). Only a confirmed account for the originating turn
+  can pay. Unbound tools, ineligible connections, errors and empty results use the free
+  engines (`ddgs`). WebFetch retains its separate page-reading fallback.
 - **Images**: DuckDuckGo image search, whose rights the user is told to check,
   and a search of licensed photo libraries for pictures that may be used.
 - **Browser** (desktop only): tabs in an Electron `WebContentsView` driven
@@ -305,8 +341,11 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
   description, not one-off refs; where a page names nothing (a canvas, a
   chart) the AI looks at it as a picture and clicks by position. Downloads
   land in the workspace.
-- **Secrets**: provider keys, connector tokens and `mcp.json` values go to
-  the OS keychain when there is one (a `chmod 0600` file otherwise). *Global
+- **Secrets**. New and changed built-in provider keys and proxy passwords use
+  fresh verified OS keychain entries. Each `.env` keeps its own references.
+  Existing values stay readable and removing a binding preserves shared entries.
+  Custom provider keys, connector tokens and `mcp.json` values use the keychain
+  when available and an owner-only file otherwise. *Global
   secrets* a user gives a conversation are keychain-only and are used through
   `HttpRequest` placeholders, bound to hosts; the model cannot see a value
   ([decision 0003](docs/decisions/0003-secrets-promise.md)). A secret with a
@@ -327,13 +366,17 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
   the chat; the card opens that connector's page in Settings, and once it is connected the
   conversation carries on ([decision 0046](docs/decisions/0046-a-conversation-offers-a-connector-the-person-connects.md)).
 - **Skills**: `SKILL.md` folders loaded on demand. The built-in ones (Slides, PPTX Pages,
-  PowerPoint editing, Excel, Word, Docs, Design, Dashboard, markdown, Skill Creator) live in
-  `src/coscribe/builtin_skills/`; users add their own in `skills_dir`. A folder there may also be
-  a plugin in the Claude and Codex format (`plugin.json`, `skills/`), whose skills load as any
-  other ([decision 0058](docs/decisions/0058-a-plugin-is-a-folder-in-the-claude-and-codex-format.md)).
+  PowerPoint editing, Excel, Word, Docs, Design, Dashboard, markdown, Skill Creator and
+  `pdf-forms`) live in `src/coscribe/builtin_skills/`. The built-in PDF plugin mirrors
+  [plugins/pdf](plugins/pdf) and adds only form filling. Anthropic's `pdf` skill is a separate
+  marketplace choice. Users add their own skills in `skills_dir`. A folder there may also be
+  a plugin with a Claude, Codex or root manifest. A recognised Agent Plugins schema uses
+  its fixed locations. Settings, tools and slash commands share a qualified lookup
+  (`plugin:skill`). An unambiguous short name still works ([decision 0058](docs/decisions/0058-a-plugin-is-a-folder-in-the-claude-and-codex-format.md)).
   A plugin also comes whole from a GitHub repository's `marketplace.json` added as a source
-  (`tools/plugin_sources.py`), and goes out as a `.zip`. Its MCP servers are never started:
-  loading its skill names them and points the model to Coscribe's own connectors.
+  (`tools/plugin_sources.py`), and goes out as a `.zip`. Settings → Plugins can show a
+  declaration and link to a matching connector. Installation never starts that service
+  or grants access. Browser stays available and uses workspace site grants.
   Only a built-in plugin can bring a tool of the app (PPTX Pages brings its build tool); switched
   off, that tool is left out of what the model can search for, or refuses where every tool is
   bound, so the tool list keeps its shape (`conversation/capability_guard.py`).
@@ -359,5 +402,5 @@ Not built, on purpose:
   `.coscribe/settings.json`.
 - Personas: memory and instructions cover the same need.
 
-Known limits: schedules use the machine's time zone; the code module has
-not yet been run on real Windows.
+Known limit: schedules use the machine's time zone. The code module's Windows tests run on the
+CI runner (`tests/test_windows_real.py`).

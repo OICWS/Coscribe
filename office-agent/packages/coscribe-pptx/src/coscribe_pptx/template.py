@@ -22,6 +22,8 @@ from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
+from .slide_removal import forget_last_save, remove_slides
+
 EMU_PER_PX = 9525
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
@@ -55,16 +57,15 @@ class Example:
     shapes: list[Any]
     parts: dict[str, bytes | tuple[str, str]]
     dropped: list[str]
+    show_master_shapes: str | None
 
 
 def open_template(path: Path) -> tuple[Any, list[Example]]:
     """The template with its example slides removed, and what each of them drew."""
     prs = _load(path)
     examples = [_example(slide) for slide in prs.slides]
-    slide_ids = prs.element.sldIdLst
-    for slide_id in list(slide_ids):
-        prs.part.drop_rel(slide_id.rId)
-        slide_ids.remove(slide_id)
+    remove_slides(prs, range(len(prs.slides)))
+    forget_last_save(prs)
     return prs, examples
 
 
@@ -89,6 +90,10 @@ def _load(path: Path) -> Any:
 def start_from(slide: Any, example: Example) -> list[Any]:
     """Put the example's background and decoration under what the page will draw; the copied
     shapes are returned so `renumber` can give them ids of their own once the page is drawn."""
+    # Validate XML boolean whitespace, but preserve the source spelling for Office renderers.
+    visibility = example.show_master_shapes
+    if visibility is not None and visibility.strip(" \t\r\n") in ("0", "false", "1", "true"):
+        slide.element.set("showMasterSp", visibility)
     if example.background is not None:
         background = copy.deepcopy(example.background)
         _relink(slide, background, example.parts)
@@ -172,7 +177,9 @@ def _example(slide: Any) -> Example:
             shapes.append(shape.element)
         else:
             dropped.append(f'"{shape.name}"')
-    return Example(slide.slide_layout, background, shapes, parts, dropped)
+    return Example(
+        slide.slide_layout, background, shapes, parts, dropped, slide.element.get("showMasterSp")
+    )
 
 
 def canvas(prs: Any) -> tuple[int, int]:
@@ -221,7 +228,7 @@ def describe(path: Path) -> dict[str, object]:
             {
                 "slide": number,
                 "layout": slide.slide_layout.name,
-                "background": _paint(slide.element.find(f".//{_P}bg/{_P}bgPr")) or background,
+                "background": _example_background(slide),
                 "decoration": [_shape(shape) for shape in slide.shapes if not shape.is_placeholder],
                 "text": [
                     shape.text_frame.text.strip()[:60]
@@ -234,6 +241,16 @@ def describe(path: Path) -> dict[str, object]:
             for number, slide in enumerate(prs.slides, start=1)
         ],
     }
+
+
+def _example_background(slide: Any) -> str | list[str] | None:
+    # An explicit background replaces the inherited one, even when it is not a colour.
+    layout = slide.slide_layout
+    for owner in (slide, layout, layout.slide_master):
+        bg = owner.element.find(f"{_P}cSld/{_P}bg")
+        if bg is not None:
+            return _paint(bg.find(f"{_P}bgPr"))
+    return None
 
 
 def _shape(shape: Any) -> dict[str, object]:

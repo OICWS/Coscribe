@@ -154,6 +154,11 @@ def test_reorder_pptx_slide_moves_to_new_position(tmp_path: Path) -> None:
         "path": "deck.pptx",
         "old_position": 3,
         "new_position": 1,
+        "receipt": {
+            "requested": ["slide list"],
+            "allowed_consequences": [],
+            "collateral": [],
+        },
     }
     assert _titles(tmp_path / "deck.pptx") == ["Slide C", "Slide A", "Slide B"]
 

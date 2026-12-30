@@ -15,10 +15,20 @@ from ...state import AppState
 
 
 def router(state: AppState) -> APIRouter:
+    from ...connector_manager import ConnectorManager
+
     router = APIRouter()
     settings = state.settings
     _connector_tools = state.connector_tools
     _refresh_all_sessions_extra_tools = state.refresh_all_sessions_extra_tools
+
+    async def get_connector_tool(name: str, tool: str) -> JSONResponse:
+        detail = ConnectorManager.from_state(state).tool_detail(name, tool)
+        if detail is None:
+            return JSONResponse({"error": "Tool not available."}, status_code=404)
+        return JSONResponse(detail)
+
+    router.add_api_route("/api/mcp/servers/{name}/tool", get_connector_tool, methods=["GET"])
 
     @router.put("/api/mcp/servers/{name}/permissions")
     async def set_connector_permissions(

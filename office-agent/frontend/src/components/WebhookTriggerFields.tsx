@@ -1,3 +1,4 @@
+import { triggersText } from "../lib/triggersCopy";
 import { useState } from "react";
 import { matchingField } from "../lib/itemFields";
 import type { ScheduleForm } from "../lib/scheduleForm";
@@ -36,19 +37,17 @@ export function WebhookTriggerFields({
         <WebhookAddress taskId={taskId} inputs={inputs} onInfo={(info) => sampled(info.fields ?? {})} />
       ) : (
         <p className="text-sm text-[var(--muted)]">
-          Save the task to get its address and key. A program on this computer, such as a PowerShell script or a Power
-          Automate flow, then sends it events as JSON.
+          {triggersText("saveTheTaskToGetIts")}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <PerHour form={form} onChange={onChange} />
       </div>
       {inputs.length > 0 && (
-        <InputsFromItem what="event" inputs={inputs} fields={fields} form={form} onChange={onChange} />
+        <InputsFromItem what={triggersText("event")} inputs={inputs} fields={fields} form={form} onChange={onChange} />
       )}
       <p className="text-xs text-[var(--muted)]">
-        Each event starts one run. At most 3 run at once; an event over the limits, or one that doesn't fit the inputs,
-        is refused and the program is told why.
+        {triggersText("eachEventStartsOneRunAt")}
       </p>
     </div>
   );

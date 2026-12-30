@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..config import Settings
 from ..runtime import tool_metadata
 from ..tools import WorkspaceScope
 from .artifacts import ArtifactRegistry, describe_artifact
@@ -22,11 +23,11 @@ def artifact_mover(state_dir: str | Path) -> Callable[[Path, Path], None]:
 
 
 def build_artifact_tools(
-    state_dir: str | Path, scope: Callable[[], WorkspaceScope]
+    settings: Settings, scope: Callable[[], WorkspaceScope]
 ) -> list[Callable[..., Any]]:
     """`ListArtifacts`, read only. Deferred like the other non-core tools, so the fixed tool
     list (0001) is unchanged."""
-    registry = ArtifactRegistry(state_dir)
+    registry = ArtifactRegistry(settings.state_dir)
 
     def list_artifacts(
         kind: str | None = None, query: str | None = None, limit: int = 20
@@ -47,13 +48,10 @@ def build_artifact_tools(
         wanted = (query or "").strip().lower()
         found = []
         for entry in registry.entries():
-            folders = [Path(f) for f in entry.get("folders", [])]
-            if not folders:
+            current = registry.current(settings, entry)
+            if current is None or registry.get(entry["id"]) != entry:
                 continue
-            owned = WorkspaceScope(
-                folders[0], extra_readable=folders[1:], extra_writable=folders[1:]
-            )
-            file = describe_artifact(owned, entry["location"])
+            file = describe_artifact(current[0], entry["location"])
             if (
                 file is None
                 or (kind and file["kind"] != kind)
@@ -61,7 +59,11 @@ def build_artifact_tools(
             ):
                 continue
             try:
-                path, readable = mine.relative(mine.resolve(file["location"])), True
+                resolved = mine.resolve(file["location"])
+                path = (
+                    mine.relative(resolved) if resolved.is_relative_to(mine.root) else str(resolved)
+                )
+                readable = True
             except (PermissionError, OSError, ValueError):
                 path, readable = file["location"], False
             heading = (file["excerpt"] or {}).get("heading")

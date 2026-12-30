@@ -29,5 +29,6 @@
  "tables": [
   {"rows_min": 4, "cols_min": 3},
   {"rows_min": 4, "cols_min": 2}
- ]
+ ],
+ "edit_checks": ["facts", "headings", "tables"]
 }

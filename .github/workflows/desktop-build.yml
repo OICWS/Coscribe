@@ -1,4 +1,4 @@
-name: desktop build (Windows)
+name: Desktop Build (Windows)
 
 # Manual-only: a heavy job, not run on every push. This is the Electron
 # shell, the only desktop build since the migration's Phase 4 cutover --
@@ -10,7 +10,21 @@ name: desktop build (Windows)
 # portable exe is unsigned and will trigger Windows SmartScreen's usual
 # warning. Expected, not a bug.
 "on":
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional version for this build (otherwise checked-in version)"
+        required: false
+        default: ""
+        type: string
+      update_channel:
+        description: "Update eligibility (stable requires an explicit stable version; does not publish)"
+        required: false
+        default: unknown
+        type: choice
+        options:
+          - unknown
+          - stable
 
 defaults:
   run:
@@ -47,6 +61,15 @@ jobs:
         run: |
           python -m venv .venv
           .venv/Scripts/python -m pip install --upgrade pip
+
+      # Stage only the selected bundle's identity; no release is published here.
+      - name: Choose the desktop build version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          REQUESTED_UPDATE_CHANNEL: ${{ inputs.update_channel }}
+        run: |
+          version=$(python office-agent-desktop/scripts/build_version.py --version "$REQUESTED_VERSION" --update-channel "$REQUESTED_UPDATE_CHANNEL")
+          printf 'COSCRIBE_BUILD_VERSION=%s\nCOSCRIBE_BUILD_UPDATE_CHANNEL=%s\n' "$version" "$REQUESTED_UPDATE_CHANNEL" >> "$GITHUB_ENV"
 
       # Also installs the venv's packages from uv.lock and builds the frontend
       # itself (npm install && npm run build in office-agent/frontend) as its

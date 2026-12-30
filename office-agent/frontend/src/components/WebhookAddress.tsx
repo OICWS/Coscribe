@@ -1,3 +1,4 @@
+import { hooksText } from "../lib/hooksCopy";
 import { useEffect, useState } from "react";
 import { getTaskWebhook, waitForWebhookSample, webhookKey } from "../lib/rest";
 import type { WebhookInfo } from "../types/settings";
@@ -59,7 +60,7 @@ function KeyRow({
   const [replacing, setReplacing] = useState(false);
   const link = "text-[13px] text-[var(--muted)] hover:underline";
   return (
-    <Row label="Key">
+    <Row label={hooksText("key")}>
       {value instanceof Error ? (
         <span className="text-[13px] text-[var(--danger)]">{value.message}</span>
       ) : (
@@ -67,20 +68,20 @@ function KeyRow({
           <code className="truncate font-mono text-[12.5px]" data-testid="webhook-key">
             {shown ? value : HIDDEN}
           </code>
-          <CopyButton getText={() => value ?? ""} title="Copy the key" className={copy} />
+          <CopyButton getText={() => value ?? ""} title={hooksText("copyTheKey")} className={copy} />
           <button type="button" className={link} onClick={() => onShow(!shown)}>
-            {shown ? "Hide" : "Show"}
+            {shown ? hooksText("hide") : hooksText("show")}
           </button>
         </>
       )}
       <button type="button" className={`ml-2 ${link}`} onClick={() => setReplacing(true)}>
-        New key
+        {hooksText("newKey")}
       </button>
       {replacing && (
         <ConfirmDialog
-          title="Make a new key?"
-          description="Programs that send with the old key will be refused until they use the new one."
-          confirmLabel="Make a new key"
+          title={hooksText("makeANewKey")}
+          description={hooksText("programsThatSendWithTheOld")}
+          confirmLabel={hooksText("makeANewKey11")}
           onCancel={() => setReplacing(false)}
           onConfirm={() => {
             setReplacing(false);
@@ -97,14 +98,14 @@ function SampleRow({ info, onToggle }: { info: WebhookInfo; onToggle: () => void
   return (
     <div className="flex flex-wrap items-center gap-2 text-[13px]">
       <button type="button" className={button} onClick={onToggle} data-testid="webhook-sample">
-        {info.waiting ? "Stop waiting" : "Wait for a sample"}
+        {info.waiting ? hooksText("stopWaiting") : hooksText("waitForASample")}
       </button>
       <span className="text-[var(--muted)]">
         {info.waiting
-          ? "Waiting: the next event is kept here without starting a run."
+          ? hooksText("waitingTheNextEventIsKept")
           : fields > 0
-            ? `Sample kept: ${fields} ${fields === 1 ? "field" : "fields"} to fill inputs from.`
-            : "Keep the next event as a sample, to pick which of its fields fill the inputs."}
+            ? hooksText("sample", { count: fields })
+            : hooksText("keepTheNextEventAsA")}
       </span>
     </div>
   );
@@ -151,7 +152,7 @@ export function WebhookAddress({
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- polls while it waits
   }, [taskId, waiting]);
-  if (error) return <p className="text-[13px] text-[var(--danger)]">Its address couldn't be read: {error}</p>;
+  if (error) return <p className="text-[13px] text-[var(--danger)]">{hooksText("itsAddressCouldnTBeRead")} {error}</p>;
   if (!info) return null;
   const body = exampleBody(info, inputs);
   const example = powerShell(info, body, typeof key === "string" ? key : HIDDEN);
@@ -159,26 +160,26 @@ export function WebhookAddress({
     <div className="flex flex-col gap-2 rounded-md border border-[var(--border)] p-3" data-testid="webhook-address">
       {!info.listening && info.error && <p className="text-[13px] text-[var(--danger)]">{info.error}</p>}
       <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 gap-y-1.5">
-        <Row label="Address">
+        <Row label={hooksText("address")}>
           <code className="truncate font-mono text-[12.5px]" data-testid="webhook-url">
             {info.url}
           </code>
-          <CopyButton getText={() => info.url} title="Copy the address" className={copy} />
+          <CopyButton getText={() => info.url} title={hooksText("copyTheAddress")} className={copy} />
         </Row>
         <KeyRow value={key} shown={shown} onShow={setShown} onNewKey={() => readKey(true)} />
       </div>
       <details className="text-[13px]">
-        <summary className="cursor-pointer text-[var(--muted)] hover:text-[var(--fg)]">Try it from PowerShell</summary>
+        <summary className="cursor-pointer text-[var(--muted)] hover:text-[var(--fg)]">{hooksText("tryItFromPowershell")}</summary>
         <div className="mt-1.5 flex items-start gap-1">
           <pre className="min-w-0 flex-1 overflow-x-auto rounded-md bg-[var(--card-bg)] p-2 font-mono text-[12px] whitespace-pre-wrap break-all">
             {shown ? example : powerShell(info, body, HIDDEN)}
           </pre>
-          <CopyButton getText={() => example} title="Copy the command" className={copy} />
+          <CopyButton getText={() => example} title={hooksText("copyTheCommand")} className={copy} />
         </div>
       </details>
       <SampleRow info={info} onToggle={() => void waitForWebhookSample(taskId, !waiting).then(take)} />
       <p className="text-xs text-[var(--muted)]">
-        Only programs on this computer can send to it, with the key in an Authorization header; web pages can't.
+        {hooksText("onlyProgramsOnThisComputerCan")}
       </p>
     </div>
   );

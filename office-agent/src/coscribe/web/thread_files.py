@@ -10,9 +10,10 @@ import shutil
 from pathlib import Path
 
 from ..config import Settings
-from ..conversation import ChatFiles, OfferLog
+from ..conversation import ChatFiles, OfferLog, ThreadModelStore
 from ..runtime import Environments
 from ..runtime_lg import CheckpointConversations
+from ..state_files import write_state
 from ..thread_paths import thread_file
 from ..tools import (
     SCHEDULED_THREAD_PREFIX,
@@ -56,8 +57,7 @@ class ThreadFiles:
         if not folders:
             self.workspace_sidecar_path(thread_id).unlink(missing_ok=True)
             return
-        self._settings.state_dir.mkdir(parents=True, exist_ok=True)
-        self.workspace_sidecar_path(thread_id).write_text(json.dumps(folders), encoding="utf-8")
+        write_state(self.workspace_sidecar_path(thread_id), folders)
 
     def folders_of(self, thread_id: str) -> list[str]:
         """The folders a conversation works in, the main one first; none means the default
@@ -93,12 +93,23 @@ class ThreadFiles:
     def workspace_scope(self, thread_id: str) -> WorkspaceScope:
         """What a conversation may read and write, without starting its session."""
         root, *extra = self.workspace_folders(thread_id)
-        return self.scope_of_folders(root, extra)
+        return self.scope_of_folders(root, extra, thread_id=thread_id)
 
-    def scope_of_folders(self, root: Path, extra: list[Path]) -> WorkspaceScope:
+    def scope_of_folders(
+        self, root: Path, extra: list[Path], *, thread_id: str | None = None
+    ) -> WorkspaceScope:
         readable, writable, deletable = self._settings.reach_of(extra)
+
+        def current(folder: Path) -> str | None:
+            selected = self.workspace_folders(thread_id)[1:] if thread_id is not None else extra
+            return self._settings.selected_access(folder, selected)
+
         return WorkspaceScope(
-            root, extra_readable=readable, extra_writable=writable, extra_deletable=deletable
+            root,
+            extra_readable=readable,
+            extra_writable=writable,
+            extra_deletable=deletable,
+            current_access=current if thread_id is not None else None,
         )
 
     def delete(self, thread_id: str) -> None:
@@ -120,13 +131,15 @@ class ThreadFiles:
             record.forget()
 
     def copy_for_fork(self, source: str, target: str, title: str) -> None:
-        """What a fork keeps besides the messages: the task list, the environment (and with it
-        the folders) and the title."""
+        """Keep the tasks, environment, folders and any explicit model choice under a new title."""
         state_dir = self._settings.state_dir
         state_dir.mkdir(parents=True, exist_ok=True)
         tasks = thread_file(state_dir, source, ".tasks.json", quoted=True)
         if tasks.is_file():
             shutil.copyfile(tasks, thread_file(state_dir, target, ".tasks.json", quoted=True))
+        models = ThreadModelStore(state_dir)
+        if saved := models.get(source):
+            models.set(target, *saved)
         environments = Environments(state_dir)
         environments.assign(target, environments.environment_of(source), copy_from=source)
         self.title_sidecar_path(target).write_text(title[:200], encoding="utf-8")
@@ -182,6 +195,14 @@ class ThreadFiles:
             return None
         return WorkspaceScope(folders[0], extra_readable=folders[1:])
 
+    def _run_generation(self, thread_id: str) -> str | None:
+        parsed = parse_run_thread_id(thread_id)
+        if parsed is None:
+            return None
+        trigger = ScheduledTriggerStore(self._settings.state_dir).load(parsed[0])
+        run = trigger.find_run(parsed[1]) if trigger else None
+        return run.started_at if run and run.thread_id == thread_id else None
+
     def query_scope(self, thread_id: str) -> WorkspaceScope | None:
         """Re-read grants after fetching the checkpoint. A pause can quote any run input."""
         try:
@@ -195,9 +216,12 @@ class ThreadFiles:
                 allowed = self.run_review_folders(thread_id, root, extra)
                 if RunState.review(run, granted=[root, *extra] == allowed) is None:
                     return None
-            return CheckpointConversations.transcript_scope(
-                self._settings, thread_id, root, extra
-            )
+            scope = CheckpointConversations.transcript_scope(self._settings, thread_id, root, extra)
+            if scope is not None and thread_id.startswith(SCHEDULED_THREAD_PREFIX):
+                scope.preview_generation = lambda owner: (
+                    self._run_generation(owner) if owner == thread_id else None
+                )
+            return scope
         except (OSError, RuntimeError, ValueError):
             return None
 

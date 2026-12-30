@@ -1,3 +1,4 @@
+import { pc } from "../../../lib/providersCopy";
 import { useEffect, useState, type MouseEvent } from "react";
 import { typedModelRow } from "../../../lib/modelMarks";
 import { listProviderModels } from "../../../lib/rest";
@@ -49,7 +50,7 @@ export function ModelsSection({
       const result = await listProviderModels(providerConnection(form));
       setListing(result.error ? { state: "failed", error: result.error } : { state: "listed", rows: result.models });
     } catch (err) {
-      setListing({ state: "failed", error: err instanceof Error ? err.message : "Couldn't list the models." });
+      setListing({ state: "failed", error: err instanceof Error ? err.message : pc("listFailed") });
     }
   };
   useEffect(() => {
@@ -71,24 +72,24 @@ export function ModelsSection({
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-[17px] font-medium">Models</h3>
+        <h3 className="text-[17px] font-medium">{pc("models")}</h3>
         {!azure && <button
           type="button"
           className="text-[13px] text-[var(--accent)] underline-offset-2 hover:underline disabled:opacity-50"
           disabled={listing.state === "loading"}
           onClick={() => void list()}
         >
-          {listing.state === "loading" ? "Listing..." : listing.state === "listed" ? "Refresh" : "List models"}
+          {listing.state === "loading" ? pc("loading") : listing.state === "listed" ? pc("refresh") : pc("list")}
         </button>}
       </div>
       <p className="text-[13px] text-[var(--muted)]">
-        {azure ? "Add the Azure deployment name for each model you want to use." : rows.length > 0
-          ? "Switch on the models you want in the model picker. Hover one to see what it can do."
-          : "List the available models or enter a model ID."}
+        {azure ? pc("azure") : rows.length > 0
+          ? pc("choose")
+          : pc("listHint")}
       </p>
 
       {rows.length > FILTER_FROM && (
-        <input aria-label="Filter models" className={fieldClass} placeholder="Filter models" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <input aria-label={pc("filter")} className={fieldClass} placeholder={pc("filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />
       )}
       {shown.length > 0 && (
         <ul className="flex max-h-96 flex-col overflow-y-auto rounded-xl border border-[var(--border)]" onScroll={() => setTip(null)}>
@@ -100,7 +101,7 @@ export function ModelsSection({
               isDefault={row.id === form.defaultModel}
               onToggle={() => toggle(row.id)}
               onMakeDefault={() => onChange({ ...form, defaultModel: row.id })}
-              onHover={(anchor) => setTip({ rect: anchor.getBoundingClientRect(), row, provider: providerTitle })}
+              onHover={(anchor) => setTip({ anchor, row, provider: providerTitle })}
               onLeave={() => setTip(null)}
             />
           ))}
@@ -145,18 +146,18 @@ function ModelSwitchRow({
     >
       <span className="min-w-0 truncate text-sm">{row.name}</span>
       <InfoIcon data-tip-anchor className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden />
-      {isDefault && on && <span className="shrink-0 rounded-md bg-[var(--card-bg)] px-1.5 py-0.5 text-xs text-[var(--muted)]">Default</span>}
+      {isDefault && on && <span className="shrink-0 rounded-md bg-[var(--card-bg)] px-1.5 py-0.5 text-xs text-[var(--muted)]">{pc("default")}</span>}
       {!isDefault && on && (
         <button
           type="button"
           className="shrink-0 text-xs text-[var(--accent)] opacity-0 hover:underline focus-visible:opacity-100 group-hover:opacity-100"
           onClick={onMakeDefault}
         >
-          Make default
+          {pc("setDefault")}
         </button>
       )}
       <span className="ml-auto shrink-0">
-        <ToggleSwitch on={on} onClick={onToggle} label={`Use ${row.name}`} />
+        <ToggleSwitch on={on} onClick={onToggle} label={pc("use", { name: row.name })} />
       </span>
     </li>
   );
@@ -171,9 +172,9 @@ function ModelIdField({ azure, onAdd }: { azure: boolean; onAdd: (id: string) =>
   return (
     <div className="flex gap-2">
       <input
-        aria-label={azure ? "Deployment name" : "Model ID"}
+        aria-label={azure ? pc("deployment") : pc("modelId")}
         className={`${fieldClass} min-w-0 flex-1`}
-        placeholder={azure ? "Deployment name" : "Model ID"}
+        placeholder={azure ? pc("deployment") : pc("modelId")}
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
         onKeyDown={(e) => {
@@ -184,7 +185,7 @@ function ModelIdField({ azure, onAdd }: { azure: boolean; onAdd: (id: string) =>
         }}
       />
       <button type="button" className={secondaryButtonClass} disabled={!typed.trim()} onClick={add}>
-        Add
+        {pc("add")}
       </button>
     </div>
   );

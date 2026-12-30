@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext, useState } from "react";
 import type { FolderAccessItem } from "../../state/folderAccess";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
@@ -8,9 +9,9 @@ import { SelectMenu } from "../SelectMenu";
 type Access = "read" | "read-write" | "read-write-delete";
 
 const FOLDER_ACCESS_OPTIONS = [
-  { value: "read", label: "Read only" },
-  { value: "read-write", label: "Read and write" },
-  { value: "read-write-delete", label: "Read, write and delete" },
+  { value: "read", label: "read" },
+  { value: "read-write", label: "write" },
+  { value: "read-write-delete", label: "delete" },
 ] as const;
 
 function folderName(path: string): string {
@@ -19,17 +20,18 @@ function folderName(path: string): string {
 }
 
 function accessLabel(access: string): string {
-  return FOLDER_ACCESS_OPTIONS.find((o) => o.value === access)?.label.toLowerCase() ?? access;
+  const key = FOLDER_ACCESS_OPTIONS.find((o) => o.value === access)?.label;
+  return key ? chat(key).toLowerCase() : access;
 }
 
 /** What the person chose, as one line once the card is answered. */
 function answeredLine(item: FolderAccessItem): { allowed: boolean; text: string } {
   const [choice, access] = (item.answer ?? "deny").split(":");
   const name = folderName(item.folder);
-  if (choice === "allow") return { allowed: true, text: `Allowed ${name} · ${accessLabel(access)} · this workspace` };
-  if (choice === "chat") return { allowed: true, text: `Allowed ${name} · ${accessLabel(access)} · this chat only` };
-  if (choice === "workspace") return { allowed: false, text: `Saving in the workspace instead of ${name}` };
-  return { allowed: false, text: item.reply ? `Not allowed ${name}: “${item.reply}”` : `Not allowed ${name}` };
+  if (choice === "allow") return { allowed: true, text: chat("allowWorkspace", { name, access: accessLabel(access) }) };
+  if (choice === "chat") return { allowed: true, text: chat("allowHere", { name, access: accessLabel(access) }) };
+  if (choice === "workspace") return { allowed: false, text: chat("instead", { name }) };
+  return { allowed: false, text: item.reply ? chat("notAllowedReason", { name, reply: item.reply }) : chat("notAllowed", { name }) };
 }
 
 /** The model asked for a folder outside the workspace (decision 0048). Allow adds it to Allowed
@@ -66,11 +68,11 @@ export function FolderAccessCard({ item }: { item: FolderAccessItem }) {
       <div className="flex items-center gap-2.5">
         {write ? <PencilIcon className="h-4 w-4 shrink-0" /> : <FolderIcon className="h-4 w-4 shrink-0" />}
         <span className="min-w-0 flex-1 font-medium">
-          {write ? "Save into a folder outside your workspace" : "Read a folder outside your workspace"}
+          {write ? chat("saveOutside") : chat("readOutside")}
         </span>
         <span className="flex shrink-0 items-center gap-1.5 text-[13px] font-medium text-[var(--warning)]">
           <span className="h-1.5 w-1.5 rounded-full bg-[var(--warning)]" />
-          Waiting for you
+          {chat("waiting")}
         </span>
       </div>
       {item.reason && <p className="text-[13px] text-[var(--muted)]">{item.reason}</p>}
@@ -82,24 +84,24 @@ export function FolderAccessCard({ item }: { item: FolderAccessItem }) {
           </span>
         </div>
         <SelectMenu
-          ariaLabel={`Access to ${folderName(item.folder)}`}
+          ariaLabel={chat("access", { name: folderName(item.folder) })}
           variant="field"
           className="w-48 shrink-0"
           value={access}
-          options={FOLDER_ACCESS_OPTIONS}
+          options={FOLDER_ACCESS_OPTIONS.map(({ value, label }) => ({ value, label: chat(label) }))}
           onChange={setAccess}
         />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={primaryButton} onClick={() => answer(`allow:${access}`)}>
-          Allow
+          {chat("allow")}
         </button>
         <button type="button" className={secondaryButton} onClick={() => answer(`chat:${access}`)}>
-          Only this chat
+          {chat("once")}
         </button>
         {write && (
           <button type="button" className={secondaryButton} onClick={() => answer("workspace")}>
-            Save in my workspace instead
+            {chat("saveHere")}
           </button>
         )}
         <button
@@ -107,7 +109,7 @@ export function FolderAccessCard({ item }: { item: FolderAccessItem }) {
           className="h-8 rounded-md px-3 text-[13px] text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
           onClick={() => answer("deny")}
         >
-          Don’t allow
+          {chat("deny")}
         </button>
         {actions?.onOpenFolderSettings && (
           <button
@@ -116,11 +118,11 @@ export function FolderAccessCard({ item }: { item: FolderAccessItem }) {
             onClick={actions.onOpenFolderSettings}
           >
             <SettingsIcon className="h-3.5 w-3.5" />
-            Folder access
+            {chat("folders")}
           </button>
         )}
       </div>
-      <p className="text-xs text-[var(--muted)]">Allow adds it to this workspace and to Allowed folders, where other workspaces can pick it.</p>
+      <p className="text-xs text-[var(--muted)]">{chat("accessHelp")}</p>
     </div>
   );
 }

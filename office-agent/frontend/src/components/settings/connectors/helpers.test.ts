@@ -120,3 +120,13 @@ describe("buildRows", () => {
     expect(rows[1]).toEqual({ name: "mine", title: "mine", catalogEntry: null, serverInfo: custom });
   });
 });
+
+it("explains missing secrets in the active language without changing secret syntax", async () => {
+  const { setLocale } = await import("../../../lib/i18n");
+  try {
+    setLocale("zh-CN");
+    expect(secretProblems("{{secret:DEMO}}", [], null)).toEqual(["找不到名为 DEMO 的密钥。"]);
+  } finally {
+    setLocale("en");
+  }
+});

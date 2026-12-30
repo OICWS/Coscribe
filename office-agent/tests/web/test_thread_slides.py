@@ -175,3 +175,117 @@ def test_old_slide_save_conflicts_after_arrangement_without_touching_files(
             assert moved["version"] != parts["version"]
         _apply(client, "history", "undo")
         assert _read(client)["slides"][index]["slide_id"] == parts["slide_id"]
+
+
+@pytest.mark.parametrize("change", ["move", "delete", "restyle"])
+def test_card_object_edit_conflicts_without_touching_any_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    from xml.etree import ElementTree as ET
+
+    from ..test_deck_edit import _deck as build_sections
+
+    root = tmp_path / "workspace"
+    source = (
+        '<section><p style="left:50px;top:30px;width:500px;height:90px">Original</p>'
+        '<x-shape id="band" data-shape="rect" '
+        'style="left:50px;top:180px;width:500px;height:40px;background:#335577"/></section>'
+    )
+    build_sections(root, ("01.html", source))
+    url = f"{_URL}/0"
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+
+        def read():
+            return client.get(f"{url}/parts", params=_PATH).json()
+
+        before = _disk(root)
+        first = read()
+        target, band = [item["object_id"] for item in first["parts"]]
+        assert target and band == "band" and target != band
+        assert read()["source"] == first["source"]
+        assert _disk(root) == before
+        page = ET.fromstring(first["source"])
+        assert page[0].get("id") == target
+        page[0].text = "Pending"
+        stale = {
+            **_PATH,
+            "source": ET.tostring(page, encoding="unicode"),
+            "version": first["version"],
+        }
+
+        other = ET.fromstring(first["source"])
+        removed = []
+        if change == "move":
+            other[0].set("style", other[0].attrib["style"].replace("50px", "80px"))
+            other.insert(0, other[-1])
+            del other[-1]
+        elif change == "delete":
+            del other[0]
+            removed.append(target)
+        else:
+            other[0].set("style", other[0].attrib["style"] + ";color:#884422")
+        update = {
+            **_PATH,
+            "version": first["version"],
+            "removed_ids": removed,
+            "source": ET.tostring(other, encoding="unicode"),
+        }
+        assert client.put(f"{url}/source", json=update).status_code == 200
+        current = read()
+        assert [item["object_id"] for item in current["parts"]] == [e.get("id") for e in other]
+        after = _disk(root)
+        assert client.put(f"{url}/source", json=stale).status_code == 409
+        assert _disk(root) == after
+        _apply(client, "history", "undo")
+        assert read()["source"] == first["source"]
+
+
+def test_a_fresh_revision_cannot_substitute_a_different_object_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    _deck(root)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        read = client.get(f"{_URL}/0/parts", params=_PATH).json()
+        before = _disk(root)
+        target = read["parts"][0]["object_id"]
+        wrong = read["source"].replace(f'id="{target}"', 'id="unknown"', 1)
+        body = {**_PATH, "version": read["version"], "source": wrong}
+        assert client.put(f"{_URL}/0/source", json=body).status_code == 409
+        assert _disk(root) == before
+
+
+def test_grouped_icon_save_uses_the_inspected_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe_pptx import inspect_page
+
+    from ..test_deck_edit import _deck as build
+    from ..test_selection_tree import _CARD, _ICON
+
+    root = tmp_path / "workspace"
+    source = _CARD.format(_ICON)
+    build(root, ("01.svg", source))
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        url = f"{_URL}/0"
+        assert "selection" not in client.get(f"{url}/parts", params=_PATH).json()
+        parts = client.get(f"{url}/parts", params={**_PATH, "include_selection": True}).json()
+        selection = parts["selection"]
+        symbol = next(n for n in selection["tree"] if n["kind"] == "icon")
+        engine = inspect_page(source, slide_key=parts["slide_id"])
+        target = next(n for n in engine.tree if n.kind == "icon")
+        assert (symbol["key"], symbol["actions"]) == (target.key, list(target.actions))
+        request = {
+            **_PATH,
+            "version": parts["version"],
+            "revision": engine.revision,
+            "key": target.key,
+            "action": "tint",
+            "color": "#00CC11",
+        }
+        saved = client.put(f"{url}/icon", json=request)
+        assert saved.status_code == 200 and saved.json()["key"].startswith("svg:")
+        before = _snapshot(root)
+        assert client.put(f"{url}/icon", json=request).status_code == 409
+        assert _snapshot(root) == before

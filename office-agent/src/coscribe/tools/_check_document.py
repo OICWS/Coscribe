@@ -14,14 +14,18 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx import check_file
+from lxml import etree
+
 from ..runtime import tool_metadata
-from ._doc_marker import doc_front_matter
+from ._doc_marker import doc_tokens
 from ._file_locks import locked_by_path
 from ._page_check import counted_page_findings
+from ._revisions import TurnCheck
 from ._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf
 from ._workspace import WorkspaceScope
-from .office.doc import docx_markdown, is_doc, read_doc
-from .office.docx import docx_from_markdown, review_findings
+from .office.doc import doc_body, is_doc, read_doc
+from .office.docx import docx_from_doc, review_findings
 from .office.pptx import deck_findings
 from .office.xlsx import workbook_findings
 
@@ -43,15 +47,7 @@ _LOST_TOKENS = {
     "hardbreak": "line breaks inside a paragraph",
 }
 _LOST_BLOCKS = {"other": "lines the export leaves out, such as link definitions"}
-# The export writes a nested list item or quote at the first level, while the PDF indents each
-# level of list (1.5em) or quote (1em and its rule). Two levels, of either, still leave the PDF's
-# column wider than Word's by more than the app's font is wider than Calibri (about 9%); a third
-# would not.
-_INDENTS = {"bullet_list": "lists", "ordered_list": "lists", "blockquote": "quotes"}
-_NESTING = 2
-# What the PDF sets apart, against what the Word file holds of it: fewer in the Word file means the
-# export ran some of them into a paragraph (a heading underlined with ===, say), so its count would
-# be too low.
+# Compare actual structures in the export before relying on its layout.
 _KEPT_APART = {"heading_open": "headings", "list_item_open": "list items", "tr_open": "table rows"}
 
 
@@ -63,16 +59,21 @@ class _Checker:
         self._state_dir = Path(state_dir) if state_dir is not None else None
 
     @locked_by_path
-    def check(self, path: str) -> dict[str, Any]:
+    def check(self, path: str, expected_charts: str = "") -> dict[str, Any]:
         file_path = self._scope.resolve(path)
         if not file_path.is_file():
             raise ValueError(f"No such file: {path}")
+        check = TurnCheck("CheckDocument", file_path, expected_charts)
         suffix = file_path.suffix.lower()
         source = _doc_source(file_path) if suffix == ".md" else None
         if suffix not in _PACKAGES | {".pdf"} and source is None:
             raise ValueError(
                 f"CheckDocument checks Word, Excel, PowerPoint and PDF files and Docs, not {path}."
             )
+        if expected_charts and suffix not in _DECKS:
+            raise ValueError("expected_charts is for PowerPoint files only")
+        if previous := check.previous():
+            return previous
         report = _Report()
         if source is not None:
             report.run("layout", lambda: self._doc_layout(file_path.stem, source, report))
@@ -81,14 +82,17 @@ class _Checker:
         elif not report.run("package", lambda: _package_findings(file_path)) or report.broken:
             report.not_checked["the rest"] = "the file is not a whole Office file"
         elif suffix in _DECKS:
-            report.run("slides", lambda: deck_findings(file_path))
+            report.run("slides", lambda: report.deck(file_path, expected_charts))
         else:
             if suffix in _BOOKS:
                 report.run("cells", lambda: report.take(*workbook_findings(file_path)))
             else:
                 report.run("review", lambda: review_findings(file_path))
             report.run("layout", lambda: self._layout(file_path, report))
-        return {"path": self._scope.relative(file_path), **report.result()}
+        result = {"path": self._scope.relative(file_path), **report.result()}
+        if not report.not_checked:
+            check.remember(result)
+        return result
 
     def _layout(self, file_path: Path, report: _Report) -> list[dict[str, Any]] | str:
         out_dir = Path(tempfile.mkdtemp(prefix="coscribe_check_"))
@@ -109,7 +113,7 @@ class _Checker:
                 f"the Doc has {lost}, which its Word export does not lay out as its PDF does, "
                 "so its pages could not be counted"
             )
-        word = docx_from_markdown(docx_markdown(source))
+        word = docx_from_doc(doc_body(source))
         run_together = _run_together(source, word)
         if run_together:
             return (
@@ -127,13 +131,7 @@ class _Checker:
 
 def _lost_in_export(source: str) -> str:
     lost: dict[str, None] = {}
-    depth = 0
-    for token in _tokens(source):
-        kind, _, edge = token.type.rpartition("_")
-        if kind in _INDENTS:
-            depth += 1 if edge == "open" else -1
-            if depth > _NESTING:
-                lost["lists or quotes nested more than two deep"] = None
+    for token in doc_tokens(source):
         # A chart at the top level is drawn by the export as a native chart, not run together.
         info = token.info.strip().split(" ")[0].lower()
         chart = token.type == "fence" and token.level == 0 and info == "chart"
@@ -148,24 +146,20 @@ def _lost_in_export(source: str) -> str:
 def _run_together(source: str, word: bytes) -> str:
     from docx import Document
 
-    printed = Counter(token.type for token in _tokens(source) if token.type in _KEPT_APART)
+    printed = Counter(token.type for token in doc_tokens(source) if token.type in _KEPT_APART)
     document = Document(io.BytesIO(word))
     styles = [paragraph.style.name if paragraph.style else "" for paragraph in document.paragraphs]
+    numbered = "./w:pPr/w:numPr/w:numId[@w:val!='0']"
     kept = {
         "heading_open": sum(style == "Title" or style.startswith("Heading") for style in styles),
-        "list_item_open": sum(style.startswith("List") for style in styles),
+        # A numbered heading is both a heading and a list item.
+        "list_item_open": sum(
+            style.startswith("List") or (style.startswith("Heading") and bool(p._p.xpath(numbered)))
+            for style, p in zip(styles, document.paragraphs, strict=True)
+        ),
         "tr_open": sum(len(table.rows) for table in document.tables),
     }
     return _listed([name for kind, name in _KEPT_APART.items() if kept[kind] < printed[kind]])
-
-
-def _tokens(source: str) -> list[Any]:
-    """The Doc's body as the editor parses it; its front matter would read as a heading."""
-    from markdown_it import MarkdownIt
-
-    lines = source.splitlines(keepends=True)
-    body = "".join(lines[doc_front_matter(lines)[1] :])
-    return MarkdownIt("commonmark").enable("table").parse(body)
 
 
 def _listed(names: list[str]) -> str:
@@ -184,6 +178,17 @@ class _Report:
         self.not_checked: dict[str, str] = {}
         self.findings: list[dict[str, Any]] = []
         self.pages: int | None = None
+        self.charts: list[dict[str, Any]] = []
+
+    def deck(self, path: Path, expected_charts: str) -> list[dict[str, Any]]:
+        report = check_file(path, expected_charts)
+        self.charts = report.charts
+        for chart in self.charts:
+            # A confirmed mismatch can coexist with another binding we could not check.
+            if chart.get("incomplete") or "unchecked" in (chart["data"], chart["schema"]):
+                name = f"slide {chart['slide']} chart shape {chart['shape']}"
+                self.not_checked[name] = "incomplete chart check, see slide warnings"
+        return deck_findings(report)
 
     @property
     def broken(self) -> bool:
@@ -221,6 +226,8 @@ class _Report:
             "not_checked": self.not_checked,
             "findings": self.findings[:_LISTED],
         }
+        if self.charts:
+            result["charts"] = self.charts
         if self.pages is not None:
             result["pages"] = self.pages
         if len(self.findings) > _LISTED:
@@ -233,6 +240,7 @@ def _package_findings(file_path: Path) -> list[dict[str, Any]]:
         with zipfile.ZipFile(file_path) as archive:
             names = Counter(info.filename for info in archive.infolist() if not info.is_dir())
             corrupt = archive.testzip()
+            declared = _declared_twice(archive)
     except zipfile.BadZipFile:
         return [_broken("the file is not an Office file (not a ZIP package)", "")]
     findings = []
@@ -241,7 +249,19 @@ def _package_findings(file_path: Path) -> list[dict[str, Any]]:
     duplicates = sorted(name for name, count in names.items() if count > 1)
     if duplicates:
         findings.append(_broken("parts of the file appear twice", ", ".join(duplicates)))
+    if declared:
+        findings.append(_broken("parts of the file are declared twice", ", ".join(declared)))
     return findings
+
+
+def _declared_twice(archive: zipfile.ZipFile) -> list[str]:
+    """The parts `[Content_Types].xml` names more than once; names there ignore case."""
+    if "[Content_Types].xml" not in archive.namelist():
+        return []
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    root = etree.fromstring(archive.read("[Content_Types].xml"), parser)
+    names = Counter(node.get("PartName", "").lower() for node in root.iterfind("{*}Override"))
+    return sorted(name.lstrip("/") for name, count in names.items() if count > 1)
 
 
 def _broken(problem: str, evidence: str) -> dict[str, Any]:
@@ -264,7 +284,7 @@ def build_check_document_tools(
 ) -> list[Callable[..., Any]]:
     checker = _Checker(root, state_dir, extra_readable)
 
-    def check_document(path: str) -> dict[str, Any]:
+    def check_document(path: str, expected_charts: str = "") -> dict[str, Any]:
         """Check a finished Word, Excel, PowerPoint or PDF file or a Doc before handing it over,
         and get what a reader would see wrong, by location. Read-only.
 
@@ -273,9 +293,9 @@ def build_check_document_tools(
         two), which needs Microsoft Office, WPS or LibreOffice; a workbook cell by cell (a formula
         that shows an error, a number shown as ###, text cut off, a typed number among formulas,
         a chart over cells or another chart); a Word file's tracked changes and open comments
-        left in; a deck slide by slide (text off the
-        slide or over other text, text that cannot be read, XML PowerPoint would repair, a hidden
-        slide) and as a whole (fonts another computer may lack, heavy media); a PDF's pages; a
+        left in; a deck slide by slide (text off the slide, over other text or out of its card,
+        text that cannot be read, XML PowerPoint would repair, a hidden slide) and as a whole (a
+        small line above the titles, fonts another computer may lack, heavy media); a PDF's pages; a
         Doc's pages, counted on its Word export (the app's PDF of a Doc is set in the same type
         on a larger area of the page; not a Doc whose export lays it out differently, such as one
         with pictures, code blocks, HTML, link definitions or line breaks inside a paragraph).
@@ -288,8 +308,14 @@ def build_check_document_tools(
 
         Args:
             path: the file, relative to the workspace root
+            expected_charts: optional JSON array of PowerPoint targets. Example entry
+                {"slide":1,"shape":2,"chart":"ppt/charts/chart1.xml","workbook":"ppt/embeddings/book.xlsx",
+                "series":1,"role":"val","formula":"Sheet1!$B$2:$B$3","values":[135,80]}.
+                Use slide and series order from 1, shape ID and exact stored paths and formulas.
+                Without targets, charts reports schema and cache vs embedded cells only.
+                A successful PreviewSlides only confirms rendering.
         """
-        return checker.check(path=path)
+        return checker.check(path=path, expected_charts=expected_charts)
 
     return [
         tool_metadata(

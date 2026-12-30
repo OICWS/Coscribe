@@ -43,6 +43,10 @@
     drawerThemes.forEach(function (radio) {
       radio.checked = radio.value === (html.getAttribute("data-theme") || "system");
     });
+    // A back navigation can restore the selected destination on the page we left.
+    drawer.querySelectorAll("select").forEach(function (select) {
+      select.selectedIndex = Array.from(select.options).findIndex(function (o) { return o.defaultSelected; });
+    });
     drawer.showModal();
     drawerOpen.setAttribute("aria-expanded", "true");
   });
@@ -99,6 +103,7 @@
     btn.addEventListener("click", function (e) {
       e.stopPropagation();
       var open = btn.getAttribute("aria-expanded") === "true";
+      closeTopics(null);
       closeMenus(btn);
       btn.setAttribute("aria-expanded", String(!open));
       document.getElementById(btn.getAttribute("aria-controls")).hidden = open;
@@ -138,21 +143,49 @@
     split.querySelector("[data-action='copy']").addEventListener("click", copyMarkdown);
   }
 
+  /* Ordinary quotes are requests a reader can reuse. Never copy the button or a callout. */
+  document.querySelectorAll(".article .prose blockquote:not(.callout)").forEach(function (quote) {
+    var text = quote.innerText.trim();
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "example-copy";
+    button.textContent = words.copy_example;
+    button.setAttribute("aria-live", "polite");
+    button.addEventListener("click", async function () {
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = words.copied;
+      } catch (error) {
+        var range = document.createRange();
+        range.selectNodeContents(quote);
+        range.setEndBefore(button);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+        button.textContent = words.select_text;
+      }
+      setTimeout(function () { button.textContent = words.copy_example; }, 1800);
+    });
+    quote.appendChild(button);
+  });
+
   /* "In this article": highlight the section being read. */
   var tocLinks = Array.prototype.slice.call(document.querySelectorAll(".toc a"));
-  if (tocLinks.length && "IntersectionObserver" in window) {
-    var heads = tocLinks.map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); });
-    var visible = new Set();
-    var top = document.querySelector(".top").offsetHeight + 20;
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) { e.isIntersecting ? visible.add(e.target) : visible.delete(e.target); });
-      var current = heads.find(function (h) { return visible.has(h); });
-      if (!current) {
-        current = heads.filter(function (h) { return h && h.getBoundingClientRect().top <= top; }).pop();
+  if (tocLinks.length) {
+    var heads = tocLinks.map(function (a) { return document.getElementById(a.hash.slice(1)); });
+    function followHeading() {
+      var top = parseFloat(getComputedStyle(html).scrollPaddingTop) + 2;
+      var current = heads.filter(function (h) { return h.getBoundingClientRect().top <= top; }).pop();
+      // At the end several headings can share the same scroll position.
+      if (scrollY + innerHeight >= html.scrollHeight - 1) {
+        var target = heads.find(function (h) { return "#" + h.id === location.hash && h.getBoundingClientRect().top >= top - 4; });
+        current = target || heads[heads.length - 1];
       }
       tocLinks.forEach(function (a, i) { a.classList.toggle("active", heads[i] === current); });
-    }, { rootMargin: "-" + top + "px 0px -55% 0px" });
-    heads.forEach(function (h) { if (h) io.observe(h); });
+    }
+    window.addEventListener("scroll", followHeading, { passive: true });
+    window.addEventListener("hashchange", followHeading);
+    window.addEventListener("resize", followHeading);
+    followHeading();
   }
 
   /* Search: the whole index is small, so it loads on first focus and is searched in the page. */
@@ -160,13 +193,17 @@
   var box = document.getElementById("results");
   var searchDialog = document.getElementById("search-dialog");
   var searchToggle = document.getElementById("search-toggle");
+  var find = document.getElementById("find");
+  var previousFocus;
   function openSearch() {
     if (searchDialog.open) return;
+    previousFocus = document.activeElement;
     closeTopics(null);
     closeMenus(null);
     searchDialog.showModal();
   }
   searchToggle.addEventListener("click", openSearch);
+  if (find) find.addEventListener("click", openSearch);
   document.getElementById("search-close").addEventListener("click", function () { searchDialog.close(); });
   searchDialog.addEventListener("click", function (event) {
     if (event.target !== searchDialog) return;
@@ -176,8 +213,9 @@
   });
   searchDialog.addEventListener("close", function () {
     q.value = "";
+    q.removeAttribute("aria-activedescendant");
     showResults(false);
-    searchToggle.focus();
+    if (previousFocus) previousFocus.focus({ preventScroll: true });
   });
   var index = null;
   var sel = -1;
@@ -190,11 +228,10 @@
     return s.replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; });
   }
   function mark(s, terms) {
-    var out = escape(s);
-    terms.forEach(function (t) {
-      out = out.split(escape(t)).join("<mark>" + escape(t) + "</mark>");
-    });
-    return out;
+    var literal = terms.map(function (t) { return t.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&"); });
+    return s.split(new RegExp("(" + literal.join("|") + ")", "i")).map(function (part, i) {
+      return i % 2 ? "<mark>" + escape(part) + "</mark>" : escape(part);
+    }).join("");
   }
   function snippet(text, terms) {
     var low = text.toLowerCase();
@@ -271,6 +308,7 @@
   q.addEventListener("focus", load);
   q.addEventListener("input", show);
   q.addEventListener("keydown", function (e) {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
     else if (e.key === "Enter" && !box.hidden) {
@@ -280,6 +318,7 @@
     }
   });
   document.addEventListener("keydown", function (e) {
+    if (e.isComposing || e.keyCode === 229) return;
     var tag = (e.target.tagName || "").toLowerCase();
     if (e.key === "/" && !drawer.open && tag !== "input" && tag !== "textarea" && !e.target.isContentEditable) {
       e.preventDefault();
@@ -291,7 +330,9 @@
         closeTopics(null);
         topic.querySelector("summary").focus();
       }
+      var trigger = document.querySelector("[aria-haspopup='menu'][aria-expanded='true']");
       closeMenus(null);
+      if (trigger) trigger.focus();
     }
   });
 })();

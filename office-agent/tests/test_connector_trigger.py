@@ -11,10 +11,9 @@ import pytest
 pytest.importorskip("langgraph", reason="needs the langgraph_spike extra installed")
 
 from langchain_core.tools import StructuredTool
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from coscribe.runtime import tool_metadata
-from coscribe.runtime_lg import poll_due_scheduled_tasks
+from coscribe.runtime_lg import CheckpointConversations, poll_due_scheduled_tasks
 from coscribe.runtime_lg.audit import AuditLog
 from coscribe.tools.bookkeeping import ScheduleRule
 from coscribe.tools.bookkeeping.connector_items import (
@@ -213,7 +212,7 @@ async def test_the_poll_asks_the_connector_and_starts_a_run_per_new_item(
     async def on_ended(trigger_id: str, run: Any) -> None:
         ended.append(run.status)
 
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.sqlite")) as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         get_session = await _make_get_session(
             settings, checkpointer, FakeToolCallingChatModel(responses=[]), monkeypatch
         )

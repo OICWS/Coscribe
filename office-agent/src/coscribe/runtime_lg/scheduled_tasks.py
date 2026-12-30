@@ -31,9 +31,11 @@ from ..tools import (
     ScheduledRun,
     ScheduledTrigger,
     ScheduledTriggerStore,
+    WorkspaceScope,
     browser_run,
     compute_next_run_at,
     page_screenshot,
+    parse_run_thread_id,
 )
 from ..tools.office.pdf import ApprovedInsert
 from ..workflows import (
@@ -180,7 +182,13 @@ async def _run_in_session(
     session.active_run_prompt = prompt
     try:
         await socket.send_json({"type": "scheduled_run_started", "text": prompt})
+        owner = asyncio.current_task()
+        before = owner.cancelling() if owner else 0
         await session.handle_user_message(prompt, socket)
+        # The chat turn catches cancellation to show a partial reply. Restore a
+        # new cancellation here so drive_scheduled records the run as stopped.
+        if owner and owner.cancelling() > before:
+            raise asyncio.CancelledError
     finally:
         session.run_approval_mode = None
         session.active_run_prompt = None
@@ -224,6 +232,9 @@ async def _run_workflow(
     # A run may stop for an answer; a test in a conversation just fails.
     ctx.ask_permission = True
     ctx.file_scope = session.workspace_scope
+    ctx.tasks = _task_source(store, trigger, run)
+    if trigger.step_write:
+        ctx.saved_write = ctx.tasks.write_check(session.settings, trigger, run, ctx.workspace_root)
     insert = await approved_insert(store, trigger, run, workflow, ctx)
     if insert:
         _INSERTS[run.run_id] = insert
@@ -232,7 +243,6 @@ async def _run_workflow(
         store.record_evidence(trigger.trigger_id, run.run_id, file_inputs=file_inputs)
     ctx.approval_mode = trigger.approval_mode
     ctx.allow_bypass = lambda: session.settings.allow_bypass_mode
-    ctx.tasks = _task_source(store, trigger, run)
     ctx.budget = _budget(store, trigger, run)
     workflow_run = WorkflowRun(
         workflow,
@@ -253,12 +263,16 @@ async def _run_workflow(
         # Downloads from the run's tab, however late, are the run's.
         BROWSER_HOST.set_active(run.thread_id, True)
         try:
-            if insert:
-                outcome = await drive_insert(
-                    store, trigger, run, workflow_run, action, workflow.steps[0].id
-                )
-            else:
-                outcome = await action(workflow_run)
+            matches = parse_run_thread_id(run.thread_id) == (trigger.trigger_id, run.run_id)
+            owns = getattr(session, "thread_id", None) == run.thread_id
+            current = getattr(session, "history_scope", None) if matches and owns else None
+            with WorkspaceScope.workflow_previews(run.thread_id, run.started_at, current):
+                if insert:
+                    outcome = await drive_insert(
+                        store, trigger, run, workflow_run, action, workflow.steps[0].id
+                    )
+                else:
+                    outcome = await action(workflow_run)
             # A recovered graph can already have passed the step when the app died.
             if insert and outcome.status == "completed" and not insert.verified_files:
                 await asyncio.to_thread(insert.reconcile)
@@ -561,9 +575,7 @@ async def execute_run(
                     store, trigger, run, session, lambda wf: wf.start(inputs, memory)
                 )
             else:
-                return await _run_in_session(
-                    trigger, run, store.read_notes(trigger_id), session
-                )
+                return await _run_in_session(trigger, run, store.read_notes(trigger_id), session)
 
     updated = await drive_scheduled(store, trigger, run, execute)
     if updated and updated.status == "needs_approval" and trigger.workflow is None:

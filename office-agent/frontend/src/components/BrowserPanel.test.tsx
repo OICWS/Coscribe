@@ -7,7 +7,7 @@ import type { BrowserPanelRect, BrowserPermissionRequest } from "../lib/electron
 
 vi.mock("./EnvironmentDialog", () => ({ EnvironmentDialog: () => null }));
 vi.mock("./settings", () => ({ SaveLoginOffer: () => null }));
-vi.mock("./dock", () => ({ useDockPanel: () => ({ hidden, boundsKey: hidden ? "" : "visible" }) }));
+vi.mock("./dock", async () => ({ ...await import("./dock/TabContextMenu"), useDockPanel: () => ({ hidden, boundsKey: hidden ? "" : "visible" }) }));
 
 let hidden: boolean;
 let container: HTMLElement;

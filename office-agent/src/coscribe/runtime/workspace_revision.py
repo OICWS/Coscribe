@@ -6,22 +6,13 @@ import hashlib
 import json
 from typing import Any
 
-from .network_access import MODES, reaches
+from .network_access import ASK, MODES, needs_site_level, reaches, site_level
 
 
 def revision(env: dict[str, Any]) -> str:
     # A rename is shared metadata and does not change the working context.
     fields = {k: v for k, v in env.items() if k not in ("name", "id")}
     return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
-
-
-def _site_level(rules: dict[str, str], site: str) -> str:
-    """Match the desktop browser's most specific domain before intersecting."""
-    while site:
-        if site in rules:
-            return rules[site]
-        site = site.partition(".")[2]
-    return "ask"
 
 
 def _network(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
@@ -42,12 +33,14 @@ def _network(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     if mode == "limited":
         # A permitted child may inherit a rule from outside the narrowed domain list.
         sites.update(domains)
-    # Resolve parents first. An explicit ask below a blocked parent is an
-    # exception, even though a top-level ask is just the default.
+    # Resolve parents first so children can override an inherited restriction.
     result: dict[str, str] = {}
     for site in sorted(sites, key=len):
-        level = min(_site_level(previous, site), _site_level(current, site), key=levels.index)
-        if reaches(network, site) and (level != "ask" or _site_level(result, site) != "ask"):
+        level = min(site_level(previous, site), site_level(current, site), key=levels.index)
+        # Even if the parent's allow is pending, an explicit Ask still stops a
+        # temporary grant for that parent from covering this site.
+        explicit_ask = previous.get(site) == ASK or current.get(site) == ASK
+        if reaches(network, site) and (explicit_ask or needs_site_level(result, site, level)):
             result[site] = level
     if result:
         network["browser"] = result

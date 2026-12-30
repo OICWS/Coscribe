@@ -40,6 +40,9 @@ from ..workflow_spec import (
 )
 
 URL_TOOLS = frozenset({"OpenPage", "Tabs"})
+# Every tool that reaches the site in its `url`: a bounded agent step uses them on the sites it
+# declares only.
+_SITE_TOOLS = URL_TOOLS | {"WebFetch", "DownloadImage", "HttpRequest"}
 SCRIPT_TOOLS = frozenset({"RunPython", "RunNode", "RunScriptInBackground"})
 _FOLDER_ARGS = (
     "save_to",
@@ -50,6 +53,20 @@ _FOLDER_ARGS = (
     "folder",
     "directory",
     "output_path",
+)
+# The other arguments a tool takes a file or folder in, alone or in a list: read, sent or written.
+_FILE_ARGS = (
+    "source",
+    "sources",
+    "source_path",
+    "template_path",
+    "image_path",
+    "audio_path",
+    "video_path",
+    "poster_path",
+    "pages_dir",
+    "paths",
+    "save_as",
 )
 # What is worth listing: reading and writing in the workspace is the
 # ordinary work of a workflow, and the browser's reach is its sites.
@@ -173,12 +190,13 @@ def outside_declared(step: AgentStep, tool: str, args: Mapping[str, Any], worksp
     consented to (decision 0028): a path outside the workspace and the
     step's folders, or a site the step didn't declare."""
     roots = [workspace, *step.folders]
-    for name in _FOLDER_ARGS:
-        text = args.get(name)
-        if isinstance(text, str) and text.strip() and not _within(text, roots):
-            return True
+    for name in (*_FOLDER_ARGS, *_FILE_ARGS):
+        given = args.get(name)
+        for text in given if isinstance(given, list) else [given]:
+            if isinstance(text, str) and text.strip() and not _within(text, roots):
+                return True
     url = args.get("url")
-    if tool in URL_TOOLS and isinstance(url, str) and url.strip():
+    if tool in _SITE_TOOLS and isinstance(url, str) and url.strip():
         site = site_of(url)
         declared = [d for d in map(site_of, step.sites) if d]
         return site is None or not any(site == d or site.endswith(f".{d}") for d in declared)

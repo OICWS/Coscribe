@@ -14,8 +14,9 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
-from coscribe_pptx.build import PICTURE
+from coscribe_pptx.build import picture_references
 
 from ....design_systems import unplaced_logo as logo_note
 
@@ -53,7 +54,8 @@ def off_system(system: dict[str, Any], pages: Sequence[tuple[str, str]]) -> dict
     styles = {s.get("id") for s in system.get("styles", []) if isinstance(s, dict)}
     name = system.get("name", "")
     found: dict[str, list[str]] = {}
-    for page, text in pages:
+    for page, source in pages:
+        text = _paint(source)
         warnings = []
         strays = _unlisted(
             [c.upper() for c in COLOUR.findall(text)], lambda c: _in_palette(c, palette)
@@ -81,13 +83,54 @@ def off_system(system: dict[str, Any], pages: Sequence[tuple[str, str]]) -> dict
     return found
 
 
+# Attributes that hold words, names or paths rather than how something looks.
+_NOT_PAINT = {"id", "alt", "title", "aria-label", "href", "src", "data-name"}
+_JSON_PAINT = re.compile(r"colou?r|fill|(?:^|_)text$")
+
+
+def _paint(source: str) -> str:
+    """What a page says about looks: its attributes and the colours in a chart's or a table's
+    JSON. The words on the slide and in its notes can hold `#478912` too, as a ticket number."""
+    try:
+        elements = list(ET.fromstring(source).iter())
+    except ET.ParseError:  # the build reports the page itself
+        return source
+    found = []
+    for element in elements:
+        tag = str(element.tag).rsplit("}", 1)[-1]
+        found += [
+            f'{name.rsplit("}", 1)[-1]}="{value.replace(chr(34), chr(39))}"'
+            for name, value in element.attrib.items()
+            if name.rsplit("}", 1)[-1] not in _NOT_PAINT
+        ]
+        if tag in ("metadata", "x-chart"):
+            try:
+                found += _json_paint(json.loads(element.text or ""), False)
+            except ValueError:
+                continue
+    return "\n".join(found)
+
+
+def _json_paint(value: Any, paint: bool) -> list[str]:
+    if isinstance(value, dict):
+        # A cell's own `text` is words; `header_text` and `body_text` are colours.
+        return [
+            found
+            for key, item in value.items()
+            for found in _json_paint(item, key != "text" and bool(_JSON_PAINT.search(key)))
+        ]
+    if isinstance(value, list):
+        return [found for item in value for found in _json_paint(item, paint)]
+    return [value] if paint and isinstance(value, str) and COLOUR.fullmatch(value) else []
+
+
 def unplaced_logo(
     system: dict[str, Any], folder: Path, pages: Sequence[tuple[str, str]]
 ) -> str | None:
     """A deck warning when the `system` has logos and no page in `folder` places one of them."""
     placed = set()
     for _page, text in pages:
-        for ref in PICTURE.findall(text):
+        for ref in picture_references(text):
             try:
                 placed.add(hashlib.sha256((folder / ref).read_bytes()).hexdigest())
             except (OSError, ValueError):

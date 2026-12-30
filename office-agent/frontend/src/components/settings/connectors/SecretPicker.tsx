@@ -1,3 +1,4 @@
+import { cx } from "../../../lib/connectionsCopy";
 import type { SecretInfo } from "../../../types/settings";
 import { SelectMenu } from "../../SelectMenu";
 
@@ -12,11 +13,11 @@ export function SecretPicker({
   if (secrets.length === 0) return null;
   return (
     <SelectMenu
-      ariaLabel="Insert a secret"
+      ariaLabel={cx("insert").replace(/…$/, "")}
       variant="field"
       className="w-fit"
       value=""
-      placeholder="Insert a secret…"
+      placeholder={cx("insert")}
       options={secrets.map((secret) => ({ value: secret.name, label: secret.name }))}
       onChange={(name) => onPick(`{{secret:${name}}}`)}
     />

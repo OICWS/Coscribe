@@ -219,6 +219,9 @@ def _is_credential(name: str, value: str) -> bool:
 _URL_IN_TEXT = re.compile(
     r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]+?(?=,[A-Za-z][A-Za-z0-9+.-]*://|[\s\"'<>]|$)"
 )
+# A MySQL driver DSN has no URL scheme. Match the transport boundary so an
+# ordinary host:port or email address cannot register a password.
+_TCP_DSN = re.compile(r"^(?:-{1,2}[\w.-]+=)?([^:/@=\s]+):(.+)@tcp\(")
 _NAMED_PART = re.compile(
     r"(?:^|[;&?#\s])-{0,2}([A-Za-z][A-Za-z0-9_.-]*)\s*=\s*(\"[^\"]*\"|'[^']*'|[^;&#\s\"']+)"
 )
@@ -297,6 +300,12 @@ def _embedded_credentials(value: str) -> list[str]:
                 found.append(url[: url.index("://") + 3] + userinfo + "@")
         elif user and _looks_like_token(unquote(user)):
             found += _with_decoded(user)
+    if dsn := _TCP_DSN.match(value):
+        user, password = dsn.groups()
+        pair = f"{user}:{password}"
+        found += _with_decoded(pair) + _with_decoded(password)
+        if len(pair) < MIN_VALUE:
+            found.append(pair + "@tcp(")
     for name, raw in _NAMED_PART.findall(value):
         if _names_a_credential_part(name):
             found += _part_value(raw)
@@ -308,14 +317,20 @@ def _embedded_credentials(value: str) -> list[str]:
 
 
 def _sent_args(args: list[str]) -> list[str]:
-    """Each argument's embedded credentials, and the argument after a flag such as
-    `--password` or `--api-token`, which is the credential itself."""
+    """Embedded credentials, password flags and opaque tokens under neutral flags."""
     found: list[str] = []
     for i, arg in enumerate(args):
         found += _embedded_credentials(arg)
         flag = _FLAG.fullmatch(arg)
-        if flag and i + 1 < len(args) and _names_a_credential_part(flag.group(1)):
-            found += _part_value(args[i + 1])
+        if not flag or i + 1 == len(args):
+            continue
+        value = args[i + 1]
+        # A port after -p is shorter than MIN_VALUE. Other flags need a token-shaped value.
+        if _names_a_credential_part(flag.group(1)) or (
+            not _FLAG.fullmatch(value)
+            and ((arg in {"-p", "-P"} and len(value) >= MIN_VALUE) or _looks_like_token(value))
+        ):
+            found += _part_value(value)
     return found
 
 

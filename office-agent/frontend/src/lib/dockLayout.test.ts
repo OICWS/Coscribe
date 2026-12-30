@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { dragGutter, insertPanel, isDockNode, layout, neighbourOf, panelIds, removePanel, type DockNode } from "./dockLayout";
+import { setLocale } from "./i18n";
+import { PANEL_TITLES, dragGutter, insertPanel, isDockNode, layout, neighbourOf, panelIds, removePanel, type DockNode } from "./dockLayout";
+
+it("updates labels for mounted and detached panels without recreating the title map", () => {
+  expect(PANEL_TITLES.files).toBe("Files");
+  try {
+    setLocale("zh-CN");
+    expect(PANEL_TITLES.files).toBe("文件");
+    expect(PANEL_TITLES.browser).toBe("浏览器");
+    expect(PANEL_TITLES.plan).toBe("方案");
+  } finally {
+    setLocale("en");
+  }
+  expect(PANEL_TITLES.browser).toBe("Browser");
+});
 
 const panel = (id: "task" | "browser" | "background"): DockNode => ({ kind: "panel", id });
 const AREA = { x: 0, y: 0, w: 808, h: 600 };

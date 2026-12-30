@@ -15,33 +15,23 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from coscribe_dashboard import dashboard_folder, is_dashboard
+
 from ._doc_marker import is_doc
+from ._document_commit import copy_whole
+from ._document_commit import publish_file as publish_file
+from ._document_commit import publish_new as publish_new
 from ._document_commit import reserve_files as reserve_files
 from ._file_locks import file_lock, write_atomically
-from ._move_doc import rewrite_doc
+from ._move_doc import rewrite_doc as rewrite_doc
 from ._presentation_record import MANIFEST, _free_name, pages_folder, read_manifest, write_manifest
+from ._thumbnail import check_page_inputs as check_page_inputs
+from ._thumbnail import check_preview as check_preview
+from ._thumbnail import preview_bytes as preview_bytes
 from ._workspace import WorkspaceScope
 
 OnMove = Callable[[Path, Path], None]
 _CHANGED = "The document changed during the move. Refresh the file and try again."
-
-
-_NAME = rb"name\s*=\s*[\"']coscribe[\"']"
-_CONTENT = rb"content\s*=\s*[\"']dashboard[\"']"
-_MARKER = re.compile(
-    rb"<meta\s+(?:" + _NAME + rb"\s+" + _CONTENT + rb"|" + _CONTENT + rb"\s+" + _NAME + rb")",
-    re.IGNORECASE,
-)
-# The marker belongs in the head; a page is not read further to find it.
-_HEAD_BYTES = 8192
-
-
-def is_dashboard(page: bytes) -> bool:
-    return _MARKER.search(page[:_HEAD_BYTES]) is not None
-
-
-def dashboard_folder(page: Path) -> Path:
-    return page.with_name(f"{page.stem}.dashboard")
 
 
 def _snapshot(path: Path) -> dict[str, bytes | None] | None:
@@ -109,16 +99,116 @@ def _publish(
 
 
 def _sides(source: Path, target: Path) -> tuple[Path, Path] | None:
-    if source.suffix.lower() == ".md" and source.with_suffix(".doc").is_dir():
-        if is_doc(source.read_text(encoding="utf-8", errors="replace")):
-            return source.with_suffix(".doc"), target.with_suffix(".doc")
+    if source.with_suffix(".doc").is_dir() and _is_doc_file(source):
+        return source.with_suffix(".doc"), target.with_suffix(".doc")
     if source.suffix.lower() in (".html", ".htm") and dashboard_folder(source).is_dir():
         with source.open("rb") as stream:
-            if is_dashboard(stream.read(_HEAD_BYTES)):
+            if is_dashboard(stream.read(8192)):
                 return dashboard_folder(source), dashboard_folder(target)
     if source.name.lower().endswith(".design.json") and source.with_suffix("").is_dir():
         return source.with_suffix(""), target.with_suffix("")
     return None
+
+
+def _replaced_sides(
+    source: Path, target: Path, sides: tuple[Path, Path] | None
+) -> Path | None:
+    """The folder a replaced document leaves behind: its pictures, comments and history describe
+    the old content, so the document that takes its name must not inherit them. Refuses to take
+    or remove anything but that folder: replacing a document allows nothing else to go."""
+    if _same_file(source, target):
+        return None
+    replaced = _sides(target, target) if target.is_file() else None
+    own = replaced[0] if replaced and not _shared(target, source) else None
+    old, new = sides or (None, None)
+    if new is None and target.suffix.lower() == ".md" and _is_doc_file(source):
+        # Another Doc's comments and history would show as this one's.
+        orphan = target.with_suffix(".doc")
+        new = orphan if orphan.is_dir() else None
+    if new and new not in (old, own) and new.exists():
+        raise FileExistsError(f"Destination already exists: {new.name}")
+    mine = sides or _sides(source, target)
+    kept = [source, *(mine[:1] if mine else ())]
+    for folder in {new, own} - {old, None}:
+        if folder and any(_inside(path, folder) for path in kept):
+            raise ValueError(f"{source.name} is in the folder of the document it would replace")
+    if any(_inside(target, folder) for folder in sides or ()):
+        raise ValueError(f"{target.name} would be in the document's own folder")
+    return None if own in (sides or ()) else own
+
+
+def _shared(document: Path, other: Path) -> bool:
+    """Whether a third document uses this one's folder too: a `.html` and a `.htm` report of one
+    name have the same one, and it must stay for the document that stays."""
+    own = _sides(document, document)
+    return own is not None and any(
+        _sides(path, path) == own
+        for path in document.parent.iterdir()
+        if path.stem.casefold() == document.stem.casefold()
+        and path not in (document, other)
+        and path.is_file()
+    )
+
+
+def _inside(path: Path, folder: Path) -> bool:
+    return path.resolve().is_relative_to(folder.resolve())
+
+
+def _same_file(source: Path, target: Path) -> bool:
+    """One file under two spellings too (letter case on Windows, a link): it replaces nothing."""
+    return target.exists() and source.samefile(target)
+
+
+def copy_document(
+    source: Path, target: Path, known: bytes | None, scope: WorkspaceScope | None = None
+) -> tuple[str, str]:
+    """Copy one file, a Doc with its pictures and without its comments and history. Returns the
+    SHA-256 of what was read and of what was written: a Doc's copy names its own pictures."""
+    both = source.suffix.lower() == target.suffix.lower() == ".md"
+    both = both and not _same_file(source, target)
+    sides = _sides(source, target) if both else None
+    left = _replaced_sides(source, target, sides)
+    if sides is None and left is None:
+        digest = copy_whole(source, target, known)
+        return digest, digest
+    folders = {p for p in (*(sides or ()), left) if p}
+    paths = {source, target, *folders}
+    locks = [p / name for p in folders for name in ("comments.json", "versions")]
+    with reserve_files(*paths, source.parent, target.parent, *locks):
+        before = {p: _snapshot(p) for p in paths}
+        if known is not None and (before[target] or {}).get(".") != known:
+            raise ValueError(_CHANGED)
+        if _replaced_sides(source, target, sides) != left:
+            raise OSError(_CHANGED)
+        for path in {target, *folders} - set((sides or ())[:1]):
+            if scope and scope.resolve(str(path), write=True, delete=path == left) != path:
+                raise OSError(_CHANGED)
+        with tempfile.TemporaryDirectory(dir=target.parent, prefix=".coscribe-move-") as work:
+            body = Path(work) / "body"
+            shutil.copy2(source, body)
+            staged: dict[Path, Path | None] = {left: None} if left else {}
+            if sides:
+                side = Path(work) / "side"
+                ignore = shutil.ignore_patterns("comments.json", "versions")
+                shutil.copytree(sides[0], side, symlinks=True, ignore=ignore)
+                rewrite_doc(body, side, sides[0].name, sides[1].name)
+                staged[sides[1]] = side
+            staged[target] = body
+            if any(_snapshot(p) != value for p, value in before.items()):
+                raise OSError(_CHANGED)
+            written = _snapshot(body) or {}
+            _publish(staged, [], lambda: None)
+    return _hex(before[source]), _hex(written)
+
+
+def _hex(snapshot: dict[str, bytes | None] | None) -> str:
+    return ((snapshot or {}).get(".") or b"").hex()
+
+
+def _is_doc_file(path: Path) -> bool:
+    return path.suffix.lower() == ".md" and is_doc(
+        path.read_text(encoding="utf-8", errors="replace")
+    )
 
 
 def move_document(
@@ -155,30 +245,99 @@ def move_document(
             sides = _sides(source, target)
         paths = {source, target}
         if sides:
-            old, new = sides
-            if old != new and new.exists() and (
-                not overwrite or not target.exists() or deck or not new.is_dir()
-            ):
-                raise FileExistsError(f"Destination already exists: {new.name}")
-            if old in target.parents or new in source.parents or new == target:
-                raise OSError("The move overlaps the document's own files")
+            if sides[0] != sides[1] and _shared(source, target):
+                raise ValueError(f"Another document uses the folder {sides[0].name} too")
             paths.update(sides)
         if replaced and replaced != folder:
             paths.add(replaced / MANIFEST)
-        locks = [p / name for p in sides or () for name in ("comments.json", "versions")]
+        left = _replaced_sides(source, target, sides)
+        if left:
+            paths.add(left)
+        folders = [*(sides or ()), *([left] if left else [])]
+        locks = [p / name for p in folders for name in ("comments.json", "versions")]
         with reserve_files(*paths, *locks):
-            _move(source, target, sides, folder, replaced, scope, known, on_move, paths)
+            _move(source, target, sides, folder, replaced, scope, known, on_move, paths, left)
 
 
 def _authorize(
-    scope: WorkspaceScope | None, paths: set[Path], source: Path, sides: tuple[Path, Path] | None
+    scope: WorkspaceScope | None,
+    paths: set[Path],
+    source: Path,
+    sides: tuple[Path, Path] | None,
+    left: Path | None = None,
 ) -> None:
     if scope is None:
         return
     for path in paths:
-        delete = path == source or bool(sides and path == sides[0] and path != sides[1])
+        delete = path in (source, left) or bool(sides and path == sides[0] and path != sides[1])
         if scope.resolve(str(path), write=True, delete=delete) != path:
             raise OSError(_CHANGED)
+
+
+def _doc_stage_prefix(name: str) -> str:
+    # Keep even long Doc names within the filesystem limit. Recovery matches a listed
+    # name, never a path supplied by a receipt in a user's folder.
+    key = hashlib.sha256(os.fsencode(name)).hexdigest()[:20]
+    return f".coscribe-move-doc-{key}-"
+
+
+def _stage_prefix(source: Path, target: Path, sides: tuple[Path, Path] | None) -> str:
+    if (
+        source.parent != target.parent
+        and source.suffix.lower() == target.suffix.lower() == ".md"
+        and sides == (source.with_suffix(".doc"), target.with_suffix(".doc"))
+    ):
+        return _doc_stage_prefix(target.name)
+    return ".coscribe-move-"
+
+
+def interrupted_doc_moves(
+    scope: WorkspaceScope, folder: Path, dirs: list[str], names: list[str]
+) -> list[str]:
+    """Report a published Doc on the next folder read. Never choose between copies."""
+    stages = [d for d in dirs if d.startswith(".coscribe-move-doc-")]
+    if not stages:
+        return []
+    docs = {_doc_stage_prefix(n): folder / n for n in names if n.lower().endswith(".md")}
+    warnings = []
+    for name in stages:
+        stage = folder / name
+        prefix, _, token = name.rpartition("-")
+        target = docs.get(prefix + "-")
+        if target is None or not re.fullmatch(r"[a-z0-9_]{8}", token):
+            continue
+        try:
+            # Publication holds the parent until source retirement and cleanup finish.
+            with reserve_files(folder):
+                side = target.with_suffix(".doc")
+                if (
+                    any(scope.resolve(str(p)) != p for p in (stage, target, side))
+                    or not target.is_file()
+                    or not side.is_dir()
+                    or any(stage.iterdir())
+                ):
+                    continue
+                warnings.append(
+                    f"Doc move interrupted: {scope.relative(target)}. "
+                    "Check both locations before deleting either copy."
+                )
+                if scope.resolve(str(stage), delete=True) == stage:
+                    stage.rmdir()
+                    dirs.remove(name)
+        except (OSError, ValueError):
+            # A busy move or a read-only grant leaves the stage for a later reader.
+            continue
+    return warnings
+
+
+def _left_behind(
+    folder: Path | None, replaced: Path | None, left: Path | None
+) -> dict[Path, Path | None]:
+    """What the replaced document had and the moved one must not take over."""
+    gone = [left] if left else []
+    if replaced and replaced != folder:
+        gone.append(replaced / MANIFEST)
+    return dict.fromkeys(gone)
 
 
 def _move(
@@ -191,21 +350,21 @@ def _move(
     known: dict[Path, bytes] | None,
     on_move: OnMove | None,
     paths: set[Path],
+    left: Path | None,
 ) -> None:
-    _authorize(scope, paths, source, sides)
+    _authorize(scope, paths, source, sides, left)
     before = {p: _snapshot(p) for p in paths}
     for path in (source, target):
         if known and path in known and (before[path] or {}).get(".") != known[path]:
             raise ValueError(_CHANGED)
-    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".coscribe-move-") as work:
+    prefix = _stage_prefix(source, target, sides)
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=prefix) as work:
         body = Path(work) / "body"
         shutil.copy2(source, body)
         if _snapshot(body) != before[source]:
             raise OSError(_CHANGED)
-        staged: dict[Path, Path | None] = {}
+        staged = _left_behind(folder, replaced, left)
         retire = [] if source == target else [source]
-        if replaced and replaced != folder:
-            staged[replaced / MANIFEST] = None
         if sides:
             old, new = sides
             copy = Path(work) / "side"
@@ -221,7 +380,7 @@ def _move(
             if old != new:
                 retire.append(old)
         staged[target] = body
-        _authorize(scope, paths, source, sides)
+        _authorize(scope, paths, source, sides, left)
         if any(_snapshot(p) != value for p, value in before.items()):
             raise OSError(_CHANGED)
 
@@ -246,10 +405,21 @@ def _move(
             known[source] = digest
 
 
-def publish_text(path: Path, text: str, encoding: str = "utf-8") -> None:
-    """Replace a reserved document as a whole, including on a failed staged write."""
-    with reserve_files(path):
-        write_atomically(path, lambda stage: stage.write_text(text, encoding=encoding))
+def publish_text(
+    path: Path,
+    text: str,
+    encoding: str = "utf-8",
+    *,
+    expected: bytes | None = None,
+    create_only: bool = False,
+) -> None:
+    """`publish_file` for text."""
+    publish_file(
+        path,
+        lambda draft: draft.write_text(text, encoding=encoding),
+        expected=expected,
+        create_only=create_only,
+    )
 
 
 def state_path(root: Path, path: Path) -> Path:

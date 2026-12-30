@@ -1,3 +1,4 @@
+import { controlsText } from "../../lib/controlsCopy";
 import { useState } from "react";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
 import { describeCheckResult, modelStepsRead, stepConditions } from "../../lib/workflowLabels";
@@ -29,7 +30,7 @@ function CheckLines({
       {checks.map((check, index) => (
         <li key={index} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <span
-            aria-label={check.held ? "Held" : "Failed"}
+            aria-label={check.held ? controlsText("held") : controlsText("failed")}
             className="w-3 shrink-0 font-semibold"
             style={{ color: check.held ? "var(--success)" : "var(--danger)" }}
           >
@@ -51,9 +52,9 @@ function CheckLines({
 }
 
 function failureLabel(step: WorkflowStep): string {
-  if (step.kind === "approval") return "Not approved";
-  if (step.kind === "check") return "Check failed";
-  return "Failed";
+  if (step.kind === "approval") return controlsText("notApproved");
+  if (step.kind === "check") return controlsText("checkFailed");
+  return controlsText("failed");
 }
 
 export function FailedCard({
@@ -78,7 +79,7 @@ export function FailedCard({
   const declined = step.kind === "approval";
   // A step of a task another step ran (decision 0035) is changed on that task's own page.
   const elsewhere = step.id.includes("/");
-  const pass = record?.iteration?.length ? ` on item ${record.iteration[record.iteration.length - 1] + 1}` : "";
+  const pass = record?.iteration?.length ? controlsText("onItem", { v1: record.iteration[record.iteration.length - 1] + 1 }) : "";
 
   const retry = async (stepId?: string) => {
     setBusy(true);
@@ -112,34 +113,34 @@ export function FailedCard({
       )}
       <p className="text-[13px] text-[var(--muted)]">
         {source
-          ? `Those values came from step ${sourceNumber}, "${source.title}". Nothing after this check ran.`
-          : "Nothing after this step ran."}
+          ? controlsText("thoseValuesCameFromStep", { v1: sourceNumber ?? "?", v2: source.title })
+          : controlsText("nothingAfterThisStepRan")}
       </p>
       <div className="flex flex-wrap gap-2">
         {source && sourceNumber !== null ? (
           <>
             <button type="button" disabled={busy} className={primaryButton} onClick={() => retry(source.id)}>
-              Retry from step {sourceNumber}
+              {controlsText("retryFromStep")} {sourceNumber}
             </button>
             <button type="button" className={secondaryButton} onClick={() => ctx.onEditStep(source.id)}>
-              Edit step {sourceNumber}
+              {controlsText("editStep")} {sourceNumber}
             </button>
             <button type="button" className={secondaryButton} onClick={() => ctx.onEditStep(step.id)}>
-              Edit this check
+              {controlsText("editThisCheck")}
             </button>
           </>
         ) : (
           <>
             <button type="button" disabled={busy} className={primaryButton} onClick={() => retry(step.id)}>
-              {declined ? "Ask again" : "Retry this step"}
+              {declined ? controlsText("askAgain") : controlsText("retryThisStep")}
             </button>
             {elsewhere ? (
               <span className="self-center text-[13px] text-[var(--muted)]">
-                To change it, open the task it belongs to.
+                {controlsText("toChangeItOpenTheTask")}
               </span>
             ) : (
               <button type="button" className={secondaryButton} onClick={() => ctx.onEditStep(step.id)}>
-                Edit step {number}
+                {controlsText("editStep")} {number}
               </button>
             )}
           </>

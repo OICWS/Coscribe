@@ -19,12 +19,25 @@ from . import (
     providers,
     proxy,
     secrets,
+    storage,
+    updates,
+    version,
 )
 
 
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
     modules = (catalog, config, code, secrets, memory, providers, environments, named_environments)
-    for module in (*modules, activity, design_systems, doctor, libreoffice, proxy):
+    for module in (
+        *modules,
+        activity,
+        design_systems,
+        doctor,
+        libreoffice,
+        proxy,
+        storage,
+        updates,
+        version,
+    ):
         router.include_router(module.router(state))
     return router

@@ -109,6 +109,7 @@ async def test_an_added_step_that_writes_waits_for_a_person_and_is_planned_once(
 
     assert waiting.status == "waiting"
     assert waiting.step_id == "fetch/added/before_note"
+    assert waiting.request and waiting.request["call_id"].startswith("run-1~fetch~added~")
     assert h.written == []
     done = await run.answer(True)
     assert done.status == "completed"

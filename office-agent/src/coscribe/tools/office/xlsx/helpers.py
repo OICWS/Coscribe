@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from coscribe_xlsx import value_text
+from coscribe_xlsx.references import split_sheet_ref as split_sheet_ref
+
+from ..._table_row import table_row
+
 if TYPE_CHECKING:
+    from openpyxl.chartsheet import Chartsheet
     from openpyxl.worksheet.worksheet import Worksheet
 
 # SORT/FILTER/UNIQUE/SEQUENCE stay blocked -- they're "dynamic array"
@@ -39,29 +46,42 @@ _XLSX_XLFN_FUNCTIONS = (
 )
 
 
+# Quoted text is data, including its doubled-quote escapes. Consume a quoted
+# sheet name or bracketed reference whole so a quote there cannot start a string.
+_FUNCTION_NAMES = "|".join((*_XLSX_UNSUPPORTED_FUNCTIONS, *_XLSX_XLFN_FUNCTIONS))
+# In a structured header, an apostrophe escapes a literal bracket or apostrophe.
+# A closing bracket consumed this way does not end the header.
+_BRACKETED_REFERENCE = r"\[(?:'[][']|[^][']|'(?![][']))*\]"
+_FORMULA_PART = re.compile(
+    r""" "(?:[^"]|"")*" | '(?:[^']|'')*'! | """
+    rf"{_BRACKETED_REFERENCE} | "
+    rf"\b(?P<prefix>_xlfn\.)?(?P<name>{_FUNCTION_NAMES})(?P<opening>\s*\()",
+    re.IGNORECASE | re.VERBOSE,
+)
+
+
 def _validate_and_normalize_formula(formula: str) -> str:
     """`formula` is a cell string starting with `=`. Raises ValueError for
     a dynamic-array function (see _XLSX_UNSUPPORTED_FUNCTIONS' comment);
     auto-prefixes the functions Excel itself stores with a hidden `_xlfn.`
     prefix so the model doesn't
     have to know that OOXML wrinkle."""
-    for name in _XLSX_UNSUPPORTED_FUNCTIONS:
-        if re.search(rf"\b{name}\s*\(", formula, re.IGNORECASE):
+
+    def normalize(match: re.Match[str]) -> str:
+        name = match["name"]
+        if not name:
+            return match[0]
+        name = name.upper()
+        if name in _XLSX_UNSUPPORTED_FUNCTIONS:
             raise ValueError(
                 f"Formula {formula!r} uses {name}(), which spills over several cells and "
                 f"has no spill-range metadata when openpyxl writes it -- only the "
                 f"top-left cell would silently get a value. Use INDEX/MATCH for lookups; "
                 f"sort, filter, and de-duplicate data in Python before writing the cells."
             )
-    for name in _XLSX_XLFN_FUNCTIONS:
+        return match[0] if match["prefix"] else f"_xlfn.{name}{match['opening']}"
 
-        def _prefix(match: re.Match[str], name: str = name) -> str:
-            return f"_xlfn.{name}{match.group(1)}"
-
-        formula = re.sub(
-            rf"(?<!_xlfn\.)\b{name}(\s*\()", _prefix, formula, flags=re.IGNORECASE
-        )
-    return formula
+    return _FORMULA_PART.sub(normalize, formula)
 
 
 # Excel keeps 15 significant digits; a longer number is an identifier.
@@ -82,26 +102,32 @@ def _coerce_cell(value: str) -> Any:
     return value
 
 
-def _render_cell(value: Any) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    return str(value)
-
-
-def _render_sheet_table(sheet: Worksheet) -> str:
+def _render_sheet_table(
+    sheet: Worksheet | Chartsheet,
+    saved_value: Callable[[Any], Any],
+    limit: int,
+) -> str | None:
+    if not hasattr(sheet, "iter_rows"):
+        return "(A chart sheet: it shows a chart and has no cells.)"
     lines = []
+    length = 0
     for row in sheet.iter_rows():
-        lines.append("| " + " | ".join(_render_cell(cell.value) for cell in row) + " |")
+        cells = []
+        raw = 0
+        for cell in row:
+            value = saved_value(cell)
+            text = (
+                str(int(value))
+                if isinstance(value, float) and value.is_integer()
+                else value_text(value)
+            )
+            raw += len(text) + 3
+            if length + raw > limit:
+                return None
+            cells.append(text)
+        line = table_row(cells)
+        length += len(line) + 1
+        if length > limit:
+            return None
+        lines.append(line)
     return "\n".join(lines)
-
-
-def split_sheet_ref(ref: str, default_sheet: str) -> tuple[str, str]:
-    """`'Sales data'!A1:C13` or `A1:C13` -> (sheet, range)."""
-    if "!" not in ref:
-        return default_sheet, ref
-    sheet, cells = ref.rsplit("!", 1)
-    if sheet.startswith("'") and sheet.endswith("'"):
-        sheet = sheet[1:-1].replace("''", "'")
-    return sheet, cells

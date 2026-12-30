@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -270,9 +271,7 @@ def test_set_pptx_transition_exotic_effects_survive_libreoffice_conversion(
         content="# S1\n- a\n---\n# S2\n- b\n---\n# S3\n- c\n---\n# S4\n- d\n---\n# S5\n- e",
     )
     for slide, transition in enumerate(["vortex", "fracture", "morph", "fade", "wheel"], start=1):
-        tools["SetTransition"](
-            path="deck.pptx", slide=slide, transition=transition, duration=0.7
-        )
+        tools["SetTransition"](path="deck.pptx", slide=slide, transition=transition, duration=0.7)
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -281,3 +280,152 @@ def test_set_pptx_transition_exotic_effects_survive_libreoffice_conversion(
 
     convert_with_libreoffice(tmp_path / "deck.pptx", tmp_path)
     assert (tmp_path / "deck.pdf").is_file()
+
+
+# --- What a new transition keeps ---
+
+_NS = f'xmlns:p="{_P_NS}" xmlns:p14="{_P14_NS}" xmlns:mc="{_MC_NS}"'
+_SETTINGS = 'advClick="0" advTm="6000"'
+_PLAIN = (
+    f'<p:transition {_NS} spd="med" p14:dur="700" {_SETTINGS}>'
+    '<p:push dir="u"/>{sound}</p:transition>'
+)
+_WRAPPED = (
+    f'<mc:AlternateContent {_NS}><mc:Choice Requires="p14">'
+    f'<p:transition spd="med" p14:dur="700" {_SETTINGS}><p:push dir="u"/>{{sound}}</p:transition>'
+    f'</mc:Choice><mc:Fallback><p:transition spd="med" {_SETTINGS}><p:push dir="u"/>{{sound}}'
+    "</p:transition></mc:Fallback></mc:AlternateContent>"
+)
+_SOUND = "<p:sndAc><p:endSnd/></p:sndAc>"
+_EVENTS = (
+    f'<p:extLst {_NS}><p:ext uri="{{E180D4A7-C9FB-4DFB-919C-405C955672EB}}"><p14:showEvtLst>'
+    '<p14:playEvt time="10" objId="99"/></p14:showEvtLst></p:ext></p:extLst>'
+)
+
+
+def _deck_with(tmp_path: Path, *children: str, animated: bool = False) -> Path:
+    """A slide with these children after its content, as PowerPoint would have written them."""
+    from lxml import etree
+    from pptx import Presentation
+
+    tools: Any = _tools_by_name(tmp_path)
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    if animated:
+        tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
+    prs = Presentation(tmp_path / "deck.pptx")
+    slide = prs.slides[0].element
+    timing = slide.find(f"{{{_P_NS}}}timing")
+    for child in map(etree.fromstring, children):
+        if timing is not None and not child.tag.endswith("extLst"):
+            timing.addprevious(child)
+        else:
+            slide.append(child)
+    if "p14:dur" in "".join(children):
+        slide.set(f"{{{_MC_NS}}}Ignorable", "p14")
+        etree.cleanup_namespaces(slide, top_nsmap={"p14": _P14_NS}, keep_ns_prefixes=["p14"])
+    prs.save(tmp_path / "deck.pptx")
+    return tmp_path / "deck.pptx"
+
+
+def _slide_element(path: Path) -> Any:
+    from pptx import Presentation
+
+    return Presentation(path).slides[0].element
+
+
+def _set(path: Path, transition: str, **more: Any) -> dict[str, Any]:
+    tools: Any = _tools_by_name(path.parent)
+    return tools["SetTransition"](path=path.name, slide=1, transition=transition, **more)
+
+
+@pytest.mark.parametrize("animated", [False, True])
+@pytest.mark.parametrize("before", [(), (_PLAIN,), (_WRAPPED,)])
+@pytest.mark.parametrize("events", [(), (_EVENTS,)])
+@pytest.mark.parametrize("effect", ["fade", "morph", "none"])
+def test_a_transition_goes_where_the_schema_wants_it(
+    tmp_path: Path, animated: bool, before: tuple[str, ...], events: tuple[str, ...], effect: str
+) -> None:
+    from lxml import etree
+
+    children = [child.format(sound="") for child in before] + list(events)
+    path = _deck_with(tmp_path, *children, animated=animated)
+    old = _slide_element(path)
+
+    receipt = _set(path, effect)["receipt"]
+
+    slide = _slide_element(path)
+    assert receipt["collateral"] == []
+    found = list(slide.iter(f"{{{_P_NS}}}transition"))
+    assert len(found) == (1 if effect != "none" or before else 0)
+    assert slide.find(f"{{{_MC_NS}}}AlternateContent") is None
+    for tag in ("timing", "extLst"):
+        kept = [s.find(f"{{{_P_NS}}}{tag}") for s in (old, slide)]
+        texts = [
+            None if k is None else etree.tostring(k, method="c14n", exclusive=True) for k in kept
+        ]
+        assert texts[0] == texts[1]
+
+
+@pytest.mark.parametrize("before", [_PLAIN, _WRAPPED])
+@pytest.mark.parametrize("sound", ["", _SOUND])
+@pytest.mark.parametrize(
+    "effect,duration,element",
+    [("wipe", 0.5, "wipe"), ("push", 0.5, "push"), ("vortex", 2, "vortex"), ("none", 1, None)],
+)
+def test_a_transition_keeps_when_the_slide_advances_and_its_sound(
+    tmp_path: Path, before: str, sound: str, effect: str, duration: float, element: str | None
+) -> None:
+    path = _deck_with(tmp_path, before.format(sound=sound))
+
+    receipt = _set(path, effect, duration=duration)["receipt"]
+
+    [transition] = _slide_element(path).iter(f"{{{_P_NS}}}transition")
+    assert (transition.get("advClick"), transition.get("advTm")) == ("0", "6000")
+    names = [child.tag.rpartition("}")[2] for child in transition]
+    assert names == [n for n in (element, "sndAc" if sound else None) if n]
+    if effect == "push":
+        # Only the duration was asked for.
+        assert transition[0].get("dir") == "u"
+    assert receipt == {
+        "requested": ["transition slide 1"],
+        "allowed_consequences": receipt["allowed_consequences"],
+        "collateral": [],
+    }
+
+
+@pytest.mark.parametrize("before", [_PLAIN, _WRAPPED])
+def test_the_transition_it_already_has_changes_nothing(tmp_path: Path, before: str) -> None:
+    from lxml import etree
+
+    path = _deck_with(tmp_path, before.format(sound=_SOUND))
+    old = etree.tostring(_slide_element(path))
+    assert _set(path, "push", duration=0.7)["receipt"]["requested"] == []
+    assert etree.tostring(_slide_element(path)) == old
+
+
+@pytest.mark.parametrize("spd", ['spd="med"', ""])
+@pytest.mark.parametrize("duration", [0.6, 0.75, 1.4])
+def test_a_duration_is_written_where_the_file_names_only_a_speed(
+    tmp_path: Path, spd: str, duration: float
+) -> None:
+    path = _deck_with(tmp_path, _PLAIN.format(sound="").replace('spd="med" p14:dur="700"', spd))
+    receipt = _set(path, "push", duration=duration)["receipt"]
+    assert receipt["requested"] == ["transition slide 1"]
+    [transition] = _slide_element(path).iter(f"{{{_P_NS}}}transition")
+    assert transition.get(f"{{{_P14_NS}}}dur") == str(round(duration * 1000))
+    assert transition[0].get("dir") == "u"
+
+
+def test_a_transition_that_loses_the_advance_time_is_refused(tmp_path: Path) -> None:
+    """The save check sees it apart from the effect, whoever writes the file."""
+    from coscribe_pptx.verification import EditScope
+    from pptx import Presentation
+
+    path = _deck_with(tmp_path, _PLAIN.format(sound=""))
+    before = path.read_bytes()
+    prs = Presentation(path)
+    scope = EditScope(prs)
+    scope.slide_field(1, "transition")
+    del prs.slides[0].element.find(f"{{{_P_NS}}}transition").attrib["advTm"]
+    prs.save(path)
+    assert scope.compare(before, path.read_bytes()).collateral == ["slide advance slide 1"]

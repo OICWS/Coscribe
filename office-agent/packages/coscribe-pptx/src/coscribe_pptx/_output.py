@@ -25,3 +25,14 @@ def write_atomically(path: Path, write: Callable[[Path], object]) -> None:
                 time.sleep(0.02 * (attempt + 1))
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def publish_copy(path: Path, data: bytes) -> None:
+    """Expose complete bytes without replacing even a concurrently created destination."""
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory(dir=path.parent) as staging:
+        source = Path(staging) / "copy.pptx"
+        source.write_bytes(data)
+        # A preflight exists() followed by replace() would race another writer.
+        os.link(source, path)

@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 /** A slide's comments as the server keeps them (`/api/threads/{id}/slides/comments`). */
 
 export interface SlideElement {
@@ -9,7 +11,10 @@ export interface SlideElement {
 }
 
 export interface CommentReply {
+  /** Empty for a person who set no name in Settings (`authorName`). */
   author: string;
+  /** Who answered; a reply stored before this was kept has none. */
+  by?: "person" | "coscribe";
   text: string;
   created: string;
 }
@@ -38,6 +43,12 @@ export interface CommentLink {
   /** Comments sent in the same message, which get the same answer. */
   alsoCommentIds?: string[];
 }
+
+export const authorName = (entry: { author: string }) => entry.author || t("commentByYou");
+
+/** Whether coscribe has answered. By the reply's role: a person can be called Coscribe too. */
+export const isAnswered = (comment: { replies: CommentReply[] }) =>
+  comment.replies.some((r) => (r.by ? r.by === "coscribe" : r.author === "coscribe"));
 
 const base = (threadId: string) => `/api/threads/${encodeURIComponent(threadId)}/slides/comments`;
 

@@ -15,7 +15,8 @@ coscribe runs on your own computer.
 - **Scripts run in a Windows sandbox, where it works** (decisions 0021, 0022). Python and
   Node scripts the assistant writes run in an AppContainer that reaches only the conversation's
   own folders (read-write folders without delete), a scratch folder of coscribe's own for its
-  temporary files (with delete, decision 0056) and the interpreter. A self-test on each machine
+  temporary files (with delete, decision 0056), its own read-only script inputs and the
+  interpreter. A self-test on each machine
   decides whether it is used; where it fails, scripts are off unless you let a conversation run
   them without isolation, a choice that is recorded. Command lines run in Codex's Windows sandbox
   where Settings set it up: they write only the conversation's read-write folders, have network
@@ -31,6 +32,16 @@ coscribe runs on your own computer.
   moving a file the conversation didn't create asks you, not the reviewer, and no file tool
   deletes, moves or replaces the `~$` lock file Word, Excel or PowerPoint keeps for an open document
   (decision 0073).
+- **Scoped Office edits by RunPython and RunNode** always require Windows isolation, even in
+  conversations allowed to run ordinary scripts without it. The script works offline on a
+  private copy. The host checks the requested values and the changes the format engine can
+  model before saving the one approved document.
+- **Without an edit target**, RunPython and RunNode can create files. In Windows isolation the
+  host opens existing workspace XLSX, PPTX, DOCX and PDF files for shared reading only. This
+  also blocks other writers while the script runs, including after a background handoff.
+  If another writer prevents protection, the run is refused. This covers the workspace at launch,
+  not extra folders or files created later. Outside isolation the host reports changed documents
+  as unverified. A digest comparison cannot tell who wrote them or undo a change.
 - **Bypass mode** runs every action without asking. It is off the mode menu until you turn on
   "Allow bypass permissions mode" in Settings › General; hooks, exec policy's forbidden rules, the
   workspace's deny and ask rules and the sandbox still hold, and the audit log keeps every call.
@@ -47,7 +58,10 @@ coscribe runs on your own computer.
   then runs as you, outside the sandbox, with your own environment variables (a mirror or proxy
   you set applies) and the package's own install code.
 - **Secrets** (provider keys, connector tokens, the global secrets): values go
-  to the operating system's keychain where there is one. The promise is that
+  to the operating system's keychain where there is one. New or changed built-in
+  provider keys and proxy passwords require a working keychain. Existing values
+  stay readable in place. Removing a setting from one project can leave a protected
+  entry in the keychain because another project may still use it. The promise is that
   the *model* cannot see a value in its tool output, the transcript, approval
   cards or logs. It is **not** a promise against code that goes digging, since
   such code runs as you and could read the keychain itself. Redaction of
@@ -71,7 +85,7 @@ coscribe runs on your own computer.
   127.0.0.1 (port 8790 by default), on only while such a task is on. A program must send the
   task's key, a random 32-byte value kept in the keychain and checked by its hash; a request from
   a web page (with an `Origin` header) is refused. Events are limited per task (3 runs at once, 30
-  an hour), each is in the audit log by size and outcome, and the event is outside content: the
+  an hour by default and at most 120), each is in the audit log by size and outcome, and the event is outside content: the
   run keeps the task's permissions and autonomy. While no such task is on, the port is free, and
   another program on the machine could take it and read the keys senders send to it.
 - **A record of how each turn went** (decision 0045) is kept in `turns.jsonl` in coscribe's
@@ -94,6 +108,14 @@ coscribe runs on your own computer.
   names and text only: never a variable that loads code, picks a program or routes traffic
   (`PATH`, the proxies and certificates, `PYTHON*`, `NODE_*` and the like), and a
   `{{secret:NAME}}` in it stays as written. The file tools refuse to write these files.
+- **The standalone MCP server** (`coscribe-mcp`) reaches only the folder given as `--root`,
+  and refuses paths and links outside that folder and hard-linked files. Keep
+  the shared tree under your control during use. Changing links or folders
+  during a call can invalidate a path check. Only local stdio can build a deck,
+  export a Dashboard or write edited copies of presentations, Word documents
+  and Excel workbooks in the shared folder. The client that starts the server
+  chooses the folder. Over HTTP it listens on 127.0.0.1, only reads, and needs the bearer token
+  set in `COSCRIBE_MCP_TOKEN`; anyone with that token reads the whole folder.
 - **Skills and connectors from elsewhere** run with the access you give them;
   read what you add.
 

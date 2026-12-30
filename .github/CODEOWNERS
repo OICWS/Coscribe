@@ -20,10 +20,12 @@
 /office-agent/src/coscribe/workflow_spec/ @OICWS
 /office-agent/src/coscribe/config.py @OICWS
 /office-agent/src/coscribe/thread_paths.py @OICWS
+/office-agent/src/coscribe/state_files.py @OICWS
 /office-agent/src/coscribe/tool_titles.py @OICWS
 /office-agent/src/coscribe/needs_permission.py @OICWS
 /office-agent/frontend/ @OICWS
 /office-agent/frontend/src/components/artifacts/ @OICWS
+/office-agent/frontend/src/components/browser/ @OICWS
 /office-agent/frontend/src/components/chatlog/ @OICWS
 /office-agent/frontend/src/components/design/ @OICWS
 /office-agent/frontend/src/components/doc/ @OICWS
@@ -31,13 +33,17 @@
 /office-agent/frontend/src/components/environment/ @OICWS
 /office-agent/frontend/src/components/files/ @OICWS
 /office-agent/frontend/src/components/onboarding/ @OICWS
+/office-agent/frontend/src/components/problemReport/ @OICWS
 /office-agent/frontend/src/components/sessions/ @OICWS
 /office-agent/frontend/src/components/settings/ @OICWS
 /office-agent/frontend/src/components/slides/ @OICWS
 /office-agent/frontend/src/components/workflow/ @OICWS
 /office-agent-desktop/ @OICWS
+/office-agent/packages/coscribe-dashboard/ @OICWS
 /office-agent/packages/coscribe-pdf/ @OICWS
 /office-agent/packages/coscribe-pptx/ @OICWS
+/office-agent/packages/coscribe-xlsx/ @OICWS
+/office-agent/packages/coscribe-docx/ @OICWS
 /office-agent/packages/coscribe-mcp/ @OICWS
 # END generated
 

@@ -1,59 +1,99 @@
 ---
-title: 设置
-description: Coscribe 设置里的每一页，以及每个设置的作用。
+title: 去哪里改设置
+description: 按你想做的事，找到默认模型、文件夹权限、通知和后台运行等设置。
 ---
 
-点右上角的齿轮打开设置，在桌面应用里也可以按 <kbd>Ctrl</kbd> + <kbd>,</kbd>。顶部的搜索框可以按名称找到某个设置。
+点右上角的齿轮打开 **设置**。在桌面应用里也可以按 <kbd>Ctrl</kbd> + <kbd>,</kbd>。使用简体中文界面时，在顶部搜索框输入中文或英文名称都可以找到设置。
 
-## General {#general}
+| 我想做什么 | 在哪里改 |
+|---|---|
+| 新对话默认用另一个模型 | **常规 › 默认模型** |
+| 添加模型服务或启用一个模型 | **AI 服务商** |
+| 让 Coscribe 读取另一个文件夹 | **工作区 › 允许访问的文件夹**，再到对应工作区选中它 |
+| 关掉窗口后继续跑定时任务 | **常规 › 关闭窗口后继续在后台运行** |
+| 只在任务失败或需要我处理时通知 | **常规 › 通知 › 仅在出现问题时** |
+
+## 常规 · 外观、对话和通知 {#general}
 
 | 设置 | 作用 |
 |---|---|
-| **Theme** | 浅色、深色，或跟随 Windows。 |
-| **Interface font** | 菜单、面板和对话默认使用 Inter，Windows 上的中文依次优先使用 Microsoft YaHei UI 和微软雅黑。也可选 Figtree、Figtree + Simplified Chinese、系统字体或 OpenDyslexic。 |
-| **Zoom** | 桌面端可在 50% 到 200% 之间缩放整个界面，重启后保留。按住 Ctrl 滚动鼠标滚轮，或按 Ctrl 配合加号、减号调整。按 Ctrl+0 或点击浮动提示中的 Reset 恢复 100%。内嵌网页、设计画布和幻灯片保留各自的缩放操作。网页版可用浏览器自身的缩放功能。 |
-| **Motion** | **Reduced** 减少回答流式输出和其他地方的动画。 |
-| **Conversation view** | **Simple** 只显示回答，不显示背后的步骤，加一行说明 Coscribe 正在做什么。**Detailed** 显示每一步。 |
-| **What should Coscribe call you?** | 首页问候语里用的名字。 |
-| **Default model** | 新对话使用的模型。每个对话都可以用自己的模型选择器切换。 |
-| **Default mode** | 新对话开始时的[权限模式](../get-started/first-conversation.md#permission-modes)。 |
-| **Global instructions** | Coscribe 应该一直知道的事。见[指令](../customize/instructions.md)。 |
-| **Prompt suggestions** | 回答之后在输入框里建议你的下一条消息：<kbd>Enter</kbd> 直接发送，<kbd>Tab</kbd> 放进输入框编辑。会增加一点用量。 |
-| **Background agents** | 允许 Coscribe 把工作交给在后台运行的助手，你可以继续聊天。它们可能用掉很多用量。 |
-| **Archive inactive conversations** | 对话 7、30 或 90 天没有动静后归档，或者从不归档。打开着或有工作在运行的对话永远不会被归档。 |
-| **Keep running in the background** | 关掉窗口后 Coscribe 留在系统托盘里，定时任务照常运行。关掉这个选项，关窗口就会退出。 |
-| **Notifications** | **All**：每次任务运行都通知；**Problems only**：只在运行失败或等你时通知；**Off**：不通知。 |
-| **Draw attention when Coscribe needs you** | 回答完成或 Coscribe 在等你、而窗口不在前台时，让任务栏按钮闪烁。 |
-| **Keep computer awake while Coscribe works** | 回答进行中不让电脑睡眠，好让长任务做完。显示器仍可关闭，合上笔记本盖子仍会睡眠。**Keep awake on battery power** 让它在用电池时也这样做。 |
-| **Proxy** | Coscribe 怎样连接互联网：**System**、**Manual**（地址、直连的主机、用户名和密码）或 **No proxy**。 |
+| **应用语言** | 更改界面语言。AI 仍会根据你使用的语言回复。 |
+| **主题** | 浅色、深色，或跟随 Windows。 |
+| **界面字体** | 菜单、面板和对话默认使用 Inter，也可选择 Figtree 或系统字体。Windows 上 Inter 的中文优先使用微软雅黑 UI。此设置不影响 Office 文件内的字体。 |
+| **面板布局** | 自由布局可同时排列多个面板。标签页布局把工具集中在一个可拖动调整宽度的侧栏中。 |
+| **缩放** | 桌面端可选择 50% 到 200% 的界面大小。主窗口和独立面板共用已保存的比例。 |
+| **动态效果** | **减弱动态效果** 减少回答流式输出和其他地方的动画。 |
+| **对话视图** | **简洁** 只显示回答，不显示背后的步骤，加一行说明 Coscribe 正在做什么。**详细** 显示每一步。 |
+| **怎么称呼你？** | 首页问候语里用的名字。 |
+| **默认模型** | 新对话使用的模型。每个对话都可以用自己的模型选择器切换。 |
+| **默认权限模式** | 新对话开始时的[权限模式](../get-started/first-conversation.md#permission-modes)。 |
+| **长期说明** | Coscribe 应该一直知道的事。见[指令](../customize/instructions.md)。 |
+| **输入建议** | 每次回答后显示下一条消息的建议。按 <kbd>Enter</kbd> 发送，按 <kbd>Tab</kbd> 编辑。生成建议会略微增加模型用量。 |
+| **后台助手** | 让其他助手在后台同时处理任务，你可以继续聊天。可能明显增加模型用量。 |
+| **自动归档对话** | 对话 7、30 或 90 天没有动静后归档，或者从不归档。打开着或有工作在运行的对话永远不会被归档。 |
+| **版本**（桌面应用） | 显示当前运行的应用版本。 |
+| **检查更新**（桌面应用） | 默认开启。明确标记为稳定版的构建会在启动时查看公开的发布信息；测试版和发布渠道未知的构建不会检查。关闭后不再检查。不会自动下载或安装。 |
+| **关闭窗口后继续在后台运行** | 关掉窗口后 Coscribe 留在系统托盘里，定时任务照常运行。关掉这个选项，关窗口就会退出。 |
+| **通知** | 选 **全部** 接收每次任务运行的通知。选 **仅在出现问题时** 只在运行失败或需要你处理时接收通知。选 **关闭** 关闭通知。关闭通知也会关闭更新提醒。 |
+| **需要你查看时闪烁任务栏图标** | 回答完成或 Coscribe 在等你、而窗口不在前台时，让任务栏按钮闪烁。 |
+| **生成回复时防止电脑休眠** | 回答进行中不让电脑睡眠，好让长任务做完。显示器仍可关闭，合上笔记本盖子仍会睡眠。**使用电池时也保持唤醒** 让它在用电池时也这样做。 |
+| **网络代理** | 选 **系统** 跟随系统设置，选 **不使用代理** 关闭代理，或选 **手动** 填写地址、直连主机、用户名和密码。 |
+| **问题报告** | 看过内容后保存一份文件，交给帮你解决问题的人。见[需要报告问题时](../help/troubleshooting.md#report-a-problem)。 |
 
-## Workspaces {#workspaces}
+## 工作区 · 文件夹和权限 {#workspaces}
 
-你的[工作区](../workspaces/workspaces.md)列表：**New** 新建，每个工作区的 **⋯** 菜单可以编辑或删除它。**Allowed folders** 是工作区主文件夹之外所有文件夹的统一列表，各有自己的权限；工作区只能碰到它选中的那些。见[已允许的文件夹](../workspaces/workspaces.md#allowed-folders)。
+点 **新建** 新建[工作区](../workspaces/workspaces.md)。要修改或删除已有工作区，打开名称旁的 **⋯** 菜单。
 
-## Providers {#providers}
+在 **允许访问的文件夹** 中添加其他文件夹，设置读写权限。然后打开要使用这个文件夹的工作区，选中它。详见[允许访问其他文件夹](../workspaces/workspaces.md#allowed-folders)。
 
-你接入的模型服务，以及每个服务打开了哪些模型。见[添加模型服务商](../get-started/providers.md)。
+## AI 服务商 · 模型服务 {#providers}
 
-## Capabilities {#capabilities}
+在这里添加模型服务，选择要启用的模型。见[添加模型服务商](../get-started/providers.md)。
+
+## 能力 · 文件和工具 {#capabilities}
 
 | 设置 | 作用 |
 |---|---|
-| **Create and edit files** | 允许 Coscribe 在工作区的文件夹里写和改文件。关掉后它只读文件，在对话里回答。 |
-| **Artifacts** | 在对话旁边打开的文档、设计和仪表板。见[文档、设计和仪表板](../office/artifacts.md)。 |
-| **Run scripts** | 内置工具做不了的大活，Coscribe 会写 Python 或 Node.js 脚本，经你批准后运行，范围限于工作区的文件夹。见[脚本和隔离](../workspaces/workspaces.md#scripts-and-isolation)。 |
-| **Run commands** | cmd 或 PowerShell 的命令行，用来做脚本做不了的事，比如 git 或安装程序。每条都要你批准。**Command sandbox** 和 **Private folders** 决定命令能碰到什么。 |
-| **Chats can hand tasks to Code** | 允许对话把编程工作交给编程智能体 Codex。**Model for code** 选择它用的模型；**Change files without asking** 让它修改文件时不再逐个询问。 |
-| **Python for scripts**、**Packages for scripts** | 用哪个 Python 运行脚本，以及脚本能用的额外 Python 和 Node.js 库。 |
+| **创建和编辑文件** | 允许 Coscribe 在工作区的文件夹里写和改文件。关掉后它只读文件，在对话里回答。 |
+| **资料空间** | 在对话旁边打开文档、演示、设计和仪表板。见[文档、设计和仪表板](../office/artifacts.md)。 |
+| **运行脚本** | 允许 Coscribe 用 Python 或 Node.js 处理复杂任务。Windows 隔离检查失败时，脚本默认关闭。若选择不隔离运行，脚本就能使用你的 Windows 账户权限。见[脚本和隔离](../workspaces/workspaces.md#scripts-and-isolation)。 |
+| **运行命令** | 允许用 cmd 或 PowerShell 执行命令，例如运行安装程序。检查 **隔离运行命令** 和 **私密文件夹** 了解访问范围。未隔离的命令以你的账户权限运行。 |
+| **允许将编程任务交给 Code** | 允许对话把编程工作交给编程助手 Codex。**编程模型** 选择它用的模型。**修改文件前无需询问** 让它修改文件时不再逐个询问。 |
+| **脚本使用的 Python**、**脚本需要的工具包** | 用哪个 Python 运行脚本，以及脚本能用的额外 Python 和 Node.js 库。 |
 | **LibreOffice**、**Codex** | 可选的下载，在这里安装、更新或删除。LibreOffice 用来生成页面预览。 |
 
-## Secrets {#secrets}
+## 密钥 · 保存和使用密钥 {#secrets}
 
-密钥和令牌只需添加一次，再交给需要它们的工作区。Coscribe 只能在你允许的主机的网络请求里使用密钥，模型永远看不到它的值：消息、工具结果和日志里都不会出现。密钥保存在 Windows 凭据管理器里，从不写进普通文件。
+添加密钥或令牌后，只把它分给需要的工作区，并指定哪些网站能接收它。Coscribe 把密钥保存在 Windows 凭据管理器中，模型读到的消息、工具结果和日志里不会显示密钥值。
 
 > [!IMPORTANT]
-> 这能让模型读不到密钥的值，但挡不住有意去找的程序：Coscribe 在你电脑上运行的任何东西都以你的身份运行，它自己就能读取凭据管理器。
+> 以你账户权限运行的程序仍可能自行读取凭据管理器。运行本地程序前，先确认来源可靠。
 
-## Skills、Connectors、Design systems {#skills-connectors-design-systems}
+## 浏览器 · 网站权限、登录信息和浏览数据 {#browser}
+
+桌面版可以用 **在内置浏览器中打开链接** 选择这台设备上链接的打开位置。点 **打开工作区设置**，可以为每个工作区设置助手能访问哪些网站。
+
+仅在有临时授权时显示 **本次对话允许**。找到对应的网站和对话，点 **撤回** 即可[取消这项授权](../use/browser.md#allow-a-site)。退出 Coscribe 后，所有临时授权都会失效。
+
+在 **登录信息** 中管理保存在这台设备上的网站账号。**清除浏览数据** 会清除这台设备上所有对话共用的 Cookie 和网站数据，并退出 Coscribe 浏览器中的所有网站。已保存的登录信息、网站授权和你自己的浏览器不受影响。
+
+## 活动 · 审批和设置变更 {#activity}
+
+查看这台电脑上允许或拒绝使用工具的记录，以及设置更改。时间按本地时区显示。
+
+## 存储 · 查看和清理空间 {#storage}
+
+**存储** 列出 Coscribe 在电脑上保存的内容、位置和占用空间。你自己文件夹里的文档不计入。打开页面时才开始统计，文件夹很大时需要等一会儿。
+
+| 分组 | 可以做什么 |
+|---|---|
+| **可以清理** | 点 **清理…** 删除没有用到的页面预览图、过长的脚本结果全文、临时文件或旧日志。对话里还在显示的预览图会保留。 |
+| **在你的文件夹里** | **上传的文件** 是你添加到对话的文件副本。点 **选择文件…** 查看每个文件用在哪些对话，再把不需要的移到回收站。 |
+| **可以移除，需要时再安装**、**在其他页面管理** | 点 **去管理** 打开对应的页面，在那里删除。 |
+| **Coscribe 运行需要** | 列在这里，方便你了解空间用在哪里。密钥文件只显示大小。 |
+
+Coscribe 正在处理任务或等你答复时，不会清理。清理后无法恢复，移到回收站的文件除外。
+
+## 插件和设计系统 {#skills-connectors-design-systems}
 
 见[技能和插件](../customize/skills.md)、[连接器](../customize/connectors.md)和[设计系统](../customize/design-systems.md)。

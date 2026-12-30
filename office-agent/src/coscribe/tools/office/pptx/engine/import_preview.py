@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import re
 import tempfile
 import time
@@ -49,7 +50,22 @@ def _external(data: bytes) -> bool:
     return any(link.get("TargetMode", "Internal") != "Internal" for link in links)
 
 
-def _drawing(deck: Path) -> _Drawing | None:
+def draft_pages(deck: Path | io.BytesIO) -> tuple[str, ...]:
+    """Only static, independently addressable pages can survive another page's edit."""
+    try:
+        drawing = _drawing(deck, independent=True)
+    except (OSError, KeyError, ValueError, BadZipFile, etree.XMLSyntaxError, RuntimeError):
+        return ()
+    if not drawing:
+        return ()
+    # Shared parts cover ordering, IDs, relationships, layout, theme and embedded data.
+    return tuple(
+        hashlib.sha256(drawing.shared + index.to_bytes(4, "big") + page).hexdigest()
+        for index, page in enumerate(drawing.slides)
+    )
+
+
+def _drawing(deck: Path | io.BytesIO, *, independent: bool = False) -> _Drawing | None:
     """Require the exact same parts outside a single slide, including all relationships."""
     parser = etree.XMLParser(resolve_entities=False, no_network=True)
     with ZipFile(deck) as package:
@@ -60,12 +76,34 @@ def _drawing(deck: Path) -> _Drawing | None:
             return None
         shared = hashlib.sha256()
         slides = {}
+        notes: set[tuple[str, str]] = set()
+        owners: set[tuple[str, str]] = set()
         for entry in sorted(entries, key=lambda member: member.filename):
             name = entry.filename
             data = package.read(entry)
             # Linked content, dynamic fields and slide zooms need a fresh complete drawing.
             if name.endswith(".rels") and _external(data):
                 return None
+            if independent and name.endswith(".rels") and name != "ppt/_rels/presentation.xml.rels":
+                # Notes link back to their owner. Any other slide dependency is uncertain.
+                for rel in etree.fromstring(data, parser):
+                    kind = rel.get("Type", "").rsplit("/", 1)[-1]
+                    target = rel.get("Target", "")
+                    if kind == "slide":
+                        if not name.startswith("ppt/notesSlides/_rels/"):
+                            return None
+                        owners.add(
+                            (
+                                target,
+                                "../notesSlides/" + name.rsplit("/", 1)[-1].removesuffix(".rels"),
+                            )
+                        )
+                    elif kind == "notesSlide":
+                        if not name.startswith("ppt/slides/_rels/"):
+                            return None
+                        notes.add(
+                            ("../slides/" + name.rsplit("/", 1)[-1].removesuffix(".rels"), target)
+                        )
             if _SLIDE.fullmatch(name):
                 if not _static_slide(data):
                     return None
@@ -73,7 +111,7 @@ def _drawing(deck: Path) -> _Drawing | None:
             else:
                 shared.update(hashlib.sha256(name.encode()).digest())
                 shared.update(hashlib.sha256(data).digest())
-        if len(slides) < 2:
+        if owners != notes or len(slides) < (1 if independent else 2):
             return None
         rels = etree.fromstring(package.read("ppt/_rels/presentation.xml.rels"), parser)
         targets = {rel.get("Id"): "ppt/" + rel.get("Target", "") for rel in rels}
@@ -103,6 +141,24 @@ def _replace_page(old: Path, single: Path, output: Path, page: int, count: int) 
                 result.import_pages(previous, list(range(page, count)))
             result.save(str(output))
     return True
+
+
+def _check_slide_count(deck: Path, output: Path, drawing: _Drawing | None) -> None:
+    # Some versions silently ignore export options. A shorter PDF would shift every
+    # picture after a hidden slide, so reject it before it reaches the preview cache.
+    try:
+        if drawing:
+            count = len(drawing.slides)
+        else:
+            with ZipFile(deck) as package:
+                parser = etree.XMLParser(resolve_entities=False, no_network=True)
+                root = etree.fromstring(package.read("ppt/presentation.xml"), parser)
+                count = len(root.findall("{*}sldIdLst/{*}sldId"))
+        with PDFIUM_LOCK, pdfium.PdfDocument(str(output)) as pdf:
+            if len(pdf) != count:
+                raise ValueError("Preview slide count does not match the presentation.")
+    except (OSError, KeyError, BadZipFile, etree.XMLSyntaxError, pdfium.PdfiumError) as exc:
+        raise ValueError("Could not verify the preview slide count.") from exc
 
 
 def render_preview(
@@ -136,9 +192,10 @@ def render_preview(
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise ValueError("Preview timed out")
-            program = convert(state, deck, output, "pdf", remaining)
+            program = convert(state, deck, output, "pdf", remaining, include_hidden_slides=True)
         if not program or not output.is_file():
             return None
+        _check_slide_count(deck, output, drawing)
         after = deck.stat()
         if (before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
             after.st_ino,

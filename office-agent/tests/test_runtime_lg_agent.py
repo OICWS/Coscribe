@@ -694,3 +694,28 @@ def test_a_locked_file_ends_the_turn_with_a_plain_ask() -> None:
     assert message is not None
     assert "End your turn here: tell the user in plain words to close transactions.xlsx" in message
     assert "Don't retry it, wait on a timer, name a program's process" in message
+
+
+def test_reply_time_is_private_to_history_and_provider_bytes_do_not_change() -> None:
+    import json
+
+    from langchain_openai import ChatOpenAI
+
+    from coscribe.runtime_lg.messages import serialize_history_for_ws_lg
+
+    model = _RecordingModel(responses=[AIMessage(content="first"), AIMessage(content="next")])
+    agent = build_langgraph_agent(model, [], "be helpful", checkpointer=InMemorySaver())
+    config = {"configurable": {"thread_id": "times"}}
+    agent.invoke({"messages": [HumanMessage(content="hello")]}, config=config)
+    saved = agent.get_state(config).values["messages"][-1]
+    stamp = serialize_history_for_ws_lg([saved])[0]["sent_at"]
+    agent.invoke({"messages": [HumanMessage(content="again")]}, config=config)
+    sent = model.seen[-1]
+    reply = next(m for m in sent if isinstance(m, AIMessage))
+    assert stamp not in reply.model_dump_json()
+    old = AIMessage(content="first", id=reply.id)
+    assert "sent_at" not in serialize_history_for_ws_lg([old])[0]
+    previous = [old if m is reply else m for m in sent]
+    for provider in (ChatOpenAI(model="m", api_key="k"), ChatAnthropic(model="m", api_key="k")):
+        payload = provider._get_request_payload
+        assert json.dumps(payload(sent)).encode() == json.dumps(payload(previous)).encode()

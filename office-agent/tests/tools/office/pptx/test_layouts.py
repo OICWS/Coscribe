@@ -188,7 +188,7 @@ def test_layout_stat_callout_cards_are_vertically_centered(tmp_path: Path) -> No
     instead of dumping all of it below."""
     from pptx import Presentation
 
-    from coscribe.tools.office.pptx.slide_builders import content_area
+    from coscribe.tools.office.pptx.slide_layouts import content_area
 
     tools = _tools_by_name(tmp_path)
     content = (
@@ -201,7 +201,7 @@ def test_layout_stat_callout_cards_are_vertically_centered(tmp_path: Path) -> No
     tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(tmp_path / "deck.pptx")
-    _left, content_top, _width, _height = content_area(prs)
+    _left, content_top, _width, _height = content_area(prs, prs.slides[0])
     card = next(s for s in prs.slides[0].shapes if s.shape_type == 1)
     assert card.top > content_top
 

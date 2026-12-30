@@ -9,11 +9,20 @@ from typing import Any
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, StrictBool
 
 from ...runtime import DEFAULT_ENVIRONMENT, Environments
 from ...runtime_lg import AuditLog, record_decision
 from ...tools import ScheduledTriggerStore
+from ...workflows import TaskSource
 from ..state import AppState
+
+
+class StepWriteEdit(BaseModel):
+    step: str
+    version: int
+    path: str | None
+    overwrite: StrictBool
 
 
 def _missing(trigger_id: str) -> JSONResponse:
@@ -79,7 +88,15 @@ def reach_routes(router: APIRouter, state: AppState) -> None:
         if trigger is None:
             return _missing(trigger_id)
         folders = list(trigger.permissions.get("folders", []))
-        return JSONResponse(reach_of(settings, trigger.environment, folders))
+        reach = reach_of(settings, trigger.environment, folders)
+        if trigger.step_write:
+            binding = trigger.step_write["binding"]
+            reach["step_write"] = {
+                "step": binding["step"]["id"],
+                "path": binding["path"],
+                "overwrite": binding["overwrite"],
+            }
+        return JSONResponse(reach)
 
     async def check_path(payload: dict[str, Any]) -> JSONResponse:
         """Where a folder an input names falls, for a saved task or a new one in a workspace."""
@@ -126,7 +143,36 @@ def reach_routes(router: APIRouter, state: AppState) -> None:
             store.save(trigger)
         return JSONResponse({"task": folders})
 
+    async def set_write(trigger_id: str, payload: StepWriteEdit) -> JSONResponse:
+        store = ScheduledTriggerStore(settings.state_dir)
+        try:
+            TaskSource(store).edit_write(
+                settings,
+                trigger_id,
+                payload.step,
+                payload.version,
+                payload.path,
+                payload.overwrite,
+            )
+        except KeyError:
+            return _missing(trigger_id)
+        except (ValueError, OSError, RuntimeError):
+            return JSONResponse(
+                {"error": "Could not save this permission. Recheck the workflow and report path."},
+                status_code=409,
+            )
+        record_decision(
+            AuditLog(settings.state_dir),
+            thread_id=f"task:{trigger_id}",
+            tool_name="edit_step_write",
+            arguments=payload.model_dump(),
+            decision="approve",
+            reason="human",
+        )
+        return await task_reach(trigger_id)
+
     base = "/api/scheduled-tasks/{trigger_id}"
+    router.add_api_route(f"{base}/step-write", set_write, methods=["PUT"])
     router.add_api_route(f"{base}/reach", task_reach, methods=["GET"])
     router.add_api_route(f"{base}/folders", allow_folder, methods=["POST"])
     router.add_api_route(f"{base}/folders", remove_folder, methods=["DELETE"])

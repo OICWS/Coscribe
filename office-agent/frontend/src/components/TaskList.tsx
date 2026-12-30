@@ -1,3 +1,4 @@
+import { triggersText } from "../lib/triggersCopy";
 import type { ProgressItem, ProgressStatus } from "../lib/workflowProgress";
 
 const RING = "h-[18px] w-[18px] shrink-0";
@@ -18,14 +19,14 @@ export function TaskStatusIcon({
 }) {
   if (status === "completed" && plain) {
     return (
-      <svg viewBox="0 0 18 18" className={`${RING} text-[var(--fg)]`} aria-label="Done" role="img">
+      <svg viewBox="0 0 18 18" className={`${RING} text-[var(--fg)]`} aria-label={triggersText("done")} role="img">
         <path d="M3.5 9.4l3.6 3.6 7.4-8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     );
   }
   if (status === "completed") {
     return (
-      <svg viewBox="0 0 18 18" className={`${RING} text-[var(--muted)]`} aria-label="Done" role="img">
+      <svg viewBox="0 0 18 18" className={`${RING} text-[var(--muted)]`} aria-label={triggersText("done")} role="img">
         <circle cx="9" cy="9" r="8" fill="currentColor" />
         <path d="M5.5 9.2l2.4 2.4 4.6-5" fill="none" stroke="var(--bg)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
@@ -33,7 +34,7 @@ export function TaskStatusIcon({
   }
   if (status === "in_progress" && !waiting) {
     return (
-      <svg viewBox="0 0 18 18" className={`${RING} text-[var(--fg)] ${live ? "motion-safe:animate-spin" : ""}`} aria-label={live ? "Running" : "In progress at last update"} role="img">
+      <svg viewBox="0 0 18 18" className={`${RING} text-[var(--fg)] ${live ? "motion-safe:animate-spin" : ""}`} aria-label={live ? triggersText("running") : triggersText("inProgressAtLastUpdate")} role="img">
         <circle cx="9" cy="9" r="7.4" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="1.6" />
         <path d="M9 1.6a7.4 7.4 0 0 1 7.4 7.4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
       </svg>
@@ -41,7 +42,7 @@ export function TaskStatusIcon({
   }
   if (status === "in_progress") {
     return (
-      <svg viewBox="0 0 18 18" className={`${RING} text-[var(--fg)]`} aria-label="Waiting" role="img">
+      <svg viewBox="0 0 18 18" className={`${RING} text-[var(--fg)]`} aria-label={triggersText("waiting")} role="img">
         <circle cx="9" cy="9" r="7.4" fill="none" stroke="currentColor" strokeWidth="1.4" />
         <circle cx="5.6" cy="9" r="1" fill="currentColor" />
         <circle cx="9" cy="9" r="1" fill="currentColor" />
@@ -50,7 +51,7 @@ export function TaskStatusIcon({
     );
   }
   return (
-    <svg viewBox="0 0 18 18" className={`${RING} text-[var(--muted)]`} aria-label="To do" role="img">
+    <svg viewBox="0 0 18 18" className={`${RING} text-[var(--muted)]`} aria-label={triggersText("toDo")} role="img">
       <circle cx="9" cy="9" r="7.4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeDasharray="2.6 2.6" />
     </svg>
   );

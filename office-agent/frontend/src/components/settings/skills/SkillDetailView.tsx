@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
-import { getSkillFileContent, getSkillFiles, getTools } from "../../../lib/rest";
-import type { SkillInfo } from "../../../types/settings";
-import { ArrowLeftIcon } from "../../icons";
+import { uploadCreationKey } from "./createdPlugins";
+import { sk } from "../../../lib/skillsCopy";
+import { useEffect, useState } from "react";
+import { getTools } from "../../../lib/rest";
+import { getSkillFileContent, getSkillFiles } from "../../../lib/pluginRest";
+import type { SkillInfo } from "../../../types/plugins";
+import { ListSkeleton } from "../../Skeleton";
+import { PluginHeader } from "./PluginHeader";
 import { ToggleSwitch } from "../../ToggleSwitch";
-import { SOURCE_BYLINE, PREVIEWABLE, extension, shortDate, buildFileTree, tabClass } from "./helpers";
+import { skillSource, skillTitle, PREVIEWABLE, extension, shortDate, tabClass } from "./helpers";
 import { SkillBadge } from "./badges";
 import { SkillMenu } from "./SkillMenu";
-import { FileTreeView } from "./FileTree";
-import { FileViewer } from "./FileViewer";
+import { ContentBrowser } from "./PackageContents";
 
 export function SkillDetailView({
   skill,
@@ -22,15 +25,15 @@ export function SkillDetailView({
   onToggle: () => void;
   onRemove: () => void;
 }) {
-  const [tab, setTab] = useState<"overview" | "contents">("contents");
+  const [tab, setTab] = useState<"overview" | "contents">("overview");
   const [files, setFiles] = useState<string[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [mentionedTools, setMentionedTools] = useState<string[]>([]);
 
+  const identity = skill.identity ?? skill.name;
   useEffect(() => {
     let cancelled = false;
-    getSkillFiles(skill.name)
+    getSkillFiles(identity, skill.source_id)
       .then((result) => {
         if (cancelled) return;
         setFiles(result.files);
@@ -40,14 +43,14 @@ export function SkillDetailView({
     return () => {
       cancelled = true;
     };
-  }, [skill.name]);
+  }, [identity, skill.source_id]);
 
   // Which of coscribe's tools the skill names, from its text files only.
   useEffect(() => {
     if (tab !== "overview" || !files) return;
     let cancelled = false;
     const textFiles = files.filter((path) => PREVIEWABLE.has(extension(path))).slice(0, 40);
-    Promise.all([getTools(), ...textFiles.map((path) => getSkillFileContent(skill.name, path))])
+    Promise.all([getTools(), ...textFiles.map((path) => getSkillFileContent(identity, path, skill.source_id))])
       .then(([tools, ...contents]) => {
         if (cancelled) return;
         const text = contents.map((c) => ("content" in c ? c.content : "")).join("\n");
@@ -57,48 +60,40 @@ export function SkillDetailView({
     return () => {
       cancelled = true;
     };
-  }, [tab, files, skill.name]);
+  }, [tab, files, identity, skill.source_id]);
 
-  const tree = useMemo(() => buildFileTree(files ?? []), [files]);
   const removable = skill.source !== "builtin" && !skill.plugin;
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-5">
-      <button type="button" className="flex w-fit items-center gap-2 text-[15px] text-[var(--fg)] hover:opacity-70" onClick={onBack}>
-        <ArrowLeftIcon className="h-4 w-4" /> {backLabel}
-      </button>
-      <div className="flex items-center gap-4">
-        <SkillBadge large />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-lg font-semibold">{skill.name}</div>
-          <div className="text-sm text-[var(--muted)]">
-            {skill.plugin ? `Part of ${skill.plugin}` : SOURCE_BYLINE[skill.source].replace(/^./, (c) => c.toUpperCase())} &middot; updated{" "}
-            {shortDate(skill.updated)}
-          </div>
-        </div>
-        <ToggleSwitch on={skill.enabled} onClick={onToggle} label={skill.enabled ? "Turn off" : "Turn on"} />
-        {removable && <SkillMenu label={skill.name} enabled={skill.enabled} removable onToggle={onToggle} onRemove={onRemove} />}
-      </div>
-      <div className="flex border-b border-[var(--border)]">
+    <div className="@container flex h-full min-h-0 flex-col gap-5">
+      <PluginHeader name={skillTitle(skill)} onBack={onBack} backLabel={backLabel} icon={<SkillBadge large />}
+        source={skillSource(skill)}>
+        <ToggleSwitch on={skill.enabled} onClick={onToggle} label={skill.enabled ? sk("disable") : sk("enable")} />
+        {removable && <SkillMenu creationKey={uploadCreationKey(skill)} label={skillTitle(skill)} identity={identity} sourceId={skill.source_id} enabled={skill.enabled} removable onToggle={onToggle} onRemove={onRemove} />}
+      </PluginHeader>
+      <div className="flex flex-wrap border-b border-[var(--border)]">
         <button type="button" className={tabClass(tab === "overview")} onClick={() => setTab("overview")}>
-          Overview
+          {sk("overview")}
         </button>
         <button type="button" className={tabClass(tab === "contents")} onClick={() => setTab("contents")}>
-          Contents{files ? <span className="text-[var(--muted)]"> &middot; {files.length}</span> : null}
+          {sk("contents")}{files ? <span className="text-[var(--muted)]"> &middot; {files.length}</span> : null}
         </button>
       </div>
 
       {tab === "overview" ? (
         <div className="flex flex-col gap-4">
           <p className="text-[15px] leading-relaxed">{skill.description}</p>
+          <p className="text-sm text-[var(--muted)]">
+            {skill.plugin ? sk("part", { name: skill.plugin }) : sk("kind_skill")} {sk("updated")} {shortDate(skill.updated)}
+          </p>
           {skill.source === "anthropic" && (
             <p className="text-sm text-[var(--muted)]">
-              From github.com/anthropics/skills, under the Apache License 2.0 (see LICENSE.txt in Contents).
+              {sk("licenseInfo")}
             </p>
           )}
           {mentionedTools.length > 0 && (
             <div>
-              <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">Coscribe tools it uses</div>
+              <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">{sk("tools")}</div>
               <div className="flex flex-wrap gap-1.5">
                 {mentionedTools.map((name) => (
                   <code key={name} className="rounded bg-[var(--card-bg)] px-1.5 py-0.5 font-mono text-xs">
@@ -110,33 +105,10 @@ export function SkillDetailView({
           )}
         </div>
       ) : files === null ? (
-        <p className="py-6 text-center text-sm text-[var(--muted)]">Loading...</p>
+        <ListSkeleton label={sk("loading")} />
       ) : (
-        <div className="flex min-h-[420px] flex-1 overflow-hidden rounded-xl border border-[var(--border)]">
-          <div className="w-60 shrink-0 overflow-y-auto border-r border-[var(--border)] bg-[var(--card-bg)]/40 p-2">
-            <FileTreeView
-              node={tree}
-              prefix=""
-              depth={0}
-              selectedPath={selected}
-              collapsed={collapsed}
-              onToggleDir={(path) =>
-                setCollapsed((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(path)) next.delete(path);
-                  else next.add(path);
-                  return next;
-                })
-              }
-              onSelectFile={setSelected}
-            />
-          </div>
-          {selected ? (
-            <FileViewer source={skill.name} path={selected} load={(path) => getSkillFileContent(skill.name, path)} />
-          ) : (
-            <p className="p-5 text-sm text-[var(--muted)]">No files.</p>
-          )}
-        </div>
+        <ContentBrowser files={files} source={skill.source_id ?? skill.name} selected={selected} onSelect={setSelected}
+          load={(path) => getSkillFileContent(identity, path, skill.source_id)} />
       )}
     </div>
   );

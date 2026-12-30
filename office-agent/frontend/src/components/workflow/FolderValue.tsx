@@ -1,3 +1,4 @@
+import { valuesText } from "../../lib/valuesCopy";
 import { useEffect, useRef, useState } from "react";
 import { controlClass } from "../../lib/formStyles";
 import { folderName } from "../../lib/folderName";
@@ -21,7 +22,7 @@ async function allowEverywhere(path: string): Promise<{ error: string } | null> 
     if (Object.keys(changed).length > 0) await updateConfig(changed);
     return null;
   } catch {
-    return { error: "Couldn't add it to Allowed folders." };
+    return { error: valuesText("couldnTAddItToAllowed") };
   }
 }
 
@@ -57,7 +58,7 @@ function FolderMenu({ reach, value, label, onPick, onBrowse }: { reach: TaskReac
   const subfolders = useSubfolders(main);
   return (
     <div role="menu" aria-label={label} className="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 shadow-[var(--shadow)]">
-      <div className={heading}>Workspace · {reach.workspace.name}</div>
+      <div className={heading}>{valuesText("workspace")} {reach.workspace.name}</div>
       <Choice label={folderName(main)} chosen={value === main} onPick={() => onPick(main)} />
       {subfolders.map((name) => (
         <Choice key={name} label={name} nested chosen={value === name} onPick={() => onPick(name)} />
@@ -65,33 +66,33 @@ function FolderMenu({ reach, value, label, onPick, onBrowse }: { reach: TaskReac
       {more.map((path) => (
         <Choice key={path} label={folderName(path)} chosen={value === path} onPick={() => onPick(path)} />
       ))}
-      {reach.allowed.length > 0 && <div className={heading}>Allowed folders</div>}
+      {reach.allowed.length > 0 && <div className={heading}>{valuesText("allowedFolders")}</div>}
       {reach.allowed.map((folder) => (
         <Choice
           key={folder.path}
           label={folderName(folder.path)}
-          note={folder.permission === "read" ? "Read only" : "Read and write"}
+          note={folder.permission === "read" ? valuesText("readOnly") : valuesText("readAndWrite")}
           chosen={value === folder.path}
           onPick={() => onPick(folder.path)}
         />
       ))}
-      {reach.task.length > 0 && <div className={heading}>This task only</div>}
+      {reach.task.length > 0 && <div className={heading}>{valuesText("thisTaskOnly")}</div>}
       {reach.task.map((path) => (
         <Choice key={path} label={folderName(path)} chosen={value === path} onPick={() => onPick(path)} />
       ))}
       <div className="my-1 h-px bg-[var(--border)]" />
       <button type="button" role="menuitem" className={item} onClick={onBrowse}>
         <SearchIcon className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
-        Choose another folder…
+        {valuesText("chooseAnotherFolder")}
       </button>
     </div>
   );
 }
 
 const WHERE: Record<NonNullable<ReachCheck["inside"]>, string> = {
-  workspace: "the workspace",
-  task: "a folder allowed for this task",
-  allowed: "an allowed folder",
+  get workspace() { return valuesText("theWorkspace"); },
+  get task() { return valuesText("aFolderAllowedForThisTask"); },
+  get allowed() { return valuesText("anAllowedFolder"); },
 };
 
 /** A folder outside the reach, before a run would stop at it: allow it, or pick another. */
@@ -107,29 +108,29 @@ function OutsideCard({ check, taskId, onAllowed, onPickAnother }: { check: Reach
     <div role="status" className="flex flex-col gap-2 rounded-xl border border-[var(--border)] px-3.5 py-3 text-[13px]">
       <div className="flex items-center gap-2 font-medium">
         <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--warning)]" />
-        <span className="min-w-0 break-all">This task can’t use {check.path} yet</span>
+        <span className="min-w-0 break-all">{valuesText("thisTaskCanTUse")} {check.path} {valuesText("yet")}</span>
       </div>
       <span className="text-[var(--muted)]">
         {check.exists
-          ? "It’s outside the workspace and the allowed folders, so a run would stop here and ask."
-          : "It’s outside the workspace and the allowed folders, and there’s no such folder on this computer."}
+          ? valuesText("itSOutsideTheWorkspaceAnd")
+          : valuesText("itSOutsideTheWorkspaceAnd160")}
       </span>
       <div className="flex flex-wrap items-center gap-2">
         {check.exists && (
           <>
             <button type="button" className={`${small} bg-[var(--primary)] font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]`} onClick={() => void allow(false)}>
-              Only this task
+              {valuesText("onlyThisTask")}
             </button>
             <button type="button" className={`${small} border border-[var(--border)] hover:bg-[var(--card-bg)]`} onClick={() => void allow(true)}>
-              Allow everywhere
+              {valuesText("allowEverywhere")}
             </button>
           </>
         )}
         <button type="button" className={`${small} text-[var(--muted)] hover:text-[var(--fg)]`} onClick={onPickAnother}>
-          Pick another folder
+          {valuesText("pickAnotherFolder")}
         </button>
       </div>
-      {check.exists && <span className="text-xs text-[var(--muted)]">Only this task lets its runs read and write it. Allow everywhere adds it to Allowed folders.</span>}
+      {check.exists && <span className="text-xs text-[var(--muted)]">{valuesText("onlyThisTaskLetsItsRuns")}</span>}
       {error && <span className="text-[var(--danger)]">{error}</span>}
     </div>
   );
@@ -221,7 +222,7 @@ export function FolderValue({
         />
         <button
           type="button"
-          aria-label={`Choose a folder for ${label}`}
+          aria-label={valuesText("chooseAFolderFor", { v1: label })}
           aria-haspopup="menu"
           aria-expanded={open}
           disabled={!reach}
@@ -235,7 +236,7 @@ export function FolderValue({
           <FolderMenu
             reach={reach}
             value={value}
-            label={`Folders for ${label}`}
+            label={valuesText("foldersFor", { v1: label })}
             onPick={pick}
             onBrowse={() => {
               setOpen(false);
@@ -247,8 +248,8 @@ export function FolderValue({
       {check?.inside && (
         <span className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
           <CheckIcon className="h-3.5 w-3.5 shrink-0" />
-          {check.inside === "workspace" ? "In the workspace" : `In ${folderName(check.root ?? "")}, ${WHERE[check.inside]}`}
-          {check.writable ? "." : " (read only): a run that saves here stops to ask."}
+          {check.inside === "workspace" ? valuesText("inTheWorkspace") : valuesText("in", { v1: folderName(check.root ?? ""), v2: WHERE[check.inside] })}
+          {check.writable ? "." : valuesText("readOnlyARunThatSaves")}
         </span>
       )}
       {check && check.inside === null && <OutsideCard check={check} taskId={taskId} onAllowed={allowed} onPickAnother={() => setOpen(true)} />}

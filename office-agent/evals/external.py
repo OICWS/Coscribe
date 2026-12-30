@@ -29,17 +29,23 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
 from . import run as base
+from .limits import CURRENT, Limit
 from .prices import cost
 
 OFFICE_SUFFIXES = (".docx", ".xlsx", ".xlsm", ".pptx", ".pdf")
@@ -129,7 +135,9 @@ def _officeval_grader(task_id: str, grader: Path, python: str) -> Callable[[Path
 def officeval_fraction(report: dict[str, Any]) -> float | None:
     """The benchmark's completion rate (`core/csv_reporter.py`): nothing when the structural check
     (dimension one) failed, else the points with a negative total counted as none."""
-    if report.get("status") == "ok" and report.get("dim1_pass") is False:
+    if report.get("status") != "ok" or "grader_error" in report:
+        return None
+    if report.get("dim1_pass") is False:
         return 0.0
     total, maximum = report.get("total_score"), report.get("max_score")
     if isinstance(total, bool) or not isinstance(total, int | float):
@@ -140,7 +148,7 @@ def officeval_fraction(report: dict[str, Any]) -> float | None:
 
 
 def spreadsheet_tasks(
-    data: Path, grader: Path, wanted: list[str], python: str
+    data: Path, grader: Path, wanted: list[str], python: str, *, check_files: bool = False
 ) -> list[ExternalTask]:
     data, grader = data.resolve(), grader.resolve()
     entries = {
@@ -155,6 +163,10 @@ def spreadsheet_tasks(
         if not source.is_file() and (folder / "initial.xlsx").is_file():
             # A few tasks of the dataset name their two files without the task's id.
             source, golden = folder / "initial.xlsx", folder / "golden.xlsx"
+        if check_files:
+            for path in (source, golden):
+                if not path.is_file():
+                    raise FileNotFoundError(path)
         position = entry["answer_position"]
         if entry.get("answer_sheet") and "!" not in position:
             position = f"'{entry['answer_sheet']}'!{position}"
@@ -275,6 +287,8 @@ def _run_json(command: list[str], cwd: Path) -> dict[str, Any]:
         )
     except subprocess.TimeoutExpired:
         return {"grader_error": f"no result after {GRADE_TIMEOUT} s"}
+    if done.returncode:
+        return {"grader_error": done.stderr[-3000:] or f"checker exited with {done.returncode}"}
     lines = done.stdout.strip().splitlines()
     try:
         return dict(json.loads(lines[-1]))
@@ -282,12 +296,147 @@ def _run_json(command: list[str], cwd: Path) -> dict[str, Any]:
         return {"grader_error": (done.stderr or done.stdout)[-3000:]}
 
 
+def _retry_after(value: str) -> str | None:
+    if re.fullmatch(r"[0-9]{1,10}", value):
+        return value
+    # The date parser tolerates trailing text. Never copy that into a run artifact.
+    if len(value) == 29 and value.endswith(" GMT"):
+        try:
+            date = parsedate_to_datetime(value)
+            if format_datetime(date, usegmt=True) == value:
+                return value
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return None
+
+
+def _provider_event(error: BaseException, response: Any) -> dict[str, Any]:
+    # Provider bodies and exception strings can echo request data or credentials.
+    kind = type(error).__name__
+    if kind not in {
+        "APIStatusError",
+        "HTTPStatusError",
+        "OpenAIRateLimitError",
+        "RateLimitError",
+        "BadRequestError",
+        "PermissionDeniedError",
+    }:
+        kind = "ProviderStatusError"
+    event = {
+        "utc": datetime.now(UTC).isoformat(timespec="milliseconds"),
+        "http_status": response.status_code,
+        "error_type": kind,
+    }
+    retry = _retry_after(response.headers.get("retry-after", ""))
+    if retry is not None:
+        event["retry_after"] = retry
+    for header, field in (
+        ("x-opencode-log-id", "x_opencode_log_id"),
+        ("x-request-id", "request_id"),
+    ):
+        value = response.headers.get(header, "")
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", value) and not value.lower().startswith(
+            ("sk-", "sk_", "bearer", "basic-", "ghp_", "github_pat_")
+        ):
+            event[field] = value
+    # Only keep known machine codes. Unknown values may contain user data.
+    try:
+        body = response.json()
+    except (ValueError, RuntimeError):
+        body = None
+    if isinstance(body, dict):
+        detail = body.get("error", body)
+        code = detail.get("code") if isinstance(detail, dict) else None
+        if isinstance(code, str) and code.lower() in {
+            "rate_limit_exceeded",
+            "rate_limit_error",
+            "rate_limit",
+            "too_many_requests",
+            "insufficient_quota",
+            "quota_exceeded",
+            "exceeded_quota",
+            "insufficient_balance",
+            "billing_error",
+            "payment_required",
+            "429",
+            "402",
+        }:
+            event["error_code"] = code
+        elif type(code) is int and 0 <= code <= 999999:
+            event["error_code"] = code
+    return event
+
+
+class ProviderLimit(Limit):
+    """A child publishes the first provider failure before session recovery or grading."""
+
+    def __init__(self, signal: Path) -> None:
+        super().__init__(threading.Event())
+        self.signal = signal
+        self.event: dict[str, Any] | None = None
+
+    def is_stopped(self) -> bool:
+        return self.stopped.is_set() or self.signal.exists()
+
+    def observe(self, data: bytes, source: str) -> bool:
+        # Session and tool events contain arbitrary workbook and model text.
+        return False
+
+    def model_error(self, error: BaseException) -> None:
+        import httpx
+        from openai import APIConnectionError, APIStatusError
+
+        if isinstance(error, (APIConnectionError, httpx.TransportError)):
+            self.stop("transport failure")
+            return
+        if not isinstance(error, (APIStatusError, httpx.HTTPStatusError)):
+            return
+        status = error.response.status_code
+        code = getattr(error, "code", None)
+        if status in (401, 402, 403, 429) or status >= 500:
+            reason = f"HTTP {status}"
+        elif code in ("insufficient_quota", "insufficient_balance", "billing_hard_limit_reached"):
+            reason = code
+        else:
+            return
+        self.stop(reason, error)
+
+    def stop(self, reason: str, error: Any = None) -> None:
+        self.stopped.set()
+        try:
+            with self.signal.open("x", encoding="utf-8") as stream:
+                self.warning = f"model: {reason}"
+                stream.write(self.warning)
+                if error is not None:
+                    self.event = _provider_event(error, error.response)
+        except FileExistsError:
+            pass
+
+
+def configure_scripts(session: Any, mode: str) -> None:
+    if mode == "preapprove":
+        return
+    session.preapproved_tools = frozenset()
+    unattended = base.Recorder()
+    approvals = session._approvals
+    decide = approvals._decide_gated_request
+
+    async def gated(name: str, args: dict[str, Any], websocket: Any, audit_log: Any) -> Any:
+        if name in ("RunPython", "RunNode"):
+            # Route directly to the unattended refusal, even if Auto could approve it.
+            return await approvals._ask_person_only(
+                audit_log, name, args, unattended, "approval_mode"
+            )
+        return await decide(name, args, websocket, audit_log)
+
+    approvals._decide_gated_request = gated
+
+
 async def run_one(task: ExternalTask, out: Path, args: argparse.Namespace) -> dict[str, Any]:
     import hashlib
 
     task_out = out.resolve() / task.name
-    if task_out.exists():
-        shutil.rmtree(task_out)
+    task_out.mkdir(parents=True, exist_ok=False)
     workspace = task_out / "workspace"
     workspace.mkdir(parents=True)
     originals = {}
@@ -297,14 +446,17 @@ async def run_one(task: ExternalTask, out: Path, args: argparse.Namespace) -> di
     (task_out / "inputs.json").write_text(json.dumps(originals, ensure_ascii=False), "utf-8")
 
     usage = base.Usage()
-    base._CURRENT_USAGE.set(usage)  # noqa: SLF001
+    usage_token = base._CURRENT_USAGE.set(usage)  # noqa: SLF001
     recorder = base.Recorder()
+    limit = ProviderLimit(args.stop_file)
+    token = CURRENT.set(limit)
     status, error = "ok", None
     started = time.monotonic()
     try:
         session = base._build_session(  # noqa: SLF001
             task_out, workspace, args.model, task.name, args.effort
         )
+        configure_scripts(session, args.script_mode)
         recorder.session = session
         await asyncio.wait_for(session.handle_user_message(task.brief, recorder), args.timeout)
         if recorder.errors:
@@ -313,10 +465,16 @@ async def run_one(task: ExternalTask, out: Path, args: argparse.Namespace) -> di
         status, error = "timeout", f"no end of turn after {args.timeout:.0f} s"
     except Exception as exc:  # noqa: BLE001 -- one task failing must not stop the run
         status, error = "error", f"{type(exc).__name__}: {exc}"
+    finally:
+        CURRENT.reset(token)
+        base._CURRENT_USAGE.reset(usage_token)  # noqa: SLF001
+    if limit.is_stopped():
+        status, error = "stopped", limit.warning or "batch stopped by another task"
     wall = time.monotonic() - started
     result = {
         "task": task.name,
         "model": args.model,
+        "script_mode": args.script_mode,
         "effort": args.effort,
         "status": status,
         "error": error,
@@ -332,8 +490,19 @@ async def run_one(task: ExternalTask, out: Path, args: argparse.Namespace) -> di
         "questions_answered_for_the_user": recorder.questions,
         "messages": recorder.messages,
     }
+    if limit.event is not None:
+        result["provider_error"] = {"task": task.name, **limit.event}
     (task_out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), "utf-8")
-    grade = await asyncio.to_thread(task.grade, workspace, task_out)
+    strict = getattr(args, "bench", None) in ("officeval", "docops")
+    if status == "stopped" or (strict and status != "ok"):
+        grade = {"score_fraction": None, "reason": error}
+    else:
+        grade = await asyncio.to_thread(task.grade, workspace, task_out)
+        if strict and grade.get("score_fraction") is None:
+            result["status"] = "grader_error"
+            (task_out / "result.json").write_text(
+                json.dumps(result, ensure_ascii=False, indent=2), "utf-8"
+            )
     (task_out / "grade.json").write_text(json.dumps(grade, ensure_ascii=False, indent=2), "utf-8")
     shutil.rmtree(task_out / "state" / "script-env", ignore_errors=True)
     return {**result, "score_fraction": grade.get("score_fraction")}
@@ -362,6 +531,8 @@ async def _in_child(task: ExternalTask, task_id: str, argv: list[str]) -> dict[s
     """One task in a process of its own. The agent's memory grows by about 1 GB a task and is not
     given back while the run lasts, so a full pass in one process was killed for memory halfway;
     a child ends with its task, and one killed loses only that task."""
+    if sys.platform == "linux" and "--stop-file" in argv:
+        argv = [*argv, "--supervisor", str(os.getpid())]
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "evals.external", *argv, "--tasks", task_id, "--child",
         stdout=asyncio.subprocess.PIPE,
@@ -387,10 +558,22 @@ async def run_all(
     """Each task by its id on the command line, in a child process of its own."""
     gate = asyncio.Semaphore(args.jobs)
 
-    async def one(task_id: str, task: ExternalTask) -> dict[str, Any]:
+    async def one(task_id: str, task: ExternalTask) -> dict[str, Any] | None:
         async with gate:
+            if getattr(args, "stop_file", None) and args.stop_file.exists():
+                return None
             print(f"start {task.name}", flush=True)
             row = await _in_child(task, task_id, argv)
+            if (
+                getattr(args, "bench", None) in ("officeval", "docops")
+                and row["score_fraction"] is None
+                and getattr(args, "stop_file", None)
+            ):
+                try:
+                    with args.stop_file.open("x", encoding="utf-8") as signal:
+                        signal.write(f"ungraded: {task.name} ({row['status']})")
+                except FileExistsError:
+                    pass
             print(
                 f"done  {task.name}: {row['status']}, score {row['score_fraction']}, "
                 f"cost {row['cost']}, {row['wall_seconds']} s",
@@ -398,7 +581,8 @@ async def run_all(
             )
             return row
 
-    return list(await asyncio.gather(*(one(i, t) for i, t in tasks)))
+    rows = await asyncio.gather(*(one(i, t) for i, t in tasks))
+    return [row for row in rows if row is not None]
 
 
 def _without_tasks(argv: list[str]) -> list[str]:
@@ -448,10 +632,39 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--grader-python", default=sys.executable, help="the interpreter the checker runs in"
     )
+    parser.add_argument("--script-mode", choices=("preapprove", "deny"), default="preapprove")
+    parser.add_argument(
+        "--check-diagnostic",
+        action="store_true",
+        help="validate the 12-task SpreadsheetBench configuration offline and exit",
+    )
+    parser.add_argument("--stop-file", type=Path, help="shared stop marker for related batches")
+    parser.add_argument("--supervisor", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     argv = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(argv)
+    if args.child and args.supervisor and sys.platform == "linux":
+        import ctypes
+        import signal
+
+        # PR_SET_PDEATHSIG. Also cover death between fork and registration.
+        if ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0) or os.getppid() != args.supervisor:
+            parser.error("lost evaluation supervisor")
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     wanted = split_tasks(args.bench, args.tasks)
+    if args.child and args.stop_file is None:
+        parser.error("child requires a batch stop file")
+    if args.check_diagnostic:
+        if args.bench != "spreadsheetbench" or args.script_mode != "deny" or args.jobs != 1:
+            parser.error("use --bench spreadsheetbench --script-mode deny --jobs 1")
+        dev = split_tasks(args.bench, "dev")
+        if len(wanted) != 12 or len(set(wanted)) != 12 or not set(wanted).issubset(dev):
+            parser.error("provide 12 distinct SpreadsheetBench dev IDs")
+        if not (args.grader / "evaluation/evaluation.py").is_file():
+            parser.error("missing SpreadsheetBench evaluation/evaluation.py")
+        if args.out.exists():
+            parser.error("use a fresh output path")
     if args.bench == "officeval":
         skipped = sorted(OFFICEVAL_COM.intersection(wanted))
         if skipped and sys.platform != "win32":
@@ -467,20 +680,64 @@ def main(argv: list[str] | None = None) -> int:
 
         tasks = docops_tasks(args.data, wanted, args.grader_python)
     else:
-        tasks = spreadsheet_tasks(args.data, args.grader, wanted, args.grader_python)
+        try:
+            tasks = spreadsheet_tasks(
+                args.data,
+                args.grader,
+                wanted,
+                args.grader_python,
+                check_files=args.check_diagnostic,
+            )
+        except (KeyError, FileNotFoundError) as exc:
+            parser.error(f"missing SpreadsheetBench data: {exc}")
+    if args.check_diagnostic:
+        print(
+            json.dumps(
+                dict(
+                    tasks=wanted,
+                    model=args.model,
+                    effort=args.effort,
+                    jobs=args.jobs,
+                    script_mode=args.script_mode,
+                    grader_python=args.grader_python,
+                )
+            )
+        )
+        return 0
     args.out.mkdir(parents=True, exist_ok=True)
     if args.child:
+        if args.stop_file.exists():
+            return 1
         with base.measured_models():
             (row,) = (asyncio.run(run_one(task, args.out, args)) for task in tasks)
         print(json.dumps(row, ensure_ascii=False))
         return 0
-    rows = asyncio.run(run_all(list(zip(wanted, tasks, strict=True)), args, _without_tasks(argv)))
+    if len({t.name for t in tasks}) != len(tasks):
+        parser.error("duplicate task names")
+    if (args.out / "summary.json").exists() or any((args.out / t.name).exists() for t in tasks):
+        parser.error("first attempt exists, use a fresh output directory")
+    with tempfile.TemporaryDirectory() as directory:
+        args.stop_file = args.stop_file or Path(directory) / "stop"
+        args.stop_file.parent.mkdir(parents=True, exist_ok=True)
+        child_args = [*_without_tasks(argv), "--stop-file", str(args.stop_file)]
+        rows = asyncio.run(run_all(list(zip(wanted, tasks, strict=True)), args, child_args))
+        reason = args.stop_file.read_text("utf-8") if args.stop_file.exists() else None
     summary = summarize(rows)
-    (args.out / "summary.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2), "utf-8"
+    for row in rows:
+        if "provider_error" in row:
+            summary["provider_error"] = row["provider_error"]
+            break
+    summary.update(
+        model=args.model,
+        effort=args.effort,
+        script_mode=args.script_mode,
+        stop_reason=reason,
+        not_run=len(tasks) - len(rows),
     )
+    with (args.out / "summary.json").open("x", encoding="utf-8") as output:
+        json.dump(summary, output, ensure_ascii=False, indent=2)
     print(json.dumps({k: v for k, v in summary.items() if k != "rows"}, ensure_ascii=False))
-    return 0
+    return int(reason is not None)
 
 
 if __name__ == "__main__":

@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
+import { editableMessageId, type UserRow } from "./lib/messageActions";
+import { navCopy } from "./lib/navigationCopy";
+import { useCallback, useEffectEvent, useEffect, useReducer, useRef, useState } from "react";
 import { ThreadIdContext } from "./components/threadContext";
 import { HomeGreeting, InvestigationHandoff } from "./components/EmptyState";
 import { ChatLog } from "./components/ChatLog";
 import { Composer, type ComposerSendPayload } from "./components/Composer";
-import { ContextRing } from "./components/ContextRing";
 import { EnvironmentPicker } from "./components/EnvironmentPicker";
+import { useMemoryDock, WorkspaceMemoryPanel, WorkspaceRuleScope } from "./components/environment";
 import { ModePill } from "./components/ModePill";
 import { isElectron, onBrowserAgent, onShowShortcuts } from "./lib/electron";
 import { useAppearance } from "./lib/appearance";
@@ -17,8 +19,7 @@ import {
 } from "./lib/menuCommands";
 import { FindInPage } from "./components/FindInPage";
 import { DRAWS_TITLE_BAR, useTitleBarColors } from "./lib/titleBar";
-import { EffortPicker } from "./components/EffortPicker";
-import type { Effort } from "./components/EffortPicker";
+import { EffortPicker, type Effort } from "./components/EffortPicker";
 import { ModelPicker } from "./components/ModelPicker";
 import { BrowserPanel, type BrowserCapture } from "./components/BrowserPanel";
 import { NAV_RAIL_EXPANDED_WIDTH, NavRail, type NavMode } from "./components/NavRail";
@@ -31,9 +32,11 @@ import { ConversationConnection } from "./components/ConversationConnection";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { BackgroundTasksPanel } from "./components/BackgroundTasksPanel";
 import { SideChatPanel } from "./components/SideChatPanel";
+import { saveReceipt } from "./lib/saveNotice";
 import { ViewerPanel } from "./components/ViewerPanel";
 import { PlanPanel } from "./components/PlanPanel";
 import { FilesPanel } from "./components/files";
+import { liveDeck } from "./lib/draftPages";
 import { deliveryEvidence } from "./lib/taskDeliverables";
 import { TaskPanel } from "./components/TaskPanel";
 import { usePlanState } from "./lib/planState";
@@ -44,6 +47,7 @@ import { draftCardsFrom } from "./components/workflow";
 import { useToolbar } from "./lib/toolbarItems";
 import { PANEL_IDS, PANEL_TITLES, type PanelId } from "./lib/dockLayout";
 import { docDraftNotices } from "./components/docDraftNotices";
+import { useOpenFile, ViewerAdopted } from "./lib/useOpenFile";
 import { isViewable, type FilePlace } from "./lib/viewers";
 import { useCommentSender } from "./lib/commentReplies";
 import { artifactActions } from "./lib/artifacts";
@@ -53,12 +57,12 @@ import { forkAndOpen } from "./lib/forkThread";
 import { useDoctor } from "./components/DoctorCard";
 import { useOnboarding } from "./components/onboarding";
 import { ArtifactsPage } from "./components/artifacts";
-import { SessionsPage } from "./components/sessions";
+import { ContextRing, SessionsPage } from "./components/sessions";
 import { useSteerNotes, type ComposerDraft } from "./lib/steerNotes";
-import { BackgroundTasks, DetachScript, OpenConnector, OpenDesignSystem, QuestionActionsContext, questionActions, SteerActionsContext, ViewFile } from "./components/chatlog/index";
+import { BackgroundTasks, DetachScript, OpenConnector, OpenDesignSystem, QuestionActionsContext, questionActions, SteerActionsContext, useSendRecovery, ViewFile } from "./components/chatlog/index";
 import { canOpenPanelWindows, focusPanelWindow, usePanelWindows } from "./lib/panelWindows";
 import { WorkflowDraftPage } from "./components/workflow";
-import { WorkflowRunView, type WorkflowAnswer } from "./components/workflow";
+import { useRunWorkflow, WorkflowRunView, type WorkflowAnswer } from "./components/workflow";
 import { PageHeader, TitleBar } from "./components/AppHeader";
 import { ThreadHeader } from "./components/ThreadHeader";
 import {
@@ -67,10 +71,10 @@ import {
   investigateWorkflowRun,
   retryWorkflowRun,
   stopWorkflowRun,
-  runScheduledTaskNow,
   patchScheduledTask,
   type WorkflowDraftResult,
 } from "./lib/rest";
+import { changesBackgroundTasks } from "./lib/backgroundTasks";
 import { useRunningBackgroundTasks } from "./lib/useRunningBackgroundTasks";
 import { useInvestigationHandoff } from "./lib/useInvestigationHandoff";
 import { useThreadList } from "./lib/useThreadList";
@@ -92,6 +96,7 @@ import { EMPTY_WORKFLOW } from "./lib/workflowEdit";
 import { recordKey, workflowProgress, workflowRunLabel } from "./lib/workflowProgress";
 import { connect, resolveThreadId, type AgentSocket, type ConnectionStatus } from "./lib/ws";
 import { cardAnswers } from "./components/folderActions";
+import { runTaskAndOpen } from "./lib/runTask";
 import { chatReducer, initialChatState, TASK_DRAFT_SAVED_PREFIX, type LogItem } from "./state/reducer";
 import type { ApprovalScope } from "./types/session";
 import type { ScheduledRun, ScheduledTask } from "./types/settings";
@@ -123,6 +128,7 @@ function App() {
   const [viewerAt, setViewerAt] = useState<{ file: string; at: FilePlace }>();
   const placeIn = (file: string) => (viewerAt?.file === `${threadId}:${file}` ? viewerAt.at : undefined);
   const viewerFile = openPanels.includes("viewer") ? viewerFiles[threadId] : undefined;
+  const opened = useOpenFile(threadId, viewerFile, openPanels.includes("files"));
   const [subAgentsTick, setSubAgentsTick] = useState(0);
   const [subAgentFocus, setSubAgentFocus] = useState<{ threadId: string; taskId: string; request?: number } | null>(null);
   const onApprovalRequired = useEffectEvent((taskId: string) => {
@@ -139,6 +145,7 @@ function App() {
   // Same pattern again, for SkillsTab's "Create a skill" prefilling the
   // composer's own text (not an image) -- see onCreateSkill below.
   const [pendingComposerDraft, setPendingComposerDraft] = useState<ComposerDraft | null>(null);
+  const pendingSends = useSendRecovery(setPendingComposerDraft, dispatch);
   const [composerHasDraft, setComposerHasDraft] = useState(false);
   const artifactStart = useArtifactStart(threadId);
   const [navMode, setNavMode] = useState<NavMode>(() => (readPage().view === "scheduled" ? "run" : "create"));
@@ -196,7 +203,6 @@ function App() {
     setThreads((prev) => prev?.map((t) => (t.thread_id === id ? { ...t, preview: title } : t)) ?? prev);
   }, []);
   const [connectionAttempt, setConnectionAttempt] = useState(0);
-  const pendingLocalSendsRef = useRef<(() => void)[]>([]);
 
   // Global "?" to open the shortcuts help, same "ignore while typing"
   // guard ModelPicker's own number-key handler uses -- otherwise typing a
@@ -265,7 +271,6 @@ function App() {
       setWorkflowDraft(null);
       setFocusStepId(null);
       if (id === threadIdRef.current) return;
-      pendingLocalSendsRef.current = [];
       dispatch({ type: "local_switch_thread" });
       setThreadId(id);
     };
@@ -283,22 +288,23 @@ function App() {
       // A fresh (re)connect gets its own fresh "state"+"history" pair --
       // anything queued against the *previous* connection's already-seen
       // history is now stale and must wait for the new one instead.
-      if (status !== "open") dispatch({ type: "local_connection_reset" });
+      if (status !== "open") {
+        pendingSends.disconnected(threadId);
+        dispatch({ type: "local_connection_reset" });
+      }
     };
     const socket = connect(
-      threadId,
+      `${threadId}?identity=1&pages=1`,
       (event) => {
+        pendingSends.receive(threadId, event, threadIdRef.current === threadId);
         if (event.type === "thread_titled") {
           renameThreadLocally(threadId, event.title);
           return;
         }
-        if (event.type === "subagents_changed" || event.type === "background_tasks_changed") {
-          setSubAgentsTick((tick) => tick + 1);
-          return;
-        }
+        if (changesBackgroundTasks(event)) setSubAgentsTick((tick) => tick + 1);
+        if (event.type === "subagents_changed" || event.type === "background_tasks_changed") return;
         if (event.type === "approval_required" && event.subagent_id) {
           onApprovalRequired(event.subagent_id);
-          setSubAgentsTick((tick) => tick + 1);
           return;
         }
         if (event.type !== "workflow_step") {
@@ -327,28 +333,13 @@ function App() {
     socketRef.current = socket;
     return () => socket.close();
   }, [threadId, renameThreadLocally, connectionAttempt]);
-
-  // Flush queued sends after rendering history so their dispatches apply on top of it.
-  useEffect(() => {
-    if (!state.historyReceived || pendingLocalSendsRef.current.length === 0) return;
-    const queued = pendingLocalSendsRef.current;
-    pendingLocalSendsRef.current = [];
-    for (const run of queued) run();
-  }, [state.historyReceived]);
-
-  // History replaces the transcript, so the optimistic bubble must land after it.
-  const runOrQueueSend = (run: () => void) => {
-    if (state.historyReceived) run();
-    else pendingLocalSendsRef.current.push(run);
-  };
-
   // A new conversation's summary and title become available after its first turn.
   useEffect(() => {
     refreshThreads();
   }, [state.turnTick, refreshThreads]);
 
   const current = threads?.find((t) => t.thread_id === threadId);
-  const sessionLabel = (current && shortLabel(current.preview)) || "New session";
+  const sessionLabel = (current && shortLabel(current.preview)) || navCopy("newSession");
 
   // A scheduled run's own conversation (see tools/bookkeeping/scheduled_tasks.py's
   // run_thread_id): gets the "Scheduled / <task>" breadcrumb instead of
@@ -356,13 +347,8 @@ function App() {
   const isScheduledTaskThread = threadId.startsWith(SCHEDULED_THREAD_PREFIX);
   const threadTask = isScheduledTaskThread ? taskForThread(scheduledTasks, threadId) : null;
   const threadRun = threadTask?.runs.find((r) => r.thread_id === threadId) ?? null;
-  const threadWorkflow = threadRun ? (threadTask?.workflow ?? null) : null;
-  const seenPlans = useRef(new Map<string, string>());
-  const plans = usePlanState(state.items, (m) => socketRef.current?.send(m), dispatch, (id) => {
-    // Replaying history should not undo the tab selection on return to a conversation.
-    if (!tabbed || seenPlans.current.get(threadId) !== id) setPanelOpen("plan", true);
-    seenPlans.current.set(threadId, id);
-  });
+  const threadWorkflow = useRunWorkflow(threadTask, threadRun);
+  const plans = usePlanState(state.items, (m) => socketRef.current?.send(m), dispatch, () => setPanelOpen("plan", true));
   const onHome =
     (useFreshThread(threadId, state.historyReceived) || state.historyReceived) &&
     state.items.length === 0 &&
@@ -380,7 +366,7 @@ function App() {
   const selectedTask = scheduledTasks.find((t) => t.trigger_id === selectedTaskId) ?? null;
   // Browser and Background tasks belong to a conversation, not the Scheduled pages.
   const inConversation = navMode === "create" && !onHome && !artifactsOpen && pageView !== "sessions";
-  const subAgents = useRunningBackgroundTasks(threadId, subAgentsTick, inConversation);
+  const subAgents = useRunningBackgroundTasks(threadId, subAgentsTick, inConversation, state.turnInFlight);
 
   findAvailable.current = inConversation;
   menuHandler.current = (command) => {
@@ -437,7 +423,7 @@ function App() {
 
   // A task made from this conversation works in the conversation's folder.
   const threadEnvironment = state.environment;
-  const clearToNewChat = useClearToNewChat(threadId, threadEnvironment, socketRef);
+  const clearToNewChat = useClearToNewChat(threadId, threadEnvironment, socketRef, sessionLabel, (message) => dispatch({ type: "local_error", message }));
   const doctor = useDoctor((page) => showSettings(page, null));
   useOnboarding(showSettings, settingsOpen, setPendingComposerDraft, state.historyReceived ? state.model : null);
 
@@ -507,22 +493,14 @@ function App() {
     return null;
   };
 
-  const runTaskNow = async (task: ScheduledTask, inputs?: Record<string, unknown>) => {
-    const result = await runScheduledTaskNow(task.trigger_id, inputs);
-    if ("error" in result) {
-      dispatch({ type: "error", message: result.error });
-      return;
-    }
-    refreshScheduledTasks();
-    goToThread(result.run.thread_id);
-  };
+  const runTaskNow = (task: ScheduledTask, inputs?: Record<string, unknown>) => runTaskAndOpen(task, inputs, refreshScheduledTasks);
 
   /** "Create with coscribe": a fresh chat, pre-seeded so the model knows
    * the goal is a task -- it drafts one (create_scheduled_task) once it
    * has what it needs, and the draft comes back here for review. */
   const createTaskWithCoscribe = () => {
     startNewThread();
-    setPendingComposerDraft({ text: "I'd like to set up a scheduled task: " });
+    setPendingComposerDraft({ text: navCopy("draftTask") });
   };
 
   const onReviewTaskDraft = (item: TaskDraftItem) => {
@@ -533,7 +511,7 @@ function App() {
   };
 
   const saveWorkflowRevision = async (triggerId: string, workflow: Workflow, fromDraft = workflowDraft?.draftId) => {
-    if (!scheduledTasks.some((t) => t.trigger_id === triggerId)) return "That task no longer exists.";
+    if (!scheduledTasks.some((t) => t.trigger_id === triggerId)) return navCopy("missingTask");
     const result = await patchScheduledTask(triggerId, { workflow, ...(fromDraft ? { from_draft: fromDraft } : {}) });
     if ("error" in result) return result.error;
     refreshScheduledTasks();
@@ -586,7 +564,10 @@ function App() {
   };
 
   // Mode commands change state without adding a chat bubble.
-  const sendRaw = (text: string) => { if (state.compaction?.status !== "running") socketRef.current?.send({ type: "user_message", text }); };
+  const sendRaw = (text: string) => {
+    if (!text.startsWith("/")) return onSend({ displayText: text, outgoingText: text, isInstant: false });
+    if (state.compaction?.status !== "running") socketRef.current?.send({ type: "user_message", text });
+  };
 
   const onSend = (payload: ComposerSendPayload) => {
     if (!state.historyReceived || state.compaction?.status === "running") return false;
@@ -600,19 +581,22 @@ function App() {
       onStop();
       return;
     }
+    if (!payload.isInstant && opened.problem) {
+      onLocalError(opened.problem);
+      return false;
+    }
+    const open_file = payload.isInstant ? undefined : opened.file;
     // A typed message leaves the card open and the turn waiting on it; dismissing it lets the message run.
     if (pendingQuestion) onAnswerQuestion(pendingQuestion.id, null);
-    runOrQueueSend(() => {
-      socket.send({ type: "user_message", text: payload.outgoingText, images: payload.images, ...artifactStart.take(payload.displayText) });
-      dispatch({
-        type: "local_user_message",
-        text: payload.displayText,
-        instant: payload.isInstant,
-        images: payload.images,
-        files: payload.files,
-      });
-      if (payload.outgoingText.trim().toLowerCase() === "/compact") dispatch({ type: "local_compact_started", startedAt: Date.now() });
+    // A send and its optimistic row belong to this already-received replay.
+    const requestId = crypto.randomUUID();
+    if (!payload.isInstant) pendingSends.remember(threadId, requestId, payload);
+    socket.send({ type: "user_message", request_id: requestId, text: payload.outgoingText, images: payload.images, open_file, ...artifactStart.take(payload.displayText) });
+    dispatch({
+      type: "local_user_message", requestId, text: payload.displayText, instant: payload.isInstant,
+      images: payload.images, files: payload.files, openFile: open_file,
     });
+    if (payload.outgoingText.trim().toLowerCase() === "/compact") dispatch({ type: "local_compact_started", startedAt: Date.now() });
   };
 
   const onSendComment = useCommentSender(threadId, state.items, state.turnInFlight, (text) => onSend({ displayText: text, outgoingText: text, isInstant: false }));
@@ -620,20 +604,32 @@ function App() {
   const steers = useSteerNotes(state, dispatch, (message) => socketRef.current?.send(message), setPendingComposerDraft, onSend);
   const { steer: onSteer, stop: onStop, stopping } = steers;
 
-  const onEditMessage = (turnIndex: number, text: string) => {
-    dispatch({ type: "local_edit_message", turnIndex, text });
-    socketRef.current?.send({ type: "edit_message", index: turnIndex, text });
+  const target = (row: UserRow) => {
+    const socket = socketRef.current;
+    if (!socket?.canSend() || !state.historyReceived || !state.viewId || state.turnInFlight) return;
+    const messageId = editableMessageId(state.items.filter(item => item.kind === "user"), row);
+    if (messageId) return { socket, messageId, viewId: state.viewId };
   };
 
-  /** Undo, not regenerate: the question goes back to the composer instead of being sent again,
-   * so no turn runs, unlike edit. */
-  const onRewindMessage = (turnIndex: number, text: string) => {
-    dispatch({ type: "local_rewind_message", turnIndex });
-    setPendingComposerDraft({ text });
-    socketRef.current?.send({ type: "rewind_message", index: turnIndex });
+  const onEditMessage = (row: UserRow, text: string) => {
+    const selected = target(row);
+    if (!selected) return;
+    const { socket, messageId, viewId } = selected;
+    const requestId = crypto.randomUUID();
+    socket.send({ type: "edit_message", view_id: viewId, message_id: messageId, request_id: requestId, text });
+    dispatch({ type: "local_edit_message", messageId, viewId, requestId, turnIndex: row.turnIndex, text });
   };
 
-  const onLocalError = (message: string) => dispatch({ type: "error", message });
+  const onRewindMessage = (row: UserRow, draft: ComposerDraft) => {
+    const selected = target(row);
+    if (!selected) return;
+    const { socket, messageId, viewId } = selected;
+    socket.send({ type: "rewind_message", view_id: viewId, message_id: messageId });
+    dispatch({ type: "local_rewind_message", messageId, viewId, turnIndex: row.turnIndex });
+    setPendingComposerDraft(draft);
+  };
+
+  const onLocalError = (message: string) => dispatch({ type: "local_error", message });
   const onFork = (name: string) => forkAndOpen(threadId, current?.preview || sessionLabel, name, refreshThreads, onLocalError);
 
   const onApprove = (id: string, approved: boolean, scope?: ApprovalScope) => {
@@ -656,15 +652,11 @@ function App() {
   const onSetEffort = (effort: Effort) =>
     socketRef.current?.send({ type: "switch_model", model: state.model, effort });
 
-  // Guarded by olderStatus in the reducer (a second call while one's
-  // already "loading" is a no-op there) -- ChatLog.tsx also only offers
-  // this while status is "idle", but a fast double scroll-to-top could
-  // still fire this twice before the first dispatch re-renders, so the
-  // reducer's own guard is the real one, this is just the send-request
-  // half of it.
   const onLoadOlderMessages = () => {
+    const socket = socketRef.current;
+    if (state.olderStatus !== "idle" || !socket?.canSend()) return;
     dispatch({ type: "local_request_older_messages" });
-    socketRef.current?.send({ type: "load_older_messages" });
+    socket.send({ type: "load_older_messages", page_cursor: state.pageCursor });
   };
 
   const onSetEnvironment = (environment: string, revision?: string) => socketRef.current?.send({ type: "set_environment", environment, revision });
@@ -679,14 +671,21 @@ function App() {
     setPendingComposerDraft({ text: "/skill-creator " });
   };
 
+  const memory = useMemoryDock(threadId, state.environment, state.workspaceRoot, state.historyReceived && navMode === "create" && !artifactsOpen && pageView !== "sessions" && !isScheduledTaskThread, openPanels.includes("memory"), () => setPanelOpen("memory", true));
+  const closeMemory = () => { memory.setDialog(null); setPanelOpen("memory", false); };
   const closePanel = (panel: PanelId) => {
+    if (panel === "memory" && memory.requestClose()) return;
     setPanelOpen(panel, false);
     if (panel === "background") setSubAgentFocus(null);
   };
   const refreshKey = `${state.turnTick}:${finishedToolCalls}`;
+  const log = [...state.olderItems, ...state.items];
+  const receipt = state.historyReceived && viewerFile ? saveReceipt(log, viewerFile) : null;
+  const generated = state.turnInFlight ? liveDeck(state.items, viewerFile) : undefined;
+  const viewerProps = { threadId, refreshKey: `${refreshKey}:${opened.opening}`, generated, draft: state.docDrafts[viewerFile ?? ""], at: placeIn(viewerFile ?? ""), receipt };
   const workflowSteps = threadWorkflow && threadRun ? workflowProgress(threadWorkflow, threadRun) : null;
   const refreshSignal = `${refreshKey}:${threadRun?.steps.length ?? 0}:${threadRun?.status ?? ""}`;
-  const delivery = deliveryEvidence([...state.olderItems, ...state.items]);
+  const delivery = deliveryEvidence(log, state.workspaceRoot);
   const taskProps = { threadId, title: sessionLabel, task: threadTask, run: threadRun, workflowSteps, refreshSignal, delivery };
   const focusTaskId = subAgentFocus?.threadId === threadId ? subAgentFocus.taskId : null;
   const backgroundProps = { threadId, refreshKey: subAgentsTick, focusTaskId, focusRequest: focusTaskId ? subAgentFocus?.request : undefined };
@@ -695,7 +694,7 @@ function App() {
       task: { panel: "task", ...taskProps, busy: state.turnInFlight, canSaveAsWorkflow: !threadTask },
       browser: { panel: "browser", threadId },
       background: { panel: "background", ...backgroundProps },
-      viewer: { panel: "viewer", threadId, path: viewerFiles[threadId] ?? null, refreshKey, draft: state.docDrafts[viewerFiles[threadId] ?? ""], at: placeIn(viewerFiles[threadId] ?? "") },
+      viewer: { panel: "viewer", path: viewerFile ?? null, ...viewerProps },
       plan: { panel: "plan", threadId, ...plans.panelState, busy: state.turnInFlight },
       files: { panel: "files", threadId, refreshKey: refreshSignal },
       side: { panel: "side", threadId },
@@ -705,11 +704,13 @@ function App() {
     onAction: (action) => {
       if (action.type === "openTask") showScheduledTaskPage(action.task);
       else if (action.type === "saveAsWorkflow") startWorkflowDraft("");
+      else if (action.type === "adopted" || action.type === "preview") opened.onPanelAction(action);
       else if (action.type === "view") viewFile(action.path);
       else if (action.type === "sendToChat") onBrowserPanelCapture(action.capture);
       else if (action.type === "sendComment") onSendComment(action.text, action.link);
       else if (action.type === "planComments" || action.type === "planSteps") plans.onPanelAction(action);
       else if (action.type === "stopAgent") onStop();
+      else if (action.type === "tasksCleared") setSubAgentsTick((tick) => tick + 1);
       else onApprove(action.id, action.approved, action.scope);
     },
     onClosed: (panel, dock) => {
@@ -723,13 +724,14 @@ function App() {
   }, artifactStart.start, (id) => showSettings("design-systems", id ?? "new"));
   const viewFile = (path: string, at?: FilePlace) => {
     if (!isViewable(path)) return false;
+    if (viewerFile === path) opened.reopen();
     setViewerFiles((files) => ({ ...files, [threadIdRef.current]: path }));
     setViewerAt(at && { file: `${threadIdRef.current}:${path}`, at: { ...at, asked: Date.now() } });
     setPanelOpen("viewer", true, threadIdRef.current);
     if (poppedOut.includes("viewer")) focusPanelWindow("viewer");
     return true;
   };
-  const { notices, overlay: noticeOverlay } = useChatNotices({ threadId, refreshKey, items: [...state.olderItems, ...state.items], turnInFlight: state.turnInFlight }, draftCards, state.saveOffer, {
+  const { notices, overlay: noticeOverlay } = useChatNotices({ threadId, refreshKey, items: log, turnInFlight: state.turnInFlight }, draftCards, state.saveOffer, {
     saveDraft: (entry) => saveWorkflowDraft(entry),
     reviewDraft: reviewWorkflowDraft,
     saveAsWorkflow: startWorkflowDraft,
@@ -760,18 +762,17 @@ function App() {
           />
         )
       }
-      environmentPicker={
-        <EnvironmentPicker current={state.environment} update={state.workspaceUpdate} folder={state.workspaceRoot} disabled={state.turnInFlight} onPick={onSetEnvironment} />
-      }
+      environmentPicker={<EnvironmentPicker key={threadId}
+          current={state.environment} update={state.workspaceUpdate} folder={state.workspaceRoot} disabled={state.turnInFlight} onPick={onSetEnvironment} />}
       modelPicker={<ModelPicker currentModel={state.model} onSwitch={onSwitchModel} />}
       effortPicker={<EffortPicker effort={state.effort} runsAs={state.effortRunsAs} levels={state.effortLevels} onChange={onSetEffort} />}
       usageRing={
-        onHome || conversationView === "simple" ? null : (
-          <ContextRing
+        conversationView === "simple" ? null : (
+          <ContextRing key={JSON.stringify([memory.scope, state.model])} onMemoryFile={memory.canOpen && !state.workspaceUpdate ? memory.openReference : undefined}
             threadId={threadId}
             totalTokens={state.totalTokens}
-            contextWindow={state.contextWindow}
-            cacheStats={state.cacheStats}
+            contextWindow={state.contextWindow} turnInFlight={state.turnInFlight}
+            cacheStats={state.cacheStats} estimated={state.usageEstimated}
           />
         )
       }
@@ -793,7 +794,7 @@ function App() {
   );
 
   const panelOpen = (panel: PanelId) =>
-    panel === "task" ? taskPanelShown : panel === "viewer" ? Boolean(viewerFile) : openPanels.includes(panel);
+    panel === "task" ? taskPanelShown : panel === "viewer" ? Boolean(viewerFile) : (panel !== "memory" || memory.canOpen) && openPanels.includes(panel);
   const visiblePanels = PANEL_IDS.filter((panel) => panelOpen(panel) && !poppedOut.includes(panel));
   const renderPanel = (panel: PanelId) => {
     if (panel === "task") {
@@ -809,15 +810,20 @@ function App() {
       );
     }
     if (panel === "viewer" && viewerFile) {
-      return <ViewerPanel key={`${threadId}:${viewerFile}`} threadId={threadId} path={viewerFile} at={placeIn(viewerFile)} refreshKey={refreshKey} draft={state.docDrafts[viewerFile]} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />;
+      return <ViewerAdopted.Provider value={opened.adopt}>
+        <ViewerPanel key={`${threadId}:${viewerFile}`} path={viewerFile} {...viewerProps} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />
+      </ViewerAdopted.Provider>;
     }
     if (panel === "browser") {
       return <BrowserPanel threadId={threadId} onSendToChat={onBrowserPanelCapture} onStopAgent={onStop} />;
     }
-    if (panel === "files") return <FilesPanel threadId={threadId} refreshKey={refreshSignal} onView={viewFile} />;
-    if (panel === "side") return <SideChatPanel key={threadId} threadId={threadId} onUnreadChange={setSideUnread} />;
+    if (panel === "files") return <ViewerAdopted.Provider value={opened.renewPreview}>
+      <FilesPanel threadId={threadId} refreshKey={refreshSignal} onView={viewFile} onPreview={opened.preview} />
+    </ViewerAdopted.Provider>;
+    if (panel === "memory" && state.workspaceRoot) return <WorkspaceMemoryPanel key={memory.scope} threadId={threadId} workspaceName={memory.name} folder={state.workspaceRoot} scope={memory.scope} closeRef={memory.closeRef} initialFile={memory.dialog?.file} initialRevision={memory.dialog?.revision} referenceKey={memory.key} onReferenceHandled={memory.clearReference} canDraft={!composerHasDraft} onDraft={text => setPendingComposerDraft({ text })} onClose={closeMemory} />;
+    if (panel === "side") return <SideChatPanel onUnreadChange={setSideUnread} key={threadId} threadId={threadId} />;
     if (panel === "plan") return <PlanPanel {...plans.panelProps} busy={state.turnInFlight} />;
-    return <BackgroundTasksPanel key={threadId} {...backgroundProps} onBack={() => setSubAgentFocus(null)} onApprove={onApprove} />;
+    return <BackgroundTasksPanel key={threadId} {...backgroundProps} onApprove={onApprove} onCleared={() => setSubAgentsTick((tick) => tick + 1)} />;
   };
 
   // The page's title: the conversation's name, or where in Scheduled this is.
@@ -849,13 +855,13 @@ function App() {
     else if (!tabbed && panelOpen(panel)) closePanel(panel);
     else setPanelOpen(panel, true);
   };
-  const tabs = tabbed && inConversation ? sidePanel(visiblePanels, togglePanelOrWindow, subAgents.running, subAgents.waiting, toolbar) : undefined;
+  const tabs = tabbed && inConversation ? { ...sidePanel(visiblePanels, togglePanelOrWindow, subAgents.running, subAgents.waiting, toolbar), memoryAvailable: memory.canOpen } : undefined;
   const panelToggles = (
     <PanelToggles
       tabs={tabs}
       open={(panel) => poppedOut.includes(panel) || (tabs ? tabs.expanded && panel === tabs.active : panelOpen(panel))}
       onToggle={togglePanelOrWindow}
-      inConversation={inConversation}
+      inConversation={inConversation} inWorkspace={memory.canOpen}
       onStartScreen={navMode === "create" && onHome && !artifactsOpen && pageView !== "sessions"}
       toolbar={toolbar}
       sidebar={{ open: navPinned, toggle: () => setNavPinned(!navPinned) }}
@@ -867,13 +873,13 @@ function App() {
   );
 
   return (
-    <ThreadIdContext.Provider value={threadId}>
+    <ThreadIdContext.Provider value={threadId}><WorkspaceRuleScope value={{ threadId, environment: state.environment, folder: state.workspaceRoot, ready: memory.canOpen && !state.workspaceUpdate }}>
     <div className="relative flex h-full flex-col">
       {DRAWS_TITLE_BAR && <TitleBar navPinned={navPinned} title={pageTitle} toggles={panelToggles} onSettings={() => setSettingsOpen(true)} />}
       <div className="relative flex min-h-0 flex-1">
         <PanelDock
           tabs={tabs}
-          visible={inConversation ? visiblePanels : []}
+          visible={inConversation ? visiblePanels : visiblePanels.filter(panel => panel === "memory")}
           titles={PANEL_TITLES}
           render={renderPanel}
           onClose={closePanel}
@@ -881,19 +887,19 @@ function App() {
           leftInset={navPinned ? NAV_RAIL_EXPANDED_WIDTH : 0}
           chat={
             <div className="relative flex h-full min-w-0 flex-1 flex-col">
-              {inConversation && findKey !== null && <FindInPage focusKey={findKey} onClose={() => setFindKey(null)} />}
+              {inConversation && findKey !== null && <FindInPage partial={!!state.pageCursor} focusKey={findKey} onClose={() => setFindKey(null)} />}
               {!DRAWS_TITLE_BAR && (
                 <PageHeader navPinned={navPinned} title={pageTitle} toggles={panelToggles} onSettings={() => setSettingsOpen(true)} />
               )}
               <ConversationConnection key={threadId} ready={state.historyReceived} status={connectionStatus} attempt={connectionAttempt} onRetry={() => setConnectionAttempt((attempt) => attempt + 1)} />
               {threadsUnavailable && (
                 <div role="status" className="flex items-center justify-center gap-3 bg-[var(--panel-bg)] px-4 py-2 text-sm text-[var(--muted)]">
-                  The conversation list couldn’t be loaded.
-                  <button type="button" className="underline underline-offset-2" onClick={refreshThreads}>Reload list</button>
+                  {navCopy("noList")}
+                  <button type="button" className="underline underline-offset-2" onClick={refreshThreads}>{navCopy("reload")}</button>
                 </div>
               )}
               {pageView === "sessions" ? (
-                <SessionsPage threads={threads ?? []} workspaceId={current ? (state.historyReceived ? threadEnvironment : current.environment) : null} />
+                <SessionsPage threads={threadsUnavailable ? [] : threads} workspaceId={current ? (state.historyReceived ? threadEnvironment : current.environment) : null} />
               ) : artifactsOpen ? (
                 <ArtifactsPage onOpen={artifacts.open} onMake={artifacts.make} />
               ) : navMode === "create" && threadWorkflow && threadTask && threadRun ? (
@@ -919,7 +925,7 @@ function App() {
                   {composer}
                 </div>
               ) : navMode === "create" ? (
-                <SteerActionsContext.Provider value={{ ...steers.actions, composerHasDraft }}><QuestionActionsContext.Provider value={cardActions}><ViewFile.Provider value={viewFile}><OpenDesignSystem.Provider value={(id) => showSettings("design-systems", id)}><OpenConnector.Provider value={(name) => showSettings("connectors", name)}><DetachScript.Provider value={onDetachScript}><BackgroundTasks.Provider value={{ statuses: subAgents.statuses, open: (taskId) => { setSubAgentFocus({ threadId, taskId }); setPanelOpen("background", true); } }}>
+                <SteerActionsContext.Provider value={{ ...steers.actions, composerHasDraft }}><QuestionActionsContext.Provider value={cardActions}><ViewFile.Provider value={viewFile}><OpenDesignSystem.Provider value={(id) => showSettings("design-systems", id)}><OpenConnector.Provider value={(name) => showSettings("connectors", name)}><DetachScript.Provider value={onDetachScript}><BackgroundTasks.Provider value={{ statuses: subAgents.statuses, runs: subAgents.runs, open: (taskId) => { setSubAgentFocus({ threadId, taskId }); setPanelOpen("background", true); } }}>
                   <ChatLog
                     items={state.items}
                     turnInFlight={state.turnInFlight}
@@ -943,8 +949,8 @@ function App() {
                     }}
                     onPptxShapePicked={onPptxShapePicked}
                     olderItems={state.olderItems}
-                    olderStatus={state.olderStatus}
-                    onLoadOlder={onLoadOlderMessages}
+                    olderStatus={state.pageCursor && state.turnInFlight ? "none" : state.olderStatus}
+                    onLoadOlder={onLoadOlderMessages} loading={!state.historyReceived}
                   />
                   {/* Aligned with the chat column (ChatLog's wrapper and Composer's root), not the window. */}
                   {state.error && (
@@ -1022,7 +1028,7 @@ function App() {
         pinned={navPinned}
         onPinnedChange={setNavPinned}
         showToggle
-        threads={threads ?? []}
+        threads={threadsUnavailable ? [] : threads}
         onThreadsChanged={refreshThreads}
         onThreadRenamed={renameThreadLocally}
         mode={showingScheduled ? "run" : "create"}
@@ -1033,11 +1039,11 @@ function App() {
         activeTaskId={navMode === "run" ? selectedTaskId : (threadTask?.trigger_id ?? null)}
         onOpenScheduledTask={openScheduledTask}
         onEditScheduledTask={(task) => setScheduledTaskModal({ task })}
-        onRunScheduledTaskNow={runTaskNow}
+        onRunScheduledTaskNow={(task) => void runTaskNow(task).then((failed) => failed && onLocalError(failed))}
         onNewScheduledTask={createTaskWithCoscribe}
       />
     </div>
-    </ThreadIdContext.Provider>
+    </WorkspaceRuleScope></ThreadIdContext.Provider>
   );
 }
 

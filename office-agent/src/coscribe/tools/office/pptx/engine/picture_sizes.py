@@ -24,7 +24,9 @@ _SVG = "{http://www.w3.org/2000/svg}"
 # a little under it passes; at 0.7 the model raised its labels just past the line, still small.
 _SMALLER = 0.8
 _TARGET = 0.9
-_TRANSLATE = re.compile(r"translate\(\s*([-\d.eE]+)(?:[\s,]+([-\d.eE]+))?\s*\)")
+_MOVE = r"{}\(\s*([-\d.eE]+)(?:[\s,]+([-\d.eE]+))?\s*\)"
+_TRANSLATE, _SCALE = (re.compile(_MOVE.format(name)) for name in ("translate", "scale"))
+_STYLE_SIZE = re.compile(r"(?:^|;)\s*font-size\s*:\s*([^;]+)")
 
 
 def text_lines(path: Path, page_width: float, page_height: float) -> list[TextLine]:
@@ -77,33 +79,44 @@ def _view_size(root: ET.Element) -> tuple[float, float]:
 def _page_texts(
     root: ET.Element,
 ) -> list[tuple[str, float, tuple[float, float, float, float]]]:
-    """Each <text>'s first line: its words, font size and the box its letters take."""
+    """Each <text>'s first line: its words, font size and the box its letters take. The size is
+    the one the deck gets: `style` wins over the attribute, a tspan's over its text's, and a
+    group's scale applies."""
     out: list[tuple[str, float, tuple[float, float, float, float]]] = []
 
-    def walk(elem: ET.Element, dx: float, dy: float, size: float) -> None:
-        moved = _TRANSLATE.search(elem.get("transform") or "")
-        if moved:
-            dx += float(moved.group(1))
-            dy += float(moved.group(2) or 0)
-        size = _number(elem.get("font-size"), size)
+    def walk(elem: ET.Element, dx: float, dy: float, scale: float, inherited: float) -> None:
+        transform = elem.get("transform") or ""
+        if moved := _TRANSLATE.search(transform):
+            dx += float(moved.group(1)) * scale
+            dy += float(moved.group(2) or 0) * scale
+        if scaled := _SCALE.search(transform):
+            scale *= float(scaled.group(1))
+        own = _font_size(elem, inherited)
         if elem.tag == f"{_SVG}text":
-            words = (elem.text or "") + "".join(
-                (t.text or "") for t in elem if t.get("dy") is None and t.get("y") is None
-            )
-            words = words.strip()
+            runs = [(elem.text or "", own)]
+            for t in elem:
+                if t.get("dy") is None and t.get("y") is None:
+                    runs += [(t.text or "", _font_size(t, own)), (t.tail or "", own)]
+            words = "".join(run for run, _ in runs).strip()
             if words:
-                x = _number(elem.get("x"), 0.0) + dx
-                y = _number(elem.get("y"), 0.0) + dy
+                size = max(runs, key=lambda run: len(run[0].strip()))[1] * scale
+                x = _number(elem.get("x"), 0.0) * scale + dx
+                y = _number(elem.get("y"), 0.0) * scale + dy
                 wide = _ems(words) * size
                 anchor = elem.get("text-anchor", "start")
                 left = x - (wide / 2 if anchor == "middle" else wide if anchor == "end" else 0)
                 out.append((words, size, (left, y - 0.88 * size, wide, size)))
             return
         for child in elem:
-            walk(child, dx, dy, size)
+            walk(child, dx, dy, scale, own)
 
-    walk(root, 0.0, 0.0, 16.0)
+    walk(root, 0.0, 0.0, 1.0, 16.0)
     return out
+
+
+def _font_size(elem: ET.Element, inherited: float) -> float:
+    styled = _STYLE_SIZE.search(elem.get("style") or "")
+    return _number(styled.group(1) if styled else elem.get("font-size"), inherited)
 
 
 def _em_share(words: str) -> float:

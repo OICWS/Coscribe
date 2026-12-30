@@ -8,6 +8,8 @@
 
 import { BrowserWindow, Menu, ipcMain, nativeTheme, shell, type BrowserWindowConstructorOptions } from "electron";
 import { changeInterfaceZoom, registerInterfaceZoom } from "./interfaceZoom";
+import { savedUiLanguage } from "./sidecar";
+import { setUiLanguage, t } from "./uiLanguage";
 
 /** Matches the frontend's title bar (h-10) so the OS buttons sit centered in it. */
 export const TITLE_BAR_HEIGHT = 40;
@@ -92,60 +94,62 @@ function goBy(win: BrowserWindow | undefined, offset: 1 | -1): void {
 function buildAppMenu(): Menu {
   return Menu.buildFromTemplate([
     {
-      label: "File",
+      label: t("file"),
       submenu: [
-        { label: "New Session", accelerator: "Ctrl+N", click: pageCommand("new-session") },
+        { label: t("newSession"), accelerator: "Ctrl+N", click: pageCommand("new-session") },
         { type: "separator" },
-        { label: "Open File…", click: pageCommand("open-file") },
-        { label: "Choose Environment…", accelerator: "Ctrl+Shift+O", click: pageCommand("open-folder") },
+        { label: t("openFile"), click: pageCommand("open-file") },
+        { label: t("environment"), accelerator: "Ctrl+Shift+O", click: pageCommand("open-folder") },
         { type: "separator" },
-        { label: "Settings…", accelerator: "Ctrl+,", click: pageCommand("settings") },
+        { label: t("settings"), accelerator: "Ctrl+,", click: pageCommand("settings") },
         { type: "separator" },
-        { label: "Close Session", accelerator: "Ctrl+W", click: pageCommand("close-session") },
-        { role: "quit", label: "Exit" },
+        { label: t("closeSession"), accelerator: "Ctrl+W", click: pageCommand("close-session") },
+        { role: "quit", label: t("exit") },
       ],
     },
     {
-      label: "Edit",
+      label: t("edit"),
       submenu: [
-        { role: "undo" },
-        { role: "redo" },
+        { role: "undo", label: t("undo") },
+        { role: "redo", label: t("redo") },
         { type: "separator" },
-        { role: "cut" },
-        { role: "copy" },
-        { role: "paste" },
-        { role: "delete" },
-        { role: "selectAll" },
+        { role: "cut", label: t("cut") },
+        { role: "copy", label: t("copy") },
+        { role: "paste", label: t("paste") },
+        { role: "delete", label: t("delete") },
+        { role: "selectAll", label: t("selectAll") },
         { type: "separator" },
-        { label: "Find…", accelerator: "Ctrl+F", click: pageCommand("find") },
-        { label: "Find Next", accelerator: "F3", click: pageCommand("find-next") },
-        { label: "Find Previous", accelerator: "Shift+F3", click: pageCommand("find-previous") },
+        { label: t("find"), accelerator: "Ctrl+F", click: pageCommand("find") },
+        { label: t("findNext"), accelerator: "F3", click: pageCommand("find-next") },
+        { label: t("findPrevious"), accelerator: "Shift+F3", click: pageCommand("find-previous") },
+      ],
+    },
+    // Electron's implicit View submenu follows its own locale, even after an app language switch.
+    {
+      role: "viewMenu",
+      label: t("view"),
+      submenu: [
+        { role: "reload", label: t("reload") },
+        { role: "forceReload", label: t("forceReload") },
+        { role: "toggleDevTools", label: t("toggleDevTools") },
+        { type: "separator" },
+        { accelerator: "Ctrl+0", click: zoomCommand(100), label: t("resetZoom") },
+        { accelerator: "Ctrl+Plus", click: zoomCommand("in"), label: t("zoomIn") },
+        { accelerator: "Ctrl+-", click: zoomCommand("out"), label: t("zoomOut") },
+        { type: "separator" },
+        { role: "togglefullscreen", label: t("toggleFullScreen") },
       ],
     },
     {
-      label: "View",
-      submenu: [
-        { role: "reload" },
-        { role: "forceReload" },
-        { role: "toggleDevTools" },
-        { type: "separator" },
-        { label: "Actual Size", accelerator: "Ctrl+0", click: zoomCommand(100) },
-        { label: "Zoom In", accelerator: "Ctrl+Plus", click: zoomCommand("in") },
-        { label: "Zoom Out", accelerator: "Ctrl+-", click: zoomCommand("out") },
-        { type: "separator" },
-        { role: "togglefullscreen" },
-      ],
-    },
-    {
-      label: "Go",
+      label: t("go"),
       submenu: [
         {
-          label: "Back",
+          label: t("back"),
           accelerator: "Alt+Left",
           click: (_item, win) => goBy(win as BrowserWindow | undefined, -1),
         },
         {
-          label: "Forward",
+          label: t("forward"),
           accelerator: "Alt+Right",
           click: (_item, win) => goBy(win as BrowserWindow | undefined, 1),
         },
@@ -153,15 +157,16 @@ function buildAppMenu(): Menu {
     },
     {
       role: "help",
+      label: t("help"),
       submenu: [
         {
-          label: "Keyboard Shortcuts",
+          label: t("shortcuts"),
           accelerator: "Ctrl+/",
           click: (_item, win) => (win as BrowserWindow | undefined)?.webContents.send(SHOW_SHORTCUTS_CHANNEL),
         },
         { type: "separator" },
         {
-          label: "Coscribe on GitHub",
+          label: t("github"),
           click: () => void shell.openExternal("https://github.com/OICWS/coscribe"),
         },
       ],
@@ -173,8 +178,19 @@ function isColor(value: unknown): value is string {
   return typeof value === "string" && /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(value);
 }
 
+export function registerUiLanguageHandler(win: BrowserWindow, refreshTray: () => void): void {
+  ipcMain.on("window:set-ui-language", (event, value: unknown) => {
+    // Detached panels share the preload but only the main window owns Settings.
+    if (win.isDestroyed() || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return;
+    if (!setUiLanguage(value)) return;
+    Menu.setApplicationMenu(buildAppMenu());
+    refreshTray();
+  });
+}
+
 export function registerWindowChromeHandlers(): void {
   registerInterfaceZoom(applyOverlay);
+  setUiLanguage(savedUiLanguage());
   Menu.setApplicationMenu(buildAppMenu());
 
   ipcMain.on(SHOW_APP_MENU_CHANNEL, (event, position: { x: number; y: number }) => {

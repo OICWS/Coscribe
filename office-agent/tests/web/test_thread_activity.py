@@ -335,15 +335,23 @@ def test_opening_a_thread_file_only_hands_documents_to_the_os_lg(
         script = client.post(url, json={"path": "run.bat"})
         revealed = client.post(url, json={"path": "run.bat", "reveal": True})
         outside = client.post(url, json={"path": "../secret.txt"})
-        download = client.get("/api/threads/t_files/files/download", params={"path": "report.xlsx"})
-        missing = client.get("/api/threads/t_files/files/download", params={"path": "nope.xlsx"})
+        raw = "/api/threads/t_files/files/download"
+        download = client.get(raw, params={"path": "report.xlsx"})
+        missing = client.get(raw, params={"path": "nope.xlsx"})
+        head = client.head(raw, params={"path": "report.xlsx"})
+        preview = client.get(raw, params={"path": "report.xlsx", "v": "revision"})
+        denied = client.get(raw, params={"path": "../secret.txt", "download": "1"})
 
     assert doc.status_code == 200 and script.status_code == 400
     assert revealed.status_code == 200 and outside.status_code == 404
     assert opened == [("report.xlsx", False), ("run.bat", True)]
     assert download.status_code == 200 and download.content == b"x"
     assert "report.xlsx" in download.headers["content-disposition"]
-    assert missing.status_code == 404
+    assert missing.status_code == denied.status_code == 404
+    assert head.status_code == 200
+    for response in (download, missing, denied, head):
+        assert response.headers.get("cache-control") == "no-store"
+    assert preview.content == b"x" and "cache-control" not in preview.headers
 
 
 def test_the_slides_routes_read_a_built_deck_and_draw_its_slides_lg(
@@ -457,7 +465,10 @@ def test_the_slides_edit_routes_read_parts_and_save_a_section_lg(
         url = "/api/threads/t_edit/slides/0"
         parts = client.get(f"{url}/parts", params={"path": "q3.pptx"}).json()
         body = {"path": "q3.pptx", "source": parts["source"], "version": parts["version"]}
-        missing = '<img src="missing.png" style="left:1px;top:1px;width:80px;height:60px"/>'
+        missing = (
+            '<img id="new-00000000000040008000000000000001" src="missing.png" '
+            'style="left:1px;top:1px;width:80px;height:60px"/>'
+        )
         broken = parts["source"].replace("</section>", missing + "</section>")
         unsafe = client.put(f"{url}/source", json={**body, "source": broken})
         assert unsafe.status_code == 400
@@ -507,7 +518,9 @@ def test_the_slides_edit_routes_read_parts_and_save_a_section_lg(
         "format": "PNG",
     }
     assert not_one.status_code == 400
-    assert copied.json() == {"index": 1} and last.json() == {"index": 0}
+    assert copied.json()["index"] == 1 and last.json()["index"] == 0
+    assert copied.json()["receipt"]["requested"] == ["duplicate slide 1"]
+    assert last.json()["receipt"]["requested"] == ["delete slide 2"]
     assert only.status_code == 400
 
 
@@ -515,11 +528,10 @@ def test_the_slides_comment_routes_add_reply_resolve_and_delete_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from coscribe.tools.office.pptx.engine import build_deck
-    from coscribe.web.routes import slides as slides_routes
 
     from ..test_deck_engine import COVER
 
-    monkeypatch.setattr(slides_routes.getpass, "getuser", lambda: "ana")
+    monkeypatch.chdir(tmp_path)
     pages = tmp_path / "workspace" / "q3"
     pages.mkdir(parents=True)
     (pages / "01.svg").write_text(COVER, encoding="utf-8")
@@ -540,9 +552,10 @@ def test_the_slides_comment_routes_add_reply_resolve_and_delete_lg(
         gone = client.post(f"{url}/{made['id']}", json={"path": "q3.pptx", "resolved": False})
         after = client.get(url, params={"path": "q3.pptx"}).json()
 
-    assert made["author"] == "ana" and made["sent"] is True
+    assert made["author"] == "" and made["sent"] is True
     assert empty.status_code == 422
-    assert reply.json()["author"] == "coscribe" and resolved.json() == {"resolved": True}
+    assert (reply.json()["author"], reply.json()["by"]) == ("Coscribe", "coscribe")
+    assert resolved.json() == {"resolved": True}
     assert listed[0]["resolved"] and listed[0]["replies"][0]["text"] == "Done."
     assert deleted.status_code == 200 and gone.status_code == 404 and after == []
 

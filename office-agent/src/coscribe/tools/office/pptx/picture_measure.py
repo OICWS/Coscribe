@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 from .picture_align import centred_note
 from .picture_alike import alike
@@ -152,7 +152,8 @@ def measured(path: Path, page_width: float, page_height: float) -> Reference:
 
 def _measure(source: Path | io.BytesIO, page_width: float, page_height: float) -> Reference:
     with Image.open(source) as opened:
-        picture = _flatten(opened)
+        # ViewImage shows a photo the way up its EXIF data says.
+        picture = _flatten(ImageOps.exif_transpose(opened))
     width, height = picture.size
     shrink = min(1.0, _WORK_SIDE / max(width, height))
     if shrink < 1.0:

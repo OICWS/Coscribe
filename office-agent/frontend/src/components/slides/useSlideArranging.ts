@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { arrangeSlides, type Arrange } from "../../lib/slideEditing";
-import { slideLayouts, type SlideLayout } from "../../lib/slideLayouts";
+import { arrangeSlides, getSlideParts, type Arrange, type SlideSave } from "../../lib/slideEditing";
+import { defaultInk, slideLayouts, type SlideLayout } from "../../lib/slideLayouts";
 import { accentOf, parseSection, styleOf } from "../../lib/slideSource";
+import type { SlideDeck } from "../../lib/slides";
 import type { MenuEntry } from "./SlideMenu";
 
 /** New, copied, moved and deleted slides: the New slide dialog (its layouts in the look of the
@@ -11,15 +12,15 @@ export function useSlideArranging({
   threadId,
   path,
   version,
-  loadSource,
+  layoutDeck,
   onDone,
   onProblem,
 }: {
   threadId: string;
   path: string;
   version: string | null;
-  loadSource: (index: number) => Promise<string>;
-  onDone: (index: number) => void;
+  layoutDeck: () => Promise<SlideDeck | null>;
+  onDone: (index: number, result: SlideSave) => void;
   onProblem: (message: string | null) => void;
 }) {
   const [dialog, setDialog] = useState<{ after: number; layouts: SlideLayout[]; version: string } | null>(null);
@@ -28,14 +29,23 @@ export function useSlideArranging({
 
   const act = (change: Arrange) => {
     if (!version) return;
-    void arrangeSlides(threadId, path, version, change).then(({ index }) => {
+    void arrangeSlides(threadId, path, version, change).then((result) => {
       onProblem(null);
-      onDone(index);
+      onDone(result.index, result);
     }, fail);
   };
   const openNew = (after: number) => {
     if (!version) return;
-    void loadSource(Math.max(after, 0)).then((source) => setDialog({ after, layouts: slideLayouts(lookOf(source)), version }), fail);
+    const index = Math.max(after, 0);
+    void Promise.all([layoutDeck(), getSlideParts(threadId, path, index)]).then(([deck, page]) => {
+      const slide = deck?.slides[index];
+      if (!deck?.version || !slide || slide.version !== page.version) {
+        onProblem("This slide changed. Review the presentation before adding a slide.");
+        return;
+      }
+      const layouts = slideLayouts(lookOf(page.source, slide.effective_background));
+      setDialog({ after, layouts, version: deck.version });
+    }, fail);
   };
 
   const menuEntries = (index: number, count: number): MenuEntry[] => [
@@ -60,12 +70,14 @@ export function useSlideArranging({
 }
 
 /** The look a new slide takes from the slide it follows. */
-function lookOf(source: string) {
+export function lookOf(source: string, inherited?: string | null) {
   const doc = parseSection(source);
   const section = doc.documentElement;
-  const text = styleOf(section, "color") ?? "#1F2937";
+  const background = styleOf(section, "background") ?? inherited ?? "#FFFFFF";
+  const text = styleOf(section, "color") ?? defaultInk(background, "#1F2937");
   return {
-    background: styleOf(section, "background") ?? "#FFFFFF",
+    background,
+    pageSize: section.getAttribute("data-page-size"),
     text,
     muted: text,
     accent: accentOf(doc),

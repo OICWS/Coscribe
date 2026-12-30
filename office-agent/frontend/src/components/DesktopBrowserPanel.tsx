@@ -1,5 +1,8 @@
-import { Activity, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffectEvent, useLayoutEffect, Activity, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { panelsCopy } from "../lib/panelsCopy";
+import { formatNumber } from "../lib/i18n";
+import { useEffect, useRef, useState } from "react";
 import {
   CloseIcon,
   GlobeIcon,
@@ -8,9 +11,9 @@ import {
   StopIcon,
 } from "./icons";
 import { DEFAULT_ENVIRONMENT, EnvironmentDialog } from "./EnvironmentDialog";
-import { BrowserAnnotator, type PageCapture } from "./BrowserAnnotator";
-import { BrowserToolbar } from "./BrowserToolbar";
-import { useTabContextMenu } from "./TabContextMenu";
+import { BrowserAnnotator, type PageCapture } from "./browser";
+import { BrowserToolbar } from "./browser";
+import { useTabContextMenu } from "./dock";
 import {
   browserPanelBack,
   browserPanelTakeOver,
@@ -45,7 +48,7 @@ import {
 import { getThreads, setThreadBrowserSite } from "../lib/rest";
 import { useOverlayOverlap } from "../lib/useOverlayOverlap";
 import { useBackdropOpen } from "../lib/titleBar";
-import { PickedPreview, type BrowserCapture, type PickedElement } from "./PickedPreview";
+import { PickedPreview, type BrowserCapture, type PickedElement } from "./browser";
 import { useDockPanel } from "./dock";
 import { SaveLoginOffer } from "./settings";
 
@@ -95,7 +98,7 @@ function TabButton({
       {...trigger(tab.id)}
       role="tab"
       tabIndex={active ? 0 : -1}
-      aria-label={tab.title || "New tab"}
+      aria-label={tab.title || panelsCopy("newTab")}
       aria-selected={active}
       title={tab.url || tab.title}
       ref={ref}
@@ -127,10 +130,10 @@ function TabButton({
       ) : (
         <GlobeIcon className="size-4 shrink-0" strokeWidth={1.75} />
       )}
-      <span className="min-w-0 flex-1 truncate">{tab.title || "New tab"}</span>
+      <span className="min-w-0 flex-1 truncate">{tab.title || panelsCopy("newTab")}</span>
       <button
         type="button"
-        aria-label={`Close ${tab.title || "tab"}`}
+        aria-label={tab.title ? panelsCopy("closePanel", { title: tab.title }) : panelsCopy("closeTab")}
         className={`${active ? "flex" : "hidden group-hover:flex @max-[80px]:!hidden"} h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]`}
         onClick={(e) => {
           e.stopPropagation();
@@ -153,7 +156,7 @@ function PageTabs({ tabs, activeId }: { tabs: BrowserTab[]; activeId: number | n
     browserName: browserPanelDefaultBrowserName,
   });
   return (
-    <div role="tablist" aria-label="Tabs" className="@container flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1 [scrollbar-width:none]"
+    <div role="tablist" aria-label={panelsCopy("tabs")} className="@container flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1 [scrollbar-width:none]"
       onWheel={(e) => { if (!e.ctrlKey && e.deltaY) e.currentTarget.scrollLeft += e.deltaY; }}
       onKeyDown={(event) => {
         const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
@@ -196,11 +199,11 @@ function useHostEvents(
   );
 }
 
-/** Always allow keeps the site in the asking conversation's workspace, which every later step
- * carries to the desktop app; this step goes ahead as allowed for the conversation. */
+/** A saved workspace rule travels with later steps. Only a failed save needs the
+ * desktop's existing fallback. */
 async function answerAlways(permission: BrowserPermissionRequest): Promise<void> {
   const saved = await setThreadBrowserSite(permission.threadId, permission.host, "allow").catch(() => ({ error: "" }));
-  await answerBrowserPermission(permission.requestId, "error" in saved ? "always" : "once");
+  await answerBrowserPermission(permission.requestId, "error" in saved ? "always" : "workspace");
 }
 
 function pageBounds(container: HTMLElement | null): BrowserPanelRect | null {
@@ -371,8 +374,8 @@ export function DesktopBrowserPanel({
         <PageTabs key={threadId} tabs={tabs} activeId={activeId} />
         <button
           type="button"
-          title={tabs.length >= MAX_TABS ? `Up to ${MAX_TABS} tabs can be open` : "New tab"}
-          aria-label="New tab"
+          title={tabs.length >= MAX_TABS ? panelsCopy("limit", { limit: formatNumber(MAX_TABS) }) : panelsCopy("newTab")}
+          aria-label={panelsCopy("newTab")}
           disabled={tabs.length >= MAX_TABS}
           className={iconButton}
           onClick={() => void browserPanelNewTab()}
@@ -381,8 +384,8 @@ export function DesktopBrowserPanel({
         </button>
         <button
           type="button"
-          title="More browser actions"
-          aria-label="More browser actions"
+          title={panelsCopy("more")}
+          aria-label={panelsCopy("actions")}
           aria-haspopup="menu"
           className={iconButton}
           onClick={(e) => {
@@ -416,9 +419,9 @@ export function DesktopBrowserPanel({
       >
         <input
           ref={addressRef}
-          aria-label="Address"
+          aria-label={panelsCopy("address")}
           className={`h-full min-w-0 flex-1 bg-transparent px-2.5 text-[14px] outline-none placeholder:text-[var(--muted)] ${editingAddress ? "text-left" : "text-center"}`}
-          placeholder="Type a URL"
+          placeholder={panelsCopy("typeUrl")}
           spellCheck={false}
           value={editingAddress ? address : displayUrl(address)}
           onFocus={(e) => {
@@ -444,7 +447,7 @@ export function DesktopBrowserPanel({
           <div className="mx-2 mb-1.5 flex items-center gap-2 rounded-lg bg-[var(--accent)]/10 px-2.5 py-1.5 text-xs text-[var(--fg)]">
             {!active.userControlled && <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--accent)] motion-reduce:animate-none" />}
             <span className="min-w-0 flex-1 truncate">
-              {!active.userControlled && (active.activity === "waiting" ? "Waiting for the page…" : "Coscribe is using the browser")}
+              {!active.userControlled && (active.activity === "waiting" ? panelsCopy("loading") : panelsCopy("using"))}
             </span>
             {active && (
               <button
@@ -452,7 +455,7 @@ export function DesktopBrowserPanel({
                 className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium hover:bg-[var(--accent)]/15"
                 onClick={() => { if (activeId !== null) void browserPanelTakeOver(activeId, !active?.userControlled); }}
               >
-                {!active.userControlled && <StopIcon className="h-3 w-3" />} {active.userControlled ? "Allow AI" : "Take over"}
+                {!active.userControlled && <StopIcon className="h-3 w-3" />} {active.userControlled ? panelsCopy("allow") : panelsCopy("takeOver")}
               </button>
             )}
           </div>
@@ -464,13 +467,13 @@ export function DesktopBrowserPanel({
           <div className="flex items-start gap-2.5">
             <GlobeIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--muted)]" />
             <div className="min-w-0 text-sm">
-              <p className="font-medium">
-                Allow Coscribe to use <span className="break-all">{permission.host}</span>?
+              <p className="break-all font-medium">
+                {panelsCopy("ask", { host: permission.host })}
               </p>
               <p className="mt-0.5 text-[13px] text-[var(--muted)]">
                 {permission.threadId === threadId
-                  ? "It will read and act on this site in the Browser panel."
-                  : "Asked from another conversation. It will read and act on this site in the Browser panel."}
+                  ? panelsCopy("explain")
+                  : panelsCopy("otherChat")}
               </p>
             </div>
           </div>
@@ -480,21 +483,21 @@ export function DesktopBrowserPanel({
               className="h-7 rounded-lg border border-[var(--border)] px-2.5 text-[13px] hover:bg-[var(--card-bg)]"
               onClick={() => answerPermission("deny")}
             >
-              Don't allow
+              {panelsCopy("deny")}
             </button>
             <button
               type="button"
               className="h-7 rounded-lg border border-[var(--border)] px-2.5 text-[13px] hover:bg-[var(--card-bg)]"
               onClick={() => answerPermission("once")}
             >
-              Allow for this chat
+              {panelsCopy("once")}
             </button>
             <button
               type="button"
               className="h-7 rounded-lg bg-[var(--primary)] px-2.5 text-[13px] font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]"
               onClick={() => answerPermission("always")}
             >
-              Always allow
+              {panelsCopy("always")}
             </button>
           </div>
         </SitePermission>
@@ -511,11 +514,11 @@ export function DesktopBrowserPanel({
           {showEmptyState && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-6 text-center">
               <GlobeIcon className="mb-1 h-5 w-5 text-[var(--muted)]" />
-              <p className="text-[15px] text-[var(--fg)]">Browse with Coscribe</p>
+              <p className="text-[15px] text-[var(--fg)]">{panelsCopy("browse")}</p>
               <p className="text-sm leading-snug text-[var(--muted)]">
-                Type a URL or ask Coscribe to open a site.
+                {panelsCopy("openHint")}
                 <br />
-                Coscribe can read, click, and type.
+                {panelsCopy("browseHint")}
               </p>
             </div>
           )}
@@ -533,7 +536,7 @@ function SitePermission({ hidden, children }: { hidden: boolean; children: React
   const prompt = (
     <div
       role="alertdialog"
-      aria-label="Site permission"
+      aria-label={panelsCopy("permission")}
       className="mx-2 mb-1.5 flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]"
     >
       {children}

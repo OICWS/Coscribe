@@ -2,8 +2,8 @@
 
 What the quarterly human security review (decision 0009) reads. Every row names the code, the
 decision that explains it and the test that guards it, so the reviewer can start from the test
-and see what would break. Facts here were checked against the code on 2026-10-17; a row whose test
-is missing says so.
+and see what would break. Facts here were checked against the code on 2026-10-17, and section 4's listeners again on
+2026-12-20; a row whose test is missing says so.
 
 ## 1. Invariant paths
 
@@ -36,8 +36,9 @@ runs, is refused or waits for a person. The precedence is one table, `ROWS` in
    also refuses competing parent file changes and commands before any standing approval
    (`delegate_active`, `tests/test_foreground_delegate_detach.py`). The original task
    still goes through its own approval checks.
-5. An exec policy rule `forbidden` refuses a script before plan mode is read; `allow` approves a
-   script (not in plan mode) and works unattended; `prompt` and rules for other tools change nothing.
+5. An exec policy rule `forbidden` refuses a script, whichever tool runs it, before plan mode is
+   read; `allow` approves a RunPython or RunNode script (not in plan mode) and works unattended;
+   `prompt` and rules for other tools change nothing.
    After it, the `permissions` of the workspace's accepted `.coscribe/settings.json` (decision
    0048, `conversation/workspace_permissions.py`): `deny` refuses before plan mode is read, `ask`
    asks even under a standing approval, `allow` approves (not in plan mode, and never a command
@@ -103,6 +104,8 @@ allowed host that echoes a value back, and encodings the redaction does not know
 | The connector sign-in callback | `localhost`, one fixed port, only during a sign-in | `runtime_lg/mcp_oauth.py` | the callback tests in `tests/web/test_connectors.py` |
 | The in-app browser's debugging port | loopback, a port Chromium picks (`--remote-debugging-port=0`) | `web/browser_panel.py` | `tests/test_browser_panel.py` |
 | The desktop shell's background-event stream | the same server, `/internal/` | `web/routes/internal.py` | no auth beyond being reachable, as the file says |
+| The event listener for tasks a program starts (decision 0040) | `127.0.0.1`, port 8790 by default, only while such a task is on | `web/webhook_listener.py` | the task's key, checked by its hash; a request with an `Origin` header is refused; over the per-task limits it answers 429 (`tests/web/test_webhook.py`) |
+| The standalone `coscribe-mcp` server over Streamable HTTP | `127.0.0.1`, port 8765 by default, only when started with HTTP | `packages/coscribe-mcp/src/coscribe_mcp/server.py` | the bearer token in `COSCRIBE_MCP_TOKEN`; read-only (`packages/coscribe-mcp/tests/test_server.py`) |
 
 Every request and WebSocket handshake passes `LocalOnlyGuard` (`web/local_guard.py`) first. The
 `Host` must be `localhost`, `127.0.0.1` or `::1` (or a name in `COSCRIBE_ALLOWED_HOSTS`, which
@@ -128,6 +131,24 @@ send whatever headers it likes.
 Text the model reads (files, pages, messages from other conversations) is covered in
 [`prompt-injection.md`](prompt-injection.md).
 
+### Optional desktop update notice
+
+An explicitly stable Windows bundle with matching desktop/server version and
+channel may make one bounded, unauthenticated GET to
+`https://api.github.com/repos/OICWS/Coscribe/releases?per_page=100` after launch
+(`web/routes/settings/updates.py`). The saved update switch defaults on and can
+disable this request; unknown/legacy/preview builds and damaged or unreadable
+config never make it. Launcher identity is captured before editable .env loads.
+The check uses the same active saved proxy as the running
+server. Its request has a fixed product user agent and metadata accept header,
+with no account, version, chat, file name, installation identifier, cookie or
+provider key. Proxy authentication, when configured, belongs to that proxy,
+not the release host. No redirects, binary downloads or installation. Only
+ordered published versions are compared; release notes remain plain text.
+The native silent notice can be suppressed by the notification setting, and
+its link opens the project's fixed release page only after a person's click.
+`tests/test_desktop_updates.py` records the synthetic request and failure paths.
+
 ## 5. The script sandbox and what it leaves out (decisions 0002, 0021, 0022)
 
 - On Windows, where the machine's self-test passed, scripts and Node scripts run in an
@@ -137,22 +158,35 @@ Text the model reads (files, pages, messages from other conversations) is covere
   audited. Command lines run in Codex's Windows sandbox where Settings set it up
   (`tools/exec/command_sandbox.py`, the real sandbox in `tests/test_windows_real.py`); otherwise
   only once the person allowed commands without it, and each is approved.
-- Open risk (decision 0056): every contained run holds one capability on all of
-  `script-scratch`, where each run's `script.py`, wrapper and guard config are written, so a
-  script can read or swap another run's code before it starts and so reach that run's folders
-  and network. Closing it means writing the code to a folder only the server can write.
+- A scoped RunPython or RunNode edit requires AppContainer isolation. Node must
+  also support filesystem permissions. The script receives a per-run
+  `script-edits` folder for the working copy and TEMP, with no workspace or network
+  grant. A probe checks write access to the live target. A Windows job contains the
+  process tree until exit. The host alone can publish a verified candidate through
+  `SingleFileCommit` (see `tests/test_script_edits.py`).
+- Ordinary contained runs have writable TEMP in `script-scratch` (decision 0056). Sources, wrappers,
+  guard configuration and executable probes are staged separately in `script-inputs`, with a
+  read grant for the individual run folder. A contained run cannot read or overwrite
+  the inputs of another run through the scratch or runtime grants.
 - Off Windows and outside the container, code runs as the user. The folder guard
   (`tools/exec/script_guard.py`, `tests/test_script_guard.py`) then catches mistakes and is not a
   boundary; the UI and docs must not promise more.
 - Gating is by risk tier and permission mode (section 2), plus the exec policy
   (`runtime_lg/exec_policy.py`, `tests/test_exec_policy.py`).
 - Workflows are lists of steps: saving is the consent, and a site or folder outside what
-  `workflows/permissions.py` lists stops a run (`tests/test_workflow_permissions.py`).
+  `workflows/permissions.py` lists stops a run (`tests/test_workflow_permissions.py`). Saving
+  doesn't answer for the person's own rules: a hook veto, a `forbidden` script rule or a workspace
+  `deny` stops a step and a workspace `ask` waits for them (`workflows/person_rules.py`, decision
+  0103, `tests/test_workflow_person_rules.py`, `tests/web/test_workflow_rules.py`).
   `workflows` imports no agent runtime (import contract, `pyproject.toml`); an agent step
   (decision 0028) runs through a runner `conversation` injects (`runtime_lg/workflow_agent.py`,
   `tests/test_workflow_agent_runner.py`), where every call it makes is decided: a bounded one
-  that calls outside its tools, folders or sites stops for a person
-  (`permissions.outside_declared`), and one that reads outside content may only make READ calls
+  that calls outside its tools, folders or sites stops for a person. The only extra
+  permission is an explicit task settings edit for one top-level step and one workspace
+  text report. `workflows/step_write.py` checks the local account, task and step version,
+  workspace grants, resolved file and overwrite policy on each future run. A denial,
+  a hook veto or a mandatory confirmation takes priority. See `tests/test_workflow_step_write.py`.
+  A step that reads outside content may only make READ calls
   unless marked trusted (`workflows/agent_step.py`, `tests/test_workflow_agent_step.py`). A
   failed step's message counts as outside content, and the steps after a failed run never wait
   for a person: what would ask is refused (decision 0032, `tests/test_workflow_failures.py`). A
@@ -170,4 +204,3 @@ Text the model reads (files, pages, messages from other conversations) is covere
 2. Break one row of each section on purpose (flip a precedence in `approvals.py`, let a secret
    through the redaction, drop the host check) and see the named test fail.
 3. Read the audit log of a real week (`runtime_lg/audit.py` writes it under the state directory).
-4. Decide the open question in section 4 and record the answer in `docs/decisions/`.

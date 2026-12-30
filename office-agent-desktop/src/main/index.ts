@@ -6,7 +6,10 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, ipcMain, type IpcMainEvent } from "electron";
+import { join } from "node:path";
+import { UiPreferences } from "./uiPreferences";
+import { checkForDesktopUpdate, stableBundleVersion } from "./updates";
 import { freePort, keepElectronDataWithAppData } from "./paths";
 import { startSidecar, killSidecar } from "./sidecar";
 import { watchBackgroundEvents } from "./backgroundEvents";
@@ -14,12 +17,13 @@ import { createMainWindow, getMainWindow, showMainWindow, preloadPath, iconsDirF
 import { createTray } from "./tray";
 import { registerDialogHandlers } from "./dialog";
 import { registerDocPdfHandlers } from "./docPdf";
-import { registerWindowChromeHandlers } from "./windowChrome";
+import { registerUiLanguageHandler, registerWindowChromeHandlers } from "./windowChrome";
 import { registerBrowserPanelHandlers, destroyBrowserPanel } from "./browserPanel";
 import { startBrowserAgent } from "./browserAgent";
 import { registerBrowserPermissionHandlers } from "./browserPermissions";
 import { registerPanelWindowHandlers } from "./panelWindows";
 import { registerSessionActivityHandlers } from "./sessionActivity";
+import { registerStartUpReportHandlers } from "./startUpReportWindow";
 
 // MUST run before anything else touches the window: a second launch
 // fires the 'second-instance' handler below in the ALREADY-running
@@ -35,12 +39,15 @@ if (!gotLock) {
     showMainWindow();
   });
 
+  const packagedUpdates = app.isPackaged && process.platform === "win32";
+  const stableVersion = packagedUpdates ? stableBundleVersion() : undefined;
+
   // The server takes seconds to answer and needs nothing from Electron, so it starts now and
   // runs alongside Electron's own initialization instead of after it.
   const sidecarStarted = (async () => {
     const port = await freePort();
     const browserHostToken = randomBytes(32).toString("hex");
-    startSidecar(port, browserHostToken);
+    startSidecar(port, browserHostToken, packagedUpdates, stableVersion);
     return { port, browserHostToken };
   })();
 
@@ -53,19 +60,44 @@ if (!gotLock) {
         .catch(() => undefined);
     });
 
+    const prefs = new UiPreferences(join(app.getPath("userData"), "ui-preferences.json"));
+    const allowed = (event: IpcMainEvent) =>
+      event.senderFrame === event.sender.mainFrame &&
+      event.senderFrame?.url.startsWith(`http://127.0.0.1:${port}/`) &&
+      BrowserWindow.fromWebContents(event.sender) !== null;
+    ipcMain.on("ui-preference:read", (event, key: unknown) => {
+      event.returnValue = allowed(event) ? prefs.read(key) : undefined;
+    });
+    ipcMain.on("ui-preference:write", (event, key: unknown, value: unknown) => {
+      event.returnValue = allowed(event) ? prefs.write(key, value) : false;
+    });
+    ipcMain.on("ui-preference:pin", (event, id: unknown, pinned: unknown) => {
+      event.returnValue = allowed(event) ? prefs.setPin(id, pinned) : undefined;
+    });
     registerWindowChromeHandlers();
     registerSessionActivityHandlers();
     const win = createMainWindow(port, preloadPath());
+    registerStartUpReportHandlers(win, preloadPath());
+    if (stableVersion) {
+      const check = () => {
+        if (win.isDestroyed() || !win.webContents.getURL().startsWith(`http://127.0.0.1:${port}/`)) return;
+        win.webContents.off("did-finish-load", check);
+        void checkForDesktopUpdate(port, prefs);
+      };
+      win.webContents.on("did-finish-load", check);
+      check();
+    }
     registerDialogHandlers(win);
     registerDocPdfHandlers();
     registerBrowserPanelHandlers(win);
     registerBrowserPermissionHandlers(win);
     registerPanelWindowHandlers(win, preloadPath());
     startBrowserAgent(port, browserHostToken, () => (win.isDestroyed() ? BrowserWindow.getAllWindows()[0] : win));
-    createTray(iconsDirFromApp(), showMainWindow, () => {
+    const refreshTray = createTray(iconsDirFromApp(), showMainWindow, () => {
       markQuitting();
       app.quit();
     });
+    registerUiLanguageHandler(win, refreshTray);
   });
 
   app.on("before-quit", () => {

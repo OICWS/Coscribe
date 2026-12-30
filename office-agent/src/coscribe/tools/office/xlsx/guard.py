@@ -7,12 +7,27 @@ and after the save show the rest. A write that would lose something goes to a co
 
 from __future__ import annotations
 
+import hashlib
 import re
+import sys
 import warnings
 import zipfile
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from io import BytesIO
 from pathlib import Path
+from threading import Lock, get_ident
 from typing import Any
+from uuid import uuid4
+
+from coscribe_xlsx.verification import require_checked, verified_fields
+
+from ....runtime import current_agent
+from ..._document_commit import CommitFiles, SingleFileCommit
+from .affected import Cell
+from .original import Original
+from .scope import Scope
 
 # A file's parts by what they hold; a kind that has fewer parts after the save was lost.
 _PART_KINDS = {
@@ -32,6 +47,44 @@ _PART_KINDS = {
     "xl/threadedComments/": "threaded comments",
 }
 _EXTENSION = re.compile(rb"<(?:\w+:)?ext\s[^>]*uri=")
+SPARKLINES = "Sparkline Group extension"
+
+
+def carry_sparklines(source: Path, entries: dict[str, bytes]) -> bool:
+    """Keep standalone sparkline groups in the cell writer's copy, with no row or sheet moves.
+
+    Only carry complete, self-contained extension lists. A relationship would refer to the
+    original package. Leave mixed or unsupported lists to the existing loss report.
+    """
+    from coscribe_xlsx.parts import sheet_parts
+    from lxml import etree
+
+    main = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    group = "{http://schemas.microsoft.com/office/spreadsheetml/2009/9/main}sparklineGroups"
+    rel = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+    targets = sheet_parts(entries)
+    changed = {}
+    with zipfile.ZipFile(source) as archive:
+        index = ("xl/workbook.xml", "xl/_rels/workbook.xml.rels")
+        for name, part in sheet_parts({key: archive.read(key) for key in index}).items():
+            if name not in targets:
+                continue
+            extensions = etree.fromstring(archive.read(part)).find(main + "extLst")
+            if extensions is None or not len(extensions):
+                continue
+            if any(
+                ext.tag != main + "ext" or len(ext) != 1 or ext[0].tag != group
+                for ext in extensions
+            ) or any(key.startswith(rel) for node in extensions.iter() for key in node.attrib):
+                return False
+            target = targets[name]
+            sheet = etree.fromstring(entries[target])
+            if sheet.find(main + "extLst") is not None:
+                return False
+            sheet.append(extensions)
+            changed[target] = etree.tostring(sheet, encoding="UTF-8")
+    entries.update(changed)
+    return bool(changed)
 
 
 def inventory(path: Path) -> Counter[str]:
@@ -47,24 +100,94 @@ def inventory(path: Path) -> Counter[str]:
     return counts
 
 
+# On Python without context-aware warnings, overlapping catch_warnings(record=True)
+# contexts replace each other's sink. Share one temporary hook, never a workbook or
+# a warning list. The lock protects only hook lifetime, not ZIP parsing or tool calls.
+_watch_lock = Lock()
+_watchers: dict[int, set[str]] = {}
+_hooks = ExitStack()
+
+
+def _record_drop(dropped: set[str], message: str) -> None:
+    if "will be removed" in message:
+        dropped.add(message.split(" is not supported")[0])
+
+
+def _route_warnings() -> None:
+    previous = warnings.showwarning
+
+    def showwarning(message: Warning | str, *args: Any, **kwargs: Any) -> None:
+        dropped = _watchers.get(get_ident())
+        if dropped is None:
+            previous(message, *args, **kwargs)
+        else:
+            _record_drop(dropped, str(message))
+
+    _hooks.enter_context(warnings.catch_warnings())
+    warnings.filterwarnings("always", module=r"openpyxl(?:\.|$)")
+    warnings.showwarning = showwarning
+
+
+@contextmanager
+def watch_drops() -> Iterator[set[str]]:
+    """Collect openpyxl's loss warnings for just this synchronous parser invocation."""
+    dropped: set[str] = set()
+    if getattr(sys.flags, "context_aware_warnings", False):
+        with warnings.catch_warnings(record=True, action="always") as caught:
+            yield dropped
+        for warning in caught:
+            _record_drop(dropped, str(warning.message))
+        return
+
+    thread = get_ident()
+    with _watch_lock:
+        if not _watchers:
+            _route_warnings()
+        outer = _watchers.get(thread)
+        _watchers[thread] = dropped
+    try:
+        yield dropped
+    finally:
+        with _watch_lock:
+            if outer is not None:
+                _watchers[thread] = outer
+            else:
+                del _watchers[thread]
+            if not _watchers:
+                _hooks.close()
+
+
 def load_watching(path: Path) -> tuple[Any, list[str]]:
     """The workbook, and the features openpyxl says it will drop when it saves."""
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
-    from .chart_labels import label_class
+    from .chart_labels import install_chart_readers
 
-    label_class()
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        workbook = load_workbook(str(path), keep_vba=path.suffix.lower() == ".xlsm")
-    dropped = sorted(
-        {
-            str(w.message).split(" is not supported")[0]
-            for w in caught
-            if "will be removed" in str(w.message)
-        }
-    )
-    return workbook, dropped
+    install_chart_readers()
+    with watch_drops() as dropped:
+        workbook = open_workbook(str(path), keep_vba=path.suffix.lower() == ".xlsm")
+    _keep_properties(path, workbook)
+    return workbook, sorted(dropped)
+
+
+def _keep_properties(path: Path, workbook: Any) -> None:
+    """The document's own title, author and dates. openpyxl looks for them in one fixed place,
+    and signs the file as its author when they are elsewhere or missing."""
+    from coscribe_xlsx.parts import resolve_part
+    from lxml import etree
+    from openpyxl.packaging.core import DocumentProperties
+
+    creator = None
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        links = archive.read("_rels/.rels") if "_rels/.rels" in names else b"<none/>"
+        for link in etree.fromstring(links):
+            part = resolve_part("", link.get("Target", "")).lstrip("/")
+            if link.get("Type", "").endswith("/core-properties") and part in names:
+                root = etree.fromstring(archive.read(part))
+                workbook.properties = DocumentProperties.from_tree(root)
+                creator = root.findtext("{http://purl.org/dc/elements/1.1/}creator")
+    workbook.properties.creator = creator
 
 
 def losses(
@@ -95,3 +218,53 @@ def copy_path(path: Path) -> Path:
         candidate = path.with_name(f"{path.stem} (coscribe {number}){path.suffix}")
         number += 1
     return candidate
+
+
+class WorkbookEdit(SingleFileCommit):
+    """One interactive edit. Its host keeps evidence for this call, with no automatic retry."""
+
+    def __init__(self, path: Path, action: str) -> None:
+        self.files = CommitFiles({}, path)
+        self.scope = Scope({})
+        self.original: Original
+        self.candidate: Path
+        self.checked: bytes
+        self.changes: dict[str, list[str]]
+        evidence = {"actor": current_agent.get(), "action": action, "operation_id": uuid4().hex}
+        # The tool call owns the receipt in memory. Only a durable host can replay it.
+        super().__init__({}, evidence, lambda _: None)
+        self.capture()
+
+    def resolve(self) -> CommitFiles:
+        return self.files
+
+    def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
+        self.candidate.replace(stage)
+        return {"receipt": self.changes}
+
+    def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
+        return hashlib.sha256(data.getbuffer()).digest() == self.checked
+
+    require_checked = staticmethod(require_checked)
+
+    def verify(
+        self,
+        candidate: Path,
+        workbook: Any,
+        recalc: dict[str, Any],
+        *,
+        recalculated: set[Cell] | None = None,
+        expanded: dict[Cell, str] | None = None,
+    ) -> None:
+        self.require_checked(recalc)
+        self.candidate = candidate
+        self.checked = hashlib.sha256(candidate.read_bytes()).digest()
+        after = verified_fields(
+            candidate,
+            workbook,
+            self.scope.before,
+            recalc,
+            recalculated=recalculated,
+            expanded=expanded,
+        )
+        self.changes = self.scope.receipt(after)

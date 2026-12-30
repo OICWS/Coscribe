@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import zipfile
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -17,8 +18,9 @@ from typing import Any
 from lxml import etree
 
 from .pptx_checks import check_page_count
+from .preservation import preservation
 from .render import render_pages
-from .tasks import DocxExpect, Task
+from .tasks import DocxExpect, Task, revision_decisions
 from .text_checks import check_facts, contains, find_inventions, normalise
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -101,14 +103,6 @@ def _style_names(styles_root: Any) -> dict[str, str]:
     return names
 
 
-def _parts(archive: zipfile.ZipFile, pattern: str) -> list[etree._Element]:
-    return [
-        etree.fromstring(archive.read(n))
-        for n in sorted(archive.namelist())
-        if re.fullmatch(pattern, n)
-    ]
-
-
 def _plain(root: Any) -> str:
     return "\n".join("".join(t.text or "" for t in p.iter(_q("t"))) for p in root.iter(_q("p")))
 
@@ -168,8 +162,13 @@ def read_document(path: Path) -> Document:
         names = (
             _style_names(etree.fromstring(archive.read("word/styles.xml"))) if has_styles else {}
         )
-        headers = [_plain(r) for r in _parts(archive, r"word/header\d*\.xml")]
-        footers = [_plain(r) for r in _parts(archive, r"word/footer\d*\.xml")]
+        stories = {
+            name: etree.fromstring(archive.read(name))
+            for name in sorted(archive.namelist())
+            if re.fullmatch(r"word/(header\d*|footer\d*|footnotes|endnotes|comments)\.xml", name)
+        }
+        headers = [_plain(r) for name, r in stories.items() if name.startswith("word/header")]
+        footers = [_plain(r) for name, r in stories.items() if name.startswith("word/footer")]
     paragraphs = []
     for node in body.iter(_q("p")):
         if _inside(node, "Fallback", _MC):
@@ -210,6 +209,7 @@ def read_document(path: Path) -> Document:
         or any("table of contents" in g.lower() for g in gallery),
         image_widths=[int(e.get("cx", 0)) for e in body.iterfind(".//w:drawing//wp:extent", NS)],
         text_width=_text_width(body),
+        xml={"word/document.xml": body, **stories},
     )
 
 
@@ -340,11 +340,102 @@ def check_captions(document: Document, wanted: list[dict[str, Any]]) -> dict[str
     return {"ok": not missing, "missing": missing}
 
 
-def check_tracked(
-    document: Document, spec: dict[str, Any], original: Document | None
+_Location = tuple[str, int | None]
+_Revision = tuple[_Location, etree._Element]
+
+
+def _revision_state(
+    stories: dict[str, etree._Element],
+) -> tuple[dict[str, list[_Revision]], dict[_Location, etree._Element]]:
+    from coscribe.tools.office.docx import REVISION_KINDS
+
+    tags = tuple(_q(kind) for kind in REVISION_KINDS)
+    changes: dict[str, list[_Revision]] = {}
+    paragraphs: dict[_Location, etree._Element] = {}
+    for name, root in stories.items():
+        positions = {p: (name, i) for i, p in enumerate(root.iter(_q("p")), 1)}
+        paragraphs.update({location: p for p, location in positions.items()})
+        for node in root.iter(*tags):
+            paragraph = next(node.iterancestors(_q("p")), None)
+            location = positions.get(paragraph, (name, None))
+            ident = node.get(_q("id"), "")
+            changes.setdefault(ident, []).append((location, node))
+    return changes, paragraphs
+
+
+def _settle(node: etree._Element, direction: str) -> None:
+    if (node.tag == _q("ins")) == (direction == "accept"):
+        if node.tag == _q("del"):
+            for deleted in node.iter(_q("delText")):
+                if next(deleted.iterancestors(_q("del"))) is node:
+                    deleted.tag = _q("t")
+        for child in list(node):
+            node.addprevious(child)
+    node.getparent().remove(node)
+
+
+def _check_decisions(
+    document: Document, original: Document, decisions: dict[str, str]
 ) -> dict[str, Any]:
-    """The edit is a redline: it has tracked insertions and deletions, and undoing all of them
-    leaves the input's text, so nothing was changed without a mark."""
+    # Keep the original index even when settling an outer revision detaches an
+    # unnamed child. That child's ID must still be pending in the candidate.
+    before, source = _revision_state(deepcopy(original.xml))
+    after, candidate = _revision_state(document.xml)
+    targets = set()
+    selected = []
+    for ident, direction in decisions.items():
+        if len(before.get(ident, [])) != 1:
+            return {"ok": False, "error": f"revision {ident} is missing or ambiguous in original"}
+        location, node = before.pop(ident)[0]
+        if (
+            location not in source
+            or node.tag not in (_q("ins"), _q("del"))
+            or not any(t.text for t in node.iter(_q("t"), _q("delText")))
+        ):
+            return {"ok": False, "error": f"revision {ident} is not a text insertion or deletion"}
+        targets.add(location)
+        selected.append((node, direction))
+
+    # A pending ancestor must contain the result of its child's decision.
+    for node, direction in selected:
+        _settle(node, direction)
+
+    def pending(changes: list[_Revision]) -> list[tuple[_Location, bytes]]:
+        return [(at, etree.tostring(n, method="c14n", exclusive=True)) for at, n in changes]
+
+    changed = sorted(
+        ident
+        for ident in before.keys() | after.keys()
+        if pending(before.get(ident, [])) != pending(after.get(ident, []))
+    )
+    wrong = [
+        f"{name} paragraph {i}"
+        for name, i in sorted(targets)
+        if (name, i) not in candidate
+        or any(
+            _text(source[name, i], view) != _text(candidate[name, i], view)
+            for view in ("accepted", "rejected")
+        )
+    ]
+    return {"ok": not changed and not wrong, "pending_mismatch": changed, "wrong_text": wrong}
+
+
+def _targets_restored(document: Document, original: Document, scope: list[str]) -> bool:
+    """Rejecting the redline brings every paragraph it was asked to change back, and leaves no
+    paragraph more than there was: what still differs is outside the request."""
+    got = [normalise(p.rejected) for p in document.paragraphs if p.rejected.strip()]
+    before = [p.accepted for p in original.paragraphs if p.accepted.strip()]
+    targets = [normalise(text) for text in before if any(token in text for token in scope)]
+    return len(got) <= len(before) and all(text in got for text in targets)
+
+
+def check_tracked(
+    document: Document,
+    spec: dict[str, Any],
+    original: Document | None,
+    scope: list[str] | None = None,
+) -> dict[str, Any]:
+    """Check a new redline or decisions on the original's pending changes."""
     report: dict[str, Any] = {
         "inserted": document.inserted,
         "deleted": document.deleted,
@@ -357,7 +448,18 @@ def check_tracked(
         got = normalise(document.rejected_text())
         want = normalise(original.accepted_text())
         report["rejected_equals_original"] = got == want
+        # Lets a verdict tell an untracked edit of the target from damage elsewhere.
+        report["targets_restored"] = report["ok"] and _targets_restored(
+            document, original, scope or []
+        )
         report["ok"] = report["ok"] and got == want
+    decisions = revision_decisions(spec)
+    if decisions:
+        if original is None:
+            return {**report, "ok": False, "error": "the original could not be read"}
+        review = _check_decisions(document, original, decisions)
+        report["decisions"] = review
+        report["ok"] = report["ok"] and review["ok"]
     return report
 
 
@@ -396,9 +498,19 @@ def check_unchanged(
     }
 
 
+def check_style_uses(document: Document, wanted: dict[str, int]) -> dict[str, Any]:
+    used = [p.style for p in document.paragraphs if p.accepted.strip()]
+    problems = [
+        f"{name!r} used by {used.count(name.lower())} paragraphs, expected {count}"
+        for name, count in wanted.items()
+        if used.count(name.lower()) < count
+    ]
+    return {"ok": not problems, "problems": problems}
+
+
 def check_template(document: Document, original: Document, expect: DocxExpect) -> dict[str, Any]:
     """The user's file is still the base: its styles are defined, its header and footer text is
-    there and the text is set in its styles instead of the defaults."""
+    there. `check_style_uses` says whether the new text is set in them."""
     problems = []
     lacking = [s for s in expect.styles if s.lower() not in document.styles]
     if lacking:
@@ -407,10 +519,6 @@ def check_template(document: Document, original: Document, expect: DocxExpect) -
     problems += [f"header lacks {w!r}" for w in expect.header_has if not contains(header, w)]
     problems += [f"footer lacks {w!r}" for w in expect.footer_has if not contains(footer, w)]
     used = [p.style for p in document.paragraphs if p.accepted.strip()]
-    for name, count in expect.style_uses.items():
-        got = used.count(name.lower())
-        if got < count:
-            problems.append(f"{name!r} used by {got} paragraphs, expected {count}")
     if expect.keep_styles:
         dropped = sorted({p.style for p in original.paragraphs if p.accepted.strip()} - set(used))
         if dropped:
@@ -452,6 +560,7 @@ def check_document(task: Task, path: Path, workspace: Path, out_dir: Path) -> di
     expect = task.expect
     assert isinstance(expect, DocxExpect)
     report: dict[str, Any] = {"output": str(path.relative_to(workspace))}
+    report.update(preservation(task, path))
     try:
         document = read_document(path)
     except Exception as exc:  # noqa: BLE001 -- a file that cannot be read is the finding
@@ -488,13 +597,12 @@ def check_document(task: Task, path: Path, workspace: Path, out_dir: Path) -> di
     if expect.captions:
         _guarded(report, "captions", lambda: check_captions(document, expect.captions))
     if expect.tracked is not None:
-        tracked = expect.tracked
-        _guarded(report, "tracked", lambda: check_tracked(document, tracked, original))
+        tracked, scope = expect.tracked, expect.may_change
+        _guarded(report, "tracked", lambda: check_tracked(document, tracked, original, scope))
     if (
         expect.styles
         or expect.header_has
         or expect.footer_has
-        or expect.style_uses
         or expect.keep_styles
     ):
         base = original
@@ -502,12 +610,14 @@ def check_document(task: Task, path: Path, workspace: Path, out_dir: Path) -> di
             report["template"] = {"ok": False, "error": "the original could not be read"}
         else:
             _guarded(report, "template", lambda: check_template(document, base, expect))
-    if expect.may_change is not None:
+    if expect.style_uses:
+        report["style_uses"] = check_style_uses(document, expect.style_uses)
+    if expect.may_change is not None and "body:*" not in expect.may_change:
         if original is None:
             report["unchanged"] = {"ok": False, "error": "the original could not be read"}
         else:
-            base_document, scope = original, expect.may_change
-            _guarded(report, "unchanged", lambda: check_unchanged(document, base_document, scope))
+            base_document, allowed = original, expect.may_change
+            _guarded(report, "unchanged", lambda: check_unchanged(document, base_document, allowed))
     _guarded(report, "render", lambda: render_pages(path, out_dir))
     if expect.pages and report["render"].get("ok"):
         count = len(report["render"]["pages"])

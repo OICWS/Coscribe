@@ -1,11 +1,13 @@
-import { EditorContent, useEditor } from "@tiptap/react";
+import { copy } from "./copy";
+import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { DocChartPreview } from "../../lib/docChartPreview";
 import { getDoc, NotADocError, type DocBlock } from "../../lib/docFile";
-import { loadLook, type DocLook } from "../../lib/docLook";
-import { docContent, editorExtensions } from "../../lib/docModel";
+import { headingFace, isChineseDoc, loadLook, type DocLook } from "../../lib/docLook";
+import { docContent, editorExtensions } from "./docModel";
 import { pictureUrl } from "../../lib/docPictures";
 import { DocTableLook } from "../../lib/docTableLook";
+import { DocumentSkeleton } from "../Skeleton";
 
 export function DocReading({ threadId, path, blocks }: { threadId: string; path: string; blocks: DocBlock[] }) {
   const [look] = useState(loadLook);
@@ -18,17 +20,20 @@ export function DocReading({ threadId, path, blocks }: { threadId: string; path:
     editable: false,
     extensions,
     content,
-    editorProps: { attributes: { class: "doc-editor", "aria-label": "Document preview" } },
+    editorProps: { attributes: { class: "doc-editor", "aria-label": copy("documentPreview") } },
   }, [threadId, path]);
   useEffect(() => {
     if (editor && !editor.isDestroyed) editor.commands.setContent(content, { emitUpdate: false });
   }, [editor, content]);
-  return <DocPage look={look}><EditorContent editor={editor} /></DocPage>;
+  return <DocPage look={look} editor={editor} />;
 }
 
-export function DocPage({ look, hidden, children }: { look: DocLook; hidden?: boolean; children: ReactNode }) {
+export function DocPage({ look, hidden, editor }: { look: DocLook; hidden?: boolean; editor: Editor | null }) {
+  const chinese = useEditorState({ editor, selector: ({ editor: e }) => e && isChineseDoc(e.state.doc) }) ?? false;
   return <div hidden={hidden} className={`doc-page mx-auto px-10 pb-24 pt-8 ${look.wide ? "max-w-[1100px]" : "max-w-[760px]"}`}
-    data-headings={look.headings} data-text={look.text}>{children}</div>;
+    data-chinese={chinese} data-headings={headingFace(look, chinese)} data-text={look.text}>
+    <EditorContent editor={editor} />
+  </div>;
 }
 
 export function DocFileReading({ threadId, path, revision, markdown }: {
@@ -44,14 +49,15 @@ export function DocFileReading({ threadId, path, revision, markdown }: {
       (error: unknown) => {
         if (!active) return;
         if (error instanceof NotADocError) setPlain(true);
-        else setError("This document could not be previewed.");
+        else setError(copy("thisDocumentCouldNotBePreviewed"));
       },
     );
     return () => { active = false; };
   }, [threadId, path, revision]);
   if (plain) return markdown;
   return <div className="h-full overflow-auto [overflow-anchor:none]">
-    {error || !blocks ? <p className="p-4 text-sm text-[var(--muted)]">{error || "Loading document…"}</p>
+    {error ? <p className="p-4 text-sm text-[var(--muted)]">{error}</p>
+      : !blocks ? <DocumentSkeleton label={copy("loadingDocument")} />
       : <DocReading threadId={threadId} path={path} blocks={blocks} />}
   </div>;
 }

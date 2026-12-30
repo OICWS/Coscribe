@@ -2,11 +2,13 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { setLocale } from "../lib/i18n";
 import * as rest from "../lib/rest";
 import type { ConfigResponse } from "../types/settings";
 import { ModePill } from "./ModePill";
 
 afterEach(() => {
+  setLocale("en");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -65,6 +67,37 @@ it("offers Bypass as the fifth mode once Settings allows it, with no Settings ro
     expect(menu.items("menuitem")).toEqual([]);
     await menu.press("5");
     expect(menu.sendRaw).toHaveBeenCalledWith("/bypass");
+  } finally {
+    menu.cleanup();
+  }
+});
+
+it("explains the five modes in Chinese without changing their shortcuts or commands", async () => {
+  setLocale("zh-CN");
+  const menu = await openMenu("true", false);
+  try {
+    const choices = menu.items("menuitemradio");
+    expect(choices).toHaveLength(5);
+    expect(choices[0]).toMatch(/^帮我判断推荐.*放行还是拦截/);
+    expect(choices[1]).toMatch(/^每次询问.*命令/);
+    expect(choices[2]).toMatch(/^自动接受编辑默认.*删除工作区文件/);
+    expect(choices[3]).toMatch(/^先出方案.*确认方案/);
+    expect(choices[4]).toMatch(/^完全访问权限.*工作区规则仍然有效/);
+    await menu.press("5");
+    expect(menu.sendRaw).toHaveBeenCalledWith("/bypass");
+  } finally {
+    menu.cleanup();
+  }
+});
+
+it("opens the opt-in setting in Chinese without enabling Bypass", async () => {
+  setLocale("zh-CN");
+  const menu = await openMenu("false", true);
+  try {
+    expect(menu.items("menuitemradio")).toHaveLength(4);
+    expect(menu.items("menuitem")).toEqual(["前往设置，允许使用完全访问权限"]);
+    await menu.press("5");
+    expect(menu.sendRaw).not.toHaveBeenCalled();
   } finally {
     menu.cleanup();
   }

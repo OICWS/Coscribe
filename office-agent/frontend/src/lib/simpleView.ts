@@ -1,6 +1,6 @@
 import { asksThePerson } from "../state/folderAccess";
 import type { LogItem } from "../state/reducer";
-import type { TurnEntry } from "./taskCard";
+import { isFailedTaskChange, type TurnEntry } from "./taskCard";
 import { activityOf, blockedWriteOf, groupHasPendingApproval, isRunning, type ConversationActivity, type ToolRunGroup, type Turn } from "./transcriptGrouping";
 
 /** The simple conversation view (Settings > General > Appearance) draws a turn without its tool
@@ -12,8 +12,16 @@ import { activityOf, blockedWriteOf, groupHasPendingApproval, isRunning, type Co
 export function waitsOnThePerson(turn: Turn): boolean {
   return (
     turn.hasPendingApproval ||
-    turn.items.some((item) => asksThePerson(item) || (item.kind === "plan" && item.status === "pending"))
+    turn.items.some((item) => asksThePerson(item) || ((item.kind === "plan" || item.kind === "task_draft") && item.status === "pending"))
   );
+}
+
+/** Whether the turn has nothing going on but the model: no call is running, no words are arriving and
+ * nothing waits on the person. */
+export function waitsOnTheModel(turn: Turn): boolean {
+  const last = turn.items.at(-1);
+  if (waitsOnThePerson(turn) || (last?.kind === "agent" && last.streaming)) return false;
+  return !turn.items.some((item) => (item.kind === "tool" || item.kind === "approval") && isRunning(item, true));
 }
 
 const VISUAL_TOOLS = new Set(["ShowInteractiveVisual", "ShowSpreadsheetChart"]);
@@ -32,7 +40,7 @@ export function simpleEntries(entries: TurnEntry[], live: boolean, finalAgentIte
   const lastVisual = entries.findLastIndex(hasChatVisual);
   return entries.filter((entry, index) => {
     if (entry.kind === "tool_run") return hasChatVisual(entry) || groupHasPendingApproval(entry)
-      || entry.items.some((item) => blockedWriteOf(item) !== null);
+      || entry.items.some((item) => isFailedTaskChange(item) || blockedWriteOf(item) !== null);
     if (entry.kind === "agent") {
       return !live && (entry === finalAgentItem || hasChatVisual(entries[index + 1])
         || (index > firstVisual && index < lastVisual));

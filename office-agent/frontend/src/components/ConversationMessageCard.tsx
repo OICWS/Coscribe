@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { lazy, Suspense, useState } from "react";
 import { ChevronRightIcon, MessageCircleIcon } from "./icons";
 
@@ -42,11 +43,11 @@ export function ConversationMessageCard({ text }: { text: string }) {
         <span className="min-w-0 flex-1 truncate">
           {messages.length > 0 ? (
             <>
-              Message from another conversation:{" "}
-              <span className="text-[var(--muted)]">{senders.join(", ")}</span>
+              {chat("fromChat")}
+              <span className="text-[var(--muted)]">{senders.join(chat("listSeparator"))}</span>
             </>
           ) : (
-            "Message from another conversation"
+            chat("otherChat")
           )}
         </span>
         <ChevronRightIcon

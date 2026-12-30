@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_LINE_HEIGHT, drawSection, textNode, withReadLayouts, writeTextBack } from "./sectionDom";
 import { windowPath } from "./useTypingWindow";
 import { slideLayouts, type SlideLook } from "../../lib/slideLayouts";
-import { boxOf, elementsOf, newElement, parseSection, retag, setNotes, writeSection, type Insert } from "../../lib/slideSource";
+import { boxOf, elementsOf, nameNewObjects, newElement, parseSection, removedObjects, saveObjects, retag, setNotes, writeSection, type Insert } from "../../lib/slideSource";
 
 const LOOK: SlideLook = { background: "#FFFFFF", text: "#1F2937", muted: "#4B5563", accent: "#C2410C", font: "Calibri" };
 const INSERTS: Insert[] = [
@@ -36,6 +36,23 @@ const edited = (html: string) => {
 
 describe("the ten layouts", () => {
   const layouts = slideLayouts(LOOK);
+
+  it.each([
+    ["960x720", 1440, 1080],
+    ["1600x900", 2400, 1350],
+    ["1920x1080", 2880, 1620],
+  ] as const)("fits every new layout on %s", (pageSize, width, height) => {
+    const look = { ...LOOK, pageSize };
+    for (const { source, name } of slideLayouts(look)) {
+      const doc = parseSection(source);
+      for (const el of elementsOf(doc)) {
+        const [x, y, w, h] = boxOf(el)!;
+        expect(x + w, name).toBeLessThanOrEqual(width);
+        expect(y + h, name).toBeLessThanOrEqual(height);
+        if (el.localName === "table") expect(x * 2 + w).toBe(width);
+      }
+    }
+  });
 
   it("are ten, each a section the editor can read", () => {
     expect(layouts.map((l) => l.name)).toHaveLength(10);
@@ -223,4 +240,50 @@ it("writes the sources it produced for the server to judge", () => {
   expect(Object.keys(produced).length).toBeGreaterThan(20);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, JSON.stringify(produced));
+});
+
+it("draws the template behind the editable objects without saving it as an object", () => {
+  const root = document.createElement("div").attachShadow({ mode: "open" });
+  const doc = parseSection('<section data-template-slide="1"><p>Own text</p></section>');
+  const layer = "data:image/svg+xml;base64,PHN2Zy8+";
+  const nodes = drawSection(root, doc, [], null, layer);
+  expect(root.querySelector<HTMLElement>(".slide")!.style.backgroundImage).toContain(layer);
+  expect(nodes).toHaveLength(1);
+  expect(writeSection(doc)).toContain('data-template-slide="1"');
+  expect(writeSection(doc)).not.toContain(layer);
+});
+
+it("duplicates a whole stack with independent IDs and names the deleted originals", () => {
+  const doc = parseSection('<section><x-stack id="group"><p id="title">One</p></x-stack></section>');
+  const original = elementsOf(doc)[0];
+  const copy = original.cloneNode(true) as Element;
+  nameNewObjects(copy);
+  original.after(copy);
+  const ids = elementsOf(doc).map((el) => el.id);
+  expect(new Set(ids).size).toBe(4);
+  expect(ids.slice(2)).toEqual([expect.stringMatching(/^new-[a-f0-9]{32}$/), expect.stringMatching(/^new-[a-f0-9]{32}$/)]);
+  original.remove();
+  expect(removedObjects(ids, doc)).toEqual(["group", "title"]);
+});
+
+it("resends a failed deletion on the next edit until a save acknowledges it", async () => {
+  const acknowledged = { current: ["title", "subtitle"] };
+  const send = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue("ok");
+  await expect(saveObjects(acknowledged, ["title"], send)).rejects.toThrow("offline");
+  await saveObjects(acknowledged, ["title"], send);
+  await saveObjects(acknowledged, ["title"], send);
+  expect(send.mock.calls).toEqual([[["subtitle"]], [["subtitle"]], [[]]]);
+});
+
+it("starts a converted page's text where its picture does", () => {
+  laidOut((node) => (node.className === "slide" ? { height: 540 } : {}));
+  try {
+    const root = document.createElement("div").attachShadow({ mode: "open" });
+    const doc = parseSection('<section><p style="left:117px;top:80px;width:600px;height:90px;white-space:nowrap">Title</p><p style="left:117px;top:300px;width:600px;height:90px">Own</p></section>');
+    const [page, own] = drawSection(root, doc, [{ kind: "text", box: null, picture: null, nudge: 3 }, { kind: "text", box: null, picture: null }]);
+    expect([textNode(page)!.style.position, textNode(page)!.style.left]).toEqual(["relative", "3px"]);
+    expect(textNode(own)!.style.left).toBe("");
+  } finally {
+    vi.restoreAllMocks();
+  }
 });

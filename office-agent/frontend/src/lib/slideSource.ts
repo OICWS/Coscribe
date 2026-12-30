@@ -1,8 +1,10 @@
+import { defaultInk } from "./slideLayouts";
+import { slideCanvas } from "./slides";
 /** A slide section's source (decision 0015) as the editor changes it: parsed as XML, changed in
  * place, written back whole. The server checks every save, so these only keep the source in the
  * section language's shape. */
 
-/** x, y, width, height in canvas px (1920 × 1080). */
+/** x, y, width, height in section canvas px. */
 export type Box = [number, number, number, number];
 
 const BOX_NAMES = ["left", "top", "width", "height"] as const;
@@ -20,6 +22,28 @@ export function parseSection(source: string): Document {
 export const writeSection = (doc: Document) => new XMLSerializer().serializeToString(doc);
 
 export const STACK = "x-stack";
+
+/** A copy gets its own IDs, including children of nested containers. Inline SVG references
+ * and the text runs inside a box are not independent editor objects. */
+export function nameNewObjects(element: Element) {
+  element.setAttribute("id", "new-" + crypto.randomUUID().replaceAll("-", ""));
+  if (element.localName === STACK) for (const child of Array.from(element.children)) nameNewObjects(child);
+}
+
+/** Run inside the save queue. A rejected request leaves its deletions outstanding. */
+export async function saveObjects<T>(
+  acknowledged: { current: string[] }, ids: string[], send: (removed: string[]) => Promise<T>,
+): Promise<T> {
+  const kept = new Set(ids);
+  const saved = await send(acknowledged.current.filter((id) => !kept.has(id)));
+  acknowledged.current = ids;
+  return saved;
+}
+
+export function removedObjects(before: string[], doc: Document) {
+  const kept = new Set(elementsOf(doc).map((el) => el.id));
+  return before.filter((id) => !kept.has(id));
+}
 
 /** The section's elements in document order, a container before what it holds, as the server
  * numbers its parts: all but the notes. */
@@ -174,12 +198,30 @@ export function retag(el: Element, tag: string): Element {
 
 /** A paragraph's content split at its line breaks. */
 function lines(el: Element): Node[][] {
+  return split(el).filter((line) => line.some((node) => (node.textContent ?? "").trim()));
+}
+
+/** A break inside bold or coloured words ends the line for those too, so each side of it gets
+ * a copy of what it stands in. */
+function split(el: Element): Node[][] {
   const found: Node[][] = [[]];
   for (const node of Array.from(el.childNodes)) {
-    if (node instanceof Element && node.localName === "br") found.push([]);
-    else found[found.length - 1].push(node);
+    if (!(node instanceof Element) || !(node.localName === "br" || node.querySelector("br"))) {
+      found[found.length - 1].push(node);
+      continue;
+    }
+    const [first, ...rest] = node.localName === "br" ? [[], []] : split(node).map((line) => wrapped(node, line));
+    found[found.length - 1].push(...first);
+    found.push(...rest);
   }
-  return found.filter((line) => line.some((node) => (node.textContent ?? "").trim()));
+  return found;
+}
+
+function wrapped(el: Element, nodes: Node[]): Node[] {
+  if (!nodes.length) return [];
+  const copy = el.cloneNode(false) as Element;
+  copy.append(...nodes);
+  return [copy];
 }
 
 function item(doc: Document, nodes: Node[]): Element {
@@ -220,6 +262,25 @@ function freeSpot(doc: Document, [x, y, w, h]: Box): Box {
   return [x, y, w, h];
 }
 
+/** Try the centre and the nearby grid first, then the margins on either side of a crowded slide. */
+function textSpot(doc: Document, centre: Box, width: number, height: number): Box {
+  const [x, y, w, h] = centre;
+  const taken = Array.from(doc.documentElement.children)
+    .filter((el) => el.localName !== "aside").map(boxOf).filter((b) => b !== null);
+  const grid = (start: number, span: number) =>
+    [0, 1, -1, 2, -2, 3, -3].map(step => Math.round(start + step * span / 8));
+  const rows = grid(y, height).filter(top => top >= 0 && top + h <= height);
+  const inset = Math.round(width / 20);
+  for (const columns of [grid(x, width), [inset, width - inset - w]]) {
+    for (const top of rows) {
+      const left = columns.find(x => x >= 0 && x + w <= width &&
+        taken.every(([a, b, c, d]) => x >= a + c || top >= b + d || x + w <= a || top + h <= b));
+      if (left !== undefined) return [left, top, w, h];
+    }
+  }
+  return freeSpot(doc, centre);
+}
+
 /** The section element an insert adds, centred on the slide in `colour` where it has one. */
 export function newElement(doc: Document, insert: Insert, colour: string): Element {
   let [w, h] = SIZES[insert.kind];
@@ -228,10 +289,24 @@ export function newElement(doc: Document, insert: Insert, colour: string): Eleme
     [w, h] = [Math.round(insert.width * scale), Math.round(insert.height * scale)];
   }
   if (insert.kind === "shape" && insert.shape === "line") h = 1;
-  const box = freeSpot(doc, [Math.round((1920 - w) / 2), Math.round((1080 - h) / 2), w, h]);
+  const { width, height } = slideCanvas(doc.documentElement.getAttribute("data-page-size"));
+  const centre: Box = [Math.round((width - w) / 2), Math.round((height - h) / 2), w, h];
+  const box = insert.kind === "text" ? textSpot(doc, centre, width, height) : freeSpot(doc, centre);
   const style = withBox(new Map(), box);
   const el = doc.createElement({ text: "p", table: "table", shape: "x-shape", picture: "img", container: STACK }[insert.kind]);
-  if (insert.kind === "text") el.textContent = "Text";
+  if (insert.kind === "text") {
+    el.textContent = "Text";
+    // An SVG cover can declare a dark background without a default text colour.
+    // Keep inheritance unless the new text would be hard to read.
+    const page = doc.documentElement;
+    const background = styleOf(page, "background");
+    const preferred = styleOf(page, "color") ?? "#000000";
+    const solid = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+    if (background && solid.test(background) && solid.test(preferred)) {
+      const ink = defaultInk(background, preferred);
+      if (ink !== preferred) style.set("color", ink);
+    }
+  }
   if (insert.kind === "table") {
     style.set("font-size", "28px");
     style.set("border-color", "#CBD2DC");

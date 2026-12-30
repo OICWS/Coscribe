@@ -38,6 +38,14 @@ def _read_text(path: Path) -> tuple[bytes, str]:
     return data, data.decode("utf-8")
 
 
+def read_doc_source(path: Path, expected: str | None) -> str:
+    """Check the very bytes that will be converted, even if the file is replaced during export."""
+    data, source = _read_text(path)
+    if expected is not None and version_of(data) != expected:
+        raise DocFileChanged
+    return source
+
+
 def read_doc_file(path: Path) -> dict[str, Any]:
     """The Doc's version, title and blocks (`index`, `kind`, `text`). `NotADoc` for a markdown
     file without the marker, `ValueError` for one that is not text."""
@@ -80,7 +88,8 @@ class _BlockSave(SingleFileCommit):
         self.path = path
         self.folder = side_folder(path) / "versions"
         self.edits = [_edit_of(raw) for raw in edits]
-        self.kept: set[str] = set()
+        self.retired: set[str] = set()
+        self.recovered: dict[str, str] | None = None
         super().__init__(
             {"version": version, "edits": edits},
             {"actor": "editor", "action": "doc.blocks", "operation_id": uuid4().hex},
@@ -128,7 +137,7 @@ class _BlockSave(SingleFileCommit):
         if len(data) > _MAX_BYTES:
             raise ValueError("This Doc is too large to edit here")
         saved = _describe_doc(self.path, data, updated)
-        self.companions, self.kept = plan_versions(self.folder, before, data)
+        self.companions, self.retired = plan_versions(self.folder, before, data, self.recovered)
         stage.write_bytes(data)
         return saved
 
@@ -154,7 +163,7 @@ def _publish_blocks(save: _BlockSave, version: str) -> dict[str, Any]:
 
     path = save.path
     try:
-        recover_index(path)
+        save.recovered = recover_index(path)
         save.capture()
         # The commit checks the complete captured hash again before publishing.
         if version_from_digest(save.evidence["base"]["source"]) != version:
@@ -165,5 +174,5 @@ def _publish_blocks(save: _BlockSave, version: str) -> dict[str, Any]:
             raise DocFileChanged from exc
         raise
     with suppress(OSError):
-        prune(save.folder, save.kept)
+        prune(save.folder, save.retired)
     return saved

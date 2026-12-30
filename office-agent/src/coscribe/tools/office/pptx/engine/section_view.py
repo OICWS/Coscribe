@@ -4,8 +4,9 @@ Shapes, pictures and drawings are the SVG the compiler hands to the emitter; tex
 lines as the checks measure it (`text_layout.lines`), since an image has no text flow of its own.
 Lines can differ from PowerPoint's by a word where the estimated advances are off; the editor
 draws the slide being edited with the browser's own text instead. The first line sits where
-PowerPoint puts it, by the emitter's own rule, so a converted SVG page's text stays where the page
-drew it and the editor can line its own text up with this drawing.
+PowerPoint puts it, by the emitter's own rule, and a converted SVG page's text starts where the page
+started it, so its text stays where the page drew it and the editor can line its own text up with
+this drawing.
 """
 
 from __future__ import annotations
@@ -14,13 +15,20 @@ from dataclasses import dataclass
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from coscribe_pptx._native_svg.svg_to_pptx.drawingml.text_baseline import (
-    drawingml_text_baseline_offset,
-)
-from coscribe_pptx._native_svg.svg_to_pptx.drawingml.utils import parse_font_family
 from coscribe_pptx.compiler import SVG_NS, PageReport
-from coscribe_pptx.section_format import CANVAS, SectionError, parse_section
-from coscribe_pptx.sections import _plan
+from coscribe_pptx.rendering import (
+    drawingml_text_baseline_offset,
+    parse_font_family,
+    text_frame_room,
+)
+from coscribe_pptx.section_format import (
+    CANVAS,
+    TEMPLATE_SIZES,
+    SectionError,
+    parse_section,
+    section_canvas,
+)
+from coscribe_pptx.sections import plan_element
 from coscribe_pptx.text_box import TextBox
 from coscribe_pptx.text_layout import NORMAL_LINE_HEIGHT, Paragraph, Run, lines, text_height
 
@@ -31,6 +39,7 @@ _BASELINE = 0.36
 # The emitter's rule measures in px of a 1280-wide page; the canvas is 1920 wide.
 _PAGE_PX = CANVAS[0] / 1280
 _ANCHOR = {"l": "start", "just": "start", "ctr": "middle", "r": "end"}
+_ROOM_SIDE = {"l": 1.0, "r": -1.0}
 _SHIFT = {"t": 0.0, "ctr": 0.5, "b": 1.0}
 
 
@@ -38,10 +47,18 @@ _SHIFT = {"t": 0.0, "ctr": 0.5, "b": 1.0}
 class Part:
     kind: str  # "text", "drawing", or "refused" for one the compiler would refuse
     drawn: list[ET.Element]
+    # Text only: how far right of its box the drawing starts it, canvas px.
+    nudge: float = 0.0
 
 
-def section_drawing(text: str, parts: list[Part] | None = None) -> ET.Element:
-    """The section `text` as an SVG element on the 1920 x 1080 canvas, in the section's order.
+def section_drawing(
+    text: str,
+    parts: list[Part] | None = None,
+    *,
+    page_size: str | None = None,
+    template: bool = False,
+) -> ET.Element:
+    """The section `text` as an SVG element on its deck canvas, in the section's order.
     Charts and tables are left as their native markers and icons as `<use>`, for the caller to
     draw from the built slide; an element the compiler would refuse is left out. Raises
     `SectionError` for a section that cannot be read at all.
@@ -49,25 +66,29 @@ def section_drawing(text: str, parts: list[Part] | None = None) -> ET.Element:
     `parts`, when given, gets one entry per element of the section (its `<aside>` aside): what
     kind it is and the drawing's elements that draw it, for the editor to place one by one."""
     section = parse_section(text)
+    size = section.page_size or TEMPLATE_SIZES.get(page_size or "")
+    width, height = section_canvas(size) if size else CANVAS
     root = ET.Element(
         f"{_S}svg",
         {
-            "viewBox": f"0 0 {CANVAS[0]} {CANVAS[1]}",
-            "width": str(CANVAS[0]),
-            "height": str(CANVAS[1]),
+            "viewBox": f"0 0 {width} {height}",
+            "width": str(width),
+            "height": str(height),
             "font-family": section.font,
         },
     )
-    ET.SubElement(
-        root,
-        f"{_S}rect",
-        {"width": "100%", "height": "100%", "fill": f"#{section.background or 'FFFFFF'}"},
-    )
+    # The template underlay already paints the built slide background below the artwork.
+    if not template:
+        ET.SubElement(
+            root,
+            f"{_S}rect",
+            {"width": "100%", "height": "100%", "fill": f"#{section.background or 'FFFFFF'}"},
+        )
     report = PageReport("view")
     for elem, style in section.elements:
         before = len(root)
         try:
-            kind, item = _plan(elem, style, section, root, report)
+            kind, item = plan_element(elem, style, section, root, report)
         except SectionError:
             kind = "refused"
         if kind == "text":
@@ -83,7 +104,8 @@ def section_drawing(text: str, parts: list[Part] | None = None) -> ET.Element:
             if image.tag == f"{_S}image" and image.get("stroke"):
                 root.append(_outline(image, root))
         if parts is not None:
-            parts.append(Part(kind, list(root)[before:]))
+            nudge = _page_nudge(item) if kind == "text" else 0.0
+            parts.append(Part(kind, list(root)[before:], nudge))
     return root
 
 
@@ -147,9 +169,19 @@ def _text_group(box: TextBox) -> ET.Element:
                 "middle": left + paragraph.indent + (inner - paragraph.indent) / 2,
                 "end": left + inner,
             }[anchor]
-            group.append(_line(at, top, pitch, anchor, line))
+            group.append(_line(at + _page_nudge(box), top, pitch, anchor, line))
             top += pitch
     return group
+
+
+def _page_nudge(box: TextBox) -> float:
+    """The emitter gives an SVG page's text a frame a little wider than the text on both sides.
+    The page drew the text itself, so the drawing of the converted page leaves that room out, or
+    every text on the slide would move at its first edit."""
+    if not box.nowrap or not box.paragraphs or box.align not in _ROOM_SIDE:
+        return 0.0
+    room = text_frame_room(box.paragraphs[0].size / _PAGE_PX) * _PAGE_PX
+    return room * _ROOM_SIDE[box.align]
 
 
 def _first_line_shift(box: TextBox, inner: float) -> float:

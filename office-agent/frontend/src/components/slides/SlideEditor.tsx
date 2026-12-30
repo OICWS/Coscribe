@@ -1,35 +1,64 @@
+import { copy as slideCopy } from "./copy";
+import { SlideGroupTarget } from "./SlideGroupTarget";
+import { dragStarter, useSlideSelection, SelectionFrames } from "./useSlideSelection";
+import { tableEntry } from "./tableEntry";
+import { MoveGuides, SlideHover, type Drag } from "./SlideGuides";
+import { slideCanvas } from "../../lib/slides";
 import { pictureInput, usePictureInsert } from "./slidePictures";
-import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { siblingOf, type Drop } from "../../lib/slideStacks";
-import { SlideChangedError, getSlideParts, saveSlideSource, uploadSlidePicture, type SavedSlide, type SlidePart, type SlideParts } from "../../lib/slideEditing";
+import type { SavedSlide, SlidePart, SlideParts } from "../../lib/slideEditing";
+import { useEditedSlide, type Groups } from "./useEditedSlide";
 import type { CommentStart } from "./SlideComments";
-import { HANDLES, STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, newElement, parseSection, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
-import { lineBetween, lineEnds, type Point } from "../../lib/slideLine";
-import { textNode, writeTextBack, drawSection, isLine, placeNode, withReadLayouts } from "./sectionDom";
+import { STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, nameNewObjects, newElement, setBox, type Insert, sourceColours, styleOf, writeSection, type Box } from "../../lib/slideSource";
+import { lineBetween, type Point } from "../../lib/slideLine";
+import { textNode, writeTextBack, drawSection, isLine, placeNode } from "./sectionDom";
 import { SlideFormatBar } from "./SlideFormatBar";
+import { ObjectTools } from "./ObjectTools";
+import { ResizeSize, Selection } from "./SlideSelection";
 import type { MenuEntry } from "./SlideMenu";
 import type { EditorSelection } from "./SlideTextProperties";
 import { useFormatting } from "./useFormatting";
 import { useStackDrop } from "./useStackDrop";
-import { slideWriter } from "./SlideRecovery";
+import { useHeldKeys } from "./useHeldKeys";
 import { writeCells, useTableEditing } from "./useTableEditing";
 import { useTextEditing } from "./useTextEditing";
-import { useTypingWindow } from "./useTypingWindow";
+import { textBarBox, useTextFrame, type TextFrame } from "./useTextFrame";
+import { useObjectRemoval } from "./useObjectRemoval";
+import { useSaves, useTypingWindow } from "./useTypingWindow";
+
+// The native editor uses the same outline without resize handles.
+export { Selection };
 
 // Screen pixels keep the click tolerance the same at every slide zoom.
 const DRAG_FROM = 4;
+type GroupTarget = Parameters<Groups["box"]>[0];
 
-interface Drag {
+interface SlideEditorProps {
+  threadId: string;
+  path: string;
   index: number;
-  handle: [number, number];
-  /** A line's end being dragged: the end that stays, and which way the line then runs. */
-  fixed?: Point;
-  rises?: boolean;
-  start: Box;
-  clientX: number;
-  clientY: number;
-  active: boolean;
-  box: Box;
+  zoom: number;
+  /** Changes when coscribe rebuilt the deck: the slide is read again. */
+  refreshKey: string;
+  pageVersion: string;
+  svgSize?: string | null;
+  /** Where the click that started editing was (canvas px), to select what is there. */
+  firstPoint: { x: number; y: number } | null;
+  /** That click has done its work, so it is not repeated on a slide read or built again. */
+  onStarted: () => void;
+  onSaved: (saved: SavedSlide) => void;
+  onProblem: (message: string | null) => void;
+  /** Opens a new comment on an element, at its centre. */
+  onComment: (at: CommentStart) => void;
+  /** The selected text element, for the properties panel; null when nothing or no text is. */
+  onSelection: (selection: EditorSelection | null) => void;
+  /** The format bar's ⋮: shows the properties panel. */
+  onMore: () => void;
+  /** An element to add from the toolbar; each new object is added once. */
+  insert: { what: Insert | File } | null;
+  onInserted: () => void;
+  onExit: () => void;
 }
 
 /** The slide being edited, drawn as the page's own elements over its picture: click to select,
@@ -43,7 +72,9 @@ export function SlideEditor({
   zoom,
   refreshKey,
   pageVersion,
+  svgSize = null,
   firstPoint,
+  onStarted,
   onSaved,
   onProblem,
   onComment,
@@ -52,55 +83,40 @@ export function SlideEditor({
   insert,
   onInserted,
   onExit,
-}: {
-  threadId: string;
-  path: string;
-  index: number;
-  zoom: number;
-  /** Changes when coscribe rebuilt the deck: the slide is read again. */
-  refreshKey: string;
-  pageVersion: string;
-  /** Where the click that started editing was (canvas px), to select what is there. */
-  firstPoint: { x: number; y: number } | null;
-  onSaved: (saved: SavedSlide) => void;
-  onProblem: (message: string | null) => void;
-  /** Opens a new comment on an element, at its centre. */
-  onComment: (at: CommentStart) => void;
-  /** The selected text element, for the properties panel; null when nothing or no text is. */
-  onSelection: (selection: EditorSelection | null) => void;
-  /** The format bar's ⋮: shows the properties panel. */
-  onMore: () => void;
-  /** An element to add from the toolbar; each new object is added once. */
-  insert: { what: Insert | File } | null;
-  onInserted: () => void;
-  onExit: () => void;
-}) {
-  const slide = useEditedSlide(threadId, path, index, refreshKey, pageVersion, onSaved, onProblem);
+}: SlideEditorProps) {
+  const saves = useSaves();
+  const slide = useEditedSlide(threadId, path, index, refreshKey, pageVersion, svgSize, onSaved, onProblem, saves);
   const layerRef = useRef<HTMLDivElement>(null);
   const tableAt = useState<number | null>(null);
-  const { hostRef, nodes } = useSectionDom(slide.doc, slide.parts, slide.drawn, tableAt[0]);
-  const text = useTextEditing(slide.doc, nodes, slide.change);
-  const table = useTableEditing(slide.doc, nodes, slide.change, tableAt);
+  const { hostRef, nodes } = useSectionDom(slide.doc, slide.parts, slide.drawn, tableAt[0], slide.underlay);
+  const text = useTextEditing(slide.doc, nodes, slide.change, slide.unchanged);
+  const table = useTableEditing(slide.doc, nodes, slide.change, tableAt, slide.unchanged);
   const startTyping = (at: number, point?: { x: number; y: number }) =>
     isTable(slide.doc, at) ? table.start(at, point) : text.start(at, point);
-  const input = useEditorInput(slide, nodes, zoom, layerRef, onExit, startTyping);
+  const { remove, windows } = useObjectRemoval(slide, saves, hostRef, nodes);
+  const input = useEditorInput(slide, remove, nodes, zoom, layerRef, onExit, startTyping);
   const { boxes, selected, drag, drop, startDrag } = input;
-  usePublishedSelection(slide, selected, () => (text.stop(), table.stop()), slide.upload, () => input.select(null), onSelection);
+  usePublishedSelection(slide, remove, selected, () => (text.stop(), table.stop()), slide.upload, input.select, onSelection);
 
   // Keys go to the editor, not to the button that started an insert.
   const focusLayer = useCallback(() => layerRef.current?.focus(), []);
-  const first = useFirstGesture(slide, firstPoint, input, layerRef, zoom, startTyping);
+  // After the table's own effect, which puts the caret in the cell.
+  const keys = useHeldKeys(text.typing !== null || table.editing !== null);
+  const first = useFirstGesture(slide, firstPoint, onStarted, input, layerRef, zoom, startTyping, keys);
   const { addPicture, command, finish } = usePictureInsert(
     slide.upload, insert, onInserted, slide.doc !== null,
     text.typing !== null || table.editing !== null, () => { text.stop(); table.stop(); },
   );
   useInsert(command, slide, input.select, text.start, finish, focusLayer);
 
-  const shown = drag ? drag.box : selected !== null ? boxes[selected] : null;
-  const placedByLayout = selected !== null && !!slide.doc && inStack(elementsOf(slide.doc)[selected] ?? slide.doc.documentElement);
-  const selectedLine = lineAt(slide.doc, selected);
+  const shown = drag && !drag.members && !drag.marquee ? drag.box : selected !== null ? boxes[selected] : null;
+  const { placedByLayout, isText, selectedLine, object } = selectionKind(slide.doc, selected);
+  const frame = useTextFrame(
+    nodes, isText ? selected : null, hostRef, zoom, text.typing !== null,
+    slide.drawn, slide.parts, drag?.active ? drag.box : undefined,
+  );
   // Retain the preview until an edit needs the live canvas; typing shows it in the typed box only.
-  const holding = useTypingWindow(hostRef, nodes, slide, text.typing, table.editing !== null || !!drag?.active);
+  const holding = useTypingWindow(hostRef, nodes, slide, text.typing, table.editing !== null || !!drag?.active, windows, saves);
   const drawing = slide.drawn > 0 || text.typing !== null || table.editing !== null || drag?.active || holding;
   return (
     <div
@@ -111,29 +127,64 @@ export function SlideEditor({
       onInput={() => recordTyping(slide, nodes, text.typing, table.editing)}
     >
       <div data-slide-edit-drawing className={`absolute inset-0 overflow-hidden ${drawing ? "" : "pointer-events-none opacity-0"}`}>
-        <div ref={hostRef} className="absolute left-0 top-0 origin-top-left" style={{ width: 1920, height: 1080, transform: `scale(${zoom})` }} />
+        <div ref={hostRef} className="absolute left-0 top-0 origin-top-left" style={{ ...slideCanvas(slide.doc?.documentElement.getAttribute("data-page-size")), transform: `scale(${zoom})` }} />
       </div>
       <div
         ref={layerRef}
         tabIndex={0}
         aria-label="Slide editor"
-        className={`absolute inset-0 cursor-default outline-none ${text.typing !== null || table.editing !== null ? "pointer-events-none" : ""}`}
-        onPointerDown={first.onDown}
-        onPointerMove={input.onMove}
-        onPointerUp={input.onUp}
-        onDoubleClick={first.onDoubleClick}
-        onKeyDown={input.onKey}
+        className={`absolute inset-0 select-none outline-none ${drag?.active ? "cursor-grabbing" : "cursor-default"} ${text.typing !== null || table.editing !== null ? "pointer-events-none" : ""}`}
+        {...first}
       >
+        {!drag && !input.target && !input.selection.frame && text.typing === null && table.editing === null && <SlideHover boxes={boxes} zoom={zoom} selected={selected} />}
+        {drag?.active && !drag.marquee && !drop && !drag.handle[0] && !drag.handle[1] && slide.doc && <MoveGuides doc={slide.doc} boxes={boxes} moving={drag} zoom={zoom} />}
         {drop && <DropMark drop={drop} zoom={zoom} />}
-        {shown && (
-          <Selection box={shown} zoom={zoom} handles={!placedByLayout} line={selectedLine && { rises: drag?.rises ?? selectedLine.rises }} onHandle={(e, handle) => startDrag(e, selected, handle)} onEnd={(e, fixed) => startDrag(e, selected, [1, 1], fixed)} />
+        <SelectionFrames {...input.selection} boxes={boxes} drag={drag} zoom={zoom} />
+        {shown && !drag?.marquee && (
+          <Selection
+            box={frame?.box ?? shown}
+            zoom={zoom}
+            handles={!placedByLayout && text.typing === null}
+            corners={!!isText || !!object}
+            line={selectedLine && { rises: drag?.rises ?? selectedLine.rises }}
+            onHandle={(e, handle) => startDrag(e, selected, handle)}
+            onEnd={(e, fixed) => startDrag(e, selected, [1, 1], fixed)}
+          />
+        )}
+        {object && drag?.active && (drag.handle[0] !== 0 || drag.handle[1] !== 0) && (
+          <ResizeSize box={drag.box} zoom={zoom} fromTop={drag.handle[1] < 0} />
         )}
       </div>
+      {text.typing === null && table.editing === null && <GroupSelection slide={slide} input={input} zoom={zoom} />}
       {shown && !drag?.active && selected !== null && (
-        <EditorBar slide={slide} at={selected} box={shown} zoom={zoom} text={text} onComment={onComment} onMore={onMore} />
+        <EditorBar key={selected} slide={slide} remove={remove} at={selected} box={shown} zoom={zoom} text={text} onComment={onComment} onMore={onMore}
+          object={object} select={input.select} frame={object ? objectFrame(shown, boxes, slide.parts, zoom) : frame} />
       )}
     </div>
   );
+}
+
+/** Keep ordinary shape/text classification independent of an inspected group target. */
+function selectionKind(doc: Document | null, selected: number | null) {
+  const element = selected !== null && doc ? elementsOf(doc)[selected] : null;
+  const selectedLine = lineAt(doc, selected);
+  return {
+    placedByLayout: element && inStack(element),
+    isText: element && KINDS[element.localName] === "text",
+    selectedLine,
+    object: element && !selectedLine && (element.localName === "img" || element.localName === "x-shape") ? element : null,
+  };
+}
+
+/** The inspected group frame belongs to the editor, not to its ordinary element index. */
+function GroupSelection({ slide, input, zoom }: {
+  slide: ReturnType<typeof useEditedSlide>; input: ReturnType<typeof useEditorInput>; zoom: number;
+}) {
+  if (!slide.groups || !input.target || !slide.doc) return null;
+  return <SlideGroupTarget groups={slide.groups} node={input.target} zoom={zoom}
+    width={slideCanvas(slide.doc.documentElement.getAttribute("data-page-size")).width * zoom}
+    colours={sourceColours(writeSection(slide.doc))} select={input.selectGroup}
+    starting={slide.startIcon} saved={slide.iconSaved} failed={slide.iconFailed} />;
 }
 
 function recordTyping(
@@ -158,52 +209,127 @@ function recordTyping(
   slide.record(writeSection(doc));
 }
 
+function marqueeBox(x: number, y: number, end: { x: number; y: number }): Box {
+  return [Math.min(x, end.x), Math.min(y, end.y), Math.abs(x - end.x), Math.abs(y - end.y)];
+}
+
+type MovePoint = Pick<PointerEvent, "pointerId" | "clientX" | "clientY" | "shiftKey">;
+
+function groupAt(groups: Groups | null | undefined, at: number | null, hit: { x: number; y: number }) {
+  return at === null ? null : groups?.hit(at, hit.x, hit.y) ?? null;
+}
+
+function selectInitialGroup(groups: Groups | null | undefined, at: number | null, point: { x: number; y: number },
+  select: (node: GroupTarget | null) => void, drop?: () => void) {
+  const inspected = groupAt(groups, at, point);
+  if (!inspected) return false;
+  drop?.();
+  select(inspected);
+  return true;
+}
+
+function pointerGroup(groups: Groups | null | undefined, selected: GroupTarget | null, at: number | null,
+  e: PointerEvent, origin: HTMLDivElement, zoom: number) {
+  if (!groups || at === null || e.button !== 0 || !e.isPrimary || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return null;
+  const within = selected?.kind === "group" ? selected : null;
+  const rect = origin.getBoundingClientRect();
+  return groups.pointerDown(e, rect, zoom, at, within) ?? (within && groups.pointerDown(e, rect, zoom, at));
+}
+
 function useFirstGesture(
   slide: ReturnType<typeof useEditedSlide>,
   firstPoint: { x: number; y: number } | null,
+  onStarted: () => void,
   input: ReturnType<typeof useEditorInput>,
   layerRef: { current: HTMLDivElement | null },
   zoom: number,
   startTyping: (at: number, point: { x: number; y: number }) => void,
+  keys: ReturnType<typeof useHeldKeys>,
 ) {
   const { boxes, point, startDrag } = input;
-  const pending = useRef<{ x: number; y: number; typing: boolean } | null>(null);
+  const pressed = useRef<{ x: number; y: number; move?: MovePoint } | null>(firstPoint);
+  const pending = useRef<{ x: number; y: number; typing: boolean; area?: Box } | null>(null);
   const applied = useRef<object | null>(null);
   const typeAt = (hit: { x: number; y: number }) => {
     const at = elementIndexAt(boxes, hit.x, hit.y);
-    if (at === null || !(slide.parts[at]?.kind === "text" || isTable(slide.doc, at))) return;
+    if (at === null || !(slide.parts[at]?.kind === "text" || isTable(slide.doc, at))) return keys.drop();
     const rect = layerRef.current!.getBoundingClientRect();
     input.select(at);
     startTyping(at, { x: rect.left + hit.x * zoom, y: rect.top + hit.y * zoom });
   };
-  // The first pointer press mounts the editor. Its double-click can beat the parts response.
-  useEffect(() => {
-    if (!slide.doc || !pending.current) return;
+  const beginMove = (hit: { x: number; y: number }, move: MovePoint) => {
+    pressed.current = null;
+    const currentTarget = layerRef.current!;
+    const rect = currentTarget.getBoundingClientRect();
+    const start = { currentTarget, pointerId: move.pointerId,
+      clientX: rect.left + hit.x * zoom, clientY: rect.top + hit.y * zoom };
+    const at = elementIndexAt(boxes, hit.x, hit.y);
+    const target = !move.shiftKey && groupAt(slide.groups, at, hit);
+    if (target) return input.selectGroup(target);
+    const drag = startDrag(start, at, [0, 0]);
+    if (drag) input.onMove(move, drag);
+  };
+  // A move or double-click can beat the parts response. Restore the held
+  // gesture before painting the selection, even if the pointer has stopped.
+  useLayoutEffect(() => {
+    if (!slide.doc || (!pending.current && applied.current === firstPoint)) return;
     const hit = pending.current;
     pending.current = null;
     applied.current = firstPoint;
-    input.select(elementIndexAt(boxes, hit.x, hit.y));
+    if (firstPoint) onStarted();
+    const point = hit ?? firstPoint;
+    if (!point) return;
     layerRef.current?.focus({ preventScroll: true });
-    if (hit.typing) typeAt(hit);
+    if (pressed.current?.move) return beginMove(pressed.current, pressed.current.move);
+    const target = elementIndexAt(boxes, point.x, point.y);
+    if (hit?.area && target === null) return input.selection.marquee(hit.area);
+    if (selectInitialGroup(slide.groups, target, point, input.selectGroup, hit?.typing ? keys.drop : undefined)) return;
+    input.select(target);
+    if (hit?.typing) typeAt(hit);
   });
-  useEffect(() => {
-    if (!slide.doc || !firstPoint || applied.current === firstPoint) return;
-    applied.current = firstPoint;
-    startDrag(null, elementIndexAt(nodeBoxes(slide.doc, slide.parts), firstPoint.x, firstPoint.y), [0, 0]);
-    layerRef.current?.focus({ preventScroll: true });
-  }, [slide.doc, firstPoint, startDrag]);
 
   return {
-    onDown(e: PointerEvent) {
+    onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") pressed.current = null;
+      input.onKey(e);
+    },
+    onPointerDown(e: PointerEvent) {
+      pressed.current = null;
       const hit = point(e);
       pending.current = null;
       if (!slide.doc) {
         pending.current = { ...hit, typing: false };
         return;
       }
-      startDrag(e, elementIndexAt(boxes, hit.x, hit.y), [0, 0]);
+      const at = elementIndexAt(boxes, hit.x, hit.y);
+      const target = pointerGroup(slide.groups, input.target, at, e, layerRef.current!, zoom);
+      if (target) return input.selectGroup(target);
+      startDrag(e, at, [0, 0]);
     },
+    onPointerMove(e: PointerEvent) {
+      const hit = pressed.current;
+      if (!hit || e.buttons !== 1) return input.onMove(e, input.drag);
+      if (slide.doc) return beginMove(hit, e);
+      const { pointerId, clientX, clientY, shiftKey } = e;
+      pressed.current = { ...hit, move: { pointerId, clientX, clientY, shiftKey } };
+    },
+    onPointerLeave() { pressed.current = null; },
+    onPointerUp(e: PointerEvent) {
+      // A first marquee can finish before we know whether it began on empty space.
+      const hit = pressed.current;
+      if (!slide.doc && hit?.move) {
+        const area = marqueeBox(hit.x, hit.y, point(e));
+        if (Math.hypot(area[2], area[3]) * zoom >= DRAG_FROM) pending.current = { ...hit, area, typing: false };
+      }
+      pressed.current = null;
+      input.onUp();
+    },
+    onPointerCancel() { pressed.current = null; input.cancel(); },
+    // A drag of the browser's DOM selection would cancel our pointer capture.
+    onDragStart(e: React.DragEvent) { e.preventDefault(); },
     onDoubleClick(e: React.MouseEvent) {
+      if (input.selection.frame || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      keys.hold();
       if (slide.doc) typeAt(point(e));
       else pending.current = { ...point(e), typing: true };
     },
@@ -212,7 +338,7 @@ function useFirstGesture(
 
 /** A press on the stage's own grey, beside the slide, clears the selection as a press on an empty
  * part of the slide does. Its scrollbars are the stage too: a press there is not a click away. */
-function useDeselectOnStageClick(layerRef: { current: HTMLDivElement | null }, deselect: () => void) {
+export function useDeselectOnStageClick(layerRef: { current: HTMLDivElement | null }, deselect: () => void) {
   const latest = useRef(deselect);
   latest.current = deselect;
   useEffect(() => {
@@ -243,18 +369,17 @@ const isTable = (doc: Document | null, at: number) => !!doc && elementsOf(doc)[a
  * made there ends any typing first, so what was typed is written back. */
 function usePublishedSelection(
   slide: ReturnType<typeof useEditedSlide>,
+  remove: (members: number[]) => void,
   selected: number | null,
   stopTyping: () => void,
   upload: NonNullable<EditorSelection["upload"]>,
-  onRemoved: () => void,
+  select: (index: number | null) => void,
   publish: (selection: EditorSelection | null) => void,
 ) {
   const { doc, drawn } = slide;
   // The latest functions, so a render alone does not publish a new selection.
   const latest = useRef({ change: slide.change, stop: stopTyping, upload, publish });
   latest.current = { change: slide.change, stop: stopTyping, upload, publish };
-  const removed = useRef(onRemoved);
-  removed.current = onRemoved;
   useEffect(() => {
     const element = doc && selected !== null ? elementsOf(doc)[selected] : null;
     const kind = element && KINDS[element.localName];
@@ -268,12 +393,12 @@ function usePublishedSelection(
               latest.current.change((els) => edit(els[selected]), redraw || kind === "table" || kind === "chart");
             },
             upload: latest.current.upload,
-            arrange: arrangeEntries(slide, selected, () => removed.current()),
+            arrange: arrangeEntries(slide, remove, selected, select),
           }
         : null,
     );
     // `drawn` counts the changes, which edit the element in place.
-  }, [doc, drawn, selected]);
+  }, [doc, drawn, selected, select]);
   useEffect(() => () => latest.current.publish(null), []);
 }
 
@@ -294,6 +419,7 @@ function useInsert(
     if (insert.current && !insert.current()) return;
     const doc = slide.doc;
     const el = newElement(doc, insert.what, accentOf(doc));
+    nameNewObjects(el);
     const at = elementsOf(doc).length;
     const isText = insert.what.kind === "text";
     slide.change(
@@ -315,42 +441,66 @@ function useInsert(
   }, [typeInto, startText]);
 }
 
+function objectFrame(box: Box, boxes: (Box | null)[], parts: SlidePart[], zoom: number): TextFrame {
+  const neighbours: Box[] = [];
+  boxes.forEach((other, i) => {
+    if (other && parts[i]?.kind === "text") neighbours.push(other.map(value => value * zoom) as Box);
+  });
+  return { box, neighbours, typing: false };
+}
+
 /** The format bar over the selection, and its More menu. */
 function EditorBar({
   slide,
+  remove,
   at,
+  object,
+  select,
   box,
+  frame,
   zoom,
   text,
   onComment,
   onMore,
 }: {
   slide: ReturnType<typeof useEditedSlide>;
+  remove: (members: number[]) => void;
   at: number;
+  object: Element | null;
+  select: (index: number | null) => void;
   box: Box;
+  frame: TextFrame | null;
   zoom: number;
   text: ReturnType<typeof useTextEditing>;
   onComment: (at: CommentStart) => void;
   onMore: () => void;
 }) {
-  const { format, actions } = useFormatting(slide.doc, at, text.typing === at, text.stop, slide.change);
+  const { format, actions } = useFormatting(slide.doc, at, text, slide.change);
+  const canvas = slideCanvas(slide.doc?.documentElement.getAttribute("data-page-size"));
   const colours = slide.doc ? sourceColours(writeSection(slide.doc)) : [];
-  const [x, y, w, h] = box;
+  const selected = slide.doc && elementsOf(slide.doc)[at];
+  const [x, y, , h] = textBarBox(box, frame?.box, !!selected && styleOf(selected, "white-space") === "nowrap");
   return (
     <>
       <SlideFormatBar
         x={x * zoom}
         y={y * zoom}
         bottom={(y + h) * zoom}
-        width={1920 * zoom}
+        frame={frame}
+        zoom={zoom}
+        width={canvas.width * zoom}
         text={format}
         colours={colours}
+        objectTools={object && (
+          <ObjectTools element={object} colours={colours} arrange={arrangeEntries(slide, remove, at, select)}
+            edit={apply => slide.change(els => apply(els[at]), true)} />
+        )}
         actions={{
           ...actions,
           comment: () => {
             const el = slide.doc && elementsOf(slide.doc)[at];
-            const box: CommentStart["box"] = [x / 1920, y / 1080, w / 1920, h / 1080];
-            onComment({ x: box[0] + box[2] / 2, y: box[1] + box[3] / 2, element: el ? labelOf(el) : "", box });
+            const anchor: CommentStart["box"] = [box[0] / canvas.width, box[1] / canvas.height, box[2] / canvas.width, box[3] / canvas.height];
+            onComment({ x: anchor[0] + anchor[2] / 2, y: anchor[1] + anchor[3] / 2, element: el ? labelOf(el) : "", box: anchor });
           },
           more: onMore,
         }}
@@ -360,7 +510,12 @@ function EditorBar({
 }
 
 /** The properties panel's Arrange section: the element's place in the stack, a copy of it, and removing it. */
-function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, onRemoved: () => void): MenuEntry[] {
+function arrangeEntries(
+  slide: ReturnType<typeof useEditedSlide>,
+  remove: (members: number[]) => void,
+  at: number,
+  select: (index: number | null) => void,
+): MenuEntry[] {
   const el = slide.doc ? elementsOf(slide.doc)[at] : null;
   // The next or previous element among those of the same parent: on the slide, its stacking
   // order; in a container, its place in the layout.
@@ -368,22 +523,27 @@ function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, on
     slide.change(
       (els) => {
         const other = siblingOf(els[at], step);
-        if (other) step > 0 ? other.after(els[at]) : other.before(els[at]);
+        if (!other) return;
+        const moved = els[at];
+        if (step > 0) other.after(moved);
+        else other.before(moved);
+        // A sibling can be a whole stack. Follow the element across all of its children.
+        select(elementsOf(moved.ownerDocument).indexOf(moved));
       },
       false,
       // Parts follow by position when nothing is nested (the editor reads the slide again otherwise).
       (parts) => parts.map((part, i) => (i === at ? parts[at + step] : i === at + step ? parts[at] : part)),
     );
   return [
-    { label: "Bring forward", disabled: !el || !siblingOf(el, 1), onSelect: () => swap(1) },
-    { label: "Send backward", disabled: !el || !siblingOf(el, -1), onSelect: () => swap(-1) },
+    { get label() { return slideCopy("bringForward"); }, disabled: !el || !siblingOf(el, 1), onSelect: () => swap(1) },
+    { get label() { return slideCopy("sendBackward"); }, disabled: !el || !siblingOf(el, -1), onSelect: () => swap(-1) },
     {
-      label: "Duplicate",
+      get label() { return slideCopy("duplicateObject"); },
       onSelect: () =>
         slide.change(
           (els) => {
             const copy = els[at].cloneNode(true) as Element;
-            copy.removeAttribute("id");
+            nameNewObjects(copy);
             const box = boxOf(copy);
             if (box && !inStack(els[at])) setBox(copy, [box[0] + 24, box[1] + 24, box[2], box[3]]);
             els[at].after(copy);
@@ -393,35 +553,77 @@ function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, on
         ),
     },
     {
-      label: "Delete",
+      get label() { return slideCopy("delete"); },
       hint: "Del",
       onSelect: () => {
-        slide.change((els) => els[at].remove(), false, (parts) => parts.filter((_, i) => i !== at));
-        onRemoved();
+        remove([at]);
+        select(null);
       },
     },
   ];
 }
-
-const hasStack = (doc: Document) => elementsOf(doc).some((el) => el.localName === STACK);
 
 /** Every element's box on the slide, in the section's order. */
 function nodeBoxes(doc: Document, parts: SlidePart[]): (Box | null)[] {
   return elementsOf(doc).map((el, i) => boxOnSlide(el, parts[i]?.box));
 }
 
+function movedDrag(drag: Drag, event: MovePoint, zoom: number, now: Point): Drag | null {
+  const dx = event.clientX - drag.clientX;
+  const dy = event.clientY - drag.clientY;
+  if (!drag.active && Math.hypot(dx, dy) < DRAG_FROM) return null;
+  // A line's end follows the pointer and can cross the fixed end.
+  if (drag.fixed) return { ...drag, ...lineBetween(drag.fixed, now), active: true };
+  const box = dragBox(drag.start, drag.handle, dx / zoom, dy / zoom, event.shiftKey);
+  return { ...drag, box, active: true };
+}
+
+function restoreFocus(layerRef: { current: HTMLDivElement | null }) {
+  // A change redraws the slide, which drops focus; the keys (Ctrl+Z, arrows, Delete) need it back.
+  // Only when it was dropped: a cell or a text box being typed into holds it, inside the shadow
+  // root, where the page's active element is the root's host, not the body.
+  requestAnimationFrame(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body) layerRef.current?.focus({ preventScroll: true });
+  });
+}
+
+function useInspectedSelection(
+  selection: ReturnType<typeof useSlideSelection>, groups: Groups | null | undefined,
+  layerRef: { current: HTMLDivElement | null },
+) {
+  const [groupTarget, setGroupTarget] = useState<GroupTarget | null>(null);
+  const target = groupTarget && groups?.box(groupTarget) ? groupTarget : null;
+  const clearGroup = () => setGroupTarget(null);
+  const ordinarySelect = selection.select;
+  const selectGroup = (node: GroupTarget | null) => {
+    ordinarySelect(null);
+    // The outer frame is about to unmount with focus, which would send the next key to the body.
+    if (node === null) layerRef.current?.focus({ preventScroll: true });
+    setGroupTarget(node);
+  };
+  const setSelected = useCallback((at: number | null) => {
+    setGroupTarget(null);
+    ordinarySelect(at);
+  }, [ordinarySelect]);
+  return { target, selectGroup, setSelected, clearGroup };
+}
+
 /** Selecting, dragging and the keys, over the slide's elements in canvas px. */
 function useEditorInput(
   slide: ReturnType<typeof useEditedSlide>,
+  remove: (members: number[]) => void,
   nodes: { current: (HTMLElement | null)[] },
   zoom: number,
   layerRef: { current: HTMLDivElement | null },
   onExit: () => void,
   startText: (at: number) => void,
 ) {
-  const [selected, setSelected] = useState<number | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const boxes = slide.doc ? nodeBoxes(slide.doc, slide.parts) : [];
+  const selection = useSlideSelection(slide.doc, boxes, slide.change);
+  const { selected } = selection;
+  const { target, selectGroup, setSelected, clearGroup } = useInspectedSelection(selection, slide.groups, layerRef);
   const stackDrop = useStackDrop(slide.doc, boxes, slide.change, setSelected);
   useDeselectOnStageClick(layerRef, () => setSelected(null));
   const place = (at: number, box: Box, rises?: boolean) => {
@@ -432,51 +634,38 @@ function useEditorInput(
     const rect = layerRef.current!.getBoundingClientRect();
     return { x: (e.clientX - rect.left) / zoom, y: (e.clientY - rect.top) / zoom };
   };
-  /** Selects `at`; with a pointer down, also starts dragging it by `handle`. */
-  const startDrag = useCallback(
-    (e: PointerEvent | null, at: number | null, handle: [number, number], fixed?: Point) => {
-      setSelected(at);
-      const el = at === null ? null : elementsOf(slide.doc!)[at];
-      const box = el ? boxOnSlide(el, slide.parts[at!]?.box) : null;
-      // What a container places can be moved (into, within or out of containers) but not resized by hand.
-      if (!e || !el || !box || (inStack(el) && (handle[0] !== 0 || handle[1] !== 0))) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      layerRef.current?.focus({ preventScroll: true });
-      const rises = el.getAttribute("data-direction") === "up";
-      setDrag({ index: at as number, handle, fixed, rises, start: box, box, clientX: e.clientX, clientY: e.clientY, active: false });
-    },
-    [slide.doc, slide.parts, layerRef],
-  );
-  const onMove = (e: PointerEvent) => {
+  const ordinaryDrag = dragStarter(selection, boxes, slide.doc, layerRef, point, setDrag);
+  const startDrag: typeof ordinaryDrag = (...args) => {
+    clearGroup();
+    return ordinaryDrag(...args);
+  };
+  const onMove = (e: MovePoint, drag: Drag | null) => {
     if (!drag) return;
-    const dx = e.clientX - drag.clientX;
-    const dy = e.clientY - drag.clientY;
-    if (!drag.active && Math.hypot(dx, dy) < DRAG_FROM) return;
     const now = point(e);
-    if (drag.fixed) {
-      // A line's end follows the pointer; the other end stays, and the line turns when they cross.
-      const { box, rises } = lineBetween(drag.fixed, [now.x, now.y]);
-      place(drag.index, box, rises);
-      setDrag({ ...drag, box, rises, active: true });
-      return;
+    const next = movedDrag(drag, e, zoom, [now.x, now.y]);
+    if (!next) return;
+    if (drag.marquee) {
+      const [x, y] = drag.start;
+      next.box = marqueeBox(x, y, now);
+      selection.marquee(next.box);
+      return setDrag(next);
     }
-    const box = dragBox(drag.start, drag.handle, dx / zoom, dy / zoom, e.shiftKey);
-    place(drag.index, box);
-    setDrag({ ...drag, box, active: true });
+    if (drag.members) {
+      selection.preview(next.box[0] - drag.start[0], next.box[1] - drag.start[1], place);
+      return setDrag(next);
+    }
+    place(next.index, next.box, next.rises);
+    setDrag(next);
     if (drag.handle[0] === 0 && drag.handle[1] === 0) stackDrop.track(drag.index, now.x, now.y);
   };
   const onUp = () => {
     if (!drag) return;
     setDrag(null);
-    if (!drag.active) return;
-    // A change redraws the slide, which drops focus; the keys (Ctrl+Z, arrows, Delete) need it back.
-    // Only when it was dropped: a cell or a text box being typed into holds it, inside the shadow
-    // root, where the page's active element is the root's host, not the body.
-    requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (!active || active === document.body) layerRef.current?.focus({ preventScroll: true });
-    });
+    if (drag.marquee) return;
+    if (!drag.active) return setSelected(drag.index);
+    restoreFocus(layerRef);
     const moved = drag.box.some((value, i) => value !== drag.start[i]);
+    if (drag.members) return moved && selection.move(drag.box[0] - drag.start[0], drag.box[1] - drag.start[1]);
     if (drag.fixed) {
       const rises = drag.rises;
       // Both ends on one point is no line: it goes back to where it was.
@@ -492,24 +681,33 @@ function useEditorInput(
     if (moved) slide.change((els) => setBox(els[drag.index], drag.box), drag.handle[0] !== 0 || drag.handle[1] !== 0);
     else place(drag.index, drag.start);
   };
+  const cancel = () => {
+    if (drag?.marquee) setSelected(null);
+    else if (drag?.members) selection.preview(0, 0, place);
+    else if (drag) place(drag.index, drag.start, nodeRises(slide.doc, drag.index));
+    stackDrop.clear();
+    setDrag(null);
+  };
   const onKey = (e: KeyboardEvent) => {
     const action = editKey(e);
     if (action === null) return;
     e.preventDefault();
     e.stopPropagation();
-    if (action === "exit") return selected === null ? onExit() : setSelected(null);
-    if (selected === null) return;
-    if (action === "type") return (slide.parts[selected]?.kind === "text" || isTable(slide.doc, selected)) && startText(selected);
+    if (drag) return action === "exit" && cancel();
+    if (action === "exit") return selection.members.length ? setSelected(null) : onExit();
     if (action === "delete") {
-      slide.change((els) => els[selected].remove(), false, (parts) => parts.filter((_, i) => i !== selected));
+      if (selection.members.length) remove(selection.members);
       return setSelected(null);
     }
+    if (selection.frame) return Array.isArray(action) ? selection.move(...action) : undefined;
+    if (selected === null) return;
+    if (action === "type") return (slide.parts[selected]?.kind === "text" || isTable(slide.doc, selected)) && startText(selected);
     const box = boxes[selected] && dragBox(boxes[selected], [0, 0], action[0], action[1]);
     if (!box || inStack(elementsOf(slide.doc!)[selected])) return;
     place(selected, box);
     slide.change((els) => setBox(els[selected], box), false);
   };
-  return { boxes, selected, select: setSelected, drag, drop: stackDrop.drop, point, startDrag, onMove, onUp, onKey };
+  return { selection, boxes, selected, target, selectGroup, select: setSelected, drag, drop: stackDrop.drop, point, startDrag, onMove, onUp, onKey, cancel };
 }
 
 /** The container an element would drop into, and the line where it would go. */
@@ -520,65 +718,6 @@ function DropMark({ drop, zoom }: { drop: Drop; zoom: number }) {
       <div className="pointer-events-none absolute rounded border-2 border-dashed border-[var(--accent)]" style={place(drop.box)} />
       <div className="pointer-events-none absolute rounded bg-[var(--accent)]" style={place(drop.line)} />
     </>
-  );
-}
-
-function Selection({
-  box,
-  zoom,
-  handles,
-  line,
-  onHandle,
-  onEnd,
-}: {
-  box: Box;
-  zoom: number;
-  handles: boolean;
-  /** A line is selected by its two ends, not by a frame with eight handles. */
-  line: { rises: boolean } | null;
-  onHandle: (e: PointerEvent, handle: [number, number]) => void;
-  onEnd: (e: PointerEvent, fixed: Point) => void;
-}) {
-  const [x, y, w, h] = box.map((v) => v * zoom);
-  const ends = line ? lineEnds(box, line.rises) : null;
-  return (
-    <div
-      data-selection
-      className={`pointer-events-none absolute ${line ? "" : "border-2 border-[var(--accent)]"}`}
-      style={{ left: x - 1, top: y - 1, width: w + 2, height: h + 2 }}
-    >
-      {line &&
-        handles &&
-        ends?.map(([ex, ey], k) => (
-          <span
-            key={k}
-            aria-hidden
-            data-line-end={k}
-            className="pointer-events-auto absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border-2 border-[var(--accent)] bg-white"
-            style={{ left: (ex - box[0]) * zoom + 1, top: (ey - box[1]) * zoom + 1 }}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onEnd(e, ends[1 - k]);
-            }}
-          />
-        ))}
-      {(handles && !line ? HANDLES : []).map(([hx, hy]) => (
-        <span
-          key={`${hx}${hy}`}
-          aria-hidden
-          className="pointer-events-auto absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 border-2 border-[var(--accent)] bg-white"
-          style={{
-            left: `${(hx + 1) * 50}%`,
-            top: `${(hy + 1) * 50}%`,
-            cursor: hx === 0 ? "ns-resize" : hy === 0 ? "ew-resize" : hx === hy ? "nwse-resize" : "nesw-resize",
-          }}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onHandle(e, [hx, hy]);
-          }}
-        />
-      ))}
-    </div>
   );
 }
 
@@ -599,133 +738,15 @@ function editKey(e: KeyboardEvent): EditKey | null {
 }
 
 /** The section drawn into a shadow root on the host; its nodes, for moving them while dragged. */
-function useSectionDom(doc: Document | null, parts: SlideParts["parts"], drawn: number, editing: number | null) {
+function useSectionDom(doc: Document | null, parts: SlideParts["parts"], drawn: number, editing: number | null, underlay?: string) {
   const hostRef = useRef<HTMLDivElement>(null);
   const nodes = useRef<(HTMLElement | null)[]>([]);
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host || !doc) return;
     const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
-    nodes.current = drawSection(root, doc, parts, editing);
-  }, [doc, parts, drawn, editing]);
+    nodes.current = drawSection(root, doc, parts, editing, underlay);
+    if (editing !== null && !drawn) tableEntry(nodes.current[editing], parts[editing]?.picture);
+  }, [doc, parts, drawn, editing, underlay]);
   return { hostRef, nodes };
-}
-
-/** The slide's source as the editor holds it, read from the server and saved back one change
- * at a time, each save naming the version the last one left. */
-function useEditedSlide(
-  threadId: string,
-  path: string,
-  index: number,
-  refreshKey: string,
-  pageVersion: string,
-  onSaved: (saved: SavedSlide) => void,
-  onProblem: (message: string | null) => void,
-) {
-  const [loaded, setLoaded] = useState<{ doc: Document; parts: SlideParts["parts"]; drawn: number } | null>(null);
-  const [reads, setReads] = useState(0);
-  // A later preview can include a different author’s save. Advance only on our own reply.
-  const version = useRef(pageVersion);
-  const writer = useMemo(() => slideWriter(threadId, path, onProblem), [threadId, path, onProblem]);
-  const record = (text: string) => writer(version.current, { index, text });
-  const queue = useRef<Promise<void>>(Promise.resolve());
-  const generation = useRef(0);
-  const dirty = useRef(false);
-  const invalid = useRef(false);
-  useEffect(() => {
-    let live = true;
-    const requested = generation.current;
-    getSlideParts(threadId, path, index, version.current).then(
-      (read) => {
-        if (!live || requested !== generation.current) return;
-        invalid.current = false;
-        dirty.current = false;
-        version.current = read.version;
-        const doc = parseSection(read.source);
-        setLoaded({ doc, parts: withReadLayouts(read.parts, doc), drawn: 0 });
-      },
-      (e: unknown) => live && requested === generation.current && onProblem(e instanceof Error ? e.message : String(e)),
-    );
-    return () => {
-      live = false;
-    };
-  }, [threadId, path, index, refreshKey, reads, onProblem]);
-
-  /** Applies `edit` to the section's elements, draws the slide again and saves. `redraw` reads
-   * the slide from the server after, for pictures that must be drawn at a new size; `reorder`
-   * keeps the parts in step with elements the edit added, took out or moved in the stack. */
-  const change = (edit: (elements: Element[]) => void, redraw: boolean, reorder?: (parts: SlidePart[]) => SlidePart[]) => {
-    if (!loaded || invalid.current) return;
-    const revision = ++generation.current;
-    const hadStack = hasStack(loaded.doc);
-    edit(elementsOf(loaded.doc));
-    const source = writeSection(loaded.doc);
-    const acknowledge = record(source);
-    // Where a container puts what it holds is the server's layout: the slide is read again.
-    const laidOut = hadStack || hasStack(loaded.doc);
-    dirty.current ||= redraw || laidOut;
-    setLoaded({ doc: loaded.doc, parts: reorder && !laidOut ? reorder(loaded.parts) : loaded.parts, drawn: loaded.drawn + 1 });
-    queue.current = queue.current.then(async () => {
-      if (invalid.current) return;
-      await saveSlideSource(threadId, path, index, source, version.current).then(
-        (saved) => {
-          acknowledge();
-          version.current = saved.version;
-          onProblem(saved.problems[0] ?? null);
-          onSaved(saved);
-          // Keep the layout request outstanding until a read actually installs it.
-          if (dirty.current && revision === generation.current) setReads((n) => n + 1);
-        },
-        (e: unknown) => {
-          onProblem(e instanceof Error ? e.message : String(e));
-          if (e instanceof SlideChangedError) {
-            invalid.current = true;
-            ++generation.current;
-            setReads((n) => n + 1);
-          }
-        },
-      );
-    });
-  };
-  const upload = useBoundUpload(threadId, path, index, onProblem, generation, invalid, queue, version);
-  return { record, upload, doc: loaded?.doc ?? null, parts: loaded?.parts ?? [], drawn: loaded?.drawn ?? 0, change };
-}
-
-function useBoundUpload(
-  threadId: string, path: string, index: number, onProblem: (message: string | null) => void,
-  generation: React.RefObject<number>, invalid: React.RefObject<boolean>,
-  queue: React.RefObject<Promise<void>>, version: React.RefObject<string>,
-) {
-  const pending = useRef(new Set<AbortController>());
-  useEffect(() => {
-    const uploads = pending.current;
-    return () => {
-      if (uploads.size) onProblem("Picture not inserted. The slide was closed before the upload finished.");
-      for (const controller of uploads) controller.abort();
-      uploads.clear();
-    };
-  }, [onProblem]);
-
-  return useCallback(async (file: File) => {
-    const started = generation.current;
-    const controller = new AbortController();
-    pending.current.add(controller);
-    const current = () => {
-      if (!controller.signal.aborted && !invalid.current && started === generation.current) return true;
-      if (!controller.signal.aborted) onProblem("Picture not inserted. The slide changed. Try again on the current slide.");
-      return false;
-    };
-    try {
-      // A paste may have just committed the typed text. Use only that save's acknowledgement.
-      await queue.current;
-      if (!current()) return null;
-      const asset = await uploadSlidePicture(threadId, path, index, version.current, file, controller.signal);
-      return current() ? { ...asset, current } : null;
-    } catch (e) {
-      if (!controller.signal.aborted) onProblem(e instanceof Error ? e.message : String(e));
-      return null;
-    } finally {
-      pending.current.delete(controller);
-    }
-  }, [threadId, path, index, onProblem, generation, invalid, queue, version]);
 }

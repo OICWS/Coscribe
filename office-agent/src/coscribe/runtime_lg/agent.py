@@ -9,6 +9,7 @@ plan file this Phase came from) for what this is and isn't proving yet.
 
 from __future__ import annotations
 
+import asyncio
 import errno
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import replace
@@ -22,19 +23,30 @@ from langchain.agents.middleware import (
     SummarizationMiddleware,
     hook_config,
 )
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.exceptions import ContextOverflowError
+from langchain_core.messages import AIMessage, HumanMessage, ToolCall, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
+from langchain_core.runnables import RunnableConfig, RunnableLambda
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphBubbleUp
 
 from ..runtime import COMPACT_INSTRUCTIONS, get_tool_metadata
+from ..tools import WorkspaceScope
 from .call_order import CallOrderMiddleware
+from .certain_arguments import call_refusal
 from .context_editing import clear_old_tool_results_middleware, message_text, notes_in
 from .conversation_source import CheckpointConversations
 from .dsml_calls import repair_model_response
 from .edit_guard import EditGuardMiddleware
-from .messages import pictures_as_user_message, starts_a_turn, steer_message
+from .effects import RecordedEffects
+from .messages import (
+    pictures_as_user_message,
+    starts_a_turn,
+    steer_message,
+    timed_reply,
+    without_reply_times,
+)
 from .token_limit import TokenLimitMiddleware
 from .tool_calls import answer_every_tool_call
 from .tool_deferral import (
@@ -132,6 +144,32 @@ def _tool_error_message(request: Any, exc: Exception) -> ToolMessage:
     )
 
 
+class _ApprovalMiddleware(HumanInTheLoopMiddleware):
+    # Paused conversations resume at the node named in their checkpoint.
+    name = "HumanInTheLoopMiddleware"
+
+    def __init__(self, refusal: Callable[[str, dict[str, Any]], str], **options: Any) -> None:
+        super().__init__(**options)
+        self.refusal = refusal
+
+    def _should_interrupt(self, tool_call: ToolCall, *args: Any) -> bool:
+        # Refused when it is dispatched (`_CatchToolErrorsMiddleware`), so there is nothing to ask.
+        if self.refusal(tool_call["name"], tool_call["args"]):
+            return False
+        return super()._should_interrupt(tool_call, *args)
+
+    @staticmethod
+    def _process_decision(
+        decision: Any, tool_call: ToolCall, config: Any
+    ) -> tuple[ToolCall | None, ToolMessage | None]:
+        call, result = HumanInTheLoopMiddleware._process_decision(decision, tool_call, config)
+        # LangChain attributes every rejection to the person. A "respond" decision would
+        # lose the error status and the rejection metadata used by delegated tasks.
+        if result is not None and decision.get("automatic"):
+            result.content = decision["message"]
+        return call, result
+
+
 class _CatchToolErrorsMiddleware(AgentMiddleware):
     """A live-reported bug, not a design choice: `create_agent`'s `ToolNode`
     only converts a tool's raised exception into an error `ToolMessage` (so
@@ -192,13 +230,24 @@ class _CatchToolErrorsMiddleware(AgentMiddleware):
     interrupt still pauses (`state.next` populated) and resumes correctly
     with this middleware installed alongside it."""
 
-    def __init__(self, after: Callable[[Any, Any], Any] | None = None) -> None:
+    def __init__(
+        self,
+        after: Callable[[Any, Any], Any] | None = None,
+        refusal: Callable[[str, dict[str, Any]], str] | None = None,
+    ) -> None:
         super().__init__()
+        self.refusal = refusal or call_refusal(())
         # What a successful result goes through on its way back (turn_checks.repeat_note).
         self.after = after or (lambda request, result: result)
 
+    def _refuse(self, request: Any) -> None:
+        call = request.tool_call
+        if problem := self.refusal(call["name"], call["args"]):
+            raise ValueError(problem)
+
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
         try:
+            self._refuse(request)
             return self.after(request, handler(request))
         except GraphBubbleUp:
             raise
@@ -208,6 +257,7 @@ class _CatchToolErrorsMiddleware(AgentMiddleware):
 
     async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
         try:
+            self._refuse(request)
             return self.after(request, await handler(request))
         except GraphBubbleUp:
             raise
@@ -253,14 +303,27 @@ class _RedactToolResultsMiddleware(AgentMiddleware):
     values are kept out of what the model reads. Outermost, so it also sees
     the error messages `_CatchToolErrorsMiddleware` makes."""
 
-    def __init__(self, redact: Callable[[str], str]) -> None:
+    def __init__(
+        self, redact: Callable[[str], str], receipts: RecordedEffects | None = None
+    ) -> None:
         self._redact = redact
+        self._receipts = receipts
 
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
-        return _redacted(handler(request), self._redact)
+        def dispatch(call: Any) -> Any:
+            return _redacted(handler(call), self._redact)
+
+        if self._receipts is not None:
+            return self._receipts.invoke(request, dispatch)
+        return dispatch(request)
 
     async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
-        return _redacted(await handler(request), self._redact)
+        async def dispatch(call: Any) -> Any:
+            return _redacted(await handler(call), self._redact)
+
+        if self._receipts is not None:
+            return await self._receipts.ainvoke(request, dispatch)
+        return await dispatch(request)
 
 
 def _every_call_answered(request: Any) -> Any:
@@ -271,7 +334,7 @@ def _every_call_answered(request: Any) -> Any:
     user message after the step's results, which every provider that reads
     images accepts."""
     messages, answered = answer_every_tool_call(list(request.messages))
-    messages, moved = pictures_as_user_message(messages)
+    messages, moved = pictures_as_user_message(messages, request.model)
     return request.override(messages=messages) if answered or moved else request
 
 
@@ -282,9 +345,13 @@ class _PatchModelCall(AgentMiddleware):
     def __init__(
         self,
         request: Callable[[Any], Any] | None = None,
-        response: Callable[[Any], Any] | None = None,
+        response: Callable[[Any, Any], Any] | None = None,
+        *,
+        reads_files: bool = False,
     ) -> None:
-        self._request, self._response = request or (lambda r: r), response or (lambda r: r)
+        self._reads_files = reads_files
+        self._request = request or (lambda r: r)
+        self._response = response or (lambda _, r: r)
         # LangChain refuses two middleware of one name.
         self._name = (request or response or _PatchModelCall).__name__
 
@@ -293,10 +360,23 @@ class _PatchModelCall(AgentMiddleware):
         return self._name
 
     def wrap_model_call(self, request: Any, handler: Any) -> Any:
-        return self._response(handler(self._request(request)))
+        return self._response(request, handler(self._request(request)))
 
     async def awrap_model_call(self, request: Any, handler: Any) -> Any:
-        return self._response(await handler(self._request(request)))
+        # A user's workspace can be on a slow drive.
+        patched = (
+            await asyncio.to_thread(self._request, request)
+            if self._reads_files
+            else self._request(request)
+        )
+        return self._response(request, await handler(patched))
+
+
+def _completed_response(_request: Any, response: Any) -> Any:
+    repaired = repair_model_response(response)
+    if isinstance(repaired, AIMessage):
+        return timed_reply(repaired)
+    return replace(repaired, result=[timed_reply(m) for m in repaired.result])
 
 
 def _old_tool_ids() -> _PatchModelCall:
@@ -363,20 +443,13 @@ class _SteerMiddleware(AgentMiddleware):
         }
 
 
+_TOO_LONG = "Could not compact the full history. Try a larger context window."
 _AUTO_COMPACT_PROMPT = COMPACT_INSTRUCTIONS + "\n<messages>\n{messages}\n</messages>"
 
 
 class _CompactMiddleware(SummarizationMiddleware):
-    """LangChain's summarization with what an office conversation needs kept.
-
-    The middleware's defaults summarize only the last 4,000 tokens of what it drops
-    (`trim_tokens_to_summarize`), so the user's first request and the files made early on were
-    lost at the first compaction; and it keeps the last 20 messages whatever their size, so a
-    few large tool results could leave the conversation over the trigger again at once. Here
-    the summary reads everything it replaces: that is about the trigger's size, which is under
-    the context window, since the check runs before every model call. The kept tail is
-    measured in tokens, and the open tasks follow the summary, read from their store rather
-    than from the summarized transcript."""
+    """Summarize the whole visible prefix, beyond LangChain's default last 4,000 tokens.
+    Keep a token-bounded tail and restore open tasks from their store on success."""
 
     def __init__(
         self,
@@ -384,13 +457,42 @@ class _CompactMiddleware(SummarizationMiddleware):
         trigger_tokens: int,
         open_tasks: Callable[[], str] | None,
         notes: Sequence[str] = (),
+        select_messages: Callable[[list[Any]], list[Any]] | None = None,
     ) -> None:
+        def prompt(messages: list[Any]) -> str:
+            if select_messages:
+                with WorkspaceScope.without_scratch():
+                    messages = select_messages(messages)
+            if not messages:
+                raise ValueError("No messages are available to compact.")
+            return self._format_summary_prompt(messages)
+
+        def text(reply: AIMessage) -> str:
+            if not (summary := reply.text.strip()):
+                raise ValueError("The model returned an empty summary. Nothing was compacted.")
+            return summary
+
+        # Keep the usual retry policy but skip the fallback that discards the middle.
+        def summarize(messages: list[Any], config: RunnableConfig) -> str:
+            try:
+                return text(self._summary_model.invoke(prompt(messages), config))
+            except ContextOverflowError as exc:
+                raise ContextOverflowError(_TOO_LONG) from exc
+
+        async def asummarize(messages: list[Any], config: RunnableConfig) -> str:
+            request = await asyncio.to_thread(prompt, messages)
+            try:
+                return text(await self._summary_model.ainvoke(request, config))
+            except ContextOverflowError as exc:
+                raise ContextOverflowError(_TOO_LONG) from exc
+
         super().__init__(
             model=model,
             trigger=("tokens", trigger_tokens),
             keep=("tokens", max(1, trigger_tokens // 8)),
             summary_prompt=_AUTO_COMPACT_PROMPT,
             trim_tokens_to_summarize=None,
+            summarizer=RunnableLambda(summarize, afunc=asummarize),
         )
         self.open_tasks = open_tasks
         self.notes = list(notes)
@@ -452,18 +554,28 @@ def _writer_names(
     }
 
 
-def _compaction(
+def _model_context(
     model: Any,
-    trigger_tokens: int,
+    trigger_tokens: int | None,
     open_tasks: Callable[[], str] | None,
     tools: Sequence[Callable[..., Any] | BaseTool],
+    select_messages: Callable[[list[Any]], list[Any]] | None,
 ) -> list[Any]:
-    """The automatic compaction, and the clearing of old tool results from half its size; both
-    keep the tools' standing notes in front of the model."""
+    """Select current inputs before editing old results or moving pictures to user messages."""
+    middleware: list[Any] = []
+    if select_messages is not None:
+
+        def visible_request(request: Any) -> Any:
+            return request.override(messages=select_messages(list(request.messages)))
+
+        middleware.append(_PatchModelCall(visible_request, reads_files=True))
+    if trigger_tokens is None:
+        return middleware
     found = (get_tool_metadata(cast(Callable[..., Any], t)).standing_note for t in tools)
     notes = list(dict.fromkeys(note for note in found if note))
     return [
-        _CompactMiddleware(model, trigger_tokens, open_tasks, notes),
+        *middleware,
+        _CompactMiddleware(model, trigger_tokens, open_tasks, notes, select_messages),
         clear_old_tool_results_middleware(trigger_tokens // 2, notes),
     ]
 
@@ -487,12 +599,33 @@ def _edit_guard(
     return EditGuardMiddleware(resolve_file, writes, scripts, on_write, on_move, lookup, keep)
 
 
+def _dispatch(
+    tools: Sequence[Callable[..., Any] | BaseTool],
+    state: Path | None,
+    redact: Callable[[str], str] | None,
+) -> list[Any]:
+    # Ordered calls must release their successor even on a receipt hit. Only store
+    # the redacted tool result, after the approval gate and outside the edit guard.
+    middleware: list[Any] = [CallOrderMiddleware()]
+    if state is not None or redact is not None:
+        effects = {
+            tool_name(t): meta
+            for t in tools
+            if (meta := get_tool_metadata(cast(Callable[..., Any], t))).risk_category != "READ"
+        }
+        receipts = RecordedEffects(state, effects) if state is not None and effects else None
+        middleware.append(_RedactToolResultsMiddleware(redact or (lambda s: s), receipts))
+    middleware.append(_CatchToolErrorsMiddleware(repeat_note(tools), call_refusal(tools)))
+    return middleware
+
+
 def build_langgraph_agent(
     model: Any,
     tools: Sequence[Callable[..., Any] | BaseTool],
     instructions: str,
     *,
     checkpointer: Any = None,
+    effect_state: Path | None = None,
     extra_interrupt_tool_names: Iterable[str] = (),
     question_tool_names: Iterable[str] = (),
     max_turns: int | None = None,
@@ -506,6 +639,9 @@ def build_langgraph_agent(
     open_tasks: Callable[[], str] | None = None,
     on_write: Callable[[Path, bool], None] | None = None,
     on_move: Callable[[Path, Path], None] | None = None,
+    select_messages: Callable[[list[Any]], list[Any]] | None = None,
+    request_notes: Callable[[Any], Any] | None = None,
+    on_context: Callable[[Any, Any], Any] | None = None,
 ) -> Any:
     """Build a LangGraph agent reusing coscribe's own ToolMetadata.
 
@@ -601,16 +737,9 @@ def build_langgraph_agent(
         if get_tool_metadata(cast(Callable[..., Any], t)).requires_approval
     } | set(extra_interrupt_tool_names)
     question_tool_names_set = set(question_tool_names)
-    # _CatchToolErrorsMiddleware always runs, regardless of approval gating: every graph built
-    # here feeds a tool's own raised exception back to the model instead of crashing the turn.
-    # It is the outermost wrapper as the natural place for a catch-all; order doesn't change
-    # correctness (it re-raises GraphBubbleUp untouched either way).
-    middleware: list[Any] = [_CatchToolErrorsMiddleware(after=repeat_note(tools))]
-    middleware.append(CallOrderMiddleware())
+    middleware = _dispatch(tools, effect_state, redact)
     if resolve_file is not None:
         middleware.append(_edit_guard(resolve_file, tools, on_write, on_move))
-    if redact is not None:
-        middleware.insert(0, _RedactToolResultsMiddleware(redact))
     # Only for an Anthropic model: importing langchain_anthropic pulls in the
     # whole anthropic SDK, ~0.6s of every server start for people who never
     # use it. A model switch rebuilds this graph (ChatSessionLG.switch_model),
@@ -633,17 +762,16 @@ def build_langgraph_agent(
         interrupt_on.update(
             dict.fromkeys(question_tool_names_set, {"allowed_decisions": ["respond"]})
         )
-        middleware.append(HumanInTheLoopMiddleware(interrupt_on=interrupt_on))
+        middleware.append(_ApprovalMiddleware(call_refusal(tools), interrupt_on=interrupt_on))
     if take_steers is not None:
         middleware.append(_SteerMiddleware(take_steers))
     if max_turns is not None:
         middleware.append(_TurnModelCallLimitMiddleware(max_turns))
     if max_tokens is not None:
         middleware.append(TokenLimitMiddleware(*max_tokens))
-    if auto_compact_tokens is not None:
-        middleware += _compaction(model, auto_compact_tokens, open_tasks, tools)
+    middleware += _model_context(model, auto_compact_tokens, open_tasks, tools, select_messages)
 
-    middleware += turn_end(open_tasks, tools, resolve_file)
+    middleware += turn_end(open_tasks, tools, resolve_file, redact)
     middleware += [_PatchModelCall(_every_call_answered), _old_tool_ids()]
 
     final_tools = list(tools)
@@ -657,7 +785,11 @@ def build_langgraph_agent(
         final_tools.append(build_search_tools_tool(deferred))
         final_tools.append(build_use_tool_tool())
         middleware.append(DeferredToolMiddleware(core_names))
-    middleware.append(_PatchModelCall(response=repair_model_response))
+    if request_notes is not None:
+        middleware.append(_PatchModelCall(request_notes, reads_files=True))
+    if on_context is not None:
+        middleware.append(_PatchModelCall(response=on_context))
+    middleware.append(_PatchModelCall(without_reply_times, _completed_response))
 
     return create_agent(
         model,

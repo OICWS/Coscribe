@@ -1,6 +1,6 @@
 """The slide section language (decision 0015): what a section may contain, read into boxes.
 
-A section is one `<section>` of well-formed XHTML on a 1920 x 1080 canvas. Every top-level element
+A section is XHTML on a canvas (default 1920 x 1080). Every top-level element
 is positioned by `left`, `top`, `width` and `height` in px, so one element is one PowerPoint
 shape. The set of elements, attributes and styles is closed: the app draws sections in its own
 page, so anything that could run code or fetch from elsewhere is refused here, before a section
@@ -18,6 +18,17 @@ from .section_layout import Laid, LayoutError, expand_stacks
 from .text_layout import Font, Paragraph, Run, text_height
 
 CANVAS = (1920, 1080)
+# Section coordinates are 144 dpi. The physical deck size is in 96 dpi page pixels.
+PAGE_SIZES = {"960x720": (960, 720), "1600x900": (1600, 900)}
+
+# A full-HD SVG without a template uses legacy section coordinates instead.
+TEMPLATE_SIZES = {**PAGE_SIZES, "1920x1080": CANVAS}
+
+
+def section_canvas(size: tuple[int, int]) -> tuple[int, int]:
+    return size[0] * 3 // 2, size[1] * 3 // 2
+
+
 DEFAULT_FONT = "Microsoft YaHei, Arial"
 TEXT_TAGS = frozenset({"h1", "h2", "h3", "p", "ul", "ol"})
 OTHER_TAGS = frozenset({"x-shape", "img", "svg", "table", "x-chart", "x-icon", "aside"})
@@ -57,7 +68,14 @@ _STYLES = {
     "cell": {"text-align", "color", "background", "font-weight", "width"},
 }
 _ATTRIBUTES = {
-    "section": {"id", "style", "data-transition"},
+    "section": {
+        "id",
+        "style",
+        "data-transition",
+        "data-page-size",
+        "data-template-slide",
+        "data-layout",
+    },
     "text": {"data-build-in", "id", "style", "data-text-style"},
     "x-shape": {"data-build-in", "id", "style", "data-shape", "data-direction"},
     "img": {"data-build-in", "id", "style", "src", "alt"},
@@ -95,15 +113,29 @@ class SectionError(ValueError):
     """The section is outside the language; the message says where and what to write instead."""
 
     user_message: str | None = None
+    reason: str | None = None
+    slide: int | None = None
 
 
 class UnsafeRebuild(SectionError):
     """The panel can explain this refusal without exposing raw XML or local paths."""
 
-    user_message = (
-        "Change not saved. Check that all pictures are available and the slides use "
-        "compatible sizes, or edit this presentation in PowerPoint."
-    )
+    def __init__(
+        self, message: str, *, slide: int | None = None, canvas: bool = False, picture: bool = False
+    ) -> None:
+        super().__init__(message)
+        self.slide = slide
+        where = f"slide {slide}" if slide else "this slide"
+        if canvas:
+            self.reason = "slide_canvas"
+            advice = f"Match the size of {where} to the presentation and try again."
+        elif picture:
+            self.reason = "slide_picture"
+            advice = f"Check the picture on {where} and try again."
+        else:
+            self.reason = "slide_render"
+            advice = f"Check the content of {where} or edit it in PowerPoint."
+        self.user_message = f"Change not saved. {advice}"
 
 
 class TemplateEdit(SectionError):
@@ -209,7 +241,11 @@ class Section:
     elements: list[tuple[ET.Element, Style]] = field(default_factory=list)
     nodes: list[Node] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    template_binding: dict[str, str] = field(default_factory=dict)
     transition: str | None = None
+    page_size: tuple[int, int] | None = None
+    # Text that no element places, which a slide has nowhere to show: errors for the build.
+    unplaced: list[str] = field(default_factory=list)
 
 
 def colour(raw: str, where: str) -> str:
@@ -239,12 +275,19 @@ def parse_section(text: str) -> Section:
     if local(root) != "section":
         raise SectionError("the file must hold one <section> element")
     _check_attributes(root, "section")
+    if "data-page-size" in root.attrib and root.get("data-page-size") not in TEMPLATE_SIZES:
+        raise SectionError("unsupported section page size")
     style = read_style(root, "section")
     section = Section(
+        template_binding={
+            k: root.attrib[k] for k in ("data-template-slide", "data-layout") if k in root.attrib
+        },
         background=style.colour("background"),
         font=style.values.get("font-family", DEFAULT_FONT),
         colour=style.colour("color", "000000") or "000000",
+        page_size=TEMPLATE_SIZES.get(root.get("data-page-size", "")),
         transition=_named(root, "data-transition", TRANSITIONS),
+        unplaced=_unplaced_text(root),
     )
     try:
         laid = expand_stacks(root, _text_measure(section))
@@ -258,6 +301,38 @@ def parse_section(text: str) -> Section:
             placed[id(child)] = before
     section.nodes = _nodes(section, laid, placed)
     return section
+
+
+# What is drawn from its attributes. A container refuses text itself.
+_NO_TEXT = frozenset({"img", "x-icon"})
+_TABLE_PARTS = frozenset({"table", "thead", "tbody", "tfoot", "tr", "colgroup", "col"})
+
+
+def _unplaced_text(root: ET.Element) -> list[str]:
+    """An error for each piece of text that sits outside every text element."""
+    found: list[str] = []
+
+    def walk(elem: ET.Element) -> None:
+        tag = local(elem)
+        pieces = [elem.text, *(child.tail for child in elem)]
+        advice = "a cell" if tag in _TABLE_PARTS else "a positioned <p> or heading"
+        found.extend(
+            f"{label(elem)}: the text {_short(piece)!r} is in no element that shows it; "
+            f"put it in {advice}"
+            for piece in pieces
+            if piece and piece.strip()
+        )
+        for child in elem:
+            if local(child) in _NO_TEXT | _TABLE_PARTS:
+                walk(child)
+
+    walk(root)
+    return found
+
+
+def _short(text: str) -> str:
+    words = " ".join(text.split())
+    return words if len(words) <= 60 else f"{words[:59]}\u2026"
 
 
 def _nodes(section: Section, laid: Laid, placed: dict[int, int]) -> list[Node]:

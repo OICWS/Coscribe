@@ -21,6 +21,7 @@ from ..tools import ScheduledTrigger
 from ..workflow_spec import AGENT_REPORT_FIELD, AgentStep, OutputField, render_text
 from .model_step import extract_report, field_problems, json_object
 from .permissions import outside_declared
+from .person_rules import PersonRules
 
 Decision = Literal["approve", "reject", "ask"]
 
@@ -55,9 +56,14 @@ class AgentCall:
     args: dict[str, Any]
     # The tool's risk tier: READ, WRITE_LOCAL, EXEC, EXTERNAL.
     risk: str
+    # On a call that waits for a person: the workspace rule that asks, when one does.
+    rule: str | None = None
 
 
-Reason = Literal["workflow_step", "human", "hook_veto", "auto_review", "auto_review_block"]
+Reason = Literal[
+    "workflow_step", "human", "hook_veto", "exec_policy", "workspace_settings",
+    "auto_review", "auto_review_block",
+]  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -65,6 +71,10 @@ class AgentDecision:
     action: Literal["approve", "reject"]
     reason: Reason | None
     message: str | None = None
+
+
+def _blocked(reason: Reason, message: str) -> AgentDecision:
+    return AgentDecision("reject", reason, f"Auto mode blocked this: {message}")
 
 
 @dataclass(frozen=True)
@@ -103,6 +113,8 @@ class AgentRequest:
     decide: Callable[[AgentCall], Decision]
     # The person's answer to the call the agent is waiting on.
     answer: dict[str, Any] | None = None
+    # The call a resumed run was waiting on: its answer decides it, whatever changed since.
+    waits_on: str | None = None
     # The tokens the agent may use before it ends as "over_budget", and again after each time a
     # person lets it go on (decision 0043); None: no cap.
     max_tokens: int | None = None
@@ -119,36 +131,37 @@ class AgentRequest:
         call: AgentCall,
         answer: dict[str, Any] | None,
         sub_agents_left: int,
-        hook: Callable[[str, dict[str, Any]], Awaitable[str | None]] | None,
+        rules: PersonRules | None,
         review: Callable[[AgentCall, str], Awaitable[tuple[bool, str] | None]],
-    ) -> AgentDecision | None:
-        """Accept a proposed effect, refuse it, or pause for a person."""
+    ) -> AgentDecision | AgentCall:
+        """Accept a proposed effect, refuse it, or give back the call a person has to decide. The
+        person's own rules come before anything saving the step allowed (decision 0103)."""
         if call.tool == SUB_AGENT_TOOL and sub_agents_left <= 0:
             return AgentDecision("reject", "workflow_step", _no_more_sub_agents(self))
         if not self.allows(call):
-            return AgentDecision(
-                "reject", "workflow_step", "This step isn't allowed to make that call."
-            )
-        if hook is not None:
-            reason = await hook(call.tool, call.args)
-            if reason is not None:
-                return AgentDecision("reject", "hook_veto", reason)
+            return _blocked("workflow_step", "This step isn't allowed to make that call.")
+        ruling = await rules.check(call.tool, call.args) if rules is not None else None
+        if ruling is not None and ruling.action == "deny":
+            return _blocked(ruling.source, ruling.message)
         if answer is not None and answer.get("call_id") == call.call_id:
             if answer.get("approved") is True:
                 return AgentDecision("approve", "human")
             return AgentDecision("reject", "human", str(answer.get("note") or "Declined."))
+        if ruling is not None:
+            return replace(call, rule=ruling.message)
+        if call.call_id == self.waits_on:
+            return call
         decision = self.decide(call)
         if decision == "approve":
             return AgentDecision("approve", None if is_read_only(call.risk) else "workflow_step")
         if decision == "reject":
-            return AgentDecision("reject", "workflow_step", "Not allowed in this run.")
+            return _blocked("workflow_step", "Not allowed in this run.")
         verdict = await review(call, self.review_as) if self.review_as is not None else None
         if verdict is None:
-            return None
+            return call
         if verdict[0]:
             return AgentDecision("approve", "auto_review")
-        message = f"The reviewer blocked this: {verdict[1]} Find another way."
-        return AgentDecision("reject", "auto_review_block", message)
+        return _blocked("auto_review_block", f"{verdict[1]} Find another way.")
 
 
 def _no_more_sub_agents(request: AgentRequest) -> str:
@@ -386,6 +399,9 @@ def answer_of(raw: Any) -> dict[str, Any]:
     }
 
 
+SavedWrite = Callable[[AgentStep, AgentCall], bool]
+
+
 async def run_agent_step(
     step: AgentStep,
     values: dict[str, Any],
@@ -401,6 +417,8 @@ async def run_agent_step(
     max_tokens: int | None = None,
     more_tokens: MoreTokens | None = None,
     allow_bypass: Callable[[], bool] = lambda: False,
+    saved_write: SavedWrite | None = None,
+    waits_on: str | None = None,
 ) -> tuple[dict[str, Any], AgentReply]:
     """The step's result and the agent's last reply. `ask` puts a call to
     a person and returns their answer ({"approved", "note", "call_id"}); it pauses
@@ -412,6 +430,8 @@ async def run_agent_step(
     def decide_call(call: AgentCall) -> Decision:
         if guard.confirm and not is_read_only(call.risk):
             return "ask"
+        if saved_write and saved_write(step, call):
+            return "approve"
         # The Bypass setting is read for each call, so turning it off holds a running step.
         return decide(step, ScheduledTrigger.tier(approval_mode, allow_bypass()), workspace, call)
 
@@ -430,6 +450,7 @@ async def run_agent_step(
         max_tokens=max_tokens,
         sub_agents=sub_agents_for(step),
         review_as=_review_as(step, approval_mode, guard),
+        waits_on=waits_on,
     )
     while True:
         reply = await runner(request)

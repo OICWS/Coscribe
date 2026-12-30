@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -98,6 +99,10 @@ def test_a_legacy_file_becomes_ooxml_next_to_it_and_the_original_stays(
 
     assert result["path"] == "old.xlsx" and result["converted_by"] == "Excel.Application"
     assert (tmp_path / "old.xlsx").read_bytes() == b"converted"
+    assert result["receipt"] == {
+        "source_sha256": sha256((tmp_path / "old.xls").read_bytes()).hexdigest(),
+        "output_sha256": sha256((tmp_path / "old.xlsx").read_bytes()).hexdigest(),
+    }
     assert (tmp_path / "old.xls").exists()
 
 

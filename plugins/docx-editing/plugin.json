@@ -1,0 +1,8 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "docx-editing",
+  "author": {"name": "Coscribe"},
+  "license": "MIT",
+  "version": "0.1.0",
+  "description": "Change paragraph or table text, fill Word forms and verify answers and check boxes in a new copy using Coscribe MCP."
+}

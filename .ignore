@@ -2,12 +2,12 @@
 # should search whole. `rg -u` still searches them. Code and the docs that sessions are
 # told to grep (skill_catalog.json, the frozen roadmap) stay searchable.
 office-agent/packages/coscribe-pptx/src/coscribe_pptx/_native_animation_presets/animation_presets.json
-office-agent/packages/coscribe-pptx/src/coscribe_pptx/_ooxml_schemas/
+office-agent/packages/coscribe-pptx/src/coscribe_ooxml/_ooxml_schemas/
 package-lock.json
 uv.lock
 site/index.html
 office-agent/tests/openapi.json
-office-agent/src/coscribe/conversation/_vendor/
+office-agent/packages/coscribe-dashboard/src/coscribe_dashboard/_vendor/
 office-agent/src/coscribe/runtime/models/catalog.json
 site/demo/scenes/
 site/demo/labels.js

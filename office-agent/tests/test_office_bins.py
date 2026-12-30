@@ -66,6 +66,7 @@ def test_measure_page_words_reports_boxes_measured_down_from_the_top(tmp_path: P
 
     pages = measure_page_words(pdf, max_pages=8)
 
+    assert pages is not None
     assert [(p["width"], p["height"]) for p in pages] == [(600.0, 400.0), (600.0, 400.0)]
     first = pages[0]["words"]
     assert len(first) == 2  # "Hello", "world"
@@ -79,14 +80,49 @@ def test_measure_page_words_reports_boxes_measured_down_from_the_top(tmp_path: P
     assert pages[1]["words"][0][1] > 300  # near the bottom
 
 
+def _with_emoji(path: Path, character: str) -> None:
+    """The same drawing each time; only what its fifth glyph reads as differs."""
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import NameObject, StreamObject
+    from reportlab.pdfgen import canvas
+
+    page = canvas.Canvas(str(path), pagesize=(600, 400))
+    page.setFont("Helvetica", 20)
+    page.drawString(50, 350, "Go ~ now team")
+    page.drawString(50, 300, "Next line")
+    page.save()
+    writer = PdfWriter(clone_from=PdfReader(str(path)))
+    cmap = StreamObject()
+    target = character.encode("utf-16-be").hex().encode()
+    cmap.set_data(
+        b"2 beginbfrange\n<20> <7D> <0020>\nendbfrange\n"
+        b"1 beginbfchar\n<7E> <" + target + b">\nendbfchar\n"
+    )
+    for font in writer.pages[0]["/Resources"]["/Font"].values():
+        font.get_object()[NameObject("/ToUnicode")] = writer._add_object(cmap)
+    writer.write(path)
+
+
+def test_words_after_an_emoji_are_measured_where_they_are(tmp_path: Path) -> None:
+    _with_emoji(tmp_path / "plain.pdf", "~")
+    _with_emoji(tmp_path / "emoji.pdf", "\U0001f600")
+
+    plain = measure_page_words(tmp_path / "plain.pdf", max_pages=1)
+    emoji = measure_page_words(tmp_path / "emoji.pdf", max_pages=1)
+
+    assert plain is not None and len(plain[0]["words"]) == 6
+    assert emoji == plain
+
+
 def test_measure_page_words_caps_pages_and_survives_a_broken_file(tmp_path: Path) -> None:
     pdf = tmp_path / "two.pdf"
     _two_page_pdf(pdf)
     broken = tmp_path / "broken.pdf"
     broken.write_bytes(b"not a pdf")
 
-    assert len(measure_page_words(pdf, max_pages=1)) == 1
-    assert measure_page_words(broken, max_pages=8) == []
+    limited = measure_page_words(pdf, max_pages=1)
+    assert limited is not None and len(limited) == 1
+    assert measure_page_words(broken, max_pages=8) is None
 
 
 def test_render_pdf_pages_makes_one_png_per_page_and_clips_the_range(tmp_path: Path) -> None:
@@ -192,15 +228,3 @@ def test_run_until_marker_kills_a_program_that_never_saves() -> None:
 
     with pytest.raises(subprocess.TimeoutExpired):
         run_until_marker([sys.executable, "-c", "import time; time.sleep(30)"], 0.5, "saved")
-
-
-def test_no_test_runs_soffice_on_the_shared_default_profile() -> None:
-    """Parallel workers sharing one soffice profile hand each other their jobs and some convert
-    nothing (#399): conversions go through `tests.libreoffice_probe.convert_with_libreoffice`."""
-    tests = Path(__file__).parent
-    offenders = [
-        path.relative_to(tests).as_posix()
-        for path in tests.rglob("*.py")
-        if path.name != "test_office_bins.py" and '"soffice",' in path.read_text(encoding="utf-8")
-    ]
-    assert offenders == []

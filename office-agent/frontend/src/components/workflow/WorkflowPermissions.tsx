@@ -1,3 +1,4 @@
+import { canvasText } from "../../lib/canvasCopy";
 import { type ReactNode, useEffect, useState } from "react";
 import {
   getWorkflowPermissions,
@@ -27,7 +28,7 @@ interface Props {
 function New() {
   return (
     <span className="ml-1.5 rounded-full bg-[color-mix(in_srgb,var(--warning)_18%,transparent)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--fg)]">
-      New
+      {canvasText("new")}
     </span>
   );
 }
@@ -61,11 +62,11 @@ function List({ items, fresh }: { items: string[]; fresh: string[] }) {
 function AgentLine({ agent, fresh }: { agent: WorkflowAgentPermissions; fresh: boolean }) {
   const reach =
     agent.autonomy === "bounded"
-      ? `can use ${agent.tools.map(toolLabel).join(", ")}`
-      : "can use any of Coscribe’s tools, under this task’s approval setting";
+      ? canvasText("canUse", { v1: agent.tools.map(toolLabel).join(", ") })
+      : canvasText("canUseAnyOfCoscribeS");
   const places = [
-    agent.folders.length > 0 ? `change files in ${agent.folders.join(", ")}` : "",
-    agent.sites.length > 0 ? `open ${agent.sites.join(", ")}` : "",
+    agent.folders.length > 0 ? canvasText("changeFilesIn", { v1: agent.folders.join(", ") }) : "",
+    agent.sites.length > 0 ? canvasText("open", { v1: agent.sites.join(", ") }) : "",
   ].filter(Boolean);
   return (
     <div>
@@ -74,19 +75,19 @@ function AgentLine({ agent, fresh }: { agent: WorkflowAgentPermissions; fresh: b
       <span>
         {" "}
         · {AUTONOMY_LABEL[agent.autonomy]}: {reach}
-        {places.length > 0 && `, ${places.join(", ")}`}; at most {agent.max_steps} model calls.
+        {places.length > 0 && canvasText("text609", { v1: places.join(", ") })}{canvasText("atMost610")} {agent.max_steps} {canvasText("modelCalls")}
       </span>
-      {agent.read_only && <span> It only reads, because what it’s given comes from outside.</span>}
+      {agent.read_only && <span> {canvasText("itOnlyReadsBecauseWhatIt")}</span>}
     </div>
   );
 }
 
 function taskReach(task: CalledTaskPermissions): string {
   const places = [
-    task.sites.length > 0 ? `opens ${task.sites.join(", ")}` : "",
-    task.folders.length > 0 ? `changes files in ${task.folders.join(", ")}` : "",
+    task.sites.length > 0 ? canvasText("opens", { v1: task.sites.join(", ") }) : "",
+    task.folders.length > 0 ? canvasText("changesFilesIn", { v1: task.folders.join(", ") }) : "",
   ].filter(Boolean);
-  return places.length > 0 ? places.join(", ") : "only its own workspace";
+  return places.length > 0 ? places.join(", ") : canvasText("onlyItsOwnWorkspace");
 }
 
 /** A task its steps run (decision 0035): what it may use is its own, set on its own page. */
@@ -103,13 +104,13 @@ function TaskLine({ task, fresh }: { task: CalledTaskPermissions; fresh: boolean
 function TasksRow({ tasks, fresh }: { tasks: CalledTaskPermissions[]; fresh: string[] }) {
   if (tasks.length === 0) return null;
   return (
-    <Row icon={<LayersIcon className="h-4 w-4" />} label="Tasks it runs">
+    <Row icon={<LayersIcon className="h-4 w-4" />} label={canvasText("tasksItRuns")}>
       <div className="flex flex-col gap-1">
         {tasks.map((task) => (
           <TaskLine key={task.task} task={task} fresh={fresh.includes(task.task)} />
         ))}
       </div>
-      <div className="mt-1">Each runs with its own approval setting; change what it may use on its own page.</div>
+      <div className="mt-1">{canvasText("eachRunsWithItsOwnApproval")}</div>
     </Row>
   );
 }
@@ -129,38 +130,38 @@ function SimplePermissions({ p, className }: { p: PermissionsResult["permissions
   const unbounded = p.agents.filter((a) => a.autonomy !== "bounded");
   return (
     <ul
-      aria-label="Permissions"
+      aria-label={canvasText("permissions")}
       data-testid="workflow-permissions"
       className={`flex flex-col gap-1.5 text-sm ${className}`}
     >
-      {sites.length > 0 && <SimpleLine icon={<GlobeIcon className="h-4 w-4" />}>Opens {sites.join(", ")}</SimpleLine>}
+      {sites.length > 0 && <SimpleLine icon={<GlobeIcon className="h-4 w-4" />}>{canvasText("opens619")} {sites.join(", ")}</SimpleLine>}
       {p.sites_at_run_time.length > 0 && (
         <SimpleLine icon={<GlobeIcon className="h-4 w-4" />}>
-          Opens a page whose address is filled in as it runs ({p.sites_at_run_time.join(", ")}); it asks you first
+          {canvasText("opensAPageWhoseAddressIs")}{p.sites_at_run_time.join(", ")}{canvasText("itAsksYouFirst")}
         </SimpleLine>
       )}
       <SimpleLine icon={<FolderIcon className="h-4 w-4" />}>
-        Changes files in its workspace
-        {folders.length > 0 && ` and ${folders.join(", ")}`}
+        {canvasText("changesFilesInItsWorkspace")}
+        {folders.length > 0 && canvasText("and", { v1: folders.join(", ") })}
       </SimpleLine>
       {p.scripts.length > 0 && (
         <SimpleLine icon={<TerminalIcon className="h-4 w-4" />}>
-          Runs {p.scripts.length === 1 ? "a script" : `${p.scripts.length} scripts`} on this computer
+          {canvasText("scripts", { count: p.scripts.length })}
         </SimpleLine>
       )}
       {p.notable.length > 0 && (
         <SimpleLine icon={<AlertCircleIcon className="h-4 w-4" />}>
-          Acts outside this computer: {p.notable.map((n) => n.title).join(", ")}
+          {canvasText("actsOutsideThisComputer")} {p.notable.map((n) => n.title).join(", ")}
         </SimpleLine>
       )}
       {(p.tasks ?? []).map((task) => (
         <SimpleLine key={task.task} icon={<LayersIcon className="h-4 w-4" />}>
-          Runs your task “{task.name}”, which {taskReach(task)}
+          {canvasText("runsYourTask")}{task.name}{canvasText("which")} {taskReach(task)}
         </SimpleLine>
       ))}
       {unbounded.length > 0 && (
         <SimpleLine icon={<TargetIcon className="h-4 w-4" />}>
-          {unbounded.map((a) => a.title).join(", ")} may use any of Coscribe’s tools
+          {unbounded.map((a) => a.title).join(", ")} {canvasText("mayUseAnyOfCoscribeS")}
         </SimpleLine>
       )}
     </ul>
@@ -205,42 +206,41 @@ export function WorkflowPermissions({
   };
   return (
     <section
-      aria-label="Permissions"
+      aria-label={canvasText("permissions")}
       data-testid="workflow-permissions"
       className={`overflow-hidden rounded-xl border border-[var(--border)] ${className}`}
     >
       <div className="border-b border-[var(--border)] bg-[var(--card-bg)] px-3.5 py-2.5">
-        <div className="text-sm font-medium">What this workflow can do</div>
+        <div className="text-sm font-medium">{canvasText("whatThisWorkflowCanDo")}</div>
         <div className="text-[13px] text-[var(--muted)]">
-          Saving allows exactly this. Anything else makes a run stop and ask you first.
+          {canvasText("savingAllowsExactlyThisAnythingElse")}
         </div>
       </div>
       <div className="divide-y divide-[var(--border)]">
-        <Row icon={<GlobeIcon className="h-4 w-4" />} label="Websites">
-          {p.sites.length > 0 ? <List items={p.sites} fresh={fresh.sites} /> : "None named in its steps."}
+        <Row icon={<GlobeIcon className="h-4 w-4" />} label={canvasText("websites")}>
+          {p.sites.length > 0 ? <List items={p.sites} fresh={fresh.sites} /> : canvasText("noneNamedInItsSteps")}
           {p.sites_at_run_time.length > 0 && (
-            <div>Decided at run time in: {p.sites_at_run_time.join(", ")}. Those stop and ask.</div>
+            <div>{canvasText("decidedAtRunTimeIn")} {p.sites_at_run_time.join(", ")}{canvasText("thoseStopAndAsk")}</div>
           )}
         </Row>
-        <Row icon={<FolderIcon className="h-4 w-4" />} label="Folders it can change">
-          Its workspace
+        <Row icon={<FolderIcon className="h-4 w-4" />} label={canvasText("foldersItCanChange")}>
+          {canvasText("itsWorkspace")}
           {p.folders.length > 0 && (
             <>
-              , and <List items={p.folders} fresh={fresh.folders} />
+              {canvasText("and640")} <List items={p.folders} fresh={fresh.folders} />
             </>
           )}
         </Row>
         {p.scripts.length > 0 && (
-          <Row icon={<TerminalIcon className="h-4 w-4" />} label="Runs scripts">
+          <Row icon={<TerminalIcon className="h-4 w-4" />} label={canvasText("runsScripts")}>
             <List items={p.scripts} fresh={fresh.scripts} />
             <div>
-              Scripts aren’t sandboxed: they can read any file this app can and use the network. They’re checked so
-              they only write in the folders above, which guards against mistakes, not against harm.
+              {canvasText("scriptsArenTSandboxedTheyCan")}
             </div>
           </Row>
         )}
         {p.notable.length > 0 && (
-          <Row icon={<AlertCircleIcon className="h-4 w-4" />} label="Acts outside this computer">
+          <Row icon={<AlertCircleIcon className="h-4 w-4" />} label={canvasText("actsOutsideThisComputer643")}>
             {p.notable.map((n, index) => (
               <span key={`${n.tool}-${index}`}>
                 {index > 0 && ", "}
@@ -251,7 +251,7 @@ export function WorkflowPermissions({
           </Row>
         )}
         {p.agents.length > 0 && (
-          <Row icon={<TargetIcon className="h-4 w-4" />} label="Agent steps">
+          <Row icon={<TargetIcon className="h-4 w-4" />} label={canvasText("agentSteps")}>
             <div className="flex flex-col gap-1">
               {p.agents.map((agent, index) => (
                 <AgentLine key={`${agent.title}-${index}`} agent={agent} fresh={fresh.agents.includes(agent.title)} />

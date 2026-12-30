@@ -1,10 +1,11 @@
+import { panelsCopy } from "../../lib/panelsCopy";
 import type { ToolbarItem } from "../../lib/toolbarItems";
 import type { SidePanel } from "./conversationPanels";
 
 type Activity = Pick<SidePanel, "running" | "waiting" | "sideUnread">;
 
 export function activityLabel(id: ToolbarItem | "viewer", activity?: Activity) {
-  if (id === "side" && activity?.sideUnread) return "Unread reply";
+  if (id === "side" && activity?.sideUnread) return panelsCopy("tabUnreadReply");
   if (id !== "background" || !activity) return;
   if (activity.waiting) return `${activity.waiting} waiting for approval`;
   if (activity.running) return `${activity.running} running`;

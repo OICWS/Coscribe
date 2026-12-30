@@ -32,7 +32,7 @@ _spec.loader.exec_module(ci_scope)
 
 MARK = "selection audit"
 # Vendored code is left alone (scripts/ratchet.py), and a module this small has nothing to break.
-SKIPPED = ("tools/_native_",)
+SKIPPED = ("/_native_",)
 MIN_FUNCTIONS = 3
 
 
@@ -68,7 +68,8 @@ def broken(source: str) -> tuple[str, int]:
 
 def candidates() -> list[str]:
     found = []
-    for path in sorted((ROOT / "src" / "coscribe").rglob("*.py")):
+    app = (ROOT / "src" / "coscribe").rglob("*.py")
+    for path in sorted([*app, *ci_scope.workspace_sources(ROOT)]):
         rel = path.relative_to(ROOT).as_posix()
         if any(s in rel for s in SKIPPED):
             continue
@@ -79,8 +80,15 @@ def candidates() -> list[str]:
 
 def imports_cleanly(rel: str) -> bool:
     module = ci_scope.module_of(ci_scope.PREFIX + rel)
+    if module is None:
+        return False
+    # The adapter is a workspace member but is not installed with the app.
+    cwd = ROOT / rel.partition("/src/")[0] / "src" if rel.startswith("packages/") else ROOT
     result = subprocess.run(
-        [sys.executable, "-c", f"import {module}"], cwd=ROOT, capture_output=True, text=True
+        [sys.executable, "-c", f"import importlib; importlib.import_module({module!r})"],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
     )
     return result.returncode == 0
 
@@ -103,9 +111,10 @@ def audit(rel: str, pytest_args: list[str]) -> list[str]:
     """The failing test files a change to `rel` would not have run."""
     path = ROOT / rel
     original = path.read_text(encoding="utf-8")
-    selected = set(ci_scope.plan([ci_scope.PREFIX + rel])[1])
+    scope, tests = ci_scope.plan([ci_scope.PREFIX + rel])
+    selected = set(tests)
     text, count = broken(original)
-    print(f"== {rel}: {count} functions raise; {len(selected)} test files selected", flush=True)
+    print(f"== {rel}: {count} functions raise; scope={scope}; {len(selected)} files", flush=True)
     try:
         path.write_text(text, encoding="utf-8")
         if not imports_cleanly(rel):

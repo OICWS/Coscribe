@@ -1,5 +1,6 @@
+import { setLocale } from "./i18n";
 import { describe, expect, it } from "vitest";
-import { pickGreeting, poolForTime } from "./greetings";
+import { chooseGreeting, greet, pickGreeting, poolForTime } from "./greetings";
 
 // 2026-10-26 is a Monday, 2026-10-28 a Wednesday.
 const at = (day: string, hour: number, month = "10") =>
@@ -42,4 +43,19 @@ describe("pickGreeting", () => {
   it("does not repeat the line shown last", () => {
     expect(pickGreeting(at("28", 8), "", first, "Good morning")).not.toBe("Good morning");
   });
+});
+
+it("can switch a selected greeting without changing the name, time or season", () => {
+  const key = chooseGreeting(at("28", 8), "Allen", () => 0.03, "");
+  expect(greet(key, { name: "Allen" })).toBe("Good morning, Allen");
+  try {
+    setLocale("zh-CN");
+    expect(greet(key, { name: "Allen" })).toBe("早上好，Allen");
+    expect(pickGreeting(at("28", 14), "", first)).toBe("下午好");
+    expect(poolForTime(at("26", 8))).toContain("新的一周，新的一页");
+    expect(poolForTime(at("28", 8, "01"))).toContain("屋外天冷，屋里灯暖");
+    expect(poolForTime(at("28", 8, "07"))).toContain("夏日悠长，慢慢写");
+  } finally {
+    setLocale("en");
+  }
 });

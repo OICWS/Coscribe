@@ -1,50 +1,39 @@
-import { useRef, useState } from "react";
-import { useClickOutside } from "../../../lib/useClickOutside";
-import { ChevronDownIcon, PencilIcon, PlusIcon, UploadIcon } from "../../icons";
+import { sk } from "../../../lib/skillsCopy";
+import { usePluginMenu } from "../usePluginMenu";
+import { cx } from "../../../lib/connectionsCopy";
+import { primaryButtonClass } from "../SettingRow";
+import { menuClass, itemClass } from "../../menuStyle";
+import { ChevronDownIcon, LinkIcon, SearchIcon, PencilIcon, UploadIcon } from "../../icons";
 
 /** Settings > Plugins' Add: upload a plugin or a skill, or write a skill with coscribe. */
-export function AddMenu({ onUpload, onCreate }: { onUpload: () => void; onCreate: () => void }) {
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const addMenuRef = useRef<HTMLDivElement>(null);
-  useClickOutside(addMenuRef, () => setAddMenuOpen(false), addMenuOpen);
+export function AddMenu({ onUpload, onCreate, onSource, onCustom }: {
+  onUpload: () => void;
+  onCreate: () => void;
+  onSource: () => void;
+  onCustom: () => void;
+}) {
+  const { open, close, trigger, container } = usePluginMenu();
   return (
-    <div className="relative" ref={addMenuRef}>
+    <div className="relative" {...container}>
       <button
         type="button"
-        aria-haspopup="menu"
-        aria-expanded={addMenuOpen}
-        className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-sm font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]"
-        onClick={() => setAddMenuOpen((v) => !v)}
+        {...trigger}
+        className={`${primaryButtonClass} flex items-center gap-1.5`}
       >
-        <PlusIcon className="h-4 w-4" /> Add <ChevronDownIcon className="h-3.5 w-3.5" />
+        {sk("add")} <ChevronDownIcon className="h-3.5 w-3.5" />
       </button>
-      {addMenuOpen && (
-        <div
-          role="menu"
-          className="absolute right-0 top-full z-20 mt-1 w-max min-w-48 whitespace-nowrap rounded-[10px] border border-[var(--border)] bg-[var(--panel-bg)] py-1 shadow-[var(--shadow)]"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-[var(--card-bg)]"
-            onClick={() => {
-              setAddMenuOpen(false);
-              onUpload();
-            }}
-          >
-            <UploadIcon className="h-3.5 w-3.5" /> Upload a plugin or skill
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-[var(--card-bg)]"
-            onClick={() => {
-              setAddMenuOpen(false);
-              onCreate();
-            }}
-          >
-            <PencilIcon className="h-3.5 w-3.5" /> Create with Coscribe
-          </button>
+      {open && (
+        <div role="menu" className={`${menuClass} absolute right-0 top-full mt-1 w-max min-w-48 whitespace-nowrap`}>
+          {[
+            { label: sk("addSource"), icon: SearchIcon, select: onSource },
+            { label: cx("customAdd"), icon: LinkIcon, select: onCustom },
+            { label: sk("upload"), icon: UploadIcon, select: onUpload },
+            { label: sk("create"), icon: PencilIcon, select: onCreate },
+          ].map(({ label, icon: Icon, select }) => (
+            <button key={label} type="button" role="menuitem" className={itemClass} onClick={() => { close(); select(); }}>
+              <Icon className="h-3.5 w-3.5" /> {label}
+            </button>
+          ))}
         </div>
       )}
     </div>

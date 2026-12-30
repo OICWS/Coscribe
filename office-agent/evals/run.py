@@ -1,4 +1,4 @@
-"""Run evaluation tasks through coscribe's real agent and check what comes out.
+"""Run evaluation tasks through Coscribe or an OpenCode baseline and check what comes out.
 
     python -m evals.run --tasks all --out evals/runs/baseline
     python -m evals.run --tasks 01,03 --out evals/runs/try
@@ -7,9 +7,10 @@
     python -m evals.run --kind docx --out evals/runs/word         # the Word tasks
     python -m evals.run --language sections --out evals/runs/slides   # decks as HTML sections
 
-Each task gets a fresh workspace holding its input files; its brief is sent as one user
-message to a `ChatSessionLG` that acts without asking (the tier of a scheduled run), the
-way the app builds one. A task's folder under `--out` holds `result.json` (usage, time, tool
+Each task gets a fresh workspace holding its input files. Its brief is sent as one user
+message to a `ChatSessionLG` that acts without asking (the tier of a scheduled run) or, with
+`--arm bare|officecli|anthropic`, to OpenCode.
+A task's folder under `--out` holds `result.json` (usage, time, tool
 calls), `checks.json`, the workspace and the rendered pages.
 """
 
@@ -23,6 +24,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 import uuid
 from collections import Counter
@@ -32,9 +34,14 @@ from pathlib import Path
 from typing import Any
 
 from .docx_checks import check_document
+from .fidelity.delivery import Delivery, outcome, verify
+from .fidelity.opencode import OpenCode
+from .limits import CURRENT, Limit
 from .pptx_checks import check_deck
+from .preservation import preservation
 from .prices import cost
 from .tasks import Task, discover
+from .verdict import split_checks, verdict
 from .xlsx_checks import check_workbook
 
 DEFAULT_MODEL = "deepseek:deepseek-flash"
@@ -86,10 +93,23 @@ _CURRENT_USAGE: contextvars.ContextVar[Usage | None] = contextvars.ContextVar(
 )
 
 
-def _usage_callback(usage: Usage) -> Any:
+def _usage_callback(usage: Usage, *, cumulative: bool = False) -> Any:
     from langchain_core.callbacks import BaseCallbackHandler
 
+    limit = CURRENT.get()
+
     class Collect(BaseCallbackHandler):
+        raise_error = True
+        run_inline = True
+
+        def on_chat_model_start(self, *args: Any, **kwargs: Any) -> None:
+            if limit and limit.is_stopped():
+                raise RuntimeError("evaluation stopped")
+
+        def on_llm_error(self, error: BaseException, **kwargs: Any) -> None:
+            if limit:
+                limit.model_error(error)
+
         def on_llm_end(self, response: Any, **kwargs: Any) -> None:
             for generations in response.generations:
                 for generation in generations:
@@ -97,7 +117,33 @@ def _usage_callback(usage: Usage) -> Any:
                     if metadata:
                         usage.add(metadata)
 
-    return Collect()
+    if not cumulative:
+        return Collect()
+
+    # OpenCode can repeat cumulative usage. LangChain adds the chunks before
+    # on_llm_end, so keep the last report per request before that merge.
+    latest: dict[uuid.UUID, dict[str, Any]] = {}
+
+    class CollectCumulative(Collect):
+        def on_llm_new_token(
+            self, token: str, *, run_id: uuid.UUID, chunk: Any = None, **kwargs: Any
+        ) -> None:
+            metadata = getattr(getattr(chunk, "message", None), "usage_metadata", None)
+            if metadata:
+                latest[run_id] = metadata
+
+        def on_llm_end(self, response: Any, *, run_id: uuid.UUID, **kwargs: Any) -> None:
+            metadata = latest.pop(run_id, None)
+            if metadata is None:
+                super().on_llm_end(response, **kwargs)
+            else:
+                usage.add(metadata)
+
+        def on_llm_error(self, error: BaseException, *, run_id: uuid.UUID, **kwargs: Any) -> None:
+            latest.pop(run_id, None)
+            super().on_llm_error(error, **kwargs)
+
+    return CollectCumulative()
 
 
 def _inner_name(event: dict[str, Any]) -> str | None:
@@ -107,15 +153,21 @@ def _inner_name(event: dict[str, Any]) -> str | None:
     return (event.get("arguments") or {}).get("name")
 
 
-def _build_findings(result: Any) -> dict[str, Any]:
-    """A build's errors and warnings by page, without the rest of its report."""
+def _decoded(result: Any) -> dict[str, Any] | None:
     if isinstance(result, str):
         try:
             result = json.loads(result)
         except ValueError:
-            return {"raw": result[:2000]}
-    if not isinstance(result, dict):
+            return None
+    return result if isinstance(result, dict) else None
+
+
+def _build_findings(result: Any) -> dict[str, Any]:
+    """A build's errors and warnings by page, without the rest of its report."""
+    report = _decoded(result)
+    if report is None:
         return {"raw": str(result)[:2000]}
+    result = report
     pages = [
         {"page": page.get("page"), **{k: page[k] for k in ("errors", "warnings") if k in page}}
         for page in result.get("pages", [])
@@ -142,10 +194,64 @@ class Recorder:
     # first in, first out, so two of them running at once can swap their times.
     tool_seconds: Counter[str] = field(default_factory=Counter)
     _started: dict[str, list[float]] = field(default_factory=dict)
+    workspace: Path | None = None
+    delivery: Delivery = field(default_factory=Delivery)
+    # Where a deck's time goes: the work up to its first successful build, and the checking and
+    # fixing after it, with a copy of that first deck so a judge can say whether the rest paid.
+    usage: Usage | None = None
+    started: float = field(default_factory=time.monotonic)
+    snapshot: Path | None = None
+    first_build: dict[str, Any] | None = None
+
+    def _first_build(self, result: Any) -> None:
+        if self.first_build is not None:
+            return
+        report = _decoded(result)
+        if not report or not report.get("ok"):
+            return
+        self.first_build = {"seconds": round(time.monotonic() - self.started, 1)}
+        if self.usage is not None:
+            self.first_build |= {
+                "model_calls": self.usage.model_calls,
+                "input_tokens": self.usage.input_tokens,
+                "output_tokens": self.usage.output_tokens,
+            }
+        deck = self.workspace / str(report.get("path") or "") if self.workspace else None
+        if self.snapshot is not None and deck is not None and deck.is_file():
+            shutil.copyfile(deck, self.snapshot)
+            self.first_build["deck"] = self.snapshot.name
+
+    def phases(self, wall: float) -> dict[str, Any] | None:
+        """The run split at its first successful deck build; None when there was none."""
+        if self.first_build is None:
+            return None
+        before = self.first_build
+        after: dict[str, Any] = {"seconds": round(wall - before["seconds"], 1)}
+        if self.usage is not None and "model_calls" in before:
+            after |= {
+                "model_calls": self.usage.model_calls - before["model_calls"],
+                "input_tokens": self.usage.input_tokens - before["input_tokens"],
+                "output_tokens": self.usage.output_tokens - before["output_tokens"],
+            }
+        return {"to_first_build": before, "after_first_build": after}
+
+    def _observe_error(self, source: str, value: Any) -> str:
+        # A session may ask the model to recover before handle_user_message returns.
+        message = str(value)
+        limit = CURRENT.get()
+        if limit and not limit.warning:
+            limit.observe(message.encode(), source)
+        return message
+
+    def reply(self, text: str) -> None:
+        self.messages.append(text)
+        if self.workspace:
+            self.delivery.reply(self.workspace, text)
 
     async def send_json(self, data: dict[str, Any]) -> None:
         kind = data.get("type")
         if kind == "tool_started":
+            self.delivery.start_tool()
             name, inner = data["tool_name"], _inner_name(data)
             self.tool_calls[f"{name}:{inner}" if inner else name] += 1
             self._started.setdefault(inner or name, []).append(time.monotonic())
@@ -153,10 +259,16 @@ class Recorder:
             name = _inner_name(data) or data["tool_name"]
             if self._started.get(name):
                 self.tool_seconds[name] += round(time.monotonic() - self._started[name].pop(0), 1)
+            if name == "SendUserFile" and self.workspace:
+                self.delivery.send(
+                    self.workspace, None if data.get("is_error") else data.get("result")
+                )
             if data.get("is_error"):
-                self.tool_errors.append(f"{data['tool_name']}: {str(data.get('result'))[:300]}")
+                error = self._observe_error("tool", data.get("result"))
+                self.tool_errors.append(f"{data['tool_name']}: {error[:300]}")
             elif name == "BuildPresentation":
                 self.builds.append(_build_findings(data.get("result")))
+                self._first_build(data.get("result"))
         elif kind == "question_required":
             self.questions += 1
             self.session.resolve_question(data["id"], [_ANSWER for _ in data["questions"]])
@@ -166,9 +278,9 @@ class Recorder:
         elif kind == "approval_required":
             self.session.resolve_approval(data["id"], True)
         elif kind == "agent_message":
-            self.messages.append(data["text"])
+            self.reply(data["text"])
         elif kind == "error":
-            self.errors.append(str(data.get("message")))
+            self.errors.append(self._observe_error("session", data.get("message")))
 
 
 class _FixedWindow:
@@ -240,8 +352,9 @@ def _build_session(
         workspace_root=workspace,
         connector_directory=_catalog(settings) if connectors else None,
     )
-    # A scheduled run's tier: every gated call goes ahead, nobody is asked.
-    session.run_approval_mode = "skip"
+    # The disposable eval container isolates scripts. Keep other calls at the normal auto tier.
+    session.run_approval_mode = "auto"
+    session.preapproved_tools = frozenset({"RunPython", "RunNode"})
     return session
 
 
@@ -339,7 +452,16 @@ def measured_models() -> Iterator[None]:
             chat_model = original(name, custom_providers)
         collector = _CURRENT_USAGE.get()
         if collector is not None:
-            chat_model.callbacks = [_usage_callback(collector)]
+            if CURRENT.get():
+                # OpenAI retries 429 before LangChain can report the first failure.
+                for attr in ("root_client", "root_async_client"):
+                    client = getattr(chat_model, attr, None)
+                    if client is None:
+                        continue
+                    client.max_retries = 0
+            chat_model.callbacks = [
+                _usage_callback(collector, cumulative=name.startswith("opencode:"))
+            ]
         return chat_model
 
     session_module.resolve_chat_model = resolve
@@ -356,6 +478,7 @@ async def run_task(
     effort: str,
     timeout: float,
     language: str = "pages",
+    baseline: OpenCode | None = None,
 ) -> dict[str, Any]:
     # A relative path would reach the agent's tools as relative to their own working directory.
     task_out = out.resolve() / task.name
@@ -373,29 +496,47 @@ async def run_task(
 
     usage = Usage()
     _CURRENT_USAGE.set(usage)
-    recorder = Recorder()
+    recorder = Recorder(workspace=workspace, usage=usage, snapshot=task_out / "first-build.pptx")
     status, error = "ok", None
-    started = time.monotonic()
+    started = recorder.started = time.monotonic()
     try:
-        session = _build_session(task_out, workspace, model, task.name, effort, language)
-        recorder.session = session
-        await asyncio.wait_for(session.handle_user_message(task.brief, recorder), timeout)
+        if baseline:
+            await asyncio.to_thread(baseline.run, workspace, task.brief, recorder, usage, timeout)
+        else:
+            session = _build_session(task_out, workspace, model, task.name, effort, language)
+            recorder.session = session
+            await asyncio.wait_for(session.handle_user_message(task.brief, recorder), timeout)
         if recorder.errors:
             status, error = "error", "; ".join(recorder.errors)
     except TimeoutError:
         status, error = "timeout", f"no end of turn after {timeout:.0f} s"
     except Exception as exc:  # noqa: BLE001 -- one task failing must not stop the run
         status, error = "error", f"{type(exc).__name__}: {exc}"
+    limit = CURRENT.get()
+    if limit:
+        if error and not limit.warning:
+            limit.observe(error.encode(), "task")
+        if limit.warning:
+            status, error = "error", limit.warning
     wall = time.monotonic() - started
 
-    output = _find_output(workspace, originals, recorder.messages, SUFFIXES[task.kind])
+    delivery = recorder.delivery.evidence()
+    suffix = SUFFIXES[task.kind]
+    if delivery["selection"] == "fallback":
+        output = _find_output(workspace, originals, recorder.messages, suffix)
+    else:
+        paths, _ = verify(workspace, delivery, suffix)
+        output = workspace / paths[0] if len(paths) == 1 else None
     result = {
         "task": task.name,
         "kind": task.kind,
+        "arm": baseline.arm if baseline else "coscribe",
         "model": model,
         "effort": effort,
         "language": language,
-        "effort_runs_as": getattr(recorder.session, "_effort_runs_as", None),
+        "effort_runs_as": baseline.effort_runs_as
+        if baseline
+        else getattr(recorder.session, "_effort_runs_as", None),
         "status": status,
         "error": error,
         "wall_seconds": round(wall, 1),
@@ -409,10 +550,12 @@ async def run_task(
         "tool_calls": dict(recorder.tool_calls),
         "tool_errors": recorder.tool_errors,
         "questions_answered_for_the_user": recorder.questions,
-        "output": str(output.relative_to(workspace)) if output else None,
+        "output": output.relative_to(workspace).as_posix() if output else None,
         "messages": recorder.messages,
+        "delivery": delivery,
         "builds": recorder.builds,
         "tool_seconds": dict(recorder.tool_seconds),
+        "phases": recorder.phases(wall),
     }
     (task_out / "result.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -426,14 +569,54 @@ async def run_task(
 def check_task(task: Task, task_out: Path) -> dict[str, Any]:
     result = json.loads((task_out / "result.json").read_text(encoding="utf-8"))
     workspace = task_out / "workspace"
-    output = result.get("output")
+    evidence = result.get("delivery", {})
+    selection = evidence.get("selection", "fallback")
+    claim = evidence.get("completion_claim", "unknown")
+    paths: list[str] = []
+    if selection == "fallback":
+        status = "unverified"
+        output = result.get("output")
+    else:
+        paths, status = verify(workspace, evidence, SUFFIXES[task.kind])
+        output = paths[0] if len(paths) == 1 else None
     if output is None:
         report: dict[str, Any] = {
             "output": None,
-            "opens": {"ok": False, "error": f"no {task.kind} file produced"},
+            **preservation(task, None),
+            "opens": {
+                "ok": False,
+                "error": f"no {task.kind} file produced"
+                if selection == "fallback"
+                else f"no single verified {task.kind} delivery ({status})",
+            },
         }
     else:
         report = CHECKERS[task.kind](task, workspace / output, workspace, task_out / "render")
+    if len(paths) > 1:
+        # A single-target task cannot choose between two delivered workbooks.
+        # Keep each score without silently promoting the most recent one.
+        report["delivered_checks"] = {
+            name: CHECKERS[task.kind](
+                task, workspace / name, workspace, task_out / "render" / str(i)
+            )
+            for i, name in enumerate(paths)
+        }
+    report.update(selection=selection, delivery_status=status, completion_claim=claim)
+    if task.edit_checks:
+        failed, lost = split_checks(task, report)
+        report["edit_correct"] = {"ok": not failed, "failed": failed}
+        report["kept_checks"] = {"ok": not lost, "failed": lost}
+        collateral = report.get("preservation", {}).get("collateral_changes")
+        produced = workspace / output if output is not None else None
+        report["verdict"] = verdict(task, produced, failed, lost, collateral)
+        # A loss the field comparison cannot see still counts as damage.
+        collateral = collateral or (len(lost) if collateral is not None else None)
+        report["outcome"] = outcome(status, claim, not failed, collateral)
+        report["failed_selected_artifact_on_ok_run"] = (
+            result["status"] == "ok"
+            and output is not None
+            and (bool(failed) or (collateral > 0 if collateral is not None else None))
+        )
     (task_out / "checks.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -485,6 +668,7 @@ def _kind_columns(kind: str, report: dict[str, Any]) -> dict[str, Any]:
             "captions": _ok(report, "captions"),
             "tracked": _ok(report, "tracked"),
             "template": _ok(report, "template"),
+            "style_uses": _ok(report, "style_uses"),
             "markdown": _ok(report, "markdown"),
         }
     layout = report.get("layout") or {}
@@ -501,6 +685,18 @@ def _kind_columns(kind: str, report: dict[str, Any]) -> dict[str, Any]:
 
 # The summary table: the columns each kind shows, after `task`, `status` and `opens`.
 SUMMARY_COLUMNS = {
+    "fidelity": [
+        "kind",
+        "edit_correct",
+        "verdict",
+        "facts",
+        "collateral_changes",
+        "selection",
+        "delivery_status",
+        "completion_claim",
+        "outcome",
+        "failed_selected_artifact_on_ok_run",
+    ],
     "pptx": ["facts", "pages", "editable", "inventions", "overflow", "overlaps"],
     "xlsx": [
         "recalc",
@@ -533,6 +729,7 @@ SUMMARY_COLUMNS = {
         "captions",
         "tracked",
         "template",
+        "style_uses",
         "markdown",
         "inventions",
     ],
@@ -543,17 +740,47 @@ def summary_row(result: dict[str, Any], report: dict[str, Any]) -> dict[str, Any
     facts = report.get("facts") or {}
     return {
         "task": result["task"],
+        "arm": result.get("arm", "coscribe"),
         "status": result["status"],
+        "output": report.get("output"),
+        "selection": report.get("selection", "fallback"),
+        "explanation_error": result.get("explanation_error"),
+        "delivery_status": report.get("delivery_status", "unverified"),
+        "completion_claim": report.get("completion_claim", "unknown"),
+        "outcome": report.get("outcome", "unverified"),
         "opens": report.get("opens", {}).get("ok", False),
         "facts": f"{facts.get('found', 0)}/{facts.get('total', 0)}",
         "inventions": (report.get("inventions") or {}).get("count"),
         **_kind_columns(result.get("kind", "pptx"), report),
+        **(
+            {
+                "kind": result["kind"],
+                "edit_correct": _ok(report, "edit_correct"),
+                "verdict": report.get("verdict"),
+                "collateral_changes": report.get("preservation", {}).get("collateral_changes"),
+                "failed_selected_artifact_on_ok_run": report.get(
+                    "failed_selected_artifact_on_ok_run",
+                    report.get("wrong_file_reported_as_success"),
+                ),
+            }
+            if "edit_correct" in report
+            else {}
+        ),
+        "preservation": report.get("preservation", {}).get("score"),
+        "model_calls": result.get("model_calls"),
         "seconds": result["wall_seconds"],
         "tool_calls": result["tool_call_count"],
         "input_tokens": result["input_tokens"],
         "cached_tokens": result["cached_tokens"],
         "output_tokens": result["output_tokens"],
-        "cost": result["cost"],
+        "cost": result["cost"]
+        if result["cost"] is not None
+        else cost(
+            result.get("model", ""),
+            result["input_tokens"],
+            result["cached_tokens"],
+            result["output_tokens"],
+        ),
     }
 
 
@@ -571,14 +798,26 @@ def write_summary(out: Path, tasks: list[Task], kind: str = "pptx") -> None:
     (out / "summary.json").write_text(
         json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    head = ["task", "status", "opens", *SUMMARY_COLUMNS[kind], "seconds", "tool_calls", "cost"]
+    head = [
+        "task",
+        "status",
+        "opens",
+        *SUMMARY_COLUMNS[kind],
+        *(() if kind == "fidelity" else ("verdict", "edit_correct", "collateral_changes")),
+        "preservation",
+        "model_calls",
+        "seconds",
+        "tool_calls",
+        "cost",
+        "arm",
+    ]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for row in rows:
         cells = [
             f"{row[h]:.4f}"
             if h == "cost" and row[h] is not None
             else "-"
-            if row[h] is None
+            if row.get(h) is None
             else str(row[h])
             for h in head
         ]
@@ -586,19 +825,29 @@ def write_summary(out: Path, tasks: list[Task], kind: str = "pptx") -> None:
     (out / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-async def run_all(args: argparse.Namespace, tasks: list[Task], out: Path) -> None:
+async def run_all(
+    args: argparse.Namespace, tasks: list[Task], out: Path, baseline: OpenCode | None = None
+) -> bool:
+    """Return whether a provider warning stopped dispatch."""
+    stopped = threading.Event()
     gate = asyncio.Semaphore(args.jobs)
 
     async def one(task: Task) -> None:
         async with gate:
+            if stopped.is_set():
+                return
+            limit = Limit(stopped)
+            CURRENT.set(limit)
             print(f"start {task.name}", flush=True)
             # A dropped connection before the model answered once says nothing about the agent.
             for _ in range(3):
                 result = await run_task(
-                    task, out, args.model, args.effort, args.timeout, args.language
+                    task, out, args.model, args.effort, args.timeout, args.language, baseline
                 )
+                if stopped.is_set() or limit.observe((result.get("error") or "").encode(), "task"):
+                    break
                 answered = result["model_calls"] or result["tool_call_count"] or result["messages"]
-                if result["status"] != "error" or answered:
+                if result["status"] != "error" or answered or baseline:
                     break
                 print(f"retry {task.name}: {result['error']}", flush=True)
             print(
@@ -608,6 +857,7 @@ async def run_all(args: argparse.Namespace, tasks: list[Task], out: Path) -> Non
             )
 
     await asyncio.gather(*(one(t) for t in tasks))
+    return stopped.is_set()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -615,7 +865,16 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument(
-        "--kind", choices=sorted(CHECKERS), default="pptx", help="which office tasks to run"
+        "--arm", choices=("coscribe", "bare", "officecli", "anthropic"), default="coscribe"
+    )
+    parser.add_argument("--officecli", help="OfficeCLI executable for --arm officecli")
+    parser.add_argument(
+        "--skills-dir", type=Path, help="local Office skill folders for --arm anthropic"
+    )
+    parser.add_argument("--suite", choices=("own", "fidelity"), default="own")
+    parser.add_argument("--split", choices=("dev", "held"), help="required for fidelity")
+    parser.add_argument(
+        "--kind", choices=sorted(CHECKERS), help="default: pptx for own, all formats for fidelity"
     )
     parser.add_argument(
         "--tasks", default="all", help="`all`, or names / number prefixes, comma-separated"
@@ -638,11 +897,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=2, help="tasks run at the same time")
     parser.add_argument("--check-only", action="store_true", help="re-check an earlier run")
     args = parser.parse_args(argv)
+    if args.arm != "coscribe" and (args.word_skill or args.language != "pages"):
+        parser.error("--word-skill and --language are Coscribe options")
+    if args.skills_dir and args.arm != "anthropic":
+        parser.error("--skills-dir requires --arm anthropic")
+    if args.officecli and args.arm != "officecli":
+        parser.error("--officecli requires --arm officecli")
     if args.word_skill:
         os.environ["COSCRIBE_EVAL_WORD_SKILL"] = str(args.word_skill.resolve())
-    tasks = discover(args.tasks, kind=args.kind)
+    if args.suite == "fidelity":
+        from . import fidelity
+
+        if not args.split:
+            parser.error("--suite fidelity requires --split dev or --split held")
+        tasks = fidelity.discover(args.split, args.tasks, args.kind)
+    else:
+        if args.split:
+            parser.error("--split requires --suite fidelity")
+        args.kind = args.kind or "pptx"
+        tasks = discover(args.tasks, kind=args.kind)
     out: Path = args.out
     out.mkdir(parents=True, exist_ok=True)
+    stopped = False
     if args.check_only:
         for task in tasks:
             if (out / task.name / "result.json").is_file():
@@ -651,10 +927,40 @@ def main(argv: list[str] | None = None) -> int:
         if not has_key(args.model):
             print(f"No API key is set for {args.model}", file=sys.stderr)
             return 1
-        with measured_models(), deck_language(args.language):
-            asyncio.run(run_all(args, tasks, out))
-    write_summary(out, discover("all", kind=args.kind), args.kind)
+        if args.arm == "coscribe":
+            with measured_models(), deck_language(args.language):
+                stopped = asyncio.run(run_all(args, tasks, out))
+        else:
+            from coscribe.runtime_lg import for_conversation, resolve_chat_model
+
+            providers = eval_providers()
+            provider, _, model = args.model.partition(":")
+            if provider not in providers or not model:
+                parser.error("OpenCode requires a deepseek: or opencode: model")
+            go = provider == "opencode"
+            chat = _opencode_model(args.model) if go else resolve_chat_model(args.model, providers)
+            _, effort, _ = for_conversation(chat, "eval", args.effort, args.model, providers)
+            try:
+                baseline = OpenCode.prepare(
+                    args.arm,
+                    model,
+                    providers[provider],
+                    OPENCODE_HEADERS if go else {},
+                    effort,
+                    args.skills_dir,
+                    args.officecli,
+                )
+            except ValueError as exc:
+                parser.error(str(exc))
+            stopped = asyncio.run(run_all(args, tasks, out, baseline))
+    if args.suite == "fidelity":
+        write_summary(out, tasks, "fidelity")
+    else:
+        write_summary(out, discover("all", kind=args.kind), args.kind)
     print((out / "summary.md").read_text(encoding="utf-8"))
+    if stopped:
+        print("Provider warning stopped evaluation. See task result.json.", file=sys.stderr)
+        return 1
     return 0
 
 

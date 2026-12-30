@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext, useState } from "react";
 import type { TaskCardEntry } from "../../lib/taskCard";
 import type { ProgressItem } from "../../lib/workflowProgress";
@@ -6,16 +7,21 @@ import { BackgroundTasks } from "./contexts";
 import { Disclosure } from "./SummaryLabel";
 
 // An agent's and a script's states, in the words the Background tasks panel uses.
-const STATE_WORDS: Readonly<Record<string, string>> = {
-  running: "running",
-  needs_approval: "needs approval",
-  succeeded: "done",
-  failed: "failed",
-  timed_out: "timed out",
-  stopped: "stopped",
-  killed: "stopped",
-  interrupted: "stopped",
+const STATE_WORDS: Partial<Record<string, Parameters<typeof chat>[0]>> = {
+  running: "state_running",
+  needs_approval: "state_needs_approval",
+  succeeded: "state_done",
+  failed: "state_failed",
+  timed_out: "state_timed_out",
+  stopped: "state_stopped",
+  killed: "state_stopped",
+  interrupted: "state_stopped",
 };
+function statusText(state: string) {
+  const key = STATE_WORDS[state];
+  return key ? chat(key) : state.replace("_", " ");
+}
+
 const FAILED = new Set(["failed", "timed_out"]);
 
 /** A longer list shows this many items until the person opens it. */
@@ -51,7 +57,7 @@ function Steps({ tasks, bound, live, waiting = false, collapse = false }: { task
             <span className={`min-w-0 flex-1 leading-6 [overflow-wrap:anywhere] ${task.status === "completed" ? "text-[var(--muted)]" : ""}`}>
               {/* Struck through when done; resting the pointer on the item lifts the line so it reads plainly. */}
               <span className={task.status === "completed" ? "line-through group-hover/step:no-underline" : ""}>{task.content}</span>
-              {states.some((state) => FAILED.has(state)) && <span className="ml-2 text-[13px] text-[var(--danger)]">A background task failed</span>}
+              {states.some((state) => FAILED.has(state)) && <span className="ml-2 text-[13px] text-[var(--danger)]">{chat("bgFailure")}</span>}
               {started.map((taskId, i) => (
                 <button
                   key={taskId}
@@ -59,8 +65,8 @@ function Steps({ tasks, bound, live, waiting = false, collapse = false }: { task
                   className="block text-left text-[13px] leading-5 text-[var(--muted)] underline-offset-2 hover:text-[var(--fg)] hover:underline"
                   onClick={() => background.open(taskId)}
                 >
-                  Background task{started.length > 1 ? ` ${i + 1}` : ""}
-                  {states[i] ? ` · ${STATE_WORDS[states[i]] ?? states[i].replace("_", " ")}` : ""}
+                  {chat("backgroundTask")}{started.length > 1 ? ` ${i + 1}` : ""}
+                  {states[i] ? ` · ${statusText(states[i])}` : ""}
                 </button>
               ))}
             </span>
@@ -74,7 +80,7 @@ function Steps({ tasks, bound, live, waiting = false, collapse = false }: { task
           className="mx-2 mt-1 text-sm text-[var(--muted)] hover:text-[var(--fg)]"
           onClick={() => setAll(!all)}
         >
-          {all ? "Show less" : `Show ${hidden} more`}
+          {all ? chat("less") : chat("showRest", { count: hidden })}
         </button>
       )}
     </div>
@@ -94,7 +100,7 @@ export function TaskCard({ entry, live, waiting = false }: { entry: TaskCardEntr
       <div className="w-full">
         <button type="button" aria-expanded={open} className="flex items-center gap-1.5 text-sm text-[var(--muted)] hover:text-[var(--fg)]" onClick={() => setOpen(!open)}>
           <span>
-            ✓ {done} {done === 1 ? "step" : "steps"} done
+            ✓ {chat("stepsDone", { count: done })}
           </span>
           <Disclosure open={open} />
         </button>
@@ -109,7 +115,7 @@ export function TaskCard({ entry, live, waiting = false }: { entry: TaskCardEntr
   return (
     <div className="w-full">
       <div className="mb-1.5 px-1 text-sm text-[var(--muted)]">
-        Steps · {done} of {entry.tasks.length} done{!live && " · Snapshot"}
+        {chat("progress", { done, total: entry.tasks.length })}{!live && chat("snapshot")}
       </div>
       <Steps tasks={entry.tasks} bound={entry.bound} live={live} waiting={waiting} collapse />
     </div>

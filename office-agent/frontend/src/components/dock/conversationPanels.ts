@@ -30,6 +30,7 @@ export function changePanel(state: Panels, id: PanelId, open: boolean, activate 
 }
 
 export interface SidePanel {
+  memoryAvailable?: boolean;
   toolbar: Toolbar;
   threadId: string;
   ids: PanelId[];

@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import re
 from collections.abc import Callable, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -34,8 +35,10 @@ from ._page_scale import scale_charts, scale_drawing
 from .dashes import preset_dashes
 from .icons import expand_icons
 from .lines import native_lines
+from .retired_shapes import RETIRED, retired_ids
 from .template import Example, canvas, layout, open_template, renumber, start_from
 from .theme import apply_cjk_font_fix
+from .transitions import TRANSITIONS, set_slide_transition
 
 SVG_NS = "http://www.w3.org/2000/svg"
 EMU_PER_PX = utils.EMU_PER_PX
@@ -111,11 +114,28 @@ class PageReport:
     warnings: list[str] = field(default_factory=list)
     image_inputs: list[tuple[str, str]] = field(default_factory=list, repr=False)
 
+    # Public classification is independent of diagnostic strings containing author data.
+    canvas_mismatch: bool = False
+    picture_error: bool = False
+
+    def check_pictures(self, drawing: ET.Element, folder: Path, resource_root: Path | None) -> None:
+        errors = elements.project_image_errors(drawing, folder, resource_root=resource_root)
+        if errors:
+            self.picture_error = True
+            self.errors.extend(errors)
+
+
+def image_bytes(node: ET.Element, folder: Path, resource_root: Path | None) -> bytes:
+    """The bytes a page's `<image>` draws, or ValueError where the compiler would refuse it."""
+    return elements.load_project_image_source(node, folder, resource_root).img_data
+
 
 @dataclass
 class CompileReport:
     path: Path
     pages: list[PageReport]
+    # The theme fonts the deck was given, recorded for later edits of one slide.
+    fonts: dict[str, str] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -132,6 +152,7 @@ def compile_pages(
     resource_root: Path | None = None,
     svg_dir: Path | None = None,
     template: Path | None = None,
+    before_save: Callable[[Any], None] | None = None,
 ) -> CompileReport:
     """Write `out` from `(name, svg_text)` pages, one slide each, in order.
 
@@ -154,6 +175,8 @@ def compile_pages(
         )
         reports.append(report)
     out.parent.mkdir(parents=True, exist_ok=True)
+    if before_save is not None:
+        before_save(prs)
     write_atomically(out, lambda tmp: prs.save(str(tmp)))
     return CompileReport(out, reports)
 
@@ -188,6 +211,7 @@ def add_page(
         # Apply its scale at conversion, leaving the unedited SVG intact.
         scale = size[0] / width
     elif (width, height) != size:
+        report.canvas_mismatch = True
         report.errors.append(f"canvas {width}x{height} differs from the deck's {size[0]}x{size[1]}")
     _compile_page(prs, root, report, resource_root, svg_dir, list(examples), scale)
     return report, size
@@ -205,15 +229,10 @@ def _canvas(root: ET.Element, report: PageReport) -> tuple[int, int]:
     return int(w), int(h)
 
 
-def _compile_page(
-    prs: Any,
-    root: ET.Element,
-    report: PageReport,
-    resource_root: Path | None,
-    svg_dir: Path | None,
-    examples: list[Example],
-    scale: float,
-) -> None:
+def start_slide(
+    prs: Any, root: ET.Element, report: PageReport, examples: list[Example]
+) -> tuple[Any, list[Any]]:
+    """Create the slide and its non-editable template layer for either source format."""
     example = _example(root, examples, report)
     try:
         chosen = example.layout if example else layout(prs, root.get("data-layout"))
@@ -231,6 +250,19 @@ def _compile_page(
             f"{', '.join(example.dropped)} (a chart, SmartArt, media or a link to a slide "
             "cannot be copied; draw it on the page if the deck needs it)"
         )
+    return slide, copied
+
+
+def _compile_page(
+    prs: Any,
+    root: ET.Element,
+    report: PageReport,
+    resource_root: Path | None,
+    svg_dir: Path | None,
+    examples: list[Example],
+    scale: float,
+) -> None:
+    slide, copied = start_slide(prs, root, report, examples)
     report.errors.extend(expand_icons(root))
     try:
         geometry_properties.materialize_inline_geometry_properties(root)
@@ -239,10 +271,8 @@ def _compile_page(
     for check in PAGE_CHECKS:
         report.errors.extend(check(root))
     if svg_dir is not None:
-        report.errors.extend(
-            elements.project_image_errors(root, svg_dir, resource_root=resource_root)
-        )
-    _join_stacked_lines(root)
+        report.check_pictures(root, svg_dir, resource_root)
+    join_stacked_lines(root)
     tree = ET.ElementTree(root)
     tspan_flattener.flatten_positional_tspans(
         tree, merge_paragraphs=True, preserve_line_breaks=True
@@ -251,6 +281,7 @@ def _compile_page(
     defs, _duplicates = utils.project_definition_index(root)
     ctx = ConvertContext(
         defs=defs,
+        reserved_shape_ids=retired_ids(root.get(RETIRED, "")),
         svg_dir=svg_dir,
         resource_root=resource_root,
         inherited_styles=utils._extract_inheritable_styles(root),
@@ -291,13 +322,28 @@ def _compile_page(
     notes = _notes(root)
     if notes:
         slide.notes_slide.notes_text_frame.text = "\n".join(notes)
+    if "data-build-ins" in root.attrib:
+        from . import svg_animation
+
+        try:
+            svg_animation.apply(slide, root)
+        except (KeyError, OverflowError, TypeError, ValueError):
+            report.errors.append("invalid build-in, check the object, preset and timing")
+    if transition := root.get("data-transition"):
+        try:
+            duration_ms = int(root.get("data-transition-ms", "1000"))
+            if transition not in TRANSITIONS or duration_ms < 0:
+                raise ValueError
+            set_slide_transition(slide.element, transition, duration_ms / 1000)
+        except (OverflowError, ValueError):
+            report.errors.append("invalid slide transition or duration")
 
 
 _SVG_TEXT = "{http://www.w3.org/2000/svg}text"
 _SVG_TSPAN = "{http://www.w3.org/2000/svg}tspan"
 
 
-def _join_stacked_lines(parent: ET.Element) -> None:
+def join_stacked_lines(parent: ET.Element) -> None:
     """A label written as one `<text>` per line becomes one text with a line per `<tspan>`.
 
     A two-line label in a box ("是否重大" over "问题？") came out as two text boxes: in
@@ -308,7 +354,7 @@ def _join_stacked_lines(parent: ET.Element) -> None:
     previous: ET.Element | None = None
     for child in children:
         if child.tag != _SVG_TEXT:
-            _join_stacked_lines(child)
+            join_stacked_lines(child)
             previous = None
             continue
         if previous is not None and _next_line(previous, child):
@@ -353,15 +399,19 @@ def _plain_line(tspan: ET.Element) -> bool:
 def _append_line(above: ET.Element, below: ET.Element) -> None:
     x = above.get("x", "0")
     if not len(above):
-        first = ET.SubElement(above, _SVG_TSPAN, {"x": x})
+        # The compiler uses ElementTree and the panel uses lxml. A child must
+        # belong to the same implementation as the text that contains it.
+        first = above.makeelement(_SVG_TSPAN, {"x": x})
+        above.append(first)
         first.text, above.text = above.text, None
     step = float(below.get("y", "0")) - float(above.get("y", "0"))
     step -= sum(float(t.get("dy", "0")) for t in above)
     # Each line its own paragraph: readers that split a box's text by paragraph find both lines,
     # and those that join paragraphs find the label whole.
-    line = ET.SubElement(
-        above, _SVG_TSPAN, {"x": x, "dy": f"{step:g}", "data-paragraph-soft-break": "0"}
+    line = above.makeelement(
+        _SVG_TSPAN, {"x": x, "dy": f"{step:g}", "data-paragraph-soft-break": "0"}
     )
+    above.append(line)
     line.text = below.text
 
 
@@ -427,10 +477,93 @@ def convert_element(
         report.errors.append(f"{label} is not supported")
         return None
     try:
-        return converter(elem, ctx)
+        result = converter(elem, ctx)
+        if result and tag == "text":
+            if elem.get("data-shared-script") == "1":
+                _share_script(result, elem, ctx)
+            if elem.get("data-boundary-spaces") == "implicit":
+                _boundary_spaces(result)
+        return result
     except Exception as e:  # one bad element must not hide the rest of the page
         report.errors.append(f"{label}: {e}")
         return None
+
+
+def _boundary_spaces(result: ShapeResult) -> None:
+    """DrawingML a:t holds the actual spaces. The SVG emitter also adds
+    xml:space to a split run, which the PowerPoint schema disallows."""
+    tree = etree.fromstring(f"<p:wrap {NSDECL}>{result.xml}</p:wrap>")
+    space = "{http://www.w3.org/XML/1998/namespace}space"
+    for node in tree.iterfind(".//a:r/a:t", _NS):
+        if node.text and node.text != node.text.strip(" ") and node.get(space) == "preserve":
+            del node.attrib[space]
+    result.xml = "".join(etree.tostring(child, encoding="unicode") for child in tree)
+
+
+def _share_script(result: ShapeResult, elem: ET.Element, ctx: ConvertContext) -> None:
+    """A style selection in a single run shares its original language and faces.
+
+    Detect the script on the whole text as the emitter did before the split.
+    Otherwise formatting "Q3" in "Q3 经营分析" would also change the spelling
+    language and the East Asian typeface of those two characters.
+    """
+    if any(
+        span is not elem and (span.tag != _SVG_TSPAN or span.get("font-family"))
+        for span in elem.iter()
+    ):
+        raise ValueError("shared script requires inline spans in one font family")
+    family = utils._get_attr(elem, "font-family", ctx) or ""
+    faces = utils.parse_font_family(family, ctx.primary_language)
+    tree = etree.fromstring(f"<p:wrap {NSDECL}>{result.xml}</p:wrap>")
+    # Stacked lines had independent proofing languages and typefaces before
+    # the edit. A numeric prefix inherits those of its own paragraph only.
+    paragraphs = list(tree.iter(f"{{{_NS['a']}}}p"))
+    for paragraph in paragraphs:
+        words = "".join(t.text or "" for t in paragraph.iter(f"{{{_NS['a']}}}t"))
+        language = utils.detect_text_lang(words, ctx.primary_language)
+        fonts = utils.resolve_text_run_fonts(words, faces)
+        for run in paragraph.iter(f"{{{_NS['a']}}}rPr"):
+            run.set("lang", language)
+            ea = run.find(f"{{{_NS['a']}}}ea")
+            if ea is not None:
+                ea.set("typeface", fonts["ea"])
+    _uniform_frame(result, tree, elem, ctx)
+    result.xml = "".join(etree.tostring(child, encoding="unicode") for child in tree)
+
+
+def _uniform_frame(
+    result: ShapeResult, tree: etree._Element, elem: ET.Element, ctx: ConvertContext
+) -> None:
+    """A new colour or underline must not change the frame. The emitter
+    rounds each run and gives uppercase words extra room, so splitting a
+    line into runs of the same font can otherwise move its edges.
+    """
+    paint = {"font-weight", "font-style", "fill", "text-decoration"}
+    if (
+        len(elem) < 2
+        or elem.text
+        or any(len(span) or span.tail or set(span.attrib) - paint for span in elem)
+    ):
+        return
+    fonts = {(span.get("font-weight"), span.get("font-style")) for span in elem}
+    if len(fonts) != 1:
+        return
+    plain = ET.Element(elem.tag, elem.attrib.copy())
+    plain.text = "".join(elem.itertext())
+    for name in ("font-weight", "font-style"):
+        if value := elem[0].get(name):
+            plain.set(name, value)
+    # Measurement must not use up shape IDs in the drawing.
+    whole = elements.convert_text(plain, deepcopy(ctx))
+    if whole is None:
+        raise ValueError("missing unsplit text")
+    measured = etree.fromstring(f"<p:wrap {NSDECL}>{whole.xml}</p:wrap>")
+    path = "p:sp/p:spPr/a:xfrm"
+    split, single = tree.find(path, _NS), measured.find(path, _NS)
+    if split is None or single is None:
+        raise ValueError("missing text frame")
+    split.getparent().replace(split, single)
+    result.bounds_emu = whole.bounds_emu
 
 
 def _convert_group(elem: ET.Element, ctx: ConvertContext, report: PageReport) -> ShapeResult | None:

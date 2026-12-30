@@ -1,3 +1,4 @@
+import { pc } from "../../lib/providersCopy";
 import { useConfiguredModels } from "../../lib/useConfiguredModels";
 import { SelectMenu } from "../SelectMenu";
 
@@ -19,7 +20,7 @@ export function ConfiguredModelSelect({
       ariaLabel={ariaLabel}
       value={value}
       options={[
-        { value: "", label: "Same as the chat's model" },
+        { value: "", label: pc("same") },
         ...options.map((model) => ({
           value: model,
           label: `${model.split(":").slice(1).join(":")} · ${model.split(":")[0]}`,

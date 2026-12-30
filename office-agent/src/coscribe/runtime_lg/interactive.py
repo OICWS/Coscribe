@@ -3,13 +3,16 @@ input or answer. The conversation owns policy, hooks, draft previews and display
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cached_property
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
 
+from langchain_core.callbacks import AsyncCallbackHandler
 from langchain_core.messages import (
     AIMessage,
     AIMessageChunk,
@@ -21,6 +24,7 @@ from langchain_core.messages import (
 )
 from langchain_core.messages.ai import UsageMetadata as UsageMetadata
 from langchain_core.messages.utils import count_tokens_approximately
+from langchain_core.runnables.config import merge_configs
 from langgraph.constants import TAG_NOSTREAM
 from langgraph.graph import END
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
@@ -29,8 +33,11 @@ from langgraph.types import Command
 
 from ..workflows import AgentCall
 from .agent_stream import RunRecord
+from .connector_results import identity, visible_result
 from .conversation_source import CheckpointConversations, Transcript
+from .messages import extract_images as extract_images
 from .messages import extract_text, tool_result_value
+from .messages import viewer_note as viewer_note
 from .tool_calls import answer_every_tool_call, stopped_turn_messages
 from .tool_deferral import unwrap_use_tool_call
 
@@ -59,6 +66,23 @@ class ChatInput:
     notice: bool
     root: Path
     sent_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
+    open_file: Mapping[str, Any] | None = None
+    memory: tuple[tuple[str, int, str], ...] = ()
+    memory_scope: tuple[str, int] | None = None
+
+    @cached_property
+    def message(self) -> HumanMessage:
+        """Keep the generated identity through a retry and the originating tab's receipt."""
+        return HumanMessage(
+            self.content,
+            additional_kwargs={"notice": self.notice, "sent_at": self.sent_at},
+            response_metadata={
+                "coscribe_root": str(self.root.resolve()),
+                **({"coscribe_memory": self.memory} if self.memory else {}),
+                **({"coscribe_memory_scope": self.memory_scope} if self.memory_scope else {}),
+                **({"coscribe_open_file": self.open_file} if self.open_file else {}),
+            },
+        )
 
 
 @dataclass(frozen=True)
@@ -136,6 +160,15 @@ class HistoryPage:
 
 async def history_page(agent: Any, config: dict[str, Any]) -> HistoryPage:
     return HistoryPage.read(await agent.aget_state(config))
+
+
+async def committed_history(saver: Any, config: dict[str, Any]) -> HistoryPage | None:
+    """An input in an unfinished graph update alone cannot authorize an edit."""
+    saved = await saver.aget_tuple(config)
+    if saved is None:
+        return None
+    messages = saved.checkpoint["channel_values"].get("messages", [])
+    return HistoryPage(Transcript(messages), bool(saved.pending_writes), saved.config)
 
 
 async def previous_page(
@@ -223,6 +256,11 @@ class ChatResult:
     call_id: str
     value: Any
     error: bool
+    connector: dict[str, Any] | None = None
+
+    @property
+    def shown(self) -> Any:
+        return visible_result(self.value, self.connector)
 
 
 @dataclass(frozen=True)
@@ -259,6 +297,40 @@ def _update(chunk: Any, draft: DraftCalls | None, risks: dict[str, str]) -> Chat
     return ChatUpdate(calls, compacted, draft)
 
 
+class _ModelStarts(AsyncCallbackHandler):
+    """Stop can cancel a request before any message or model update appears."""
+
+    def __init__(self, record: RunRecord, thread_id: str | None) -> None:
+        self.record = record
+        self.thread_id = thread_id
+        self.seen: set[UUID] = set()
+
+    async def on_chat_model_start(
+        self,
+        serialized: dict[str, Any],
+        messages: list[list[BaseMessage]],
+        *,
+        run_id: UUID,
+        metadata: dict[str, Any] | None = None,
+        tags: list[str] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        del serialized, messages
+        # Callbacks propagate to tools and their child graphs, which own separate records.
+        if (
+            metadata
+            and metadata.get("langgraph_node") == "model"
+            and metadata.get("thread_id") == self.thread_id
+            and TAG_NOSTREAM not in (tags or ())
+            and run_id not in self.seen
+        ):
+            self.seen.add(run_id)
+            self.record.count(MODEL_START, run_id)
+
+
+MODEL_START = _ModelStarts.on_chat_model_start.__name__
+
+
 class ChatPass:
     """One stream up to a pause, Stop or completion. Flush the last segment even
     on cooperative Stop. Resumed passes answer the checkpoint's interrupt IDs."""
@@ -278,6 +350,7 @@ class ChatPass:
         self.attempt = attempt
         self.segment: AIMessageChunk | None = None
         self.seen: set[str] = set()
+        self.resolved: dict[str, AgentCall] = {}
 
     def finish_segment(self) -> tuple[list[AgentCall], UsageMetadata | None]:
         segment, self.segment = self.segment, None
@@ -288,7 +361,10 @@ class ChatPass:
             key = call["id"]
             if key is not None and key not in self.seen:
                 name, args = unwrap_use_tool_call(call["name"], call["args"])
-                calls.append(AgentCall(key, name, args, self.risks.get(name, "unknown")))
+                calls.append(
+                    self.resolved.get(key)
+                    or AgentCall(key, name, args, self.risks.get(name, "unknown"))
+                )
                 self.seen.add(key)
         return calls, segment.usage_metadata
 
@@ -296,26 +372,31 @@ class ChatPass:
         request = self.request
         if isinstance(request, ChatInput):
             await close_orphaned_tool_calls(self.agent, self.config)
-            message = HumanMessage(
-                request.content,
-                additional_kwargs={"notice": request.notice, "sent_at": request.sent_at},
-                response_metadata={"coscribe_root": str(request.root.resolve())},
-            )
-            data: Any = {"messages": [message]}
+            data: Any = {"messages": [request.message]}
         else:
             data = Command(resume=request.decisions)
+        config = {"run_id": self.attempt, **self.config}
+        if record is not None:
+            starts = _ModelStarts(record, self.config.get("configurable", {}).get("thread_id"))
+            config["callbacks"] = merge_configs(
+                {"callbacks": config.get("callbacks")}, {"callbacks": [starts]}
+            )["callbacks"]
         source = self.agent.astream(
             data,
-            config={"run_id": self.attempt, **self.config},
+            config=config,
             stream_mode=["messages", "updates"],
+            # A checkpoint refused on low disk space must stop the run before the next step's
+            # tools act; written in the background, the step runs and its results are lost.
+            durability="sync",
         )
-        pending: AIMessageChunk | None = None
+        pending: DraftCalls | None = None
         try:
             async for mode, chunk in _shown(observed(source, record)):
                 if mode == "updates":
-                    yield _update(
-                        chunk, DraftCalls(pending.tool_call_chunks) if pending else None, self.risks
-                    )
+                    update = _update(chunk, pending, self.risks)
+                    # Streamed chunks still have the model's reference. Use what approval saw.
+                    self.resolved.update((call.call_id, call) for call in update.calls)
+                    yield update
                     continue
                 part = chunk[0]
                 ends = bool(part.response_metadata.get("ends_turn"))
@@ -329,15 +410,24 @@ class ChatPass:
                             part.tool_call_id,
                             tool_result_value(part.content),
                             part.status == "error",
+                            identity(part),
                         ),
                     )
                     continue
                 draft = None
-                if isinstance(part, AIMessageChunk):
+                if isinstance(part, AIMessageChunk) and (
+                    part.tool_call_chunks or part.usage_metadata
+                ):
+                    # A plan check can put two replies in one segment. Only tool arguments
+                    # and usage combine across chunks. IDs and timestamps belong to each reply.
+                    delta = AIMessageChunk(
+                        content="",
+                        tool_call_chunks=part.tool_call_chunks,
+                        usage_metadata=part.usage_metadata,
+                    )
+                    self.segment = delta if self.segment is None else self.segment + delta
                     if part.tool_call_chunks:
-                        pending = part if pending is None else pending + part
-                        draft = DraftCalls(pending.tool_call_chunks)
-                    self.segment = part if self.segment is None else self.segment + part
+                        pending = draft = DraftCalls(self.segment.tool_call_chunks)
                 yield ChatDelta(
                     extract_text(part.content) if isinstance(part, AIMessage) else "",
                     ends,
@@ -422,7 +512,7 @@ async def observed(stream: Any, recorder: RunRecord | None) -> AsyncIterator[Any
             if recorder is not None:
                 recorder.count(mode, chunk)
             yield mode, chunk
-    except Exception as error:
+    except (Exception, asyncio.CancelledError) as error:
         if recorder is not None:
             recorder.failed(error)
         raise
@@ -431,15 +521,15 @@ async def observed(stream: Any, recorder: RunRecord | None) -> AsyncIterator[Any
 def count_event(recorder: Any, mode: str, chunk: Any) -> None:
     """Count one event of a run streamed with `stream_mode=["updates", "messages"]`."""
     if mode == "updates":
-        # The model node's update is one finished response; pieces of it arrive as "messages".
+        # Non-streaming models may supply usage only on the finished message.
         update = chunk.get("model") if isinstance(chunk, dict) else None
         messages = update.get("messages") if isinstance(update, dict) else None
         for message in messages or []:
             if isinstance(message, AIMessage):
-                recorder.model_call()
+                recorder.model_call(message.usage_metadata)
         return
     message = chunk[0]
-    if isinstance(message, AIMessageChunk):
+    if isinstance(message, AIMessageChunk) and chunk[1].get("langgraph_node", "model") == "model":
         recorder.usage(message.usage_metadata)
     elif isinstance(message, ToolMessage):
         recorder.tool(

@@ -177,6 +177,7 @@ if (!process.versions.electron) {
       results.set(id, resolve);
       stream.enqueue(Buffer.from(`data: ${JSON.stringify({ id, thread_id: group, action, args })}\n\n`));
     });
+    await require('./browser-office-form.cjs')(background, command);
     const fields = ['Company Code', 'Posting From', 'Posting To', 'Fiscal Year', 'Business Area', 'Document Type'];
     const values = ['1000', '2026-11-01', '2026-11-17', '2026', 'HQ', 'SA'];
     await background.view.webContents.loadURL('data:text/html,' + encodeURIComponent(
@@ -390,9 +391,13 @@ if (!process.versions.electron) {
     const permissions = require('../dist/main/browserPermissions');
     permissions.registerBrowserPermissionHandlers(window);
     const prompts = [];
+    let answer;
     const originalSend = window.webContents.send.bind(window.webContents);
     window.webContents.send = (channel, data) => {
-      if (channel === permissions.BROWSER_PERMISSION_EVENT) prompts.push(data);
+      if (channel === permissions.BROWSER_PERMISSION_EVENT) {
+        prompts.push(data);
+        if (answer) void invoke('browser-panel:permission-answer', data.requestId, answer);
+      }
       originalSend(channel, data);
     };
     const firstPermission = permissions.requestPermission('https://first.example', group, window);
@@ -405,6 +410,32 @@ if (!process.versions.electron) {
     assert.equal(prompts.length, 2);
     await invoke('browser-panel:permission-answer', prompts[1].requestId, 'once');
     await secondPermission;
+
+    // Keep the chat and its page open across the change in Settings.
+    const read = () => command('evaluate', { tab_id: source.id, expression: 'document.title' });
+    answer = 'once';
+    assert.equal((await read()).ok, true);
+    assert.equal(prompts.length, 3);
+    assert.equal(prompts.at(-1).host, '127.0.0.1');
+    assert.equal((await read()).ok, true);
+    assert.equal(prompts.length, 3);
+    await invoke('browser-panel:revoke-chat-site-grant', group, '127.0.0.1');
+    answer = 'deny';
+    assert.match((await read()).error, /didn't allow/);
+    assert.equal(prompts.length, 4);
+    assert.equal((await command('evaluate', { ...chat, expression: 'document.title' })).ok, true);
+    assert.equal(prompts.length, 4, 'an existing workspace allowance still applies');
+
+    const grants = await invoke('browser-panel:chat-site-grants');
+    assert.deepEqual(grants.map(g => g.host), ['first.example', 'second.example']);
+    const showMessageBox = electron.dialog.showMessageBox;
+    try {
+      electron.dialog.showMessageBox = async () => ({ response: 0 });
+      assert.equal(await invoke('browser-panel:clear-data'), true);
+      assert.deepEqual(await invoke('browser-panel:chat-site-grants'), grants);
+    } finally {
+      electron.dialog.showMessageBox = showMessageBox;
+    }
     panel.destroyBrowserPanel();
     await require('./interface-zoom.cjs')();
     clearTimeout(timeout);

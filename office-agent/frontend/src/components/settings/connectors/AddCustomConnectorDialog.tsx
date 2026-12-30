@@ -1,6 +1,8 @@
+import { cx } from "../../../lib/connectionsCopy";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getSecrets } from "../../../lib/rest";
+import type { ConnectorDraft } from "../../../types/plugins";
 import type { SecretInfo } from "../../../types/settings";
 import { CloseIcon } from "../../icons";
 import { fieldClass, primaryButtonClass, secondaryButtonClass } from "../SettingRow";
@@ -9,33 +11,53 @@ import { SecretPicker } from "./SecretPicker";
 import type { LocalServerArgs, RemoteServerArgs } from "./types";
 import { DIALOG_INSET_CLASS } from "../../../lib/titleBar";
 
-/** Name plus an MCP server URL, or a local command for a server that runs
- * on this computer. */
-export function AddCustomConnectorDialog({
-  existing,
-  onClose,
-  onAdd,
-}: {
-  existing: string[];
-  onClose: () => void;
-  onAdd: (name: string, server: LocalServerArgs | RemoteServerArgs) => void;
-}) {
-  const [local, setLocal] = useState(false);
-  const [name, setName] = useState("");
-  const [serverUrl, setServerUrl] = useState("");
-  const [command, setCommand] = useState("");
-  const [args, setArgs] = useState("");
-  const [env, setEnv] = useState("");
-  const [headers, setHeaders] = useState("");
-  const [secrets, setSecrets] = useState<SecretInfo[]>([]);
-  const envRef = useRef<HTMLTextAreaElement>(null);
-  const headersRef = useRef<HTMLTextAreaElement>(null);
+// Preserve arguments containing spaces or empty strings without interpreting shell syntax.
+function argumentList(text: string, asJson: boolean): string[] | null {
+  if (!asJson) return text.split(/\s+/).filter(Boolean);
+  try {
+    const values: unknown = JSON.parse(text);
+    if (Array.isArray(values) && values.every((v) => typeof v === "string")) return values;
+  } catch {
+    // Keep the form editable while a list is incomplete.
+  }
+  return null;
+}
 
+function useConnectorSecrets() {
+  const [secrets, setSecrets] = useState<SecretInfo[]>([]);
   useEffect(() => {
     getSecrets()
       .then((res) => setSecrets(res.secrets))
       .catch(() => {});
   }, []);
+  return secrets;
+}
+
+/** Name plus an MCP server URL, or a local command for a server that runs
+ * on this computer. */
+export function AddCustomConnectorDialog({
+  existing,
+  initial,
+  onClose,
+  onAdd,
+}: {
+  existing: string[];
+  initial?: ConnectorDraft;
+  onClose: () => void;
+  onAdd: (name: string, server: LocalServerArgs | RemoteServerArgs) => void;
+}) {
+  const [local, setLocal] = useState(!!initial?.command);
+  const [name, setName] = useState(initial?.name ?? "");
+  const [serverUrl, setServerUrl] = useState(initial?.server_url ?? "");
+  const [command, setCommand] = useState(initial?.command ?? "");
+  const asJson = initial?.args?.some((arg) => !arg || /\s/.test(arg)) ?? false;
+  const [args, setArgs] = useState(() => asJson ? JSON.stringify(initial?.args) : initial?.args?.join(" ") ?? "");
+  const parsed = argumentList(args, asJson);
+  const [env, setEnv] = useState("");
+  const [headers, setHeaders] = useState("");
+  const secrets = useConnectorSecrets();
+  const envRef = useRef<HTMLTextAreaElement>(null);
+  const headersRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -46,7 +68,7 @@ export function AddCustomConnectorDialog({
   const trimmedName = name.trim();
   const nameTaken = existing.includes(trimmedName);
   const urlOk = /^https?:\/\/\S+$/i.test(serverUrl.trim());
-  const ready = trimmedName !== "" && !nameTaken && (local ? command.trim() !== "" : urlOk);
+  const ready = trimmedName !== "" && !nameTaken && (local ? command.trim() !== "" && parsed !== null : urlOk);
   let serverHost: string | null = null;
   try {
     serverHost = urlOk ? new URL(serverUrl.trim()).hostname : null;
@@ -62,7 +84,7 @@ export function AddCustomConnectorDialog({
     onAdd(
       trimmedName,
       local
-        ? { command: command.trim(), args: args.split(/\s+/).filter(Boolean), env: parseEnvLines(env) }
+        ? { command: command.trim(), args: parsed ?? [], env: parseEnvLines(env) }
         : { server_url: serverUrl.trim(), ...(headers.trim() ? { headers: parseHeaderLines(headers) } : {}) },
     );
   };
@@ -81,76 +103,78 @@ export function AddCustomConnectorDialog({
       >
         <div className="flex items-start gap-4">
           <h2 id="add-connector-title" className="flex-1 text-2xl font-semibold">
-            Add custom connector
+            {cx("customAdd")}
           </h2>
           <button
             type="button"
-            aria-label="Close"
+            aria-label={cx("close")}
             className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
             onClick={onClose}
           >
             <CloseIcon className="h-4 w-4" />
           </button>
         </div>
-        <p className="-mt-2 text-[15px] text-[var(--muted)]">Connect Coscribe to your data and tools.</p>
+        <p className="-mt-2 text-[15px] text-[var(--muted)]">{cx("intro")}</p>
 
         <div>
           <input
-            aria-label="Name"
+            aria-label={cx("name")}
             autoFocus
             className={`${fieldClass} h-10 w-full`}
-            placeholder="Name"
+            placeholder={cx("name")}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
-          <p className={hint}>{nameTaken ? "A connector already has this name." : "Shown in the connectors list."}</p>
+          <p className={hint}>{nameTaken ? cx("duplicate") : cx("display")}</p>
         </div>
 
         {local ? (
           <div className="flex flex-col gap-3">
             <input
-              aria-label="Command"
+              aria-label={cx("command")}
               className={`${fieldClass} h-10 w-full font-mono text-[13px]`}
-              placeholder="Command, e.g. npx"
+              placeholder={cx("commandExample")}
               value={command}
               onChange={(e) => setCommand(e.target.value)}
             />
             <input
-              aria-label="Arguments"
+              aria-label={cx("args")}
+              aria-invalid={parsed === null}
               className={`${fieldClass} h-10 w-full font-mono text-[13px]`}
-              placeholder="Arguments, separated by spaces"
+              placeholder={cx(asJson ? "argsJson" : "argsHint")}
               value={args}
               onChange={(e) => setArgs(e.target.value)}
             />
+            {parsed === null && <p role="alert" className="text-sm text-[var(--danger)]">{cx("argsJson")}</p>}
             <textarea
               ref={envRef}
-              aria-label="Environment variables"
+              aria-label={cx("env")}
               className={`${fieldClass} h-auto min-h-20 w-full py-2 font-mono text-[13px]`}
-              placeholder="Environment variables, one per line: KEY=value"
+              placeholder={cx("envHint")}
               value={env}
               onChange={(e) => setEnv(e.target.value)}
             />
             <SecretPicker secrets={secrets} onPick={(p) => setEnv(insertAtCaret(envRef.current, env, p))} />
-            <p className="text-[13px] text-[var(--muted)]">It runs as a program on this computer, with your permissions.</p>
+            <p className="text-[13px] text-[var(--muted)]">{cx("localHint")}</p>
           </div>
         ) : (
           <div>
             <input
-              aria-label="MCP server URL"
+              aria-label={cx("url")}
               className={`${fieldClass} h-10 w-full`}
-              placeholder="MCP server URL"
+              placeholder={cx("url")}
               value={serverUrl}
               onChange={(e) => setServerUrl(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && submit()}
             />
             <p className={hint}>
-              The HTTPS address where the server accepts MCP requests, for example https://mcp.example.com/mcp.
+              {cx("example")}
             </p>
             <textarea
               ref={headersRef}
-              aria-label="Headers"
+              aria-label={cx("headers")}
               className={`${fieldClass} mt-3 h-auto min-h-16 w-full py-2 font-mono text-[13px]`}
-              placeholder="Headers, one per line: Authorization: Bearer {{secret:NAME}}"
+              placeholder={cx("headersHint")}
               value={headers}
               onChange={(e) => setHeaders(e.target.value)}
             />
@@ -160,7 +184,7 @@ export function AddCustomConnectorDialog({
                 onPick={(p) => setHeaders(insertAtCaret(headersRef.current, headers, p))}
               />
               <span className="text-[13px] text-[var(--muted)]">
-                A secret from Settings &gt; Secrets is sent to this server only, so it must be allowed for its host.
+                {cx("allowed")}
               </span>
             </div>
           </div>
@@ -175,20 +199,19 @@ export function AddCustomConnectorDialog({
           className="-mt-2 w-fit text-sm text-[var(--accent)] hover:underline"
           onClick={() => setLocal((v) => !v)}
         >
-          {local ? "Use a server URL instead" : "Run a local command instead"}
+          {local ? cx("useUrl") : cx("useCommand")}
         </button>
 
         <p className="text-[15px] text-[var(--muted)]">
-          Only use connectors from developers you trust. Coscribe can't check what their tools do or whether they
-          change.
+          {cx("warning")}
         </p>
 
         <div className="flex justify-end gap-2">
           <button type="button" className={secondaryButtonClass} onClick={onClose}>
-            Cancel
+            {cx("cancel")}
           </button>
           <button type="button" className={primaryButtonClass} disabled={!ready} onClick={submit}>
-            Continue
+            {cx("continue")}
           </button>
         </div>
       </div>

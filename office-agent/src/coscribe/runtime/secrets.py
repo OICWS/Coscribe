@@ -1,37 +1,23 @@
-"""Secrets hardening (ROADMAP.md Phase 4): two independent, additive
-layers applied to every secret coscribe itself persists (built-in provider
-API keys in `.env`, custom providers' `api_key` in `providers.json`, MCP
-server `env`/`headers` values in `mcp.json`, including the GitHub
-device-flow OAuth bearer token):
-
-1. File permission hardening (harden_file_permissions) -- unconditional,
-   no new dependency, no failure mode: chmod 0o600 on a secret-bearing
-   file after every write.
-2. OS-keychain-backed storage (store_secret/resolve_secret/delete_secret)
-   -- optional, via the `keyring` package. When a real backend is
-   available and working, the actual secret *value* lives in the OS
-   keychain and the on-disk file holds only a small {"keyring_ref": ...}
-   marker. When keyring is unavailable or a call fails for any reason (no
-   backend -- true of this project's own headless-Linux sandbox, no
-   Secret Service running -- or the file was copied to a different
-   machine), storage falls back to today's plaintext value, still gets
-   layer 1's permission hardening, and the write still succeeds. Same
-   "optional, gracefully degrading system dependency" shape as the
-   LibreOffice checks in tools/presentations.py --
-   best-effort, never the reason a save fails.
-
-A plain string stored where store_secret's result is expected covers two
-cases identically, by design: legacy plaintext already on disk from
-before this module existed, and today's keyring-unavailable fallback.
-resolve_secret treats both the same way -- return it unchanged -- so no
-forced migration step is needed for an existing install.
+"""Settings credentials in .env require a verified OS keychain write. Keep existing
+plaintext and keychain references readable in place. JSON-backed stores still choose
+their own fallback policy via store_secret.
 """
 
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from io import StringIO
 from pathlib import Path
+from threading import RLock
 from typing import Any
+from uuid import uuid4
+
+from dotenv.main import resolve_variables
+from dotenv.parser import parse_stream
+
+from ..state_files import read_bytes_with_retry, write_state_text
 
 try:
     import keyring
@@ -64,15 +50,22 @@ def _keyring_available() -> bool:
 
 
 def keychain_backend_usable() -> bool:
-    """Whether keyring has a real backend, not the do-nothing one it falls back
-    to when the machine has no keychain service."""
+    """A successful round trip alone cannot distinguish a plaintext file from a vault."""
     if not _keyring_available():
         return False
     try:
-        from keyring.backends import fail
+        from keyring.backends.chainer import ChainerBackend
 
-        return not isinstance(keyring.get_keyring(), fail.Keyring)
-    except Exception:  # noqa: BLE001 -- any trouble probing means it can't be relied on
+        backend = keyring.get_keyring()
+        backends = backend.backends if isinstance(backend, ChainerBackend) else [backend]
+        return bool(backends) and all(
+            type(item).__module__ in {
+                "keyring.backends.Windows", "keyring.backends.SecretService",
+                "keyring.backends.libsecret", "keyring.backends.kwallet", "keyring.backends.macOS",
+            }
+            for item in backends
+        )
+    except Exception:  # noqa: BLE001 -- a backend can fail while being discovered
         return False
 
 
@@ -89,6 +82,29 @@ def store_secret(ref: str, value: str) -> str | dict[str, str]:
     except keyring.errors.KeyringError:
         return value
     return {"keyring_ref": ref}
+
+
+def stage_secret(ref: str, value: str, *, replacing: bool) -> dict[str, str] | None:
+    """Reserve and verify a separate keychain entry before publishing a Settings secret."""
+    try:
+        service = service_name()
+        # A locked backend may report a missing entry. Never target the active slot
+        # on replacement, even when the lookup would say it is empty.
+        if replacing or keyring.get_password(service, ref) is not None:
+            ref = f"{ref}:{uuid4().hex}"
+            if keyring.get_password(service, ref) is not None:
+                return None
+    except Exception:  # noqa: BLE001 -- backend errors can contain credentials
+        return None
+
+    staged = {"keyring_ref": ref}
+    try:
+        if store_secret(ref, value) == staged and resolve_secret(staged) == value:
+            return staged
+    except Exception:  # noqa: BLE001 -- even a failed write may have stored the value
+        pass
+    delete_secret(staged)
+    return None
 
 
 def resolve_secret(stored: str | dict[str, Any] | None) -> str | None:
@@ -108,11 +124,11 @@ def resolve_secret(stored: str | dict[str, Any] | None) -> str | None:
         )
     try:
         value = keyring.get_password(service_name(), ref)
-    except keyring.errors.KeyringError as exc:
+    except Exception:  # noqa: BLE001 -- backend diagnostics can contain the secret
         raise RuntimeError(
             f"Secret {ref!r} could not be read back from the OS keychain "
-            f"({exc}) -- re-enter it via Settings."
-        ) from exc
+            "-- re-enter it via Settings."
+        ) from None
     if value is None:
         raise RuntimeError(
             f"Secret {ref!r} was expected in the OS keychain but is missing -- "
@@ -133,7 +149,7 @@ def delete_secret(stored: str | dict[str, Any] | None) -> None:
         return
     try:
         keyring.delete_password(service_name(), ref)
-    except keyring.errors.KeyringError:
+    except Exception:  # noqa: BLE001 -- cleanup must not undo a committed change
         pass
 
 
@@ -149,22 +165,20 @@ def harden_file_permissions(path: Path) -> None:
         pass
 
 
+class EnvSaveError(Exception):
+    """An update to the selected settings file could not be confirmed."""
+
+
 def env_value_for_storage(ref: str, value: str) -> str:
-    """`.env`-specific wrapper around store_secret: serializes its
-    dict-or-string result into the single sentinel-prefixed string `.env`
-    can actually hold. Pair with resolve_env_keyring_refs to reverse this
-    at startup."""
-    stored = store_secret(ref, value)
-    if isinstance(stored, str):
-        return stored
-    return ENV_KEYRING_PREFIX + stored["keyring_ref"]
+    # Even a first save in this folder can share a keychain with another project.
+    staged = stage_secret(ref, value, replacing=True) if keychain_backend_usable() else None
+    if staged is None:
+        raise EnvSaveError("Could not save the credential to the system keychain.")
+    return ENV_KEYRING_PREFIX + staged["keyring_ref"]
 
 
 def env_delete_secret_if_ref(value: str | None) -> None:
-    """`.env`-specific counterpart to delete_secret: `value` is whatever
-    was previously read back from `.env` for this key (a real value, a
-    sentinel string, or None if it was never set) -- cleans up the
-    keyring entry only if it actually is one."""
+    """Roll back only a fresh, unpublished reference. Published ones may be shared."""
     if value is not None and value.startswith(ENV_KEYRING_PREFIX):
         delete_secret({"keyring_ref": value[len(ENV_KEYRING_PREFIX) :]})
 
@@ -198,3 +212,120 @@ def resolve_env_keyring_refs() -> None:
         if not value.startswith(ENV_KEYRING_PREFIX):
             continue
         os.environ[key] = env_resolve_secret_for_display(value) or ""
+
+
+_ENV_LOCK = RLock()
+
+
+class EnvUpdate:
+    """Changes to one settings snapshot, including any newly staged credentials."""
+
+    def __init__(self, original: str, rollback: ExitStack) -> None:
+        self._rollback = rollback
+        self._original = original
+        self._lines = list(parse_stream(StringIO(original)))
+        if any(line.error for line in self._lines):
+            raise EnvSaveError("Could not read the settings file.")
+        self.values = {line.key: line.value for line in self._lines if line.key is not None}
+        self.changes: dict[str, str | None] = {}
+
+    def resolved_values(self) -> dict[str, str | None]:
+        """Compare against what dotenv_values displays, without changing the stored text."""
+        # Interpolation depends on file order, including repeated keys.
+        pairs = ((line.key, line.value) for line in self._lines if line.key is not None)
+        return dict(resolve_variables(pairs, override=True))
+
+    def stage(self, ref: str, value: str) -> str:
+        marker = env_value_for_storage(ref, value)
+        self._rollback.callback(env_delete_secret_if_ref, marker)
+        return marker
+
+    def provider(self, key: str, value: str) -> None:
+        if "\x00" in value:
+            raise EnvSaveError("The provider key cannot be used in the environment.")
+        if not value:
+            self.changes[key] = ""
+            return
+        try:
+            previous = env_resolve_secret_for_display(self.values.get(key))
+        except RuntimeError:
+            # An unreadable entry cannot confirm equality. An explicit replacement
+            # can still be verified in a fresh slot without disturbing the old one.
+            previous = None
+        if previous != value:
+            self.changes[key] = self.stage(f"builtin-provider:{key}", value)
+
+    def render(self) -> str:
+        # Preserve the original spelling of unrelated lines, including multiline values
+        # and interpolation. Never serialize values taken from the running environment.
+        pending = {
+            k: v for k, v in self.changes.items()
+            if v != self.values.get(k) or (k in self.values and v is None)
+        }
+        if not pending:
+            return self._original
+        parts = ["\ufeff"] if self._original.startswith("\ufeff") else []
+        for line in self._lines:
+            if line.key is None or line.key not in pending:
+                parts.append(line.original.string)
+            else:
+                parts.append(_assignment(line.key, pending[line.key]))
+        for key, value in pending.items():
+            if key not in self.values and value is not None:
+                if parts and not parts[-1].endswith(("\r", "\n")):
+                    parts.append("\n")
+                parts.append(_assignment(key, value))
+        return "".join(parts)
+
+
+def _assignment(key: str, value: str | None) -> str:
+    if value is None:
+        return ""
+    quoted = value.translate(str.maketrans({"\\": "\\\\", "'": "\\'"}))
+    return f"{key}='{quoted}'\n"
+
+
+def _snapshot(path: Path) -> bytes | None:
+    try:
+        return read_bytes_with_retry(path)
+    except FileNotFoundError:
+        return None
+
+
+def _settings_path() -> Path:
+    from .dotenv_file import dotenv_path
+
+    # Keep the existing first save local when neither file exists. An existing
+    # app-data file must never be shadowed by starting a new project file.
+    path = dotenv_path()
+    return (path if path.exists() else Path(".env")).absolute()
+
+
+@contextmanager
+def edit_env() -> Iterator[EnvUpdate]:
+    """Publish all accepted settings together. Only unpublished staging is disposable."""
+    with _ENV_LOCK, ExitStack() as rollback:
+        try:
+            path = _settings_path()
+            before = _snapshot(path)
+            original = (before or b"").decode("utf-8")
+            update = EnvUpdate(original, rollback)
+            yield update
+            text = update.render()
+            if _settings_path() != path or _snapshot(path) != before:
+                raise EnvSaveError("Settings changed while saving. Please try again.")
+            if text == original:
+                return
+            staged = rollback.pop_all()
+            try:
+                write_state_text(path, text, private=True)
+            except OSError:
+                # Cleanup may fail after replace. An unreadable or different file could
+                # already name our new entries, so require proof before discarding them.
+                if _snapshot(path) == before:
+                    staged.close()
+                raise
+            if _snapshot(path) != text.encode("utf-8"):
+                raise EnvSaveError("Could not verify the saved settings.")
+        except (OSError, UnicodeError, RuntimeError):
+            raise EnvSaveError("Could not save settings. Check the file and keychain.") from None

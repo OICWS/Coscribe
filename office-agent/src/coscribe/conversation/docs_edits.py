@@ -11,6 +11,7 @@ from langchain_core.messages import BaseMessage
 from ..runtime import ToolMetadata
 from ..tools import WorkspaceScope, doc_edits_since_told
 from .activity import summarize_activity
+from .file_moves import FileMoves
 
 
 def docs_edits_note(
@@ -21,7 +22,7 @@ def docs_edits_note(
 ) -> str:
     """One line for each document this conversation has worked on that the user changed since, or
     an empty string. Reporting a change forgets it, so it is said once."""
-    activity = summarize_activity(messages, catalog, scope)
+    activity = summarize_activity(messages, catalog, scope, FileMoves(state_dir))
     lines = []
     for entry in [*activity["outputs"], *activity["references"]]:
         path = entry["path"].lower()

@@ -4,10 +4,10 @@ Prints `scope=docs` when every changed file is documentation that only the docum
 read, `scope=selected` when every changed file can be placed in the import graph, and `scope=full`
 otherwise. With `--tests` it reads the same paths and prints the test files to run instead: the
 documentation tests for `docs`, the tests that can reach a change for `selected` (decision 0059),
-nothing for `full` (pytest then collects every test). The Linux `test` job and the Windows
-`pytest` job are required checks, so they always run and report; a `paths:` filter would leave
-them unreported and block the merge. Markdown that the product reads (a skill's SKILL.md, a
-template) is not documentation here.
+nothing for `full` (pytest then collects every test). The Linux `test` job on each push and the
+merge candidate, Windows included, select the same way. Both are required, so they always run and
+report; a `paths:` filter would leave them unreported and block the merge. Markdown that the
+product reads (a skill's SKILL.md, a template) is not documentation here.
 
 A test is selected when the modules it imports, followed through every module they import,
 reach a changed module; when its text names a changed file that is not Python; or when it is
@@ -19,8 +19,10 @@ pytest configuration, the lockfile, a workflow, a file no test names) makes the 
 from __future__ import annotations
 
 import ast
+import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -36,21 +38,30 @@ DOCS = (
     re.compile(r"office-agent/src/coscribe/(?:[\w-]+/)*(?:AGENTS|CLAUDE)\.md"),  # package cards
 )
 
+# These checks read tracked documents directly, including the module cards and
+# component map that determine which files count against slice.py's reading budget.
 DOCS_TESTS = (
+    "tests/test_components_map.py",
+    "tests/test_doc_freshness.py",
+    "tests/test_doc_impact.py",
     "tests/test_doc_references.py",
     "tests/test_docs_layout.py",
     "tests/test_file_sizes.py",
     "tests/test_module_cards.py",
+    "tests/test_pr_format.py",
+    "tests/test_score_card.py",
+    "tests/test_slice.py",
 )
 
-# Tests that walk the whole tree, or check that generated files agree with it: no import edge
-# leads to them, so they run on every selected pull request.
+# Source and test tree scans depend on files they never import.
 ALWAYS = (
     *DOCS_TESTS,
     "tests/test_ci_scope.py",
-    "tests/test_components_map.py",
-    "tests/test_doc_freshness.py",
+    "tests/test_graph_boundary.py",
     "tests/test_ratchet.py",
+    "tests/test_selection_audit.py",
+    "tests/test_soffice_profile_guard.py",
+    "tests/test_storage_places.py",
 )
 
 # The import roots a path can belong to, as (directory under office-agent/, module prefix).
@@ -74,7 +85,8 @@ NAMED_BY_FOLDER = {
     "office-agent-desktop/": "office-agent-desktop",
 }
 
-_MODULE_STRING = re.compile(r"(?:coscribe|evals|tests)(?:\.\w+)+")
+_WORKSPACE = re.compile(r"office-agent/packages/[^/]+/src/(coscribe_\w+/.*)")
+_MODULE_STRING = re.compile(r"(?:coscribe(?:_\w+)?|evals|tests)(?:\.\w+)+")
 
 
 def is_docs(path: str) -> bool:
@@ -96,10 +108,17 @@ def scope(paths: list[str]) -> str:
     return plan(paths)[0]
 
 
+def workspace_sources(root: Path) -> Iterator[Path]:
+    # Each distribution has its own tests, run against built wheels in mcp-wheel.yml.
+    yield from (root / "packages").glob("*/src/coscribe_*/**/*.py")
+
+
 def module_of(path: str) -> str | None:
     """The dotted module a repository path is, or None when it is not Python in a package."""
     if not path.startswith(PREFIX) or not path.endswith(".py"):
         return None
+    if match := _WORKSPACE.fullmatch(path):
+        return match[1].removesuffix(".py").removesuffix("/__init__").replace("/", ".")
     rel = path[len(PREFIX) : -len(".py")]
     for folder, prefix in PACKAGES:
         if rel == folder or rel.startswith(folder + "/"):
@@ -113,7 +132,7 @@ def module_of(path: str) -> str | None:
 
 
 class Graph:
-    """Which module uses which, over coscribe, the tests, the evaluations and the scripts.
+    """Which module uses which, over the app, workspace packages, tests, evals and scripts.
 
     An edge goes to the module that defines what is imported. A package whose `__init__.py`
     only re-exports (imports, `__all__`, a docstring) is a public interface, not a dependency
@@ -148,6 +167,9 @@ class Graph:
             graph._read(module, source)
         for module, raw in graph._raw.items():
             edges = graph.imports[module]
+            if module.startswith("coscribe_") and "." in module:
+                # A direct submodule import also runs the workspace package's initializer.
+                edges.add(module.rpartition(".")[0])
             if module in graph.reexports:
                 continue  # a pure interface: its importers get edges to the definers instead
             for base, names in raw:
@@ -161,6 +183,7 @@ class Graph:
             base = self.root / folder
             if base.is_dir():
                 yield from (p for p in base.rglob("*.py") if "node_modules" not in p.parts)
+        yield from workspace_sources(self.root)
         yield from (self.root / "scripts").glob("*.py")
 
     def _read(self, module: str, source: str) -> None:
@@ -214,6 +237,9 @@ class Graph:
             if owner in self.reexports:
                 found |= self._targets(owner, (base[len(owner) + 1 :].split(".")[0],), depth + 1)
             return found
+        if owner.startswith("coscribe_") and not names:
+            # MCP uses `import coscribe_pptx` and calls attributes on the package.
+            names = tuple(self.reexports.get(owner, {}))
         for name in names:
             submodule = f"{owner}.{name}"
             if submodule in self.files:
@@ -303,13 +329,13 @@ class Graph:
         )
 
     def _data_owner(self, path: str) -> str | None:
-        """A file that is not Python inside coscribe belongs to the package that holds it: the
-        code reading it is there or imports it, and every importer of a module in a package
-        runs the package's __init__."""
-        prefix = PREFIX + "src/coscribe/"
-        if not path.startswith(prefix):
+        """A data file belongs to the nearest package holding it."""
+        if match := _WORKSPACE.fullmatch(path):
+            parts = match[1].split("/")[:-1]
+        elif path.startswith(PREFIX + "src/coscribe/"):
+            parts = path[len(PREFIX) + len("src/") :].split("/")[:-1]
+        else:
             return None
-        parts = path[len(PREFIX) + len("src/") :].split("/")[:-1]
         while parts:
             name = ".".join(parts)
             if name in self.packages:
@@ -345,12 +371,48 @@ def _absolute(node: ast.ImportFrom, package: str) -> str | None:
     return ".".join([*parts, node.module] if node.module else parts)
 
 
+def windows_shards(tests: list[str], history: Path) -> tuple[list[str], list[str]]:
+    """Balance the current selection by file. History can change only which runner owns a file."""
+    files = tests or [
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "tests").rglob("*.py")
+        if path.name.startswith("test") or path.name.endswith("_test.py")
+    ]
+    modules = {path[:-3].replace("/", "."): path for path in files}
+    seconds: dict[str, float] = defaultdict(float)
+    for report in history.rglob("windows-junit.xml"):
+        for case in ET.parse(report).iter("testcase"):
+            # JUnit class names may include the Python class after the module.
+            module = case.get("classname", "")
+            while module and module not in modules:
+                module = module.rpartition(".")[0]
+            if module:
+                seconds[modules[module]] += float(case.get("time", "0"))
+
+    shards: tuple[list[str], list[str]] = ([], [])
+    totals = [0.0, 0.0]
+    for path in sorted(files, key=lambda p: (-seconds.get(p, 1.0), p)):
+        side = 0 if totals[0] <= totals[1] else 1
+        shards[side].append(path)
+        totals[side] += max(seconds.get(path, 1.0), 0.001)
+    left, right = shards
+    if not left or not right or set(left) & set(right) or sorted(left + right) != sorted(files):
+        raise ValueError("Expected two nonempty, disjoint shards covering the Windows selection")
+    if tests:
+        return left, right
+    # Keep pytest's own full-suite discovery, including new collectors and test paths.
+    return [f"--ignore={p}" for p in right], [f"--ignore={p}" for p in left]
+
+
 def main(argv: list[str]) -> int:
     kind, tests = plan(sys.stdin.read().splitlines())
     if argv == ["--tests"]:
         print(" ".join(tests))
     else:
         print(f"scope={kind}")
+        if argv[:1] == ["--windows"] and kind != "docs":
+            for number, args in enumerate(windows_shards(tests, Path(argv[1])), start=1):
+                print(f"shard{number}={json.dumps(args)}")
     return 0
 
 

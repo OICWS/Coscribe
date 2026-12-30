@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { lazy, Suspense, useState } from "react";
 import { ChevronRightIcon, SubAgentsIcon } from "./icons";
 
@@ -50,15 +51,15 @@ export function SubAgentReportCard({ text }: { text: string }) {
         <span className="min-w-0 flex-1 truncate">
           {parsed ? (
             <>
-              Sub-agent {parsed.outcome}:{" "}
+              {chat(`agent_${parsed.outcome}`)}
               <span className="text-[var(--muted)]">{parsed.description}</span>
             </>
           ) : (
-            "Sub-agent finished"
+            chat("agentDone")
           )}
         </span>
-        {parsed?.outcome === "failed" && <span className="shrink-0 text-xs text-[var(--danger)]">Failed</span>}
-        {parsed?.outcome === "stopped" && <span className="shrink-0 text-xs text-[var(--muted)]">Stopped by you</span>}
+        {parsed?.outcome === "failed" && <span className="shrink-0 text-xs text-[var(--danger)]">{chat("failed")}</span>}
+        {parsed?.outcome === "stopped" && <span className="shrink-0 text-xs text-[var(--muted)]">{chat("stoppedByYou")}</span>}
         {model && <span className="shrink-0 text-xs text-[var(--muted)]">{model}</span>}
         <ChevronRightIcon
           className={`h-4 w-4 shrink-0 text-[var(--muted)] transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
@@ -67,7 +68,7 @@ export function SubAgentReportCard({ text }: { text: string }) {
       {open && (
         <div className="max-h-96 overflow-y-auto border-t border-[var(--border)] px-4 py-3 text-sm [overflow-wrap:anywhere]">
           {parsed?.outcome === "stopped" ? (
-            <div className="text-[var(--muted)]">You stopped this sub-agent before it finished.</div>
+            <div className="text-[var(--muted)]">{chat("agentStop")}</div>
           ) : parsed?.outcome === "failed" ? (
             <div className="whitespace-pre-wrap text-[var(--danger)]">{parsed.body}</div>
           ) : (

@@ -1,3 +1,4 @@
+import { pc } from "../../../lib/providersCopy";
 import { useRef, useState } from "react";
 import { useClickOutside } from "../../../lib/useClickOutside";
 import { ChevronDownIcon, PlusIcon, SearchIcon } from "../../icons";
@@ -29,22 +30,22 @@ export function ProvidersHeader({
   useClickOutside(menuRef, () => setMenuOpen(false), menuOpen);
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <h2 className="mr-1 text-[22px] font-semibold">Providers</h2>
+      <h2 className="mr-1 text-[22px] font-semibold">{pc("title")}</h2>
       <div className="flex rounded-lg bg-[var(--card-bg)] p-0.5">
         <button type="button" aria-pressed={view === "yours"} className={segment(view === "yours")} onClick={() => onView("yours")}>
-          Yours
+          {pc("yours")}
         </button>
         <button type="button" aria-pressed={view === "discover"} className={segment(view === "discover")} onClick={() => onView("discover")}>
-          Discover
+          {pc("discover")}
         </button>
       </div>
       <div className="flex-1" />
       <div className="flex h-9 w-60 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-3 focus-within:border-[var(--focus)] focus-within:ring-2 focus-within:ring-[var(--focus)]/15">
         <SearchIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
         <input
-          aria-label="Search providers"
+          aria-label={pc("search")}
           className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted)]"
-          placeholder="Search providers"
+          placeholder={pc("search")}
           value={search}
           onChange={(e) => onSearch(e.target.value)}
         />
@@ -57,7 +58,7 @@ export function ProvidersHeader({
           className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-sm font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]"
           onClick={() => setMenuOpen((v) => !v)}
         >
-          <PlusIcon className="h-4 w-4" /> Add <ChevronDownIcon className="h-3.5 w-3.5" />
+          <PlusIcon className="h-4 w-4" /> {pc("add")} <ChevronDownIcon className="h-3.5 w-3.5" />
         </button>
         {menuOpen && (
           <div
@@ -73,7 +74,7 @@ export function ProvidersHeader({
                 onView("discover");
               }}
             >
-              Browse Discover
+              {pc("browse")}
             </button>
             <button
               type="button"
@@ -84,7 +85,7 @@ export function ProvidersHeader({
                 onAddCustom();
               }}
             >
-              Add custom provider
+              {pc("addCustom")}
             </button>
           </div>
         )}

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import errno
-import getpass
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
@@ -26,8 +25,8 @@ from ...tools import (
     add_doc_asset,
     add_doc_comment,
     delete_doc_comment,
-    docx_from_markdown,
-    docx_markdown,
+    doc_body,
+    docx_from_doc,
     edit_doc_comment,
     mark_doc_comment_sent,
     read_doc_asset,
@@ -40,6 +39,7 @@ from ...tools import (
     restore_doc_version,
     save_doc_edits,
 )
+from ..comment_author import person_name, reply_author
 from ..doc_drafts import read_drafts, store_draft
 from ..schemas import (
     DocCommentNew,
@@ -68,13 +68,14 @@ _CHANGED = "This Doc changed since it was opened. Review the latest version befo
 _REFUSED_COMMENT = {
     "no_block": "There is no such block",
     "empty": "A comment needs some text",
+    "moved": "This part of the document changed. Reload it, then comment again",
     "too_long": "A comment holds 4000 characters at most",
 }
 
 
-def _doc_file(state: AppState, thread_id: str, path: str, *, write: bool) -> Path | None:
+async def _doc_file(state: AppState, thread_id: str, path: str, *, write: bool) -> Path | None:
     try:
-        file = state.get_session(thread_id).workspace_scope().resolve(path, write=write)
+        file = (await state.get_session(thread_id)).workspace_scope().resolve(path, write=write)
     except (PermissionError, OSError, ValueError):
         return None
     return file if file.is_file() and file.suffix.lower() == ".md" else None
@@ -82,7 +83,7 @@ def _doc_file(state: AppState, thread_id: str, path: str, *, write: bool) -> Pat
 
 def _read_route(router: APIRouter, state: AppState) -> None:
     async def get_blocks(thread_id: str, path: str) -> JSONResponse:
-        file = _doc_file(state, thread_id, path, write=False)
+        file = await _doc_file(state, thread_id, path, write=False)
         if file is None:
             return JSONResponse({"error": _NO_DOC}, status_code=404)
         try:
@@ -99,7 +100,7 @@ def _read_route(router: APIRouter, state: AppState) -> None:
 
 def _save_route(router: APIRouter, state: AppState) -> None:
     async def put_blocks(thread_id: str, body: DocFileSave) -> JSONResponse:
-        file = _doc_file(state, thread_id, body.path, write=True)
+        file = await _doc_file(state, thread_id, body.path, write=True)
         if file is None:
             return JSONResponse({"error": _NO_DOC}, status_code=404)
         try:
@@ -131,7 +132,7 @@ def _draft_routes(router: APIRouter, state: AppState) -> None:
     base = "/api/threads/{thread_id}/doc/drafts"
 
     async def get_doc_drafts(thread_id: str, path: str) -> JSONResponse:
-        file = _doc_file(state, thread_id, path, write=False)
+        file = await _doc_file(state, thread_id, path, write=False)
         if file is None:
             return JSONResponse({"error": _NO_DOC}, status_code=404)
         try:
@@ -142,7 +143,7 @@ def _draft_routes(router: APIRouter, state: AppState) -> None:
             return JSONResponse({"error": "Could not read private drafts"}, status_code=503)
 
     async def put_doc_draft(thread_id: str, body: DocDraftSave) -> JSONResponse:
-        file = _doc_file(state, thread_id, body.path, write=True)
+        file = await _doc_file(state, thread_id, body.path, write=True)
         if file is None:
             return JSONResponse({"error": _NO_DOC}, status_code=404)
         try:
@@ -158,7 +159,7 @@ def _draft_routes(router: APIRouter, state: AppState) -> None:
 
 def _restore_route(router: APIRouter, state: AppState) -> None:
     async def restore(thread_id: str, body: DocRestore) -> JSONResponse:
-        file = _doc_file(state, thread_id, body.path, write=True)
+        file = await _doc_file(state, thread_id, body.path, write=True)
         if file is None:
             return JSONResponse({"error": _NO_DOC}, status_code=404)
         try:
@@ -172,11 +173,6 @@ def _restore_route(router: APIRouter, state: AppState) -> None:
         return JSONResponse(restored)
 
     router.add_api_route("/api/threads/{thread_id}/doc/restore", restore, methods=["POST"])
-
-
-def _author() -> str:
-    # Word names a reviewer after the computer's user until one is set; comments do the same.
-    return getpass.getuser()
 
 
 async def _run(job: Callable[..., Any], *args: Any) -> Any:
@@ -200,12 +196,16 @@ def _export_route(router: APIRouter, state: AppState) -> None:
     """The Doc as a Word file, made for the download and kept nowhere."""
 
     async def export(thread_id: str, body: DocExport) -> Response:
-        file = _doc_file(state, thread_id, body.path, write=False)
+        file = await _doc_file(state, thread_id, body.path, write=False)
         if file is None:
             return JSONResponse({"error": _NO_DOC}, status_code=404)
         try:
-            await asyncio.to_thread(read_doc_file, file)
-            data = await asyncio.to_thread(_word_file, file)
+            data = await asyncio.to_thread(_word_file, file, body.version)
+        except DocFileChanged:
+            return JSONResponse(
+                {"error": "Word export stopped. The saved document changed. Reload and try again."},
+                status_code=409,
+            )
         except NotADoc:
             return JSONResponse({"error": _NO_DOC}, status_code=404)
         except Exception:
@@ -215,8 +215,15 @@ def _export_route(router: APIRouter, state: AppState) -> None:
     router.add_api_route("/api/threads/{thread_id}/doc/export", export, methods=["POST"])
 
 
-def _word_file(file: Path) -> bytes:
-    return docx_from_markdown(docx_markdown(file.read_text(encoding="utf-8")))
+def _word_file(file: Path, version: str | None) -> bytes:
+    def picture(src: str) -> bytes | None:
+        try:
+            asset = read_doc_asset(file, src)
+        except OSError:
+            return None
+        return asset[0] if asset else None
+
+    return docx_from_doc(doc_body(file, expected=version, picture=picture))
 
 
 def _asset_routes(router: APIRouter, state: AppState) -> None:
@@ -224,7 +231,7 @@ def _asset_routes(router: APIRouter, state: AppState) -> None:
     base = "/api/threads/{thread_id}/doc/asset"
 
     async def post_asset(thread_id: str, file: UploadFile, path: Annotated[str, Form()]) -> Any:
-        found = _doc_file(state, thread_id, path, write=True)
+        found = await _doc_file(state, thread_id, path, write=True)
         if found is None:
             return JSONResponse({"error": _NO_DOC}, status_code=404)
         data = await file.read(8 * 1024 * 1024 + 1)
@@ -235,7 +242,7 @@ def _asset_routes(router: APIRouter, state: AppState) -> None:
             return JSONResponse({"error": text}, status_code=400)
 
     async def get_asset(thread_id: str, path: str, src: str) -> Any:
-        found = _doc_file(state, thread_id, path, write=False)
+        found = await _doc_file(state, thread_id, path, write=False)
         picture = None if found is None else await asyncio.to_thread(read_doc_asset, found, src)
         if picture is None:
             return JSONResponse({"error": "No such picture"}, status_code=404)
@@ -251,16 +258,16 @@ def _comment_routes(router: APIRouter, state: AppState) -> None:
     """The Doc's comments: read them, add one, reply, resolve or reopen, delete."""
     base = "/api/threads/{thread_id}/doc/comments"
 
-    def _file(thread_id: str, path: str) -> Path | JSONResponse:
-        file = _doc_file(state, thread_id, path, write=True)
+    async def _file(thread_id: str, path: str) -> Path | JSONResponse:
+        file = await _doc_file(state, thread_id, path, write=True)
         return JSONResponse({"error": _NO_DOC}, status_code=404) if file is None else file
 
     async def get_comments(thread_id: str, path: str) -> Any:
-        file = _file(thread_id, path)
+        file = await _file(thread_id, path)
         return file if isinstance(file, JSONResponse) else await _run(read_doc_comments, file)
 
     async def post_comment(thread_id: str, body: DocCommentNew) -> Any:
-        file = _file(thread_id, body.path)
+        file = await _file(thread_id, body.path)
         if isinstance(file, JSONResponse):
             return file
         return await _run(
@@ -268,19 +275,20 @@ def _comment_routes(router: APIRouter, state: AppState) -> None:
                 file,
                 block=body.block,
                 text=body.text,
-                author=_author(),
+                author=person_name(),
                 sent=body.sent,
                 quote=body.quote,
+                seen=body.block_text,
             )
         )
 
     async def post_reply(thread_id: str, comment_id: str, body: DocCommentReply) -> Any:
-        file = _file(thread_id, body.path)
+        file = await _file(thread_id, body.path)
         if isinstance(file, JSONResponse):
             return file
-        author = "coscribe" if body.from_coscribe else _author()
+        author = reply_author(body.from_coscribe)
         return await _run(
-            lambda: reply_to_doc_comment(file, comment_id, text=body.text, author=author)
+            lambda: reply_to_doc_comment(file, comment_id, text=body.text, **author)
         )
 
     router.add_api_route(base, get_comments, methods=["GET"])
@@ -292,12 +300,12 @@ def _comment_edit_routes(router: APIRouter, state: AppState) -> None:
     """One comment: resolve, mark sent, change its words, delete."""
     base = "/api/threads/{thread_id}/doc/comments/{comment_id}"
 
-    def _file(thread_id: str, path: str) -> Path | JSONResponse:
-        file = _doc_file(state, thread_id, path, write=True)
+    async def _file(thread_id: str, path: str) -> Path | JSONResponse:
+        file = await _doc_file(state, thread_id, path, write=True)
         return JSONResponse({"error": _NO_DOC}, status_code=404) if file is None else file
 
     async def post_state(thread_id: str, comment_id: str, body: DocCommentState) -> Any:
-        file = _file(thread_id, body.path)
+        file = await _file(thread_id, body.path)
         if isinstance(file, JSONResponse):
             return file
         if body.resolved is not None:
@@ -311,14 +319,14 @@ def _comment_edit_routes(router: APIRouter, state: AppState) -> None:
         return {"resolved": body.resolved, "sent": body.sent}
 
     async def put_text(thread_id: str, comment_id: str, body: DocCommentText) -> Any:
-        file = _file(thread_id, body.path)
+        file = await _file(thread_id, body.path)
         if isinstance(file, JSONResponse):
             return file
         done = await _run(edit_doc_comment, file, comment_id, body.text)
         return done if isinstance(done, JSONResponse) else {"text": body.text}
 
     async def remove_comment(thread_id: str, comment_id: str, path: str) -> Any:
-        file = _file(thread_id, path)
+        file = await _file(thread_id, path)
         if isinstance(file, JSONResponse):
             return file
         done = await _run(delete_doc_comment, file, comment_id)

@@ -43,7 +43,9 @@ class _Office:
         timeout: float,
         *,
         page: int | None = None,
+        include_hidden_slides: bool = False,
     ) -> str:
+        assert include_hidden_slides == (page is None)
         self.calls.append(page)
         if page and self.mode == "fail":
             target.write_bytes(b"incomplete")
@@ -112,6 +114,7 @@ def test_a_change_with_other_dependencies_needs_a_full_preview(tmp_path: Path, c
         p.slides[0].shapes[0].click_action.hyperlink.address = "https://example.org"
     else:
         ids = p._element.sldIdLst
+        assert ids is not None
         ids.insert(0, ids[1])
     p.save(str(deck))
     render_preview(tmp_path, deck, tmp_path / "new.pdf", 5, office)

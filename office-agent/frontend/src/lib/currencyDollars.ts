@@ -27,7 +27,8 @@ function escapeLonePart(part: string): string {
     if (close < 0) lone.add(open);
     else k += close + 1;
   }
-  return [...part].map((ch, i) => (lone.has(i) ? "\\$" : ch)).join("");
+  // By code unit, as the positions above are: an emoji is two of them.
+  return part.split("").map((ch, i) => (lone.has(i) ? "\\$" : ch)).join("");
 }
 
 /** The text with each dollar that is no inline math escaped, outside code blocks and code spans, so

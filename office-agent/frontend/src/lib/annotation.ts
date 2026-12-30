@@ -4,16 +4,16 @@
 export type AnnotationTool = "pen" | "line" | "arrow" | "rectangle" | "ellipse" | "step" | "redact" | "text";
 
 export interface AnnotationColor {
-  name: string;
+  name: "red" | "blue" | "green" | "black" | "white";
   value: string;
 }
 
 export const ANNOTATION_COLORS: AnnotationColor[] = [
-  { name: "Red", value: "#e03131" },
-  { name: "Blue", value: "#1c7ed6" },
-  { name: "Green", value: "#2f9e44" },
-  { name: "Black", value: "#1f1f1f" },
-  { name: "White", value: "#ffffff" },
+  { name: "red", value: "#e03131" },
+  { name: "blue", value: "#1c7ed6" },
+  { name: "green", value: "#2f9e44" },
+  { name: "black", value: "#1f1f1f" },
+  { name: "white", value: "#ffffff" },
 ];
 
 type Point = { x: number; y: number };

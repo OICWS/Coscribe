@@ -1,13 +1,19 @@
 """Small helpers of a conversation's turns: reply and title text, the usage event, the design
 system a Slides conversation starts with, the note that a question card is still open, and the
-mode pill's state with the note each mode puts in front of a turn."""
+mode pill's state with the note each mode puts in front of a turn, and what a failed turn shows."""
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
 import unicodedata
 from collections.abc import Sequence
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
+
+import httpx
+import httpx2
+import openai
 
 from ..config import Settings
 from ..runtime_lg import (
@@ -20,6 +26,11 @@ from ..runtime_lg import (
 )
 from ..tool_titles import current_tool_name
 from ..tools import DesignSystemStore, WorkspaceScope
+from .events import EventSink
+from .open_file import still_open
+from .wire import AgentMessageEvent, ErrorEvent
+
+logger = logging.getLogger(__name__)
 
 
 class _Starting(Protocol):
@@ -29,6 +40,32 @@ class _Starting(Protocol):
     thread_id: str
 
     def workspace_scope(self) -> WorkspaceScope: ...
+
+    def history_scope(self) -> WorkspaceScope | None: ...
+
+
+async def reject_stale_file(
+    session: _Starting, expected: dict[str, str], socket: EventSink
+) -> bool:
+    try:
+        stale_open_file = not await asyncio.to_thread(
+            still_open, session.workspace_scope(), session.history_scope(), expected
+        )
+    except asyncio.CancelledError:
+        # A Stop during the digest has no new checkpoint or streamed text to keep.
+        unrecorded = AgentMessageEvent(type="agent_message", text="[stopped]", unrecorded=True)
+        await socket.send_json(unrecorded)
+        await socket.send_json({"type": "tasks_changed"})
+        raise
+    if stale_open_file:
+        await socket.send_json(
+            ErrorEvent(
+                type="error",
+                stale_open_file=stale_open_file,
+                message="The open file is stale or unavailable. Reopen it to retry.",
+            )
+        )
+    return stale_open_file
 
 
 def design_system_for_start(
@@ -68,6 +105,23 @@ def build_instructions(agent_instructions: str | None, *, defer_tools: bool) -> 
     return "\n\n".join([agent_instructions, *notes])
 
 
+def usage_after_compaction(
+    usage: chat_turn.UsageMetadata | None, tokens_saved: int
+) -> chat_turn.UsageMetadata | None:
+    """The last reported usage once a compaction took `tokens_saved` out of the context: an
+    estimate, marked as one, until the next call reports its own. Its cache figures are gone,
+    because the prefix they were about is."""
+    if usage is None:
+        return None
+    total = max(1, usage["total_tokens"] - max(0, tokens_saved))
+    estimate = {"input_tokens": total, "output_tokens": 0, "total_tokens": total, "estimated": True}
+    return cast(chat_turn.UsageMetadata, estimate)
+
+
+def usage_is_estimated(usage: chat_turn.UsageMetadata) -> bool:
+    return bool(cast(dict[str, Any], usage).get("estimated"))
+
+
 def usage_event(usage: chat_turn.UsageMetadata) -> dict[str, Any]:
     """Build the "usage" WS event from a response's chat_turn.UsageMetadata,
     including prompt-cache stats when the provider reports them --
@@ -94,6 +148,8 @@ def usage_event(usage: chat_turn.UsageMetadata) -> dict[str, Any]:
     chosen over total_tokens as the denominator since output tokens are
     never cacheable and would understate the real hit rate)."""
     event: dict[str, Any] = {"type": "usage", "total_tokens": usage["total_tokens"]}
+    if usage_is_estimated(usage):
+        event["total_is_estimated"] = True
     cache_read = usage.get("input_token_details", {}).get("cache_read")
     input_tokens = usage.get("input_tokens")
     if cache_read is not None and input_tokens:
@@ -124,12 +180,15 @@ _SEARCH_TOOLS_NOTE = (
 TITLE_INSTRUCTIONS = (
     "Name this conversation for a sidebar: at most 6 words (or 14 characters "
     "in Chinese or Japanese), in the language the user wrote in, saying what "
-    "it's about. Reply with the title only -- no quotes, no ending punctuation."
+    "the user wants to accomplish. Omit your own actions and status. "
+    "Reply with the title only -- no quotes, no ending punctuation."
 )
 
 
 # Characters of room in a sidebar row, counting a wide (Chinese, Japanese, Korean) one as two.
 _TITLE_WIDTH = 40
+# Limit work before stripping markup, including on unbounded model replies.
+_TITLE_INPUT_LIMIT = 4096
 
 
 # Some models (DeepSeek among them) sometimes answer the title request with reasoning or a
@@ -137,15 +196,24 @@ _TITLE_WIDTH = 40
 # `<｜tool▁calls▁begin｜>` token, with the call's JSON after it. None of that is a title.
 _REASONING = re.compile(r"<(think|thinking|reasoning)>.*?(</\1>|$)", re.IGNORECASE | re.DOTALL)
 _TOOL_CALL = re.compile(
-    r"<\s*/?\s*(tool_calls?|function_calls?|invoke)\b|<[|｜][^>]*tool", re.IGNORECASE
+    r"<\s*(?:/\s*)?(tool_calls?|function_calls?|invoke)\b|<[|｜][^<>]*tool", re.IGNORECASE
 )
-_TAG = re.compile(r"<[|｜][^>]*[|｜]>|</?[A-Za-z][\w:-]*/?>")
+_TAG = re.compile(r"<[|｜][^<>]*[|｜]>|</?[A-Za-z][\w:-]*/?>")
+
+
+_NARRATION = re.compile(r"^I(?:['’]ll| will| can(?:['’]t|not| not))\b", re.IGNORECASE)
+
+
+def title_for_goal(suggestion: str, goal: str) -> str:
+    """Use a short user excerpt when the naming model answers the request itself."""
+    title = clean_title(suggestion)
+    return clean_title(goal) if _NARRATION.match(title) else title
 
 
 def clean_title(text: str) -> str:
     """The model's reply as a sidebar title, or "" when it holds no title, so that the first message
     stays the label and the end of the first turn asks again."""
-    text = _REASONING.sub("", text)
+    text = _REASONING.sub("", text[:_TITLE_INPUT_LIMIT])
     call = _TOOL_CALL.search(text)
     if call:
         text = text[: call.start()]
@@ -304,3 +372,46 @@ class PermissionModes:
         if self.auto_mode:
             self._auto_blocks_in_row = 0
             self._auto_paused = False
+
+
+# A request that timed out, or a connection dropped once it was up: sending again can work.
+# A refused connect, a proxy or a malformed request stays visible: only a setting fixes it.
+_DROPPED = (
+    TimeoutError,
+    httpx.TimeoutException,
+    httpx.ReadError,
+    httpx.WriteError,
+    httpx.CloseError,
+    httpx.RemoteProtocolError,
+    httpx2.TimeoutException,
+    httpx2.ReadError,
+    httpx2.WriteError,
+    httpx2.CloseError,
+    httpx2.RemoteProtocolError,
+)
+
+
+def turn_error_text(exc: BaseException) -> str:
+    """What the chat shows for a turn that failed with `exc`; "" shows nothing. A model that
+    times out or drops its connection isn't the person's mistake, and the library's message
+    (constructor arguments, environment variables) is advice for developers: the turn just
+    ends and sending again starts a new request. The provider SDKs already retried the request
+    before it opened; a stream cut later isn't retried, since its first part is on screen."""
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, _DROPPED):
+            return ""
+        # The openai SDK wraps the transport error it gave up on; look at what it wrapped.
+        if not isinstance(seen, openai.APIConnectionError):
+            break
+        if isinstance(seen, openai.APITimeoutError):
+            return ""
+        seen = seen.__cause__
+    return str(exc)
+
+
+def failed_turn_event(exc: BaseException) -> ErrorEvent:
+    """The event that ends a turn that failed with `exc`. The chat may show nothing for it, so
+    the log keeps the whole error."""
+    logger.warning("Turn failed: %s", exc, exc_info=exc)
+    return ErrorEvent(type="error", message=turn_error_text(exc))

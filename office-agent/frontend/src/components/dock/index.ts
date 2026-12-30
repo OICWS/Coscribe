@@ -7,3 +7,5 @@ export { PanelWindow } from "./PanelWindow";
 export { useDockPanel } from "./dockContext";
 export { useConversationPanels } from "./conversationPanels";
 export { PinIcon } from "./windowIcons";
+export { useTabContextMenu } from "./TabContextMenu";
+export { TaskPanelSection } from "./TaskPanelSection";

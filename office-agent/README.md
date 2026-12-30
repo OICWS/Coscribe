@@ -1,6 +1,6 @@
 # Coscribe
 
-[![coscribe CI](https://github.com/OICWS/project/actions/workflows/office-agent-ci.yml/badge.svg)](https://github.com/OICWS/project/actions/workflows/office-agent-ci.yml)
+[![Coscribe CI](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml/badge.svg)](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml)
 
 Local, user-friendly agentic system for office work. Agent runtime and
 model access go through [LangGraph](https://github.com/langchain-ai/langgraph)/
@@ -55,8 +55,7 @@ Supported model prefixes: `anthropic:`, `openai:`, `gemini:` (Gemini Developer
 API — a plain API key from https://aistudio.google.com/apikey, not Vertex AI).
 Every real conversation turn goes through `langchain-google-genai`/
 `langchain-anthropic`/`langchain-openai` (published packages, not vendored
-code) via runtime_lg's `resolve_chat_model`. The context-usage bar's max-size
-lookup asks the Gemini API directly (`runtime/llm_client.py`) and estimates for the rest.
+code) via runtime_lg's `resolve_chat_model`.
 
 Any other OpenAI-compatible API (DeepSeek, Kimi/Moonshot, Zhipu GLM, or
 anything else) can be added as a custom provider prefix -- see
@@ -119,12 +118,18 @@ command you approve still can); with the second off, it makes no new Doc, design
 dashboard and answers in the conversation or writes an Office file. The tools stay in
 the model's list; a refused call tells the model why.
 
-Session state is persisted to `.coscribe/state/<thread-id>.json` so a
-conversation can be resumed with `coscribe --thread <thread-id>`.
+Resume a conversation with `coscribe --thread <thread-id>`. To back up chat
+history, fully quit Coscribe using **Quit** (**退出** in Chinese) in the desktop
+tray if the desktop app is running; closing the window can leave it running.
+Stop any other Coscribe CLI or web-server processes using the same state
+directory. Once all of these processes, including the desktop backend, have
+stopped, copy the entire `chats/` folder in the state directory. Keep
+`runtime_lg_checkpoints.sqlite` and the per-thread `.jsonl` message files
+together ([decision 0096](../docs/decisions/0096-chat-messages.md)).
 
 For multi-step requests, the Coordinator can plan and track progress with
-`TaskCreate`/`TaskUpdate`/`TaskList`, persisted per-thread alongside the
-session state at `.coscribe/state/<thread-id>.tasks.json`.
+`TaskCreate`/`TaskUpdate`/`TaskList`. Each thread's task list is saved separately
+in the state directory as `<thread-id>.tasks.json`.
 
 Several commands are typed as a message mid-session (not startup flags). In
 the web UI the "/" menu lists `/compact`, `/clear`, `/doctor`, `/fork`, `/init`, `/create-skill` and
@@ -168,9 +173,19 @@ task's run follows the task's own approval setting instead.
   nobody watching (a self-wake turn), the reviewer still decides, and what
   would have been asked is refused instead. Hooks and exec-policy rules
   still come first, as in every mode. A file or document edit in the
-  conversation's folders skips the reviewer, as in Accept Edits; a command
-  line without the elevated sandbox, or with network, goes to the reviewer,
-  told where it runs (decision 0062).
+  conversation's folders skips the reviewer, as in Accept Edits, unless it
+  replaces a file the conversation didn't write or writes a script file. A
+  command that only reads runs without the reviewer, and one that would wreck
+  the computer is refused (`conversation/static_gate.py`, decision 0065); any
+  other command line without the elevated sandbox, or with network, goes to
+  the reviewer, told where it runs (decision 0062). The reviewer judges by
+  fixed office rules in two stages (`runtime_lg/review_rules.py`), and an
+  action that changes coscribe's own approval settings or moves credentials
+  goes to the person on a card (decision 0066). A web read or search whose
+  address carries what the conversation read from the person's files goes to
+  the reviewer too (`conversation/provenance.py`, decision 0067). Deleting or
+  moving a file the conversation didn't create asks the person, and no file
+  tool removes the `~$` lock file of an open Office document (decision 0073).
 - `/bypass` -- Bypass: every gated call runs without asking anyone, audited
   as `bypass`. Offered only while Settings › General's "Allow bypass
   permissions mode" is on (`COSCRIBE_ALLOW_BYPASS_MODE`, off by default);
@@ -179,11 +194,13 @@ task's run follows the task's own approval setting instead.
   similar in this chat" button is the narrower choice: it lets the same
   tool, or a command line with the same program, run without asking for the
   rest of the conversation.
-- `/compact` -- summarize the current thread's message history down to a
-  single note, freeing up context for the rest of a long-running session.
-  Does nothing if there's not much yet to compact. This also happens
-  automatically once a turn's usage crosses `COSCRIBE_AUTO_COMPACT_THRESHOLD`
-  of the model's context window (default 0.8); from half that size, older
+- `/compact` -- request a summary of the current thread in a single note.
+  A short thread or pending approval prevents compaction. If the history
+  exceeds the model's context window or the summary is empty, the previous
+  history stays in place. For overflow, try a model with a larger window.
+  Coscribe also tries to summarize automatically when a turn's usage
+  crosses `COSCRIBE_AUTO_COMPACT_THRESHOLD` of the model's context window
+  (default 0.8). From half that size, older
   tool results (not the plan, skills or answers) are left out of what the
   model is sent, and the model calls the tool again if it needs one -- see
   [Scheduled / unattended runs](#scheduled--unattended-runs) below for why.
@@ -210,11 +227,13 @@ task's run follows the task's own approval setting instead.
   only -- the CLI's REPL has no way to accept a `/stop` while it's blocked
   waiting on the current turn.
 - `/doctor` -- check what coscribe needs on this computer: one short request
-  to the default model, Python and Node.js for scripts, Office conversion (Microsoft Office
-  first, LibreOffice when there is none), Edge or Chrome, the script
+  to the default model at its configured effort where supported, Python and Node.js for
+  scripts, Office conversion (Microsoft Office first, LibreOffice when there is none),
+  Edge or Chrome, the script
   container's last self-test and the command sandbox. Web UI only; the results show as a card above the message box, problems first, each
   with its next step and, where the fix is in Settings, a link there. Nothing
-  goes to the conversation.
+  goes to the conversation. The card can also save a problem report: a file with versions, these
+  results and where the code failed, which you read first (decision 0102).
 - `/fork [name]` -- copy this conversation into a new one and open it; the original stays as
   it is. The copy keeps the task list, the environment (so the same folders) and the sidebar
   group, and is called "<title> (fork)" without a name. Both conversations work on the same files. Not during a reply or while an
@@ -401,8 +420,10 @@ conversation, the run ends as `needs_approval`, and the approval is
 offered the next time you open that run (or right away, if you're
 already watching it). Resolving it finishes the run under the same
 permissions and updates its record. Under every tier, your own blocking
-rules still win: a PreToolUse hook veto or an exec-policy `forbidden`
-rule rejects the call. Every automatic approval is recorded in the audit
+rules still win: a PreToolUse hook veto, an exec-policy `forbidden`
+rule or a workspace `deny` rule rejects the call, and a workspace `ask`
+rule waits for you. A workflow's steps meet the same rules, though saving
+one lets its steps run without asking (decision 0103). Every automatic approval is recorded in the audit
 log (`approval_mode_auto` / `approval_mode_skip`, `auto_review` / `auto_review_block`). If Coscribe exits
 mid-run, that run is marked `failed` on the next start.
 
@@ -412,6 +433,10 @@ list, expand **Arguments** to inspect what was recorded or follow the chat title
 to reopen the conversation. **Open the file** downloads the original
 `audit.jsonl` from the state directory. It can contain private text and file paths.
 Review it before sharing.
+
+**Settings › Storage** lists every place Coscribe writes on this computer with its size, clears page
+previews no conversation shows, script output, temporary files and old logs, and moves uploads to the
+Recycle Bin.
 
 ### Workflows -- fixed steps instead of a prompt
 
@@ -423,11 +448,20 @@ says so, and checks what comes out -- for the repeatable, auditable work
 (month-end reconciliations, report roll-ups) a free-form agent is too
 variable for.
 
+Under **Settings → Allow this step on future runs**, choose a bounded agent
+step and a workspace `.txt` report. Review the resolved file and whether the
+step may replace it, then save. **Remove permission** returns to prompting.
+Approving one call in a run never changes these settings. A task may have
+one such permission. The normal read-before-edit rule still applies. Before
+allowing a replacement, Coscribe keeps one previous UTF-8 copy in the state
+folder at `scheduled_tasks/<task id>.previous.txt`. A later replacement
+updates that copy. Deleting the task removes it.
+
 | Step | Model? | What it does |
 |---|---|---|
 | `tool` | no | Calls one built-in tool with fixed arguments; `{{name}}` references fill in earlier values. |
 | `script` | no | Runs a fixed Python script, reviewed once when saved. Earlier values arrive as an `inputs` dict (injected as data, never spliced into the code); the result is the JSON its last output line prints. |
-| `llm` | one call, no tools | Returns exactly the declared fields (`text`/`number`/`boolean`/`list`) at temperature 0. A wrong answer is sent back once with what was wrong, then the step fails. Uses forced structured output where the provider allows it, else asks for bare JSON (DeepSeek's thinking mode refuses forced tool calls). |
+| `llm` | one call, no tools | Returns exactly the declared fields (`text`/`number`/`boolean`/`list`) at temperature 0 where the model supports it. A wrong answer is sent back once with what was wrong, then the step fails. Uses forced structured output where the provider allows it, else asks for bare JSON (DeepSeek's thinking mode refuses forced tool calls). |
 | `check` | no | Structured comparisons (`eq`, `ne`, `gt`, `ge`, `lt`, `le`, `contains`, `not_empty`) on references, counts (`{"count": "matches"}`) or literals. Any that fails stops the run (or skips the item, in a loop set to), recording what it compared. |
 | `approval` | no | Pauses until a person approves -- only when its `when` condition holds, if it has one. |
 | `branch` | no | Runs its `then` steps when a condition holds, else its `otherwise` steps. |
@@ -633,7 +667,8 @@ where to read more.
 - **Checking and handing over.** `CheckDocument` checks a finished Word, Excel, PowerPoint or PDF
   file and reports findings by page, slide, cell or part, and each check it could not run;
   `CompareDocuments` lists what changed between two versions of a Word, Excel or PowerPoint file
-  (text and values, not formatting). In the chat, a finding, or a changed slide or cell, opens
+  (text and values, not formatting). An edit tool or a script that wrote such a file also gets
+  the list of what changed in it, with format, objects and settings. In the chat, a finding, or a changed slide or cell, opens
   the file's preview at its place. `SendUserFile` names a task's finished files, and the reply
   ends with them as its result.
 - **Artifacts** (decisions 0015, 0027): what coscribe makes from a source it owns opens in a panel
@@ -642,8 +677,10 @@ where to read more.
   - *Doc*: a markdown document edited in the app, with comments for coscribe, exported to
     Markdown, PDF and Word (decision 0025; the Docs skill).
   - *Slides*: a deck written as one SVG page per slide, compiled by `BuildPresentation` into
-    native, editable PowerPoint; a slide becomes an HTML section the first time it is edited in
-    the panel (decisions 0010, 0016-0018, 0020; the PPTX Pages skill, `PPTX_DESIGN.md`).
+    native, editable PowerPoint. Supported local edits in the panel, such as some title
+    changes, keep the slide's SVG source. Other edits can convert the slide to an HTML
+    section (see decisions 0010, 0016-0018, 0020 and 0082, the PPTX Pages skill
+    and `PPTX_DESIGN.md`).
   - *Design*: a canvas of HTML artboards with shared variables, panned, zoomed and played in the
     panel, its artboards linked into clickable prototypes (the Design skill).
   - *Dashboard*: a page and its datasets; every figure shows where it came from, and Refresh asks
@@ -699,23 +736,21 @@ pattern) to the conversation as they come, and `TaskStop` stops one.
 
 ## Web search
 
-`WebSearch(query, max_results=5)` queries the live web through the
-`ddgs` package (no API key required) -- for grounding (current events,
-facts to verify, anything beyond training data), not document retrieval.
-It's a separate thing from `Grep`, which only ever
-looks at files already in the workspace; use `WebSearch` when the answer
-genuinely isn't something already on disk or already known. Returns a
-list of `{"title", "url", "snippet"}` per result. Low risk, no approval
-required -- it only reads from the public web, no side effects.
+Use `WebSearch(query, max_results=5)` for current public information and `Grep` for workspace
+files. Each result has a title, URL and snippet. Search terms leave the workspace, so keep
+private information out of the query. The conversation's network and approval rules still apply.
 
-Uses `ddgs`'s own `"auto"` backend mode -- queries several free,
-no-API-key engines (DuckDuckGo, Brave, Google, Mojeek, Startpage,
-Wikipedia, Yahoo, Yandex) and returns whichever results come back, rather
-than being pinned to one. This isn't just theoretical resilience: an
-earlier version pinned to DuckDuckGo alone, and a real user hit
-DuckDuckGo's own anti-bot response (an HTTP 202 with no real results)
-returning an empty search for a live query -- switching to `"auto"`
-means one engine's soft block no longer empties the whole search.
+In **Settings → Providers → Web search**, paid search is on by default. For a supported direct
+connection, the account for the model selected in this chat pays for the search.
+[DeepSeek](https://api-docs.deepseek.com/guides/search.md) charges US$0.75 per 1,000 successful
+searches. Empty results and failures are free.
+[Z.AI international](https://docs.z.ai/guides/overview/pricing.md) charges US$0.01 per search.
+
+Turn this setting off to use free engines. Coscribe also asks the free engines when it cannot
+verify the selected account, the provider cannot search, or the search fails or returns no
+usable results. It never tries another paid account. The switch affects WebSearch only.
+`WebFetch` can still use its separate [billable DeepSeek fallback](https://api-docs.deepseek.com/guides/fetch/)
+to read an unreachable page when the conversation has no site list.
 
 ## The browser (desktop app)
 
@@ -878,53 +913,62 @@ any words you wrote on it.
 
 ## Skills
 
-Every skill is a folder with a `SKILL.md` (YAML frontmatter
-`name`+`description`, then markdown instructions), optionally with
-reference files and scripts beside it -- the same format [Claude Code's
-Skills](https://code.claude.com/docs/en/skills) use. A plugin is a folder of
-skills (decision 0058). Settings → Plugins lists them in three groups:
+Every skill is a folder with a `SKILL.md` (a YAML `description` and optional
+`name`, then Markdown instructions). A missing name defaults to the folder name.
+Reference files and scripts can sit beside `SKILL.md`, as in [Claude Code
+skills](https://code.claude.com/docs/en/skills). A plugin can contain skills,
+connectors or both (decision 0058). **Settings → Plugins**
+lists installed plugins and includes filters for **All**, **Connectors** and **Skills**.
+**Find and add more plugins** opens the marketplace. Skills can come from these sources.
 
-- **Built into Coscribe**: *PPTX Pages*, *PPTX Slides*, *Excel
-  Spreadsheets*, *Word Documents* and *Skill Creator*. They can be switched off but not
-  removed. *PPTX Pages* is a plugin in the Claude form that also brings one of Coscribe's own
+- **Built into Coscribe**: *PPTX Pages*, *PPTX Slides*, *PPTX Editing*, *Excel
+  Spreadsheets*, *Word Documents*, *Docs*, *Design*, *Dashboard*, *markdown*, *Skill
+  Creator* and *pdf-forms* (`src/coscribe/builtin_skills/`). They can be switched off but not
+  removed. Use `/pdf-forms` to fill in fields or place answers on a blank form. Other PDF
+  work stays with Coscribe's own tools. *PPTX Pages* is a plugin in the Claude form that also brings one of Coscribe's own
   tools, `BuildPresentation` (its manifest's `coscribe.tools`); only a plugin built into
   Coscribe can bring a tool. Switched off, its skill is not offered and its tool is neither
   found by the model nor run: the model is told the plugin is off and does the work another
   way. The tools bound to the model keep their shape (decision 0001).
-- **From Anthropic** (the **Discover** tab): Apache-2.0 skills from
+- **From Anthropic** (in the marketplace): skills from
   [anthropics/skills](https://github.com/anthropics/skills) that work with
-  Coscribe's own tools -- algorithmic-art, brand-guidelines,
-  canvas-design, claude-api, frontend-design, internal-comms, mcp-builder,
-  theme-factory. Nothing is bundled: **Add** downloads that one skill's
+  Coscribe's own tools (algorithmic-art, brand-guidelines, canvas-design and more) and from
+  [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins)
+  (legal, finance, marketing and other office work). Nothing is bundled: **Add** downloads that one skill's
   files, pinned to one upstream commit, and checks each against a SHA-256
-  in `src/coscribe/skill_catalog.json` before it lands (regenerate the
-  catalog with `scripts/build_skill_catalog.py <clone>`). Anthropic's
-  docx/pdf/pptx/xlsx skills aren't offered: their license forbids
-  redistribution, and Coscribe's built-in skills cover those formats.
-  A removed skill shows up in Discover again.
-- **From your sources**: Discover's **Add a source** takes a GitHub repository with a
+  in `src/coscribe/skill_catalog.json` before it lands (see
+  `scripts/build_skill_catalog.py` to regenerate the catalog). Anthropic's
+  [document skills](https://github.com/anthropics/skills/tree/719bc4d770751e89b8937629f83a2f87bcdef070/skills)
+  are Apache-2.0. **PDF** adds the original `/pdf` skill. You can switch it
+  off, remove it, or install it again independently of the built-in `/pdf-forms`.
+- **From your sources**: The marketplace's **Add a source** takes a GitHub repository with a
   `marketplace.json` in the Claude form (in `.claude-plugin/`) or the Codex form (in
   `.agents/plugins/`), such as a company's own or `openai/plugins`. Coscribe
-  reads it through GitHub's API at its branch's current commit and lists the plugins inside
-  the repository (an entry pointing to another repository is counted, not shown); **Add**
-  downloads the whole plugin at that commit and checks every file against the git hash the
-  listing recorded. No one has reviewed such a source, and the page says so. The sources live
-  in `<COSCRIBE_STATE_DIR>/plugin_sources.json`; adding one again reads its newest commit.
+  pins the marketplace and lists its entries. Opening a `url` or `git-subdir` entry reads
+  the public GitHub repository and folder it names at the specified `sha`. Without a SHA,
+  Coscribe pins the specified `ref` or the default branch on first open. Check the repository,
+  commit, license and files before choosing **Add**. Coscribe verifies each file against its
+  Git blob hash. For a symbolic link it copies the target from the same commit and
+  checks the target's own hash. Missing targets, cycles and links outside the plugin
+  folder prevent installation. Connectors need separate setup. An
+  unreadable plugin stays listed with a reason. Command sources never run.
+  Sources live in `<COSCRIBE_STATE_DIR>/plugin_sources.json`. Add a source again to refresh
+  its saved list, including lists saved before external repositories were supported.
 - **Created by you**: folders in `COSCRIBE_SKILLS_DIR` (default
   `./skills`), whether dropped in by hand, uploaded (Add → Upload a plugin or skill,
   `.zip`/`.skill`/`.plugin`/`.md`) or written with Add → Create with Coscribe. A folder there may also be a whole Claude or Codex plugin (a
   `plugin.json` in `.claude-plugin/`, `.codex-plugin/` or its root, and a
-  `skills/` folder): it is one row with its skill count.
+  `skills/` folder): it has one row with its component types.
 
-Clicking a plugin opens its page: its author, version and description, its
-skills as chips, and the parts Coscribe reads but does not use (commands,
-agents, hooks, MCP servers, apps, LSP servers). No connector is listed on a
-plugin: when a skill needs an outside service, the model offers one of
-Coscribe's own connectors in the conversation. A plugin's MCP servers are never added or
-started; loading one of its skills tells the model their names and hosts and points it to
-`FindConnector` and `OfferConnector`. On/off, Remove and Export act on
-the whole plugin. Clicking a skill opens it: **Overview** (description, the
-Coscribe tools it mentions) and **Contents** (its file tree; Markdown
+Open a plugin to see its source, version, license when declared, skills and connectors.
+A configured connector opens its existing page when its name and endpoint or local
+command and arguments match. Installing starts no services, adds no connectors and
+grants no permissions. A package containing only commands, agents or hooks cannot be added.
+
+When two skills share a name, invoke them separately with commands such as
+`/sales:onboarding` and `/support:onboarding`. A unique skill still accepts its short
+command. Switches and files belong to the selected skill. **Overview** shows its
+description and the tools it mentions. **Files** shows its file tree (Markdown
 renders with a preview/source toggle, other text files show with line
 numbers); a plugin's skill goes back to its plugin and is removed only with
 it. The ⋮ menu turns a skill off, exports it or removes it. **Export as .zip** gives the
@@ -1037,13 +1081,14 @@ The Coordinator can hand a self-contained task to a sub-agent
   (`Read`, `Grep`, `Glob` and `FileInfo`, plus every tool with
   `category="documents"` and no approval requirement), so passing
   `file_path` lets it independently read the actual file rather than just
-  trusting the Coordinator's own summary. Passing `preview_name` (a write
-  tool's own `preview_path`, when it returned one) goes further: the
-  Reviewer is shown the actual rendered image, not a description of it --
-  real vision, not just text. This is genuinely useful, not just plumbing:
-  live-tested against a real full-bleed background-image slide, it
-  independently named the exact legibility problem, suggested the right
-  fix (a semi-transparent overlay), and separately caught a stray bullet
+  trusting the Coordinator's own summary. Pass a write tool's `preview_path`
+  as `preview_name` to request a layout check. The Reviewer sees the
+  rendered image only if its model supports vision and the preview is
+  available. Otherwise the image is omitted and the result says
+  "Layout not checked." Treat the layout as unverified even if the text
+  review passes. In a live test on a slide with a full-bleed background,
+  the Reviewer independently identified the legibility problem, suggested
+  the right fix (a semi-transparent overlay), and caught a stray bullet
   point and an alignment inconsistency nobody had pointed out to it.
   **Cross-provider verification** (a follow-up pass to the initial
   Gemini-only test above): `ReviewWork`'s image content block is the
@@ -1156,9 +1201,8 @@ offering that connector again in the conversation. A connector still connecting 
 conversation starts can be waited for with `WaitForMcpServers`; its tools come in the next turn,
 since a turn's tool list is fixed.
 
-**Settings → Connectors** lists the catalog and your own connectors
-(Type Local or Web, "Custom" for ones you added; Status a check when
-connected, Connect for a catalog one not added yet). **Add → Add custom
+**Settings → Plugins → Connectors** filters your installed plugins.
+**Find and add more plugins** opens the marketplace. **Add → Add custom
 connector** takes a name and an MCP server URL, or -- "Run a local command
 instead" -- a command, arguments and environment variables (one
 `KEY=value` per line). `env` and header values are never echoed back to
@@ -1173,9 +1217,12 @@ arg in place), and **Tool permissions**: its tools in "Read-only tools" and
 counts as write/delete), each set to **Always allow** (runs without asking,
 not even Auto mode's reviewer), **Needs approval** (the default: the
 conversation's mode decides, as for `Write`) or **Blocked** (the
-model never sees it). A group's menu sets all its tools at once. Kept in
-`connector_permissions.json` in the state folder, not in `mcp.json`, and
-applied to open conversations at once.
+model never sees it). Expand a tool to read its full description, exact
+name and registered input schema. Search by name, title or summary.
+A group menu applies to the matching tools in that group and shows how
+many it will change. Permissions are kept in
+`connector_permissions.json` in the state folder. Changes apply to open
+conversations at once.
 
 Tool names are always prefixed with the server name to avoid colliding with
 the built-in file tools. A server that fails to connect at startup (or the
@@ -1202,19 +1249,6 @@ GitHub OAuth Device Flow sign-in button that used to come with the
 not a developer coding tool, so a git/GitHub connector isn't relevant to
 its target audience by default. Either is still addable by hand as a
 custom connector for anyone who specifically wants one.
-
-`tools/mcp.py` also monkeypatches a real bug in aisuite 0.1.14 (the latest
-published release) on import: `MCPToolWrapper._create_signature` builds a
-Python function signature straight from an MCP tool's JSON Schema property
-order, which breaks (`ValueError: non-default argument follows default
-argument`) the moment an optional property is listed before a required one
--- valid JSON Schema, and exactly what most of the official playwright-mcp
-server's interaction tools (`Click`, `Type`, `Hover`,
-...) do. The patch only reorders parameters (required first) before handing
-them to `inspect.Signature`; no semantic change, since tool calls are always
-keyword-based. Verified live: without the patch, `connect_mcp_tools` against
-a real playwright-mcp server returns zero tools; with it, all 24 connect and
-the Coordinator can drive real tool calls through them.
 
 The web UI's **+** → **Add connectors** panel edits this same file for
 you (see the Web UI section) instead of you writing this JSON by hand —
@@ -1246,6 +1280,10 @@ needed for the existing OpenAI-compatible configuration. To choose a different
 adapter, set `api_format` to `responses` or `azure`. For versioned Azure, set
 `base_url` to the resource endpoint, set `api_version` to the version used
 by your deployment, and use the deployment name as the model ID.
+`extra_headers` (a list of `{"name", "value"}`, Settings › Providers › Advanced) adds request
+headers; `{session_id}` in a value becomes an id fixed for the conversation, and a base URL under
+`https://opencode.ai/inference/go` gets OpenCode Go's `x-opencode-session` by itself. The values
+are plain text in the file, so a key doesn't belong there.
 `models` in the file are the models turned on for that provider and
 `default_model` the one a new conversation starts with; the composer's model
 pill offers exactly the models turned on, so the Providers page requires at
@@ -1279,31 +1317,29 @@ levels, context window, no tool calls; or that the catalog doesn't list it
 enter the deployment name manually. For a custom provider, **Test** streams a
 tool call and then the model's reply using the tool's result (`POST
 /api/providers/test`), and says which step failed. It uses the current form
-without saving it. The pill shows four models (the
+without saving it and applies the same default effort as a new conversation where
+the model supports it. The pill shows four models (the
 current one and the most recently picked, in this browser) and the rest under
 **More models**, with the same hover tip.
 
 ## Secrets storage
 
-Every secret Coscribe itself writes -- built-in provider API keys (`.env`),
-custom providers' `api_key` (`providers.json`, above), and MCP server
-`env`/header values including a connected GitHub token (`mcp.json`, see
-[MCP servers](#mcp-servers)) -- goes through the same two-layer hardening:
+Coscribe writes credential files with owner-only permissions (`0o600`).
+The `keyring` package gives Coscribe access to macOS Keychain, Windows
+Credential Locker or a Linux Secret Service or KWallet daemon.
 
-1. The file itself is always written with owner-only permissions (`0o600`),
-   regardless of the layer below.
-2. If a working OS keychain is available (macOS Keychain, Windows
-   Credential Locker, or a Linux Secret Service/kwallet daemon, via the
-   `keyring` package), the actual secret *value* lives there instead --
-   the file on disk holds only a small reference, not the real key.
-   If no keychain backend is available (common on a headless Linux
-   server/container -- no Secret Service running), storage falls back to
-   the permission-hardened plaintext file above; nothing fails, saving a
-   key/token always works either way.
+When you add or change a built-in provider API key or proxy password in
+Settings, Coscribe verifies the new value in the operating system's keychain
+before saving a reference in `.env`. If the keychain is unavailable, Settings
+refuses the change. Coscribe still reads existing plaintext values and leaves
+them in place when you change other settings.
 
-This degrades the same way the office-program features do elsewhere in
-this project: best effort, never the reason an operation fails. One real
-tradeoff worth knowing: a keychain-backed secret doesn't travel with a
+Custom provider keys in `providers.json` and the `env` and header values for
+[MCP servers](#mcp-servers) in `mcp.json`, including a connected GitHub token,
+use the keychain when available. They can still fall back to plaintext in
+the owner-only file.
+
+A keychain-backed secret doesn't travel with a
 copied `.env`/`state_dir` the way a plaintext one does -- if you move
 Coscribe's config to a different machine (or the keychain becomes
 unavailable for any other reason) and it can't read a secret back, it
@@ -1453,17 +1489,16 @@ The two files sit side by side when there is room and stack in a narrow panel.
 An explicit choice in a conversation takes precedence until the next reload.
 The panel has three collapsible sections, all derived
 from the thread's own checkpointed messages via
-`GET /api/threads/{id}/activity`, so they cover runs nobody watched and
-refresh live as each tool call finishes:
+`GET /api/threads/{id}/activity`, so they cover runs nobody watched. Progress and
+Context refresh as calls finish. Chat outputs refresh when the turn ends.
 
 - **Progress** -- the model's plan (`TaskCreate`/`TaskUpdate`) as a step
   row and a checklist; a finished step is struck through (the line lifts
   on hover). In the conversation the plan's card shows five steps of a long
   plan, with "Show N more" for the rest.
-- **Outputs** -- every file the conversation created or changed: the
-  `path` of any successful `WRITE_LOCAL`/`EXTERNAL` tool call, plus the
-  workspace files a script reports writing (see [Running
-  scripts](#running-scripts)), newest first. Clicking one opens it with
+- **Outputs** shows the files handed over with `SendUserFile` and files the person
+  named. Without a handoff it also lists finished document formats. Workflow runs
+  show completed step outputs. Clicking a file opens it in its preview or with
   the OS's default app (`POST /api/threads/{id}/files/open`) -- only for
   document/media types, so a script or executable a run wrote is never one
   click from running; those can still be shown in their folder or
@@ -1475,30 +1510,19 @@ refresh live as each tool call finishes:
 On a scheduled run the panel's header names the task (click for its page)
 and shows that run's status.
 
-Below the message box, a small bar shows how much of the model's context
-window the current thread is using (updates after each reply) next to the
-active model's name, shown as a pill (bottom-right of the message box).
-The token count comes from the real model response's own `usage_metadata`
--- specifically, the *last* model response within a turn (a tool-calling
-turn involves two or more separate responses; only the final one's own
-total reflects the whole conversation's current size, since each
-response's `input_tokens` already includes everything sent before it --
-summing multiple responses together would double-count). Omitted entirely
-(no event, bar stays in its default state) if the active model never
-reports usage at all, rather than showing a fabricated number. The
-max-size half of that bar resolves via `LLMClient.get_context_window` --
-a real, live number from the provider when it offers one (currently just
-Gemini, via `GeminiProvider.get_context_window`'s `client.models.get()`
-call -- not a hardcoded guess), falling back to a rough, explicitly
-unverified per-vendor estimate otherwise. Clicking the model pill opens a picker
-listing every provider with a key/default model configured (built-in and
-custom, from **Settings → Providers**) plus a free-text
-field for any other "provider:model" string -- picking one switches
-*this thread's* model immediately, no restart, no reconnect. The switch
-is per-thread and in-memory, same as the mode pill's Plan/Accept-Edits
-toggle: it survives a page reload (restored from the session's live
-state) but not a process restart, which resets every thread back to
-`COSCRIBE_DEFAULT_MODEL`.
+The ring below the message box shows how much of the model's context window
+the thread is using. The web app gets the window size from bundled model
+data or uses an estimate. The ring updates as the model reports usage.
+
+Click the ring for a breakdown. It labels estimates and keeps the same
+snapshot as ordinary usage reports arrive. Close and reopen it for a fresh
+reading. The open breakdown refreshes when compaction replaces a measured
+total with an estimate and again when the next measurement arrives.
+
+Click the model pill to switch this thread to a chat model configured in
+**Settings → Providers**. Coscribe saves the provider, model and effort together.
+After a restart, the thread uses its saved choice if the model is still
+enabled and can load. Otherwise, Coscribe tries the default model.
 
 Use **+** inside the message box to attach a file or photo. Type `/` for
 commands. Settings also provides connector and provider options.
@@ -1530,7 +1554,8 @@ commands. Settings also provides connector and provider options.
   JSON, defaulting to `./mcp.json` if you haven't set one. Same
   restart-required caveat as the settings panel: MCP connections are only
   ever made once at process startup.
-- **Providers settings tab** -- laid out like Connectors: "Yours" lists the
+- **Providers settings tab** includes the [Web search](#web-search) prices and switch.
+  The provider list is laid out like Connectors. "Yours" lists the
   providers you added (logo, default model, masked key) and "Discover" the
   presets (`web/provider_catalog.py`), with search; each opens its own page
   with where to get a key and the form that adds it, saves a change (a new
@@ -1543,8 +1568,8 @@ commands. Settings also provides connector and provider options.
   [Custom LLM providers](#custom-llm-providers) above).
 - **Appearance** in Settings → General includes Theme (match the system,
   light or dark) and Interface font for menus, panels and conversations.
-  Inter is the default when no font is saved. An existing selection of Figtree,
-  Figtree + Simplified Chinese, System or OpenDyslexic still applies.
+  Inter is the default when no font is saved. The other choices are Figtree and System.
+  The stored value `default` still means Figtree.
   For Chinese text on Windows, Inter uses Microsoft YaHei UI when installed,
   followed by Microsoft YaHei. Figtree prefers Simplified Chinese
   fonts when selected explicitly or when the browser uses Simplified Chinese.
@@ -1676,7 +1701,7 @@ Two things only matter for the desktop build, not the browser one:
 
 Building/running the desktop app needs its own toolchain (Node only, no
 Rust) and its own PyInstaller-frozen copy of `coscribe-web` (**onedir**,
-never onefile -- see `coscribe/packaging/coscribe-server.spec`'s
+never onefile -- see `office-agent/packaging/coscribe-server.spec`'s
 own docstring for the measured startup-latency reason, directly
 continuing this project's own import-time work above). See
 `office-agent-desktop/`'s own docs for the exact build steps; the short
@@ -1703,5 +1728,10 @@ with a fake LLM client). The actual LLM round-trip needs a real key and is
 not covered by automated tests; run it manually to verify end-to-end
 behavior.
 
-CI (`.github/workflows/office-agent-ci.yml`) runs all three on every push/PR
-touching `coscribe/`.
+Before pushing, run `bash scripts/check.sh --fast` (and the tests for what you touched).
+CI (`.github/workflows/office-agent-ci.yml`) runs on pull requests to `main`, pushes to `main`,
+and nightly. Documentation-only pull requests and documentation-only pushes to `main` run
+the documentation checks. Other runs use `bash scripts/check.sh`: a pull request selects
+tests or runs the full suite (decision 0059, `scripts/ci_scope.py`); other pushes to `main`
+and nightly CI run the full suite. The browser suite runs separately as described in
+`../docs/coordination.md`.

@@ -1,3 +1,4 @@
+import { panelsCopy } from "../lib/panelsCopy";
 import { useEffect, useState } from "react";
 import { listenForInterfaceZoom, setInterfaceZoom, useInterfaceZoom } from "../lib/interfaceZoom";
 import { SearchIcon } from "./icons";
@@ -31,16 +32,16 @@ export function InterfaceZoomNotice() {
       >
         <SearchIcon className="h-4 w-4 text-[var(--muted)]" aria-hidden />
         <span role="status" className="min-w-11 text-center tabular-nums">
-          <span className="sr-only">Zoom </span>{percent}%
+          <span className="sr-only">{panelsCopy("tabZoom")} </span>{percent}%
         </span>
-        <button type="button" aria-label="Reset zoom" title="Reset zoom (Ctrl+0)"
+        <button type="button" aria-label={panelsCopy("tabResetZoom")} title={panelsCopy("tabResetZoomCtrl0")}
           className="rounded-lg bg-[var(--card-bg)] px-2.5 py-1 text-[13px] font-medium hover:bg-[var(--border)]"
           onMouseDown={e => e.preventDefault()}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onClick={() => setInterfaceZoom(100)}
         >
-          Reset
+          {panelsCopy("tabReset")}
         </button>
       </div>
     </div>

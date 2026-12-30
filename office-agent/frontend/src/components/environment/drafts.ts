@@ -1,3 +1,4 @@
+import { msg } from "../../lib/workspaceCopy";
 import { useEffect, useState } from "react";
 import { getCapabilities, getScriptIsolation } from "../../lib/rest";
 import type { BrowserLevel, Capabilities, NetworkAccess, ScriptIsolation } from "../../types/settings";
@@ -37,7 +38,8 @@ export function useNetworkDraft(initial: NetworkAccess) {
   // the list holds only the sites given a browser level.
   const [sites, setSites] = useState([...new Set([...initial.domains.filter((domain) => domain !== "*"), ...levelled])]);
   const [levels, setLevels] = useState<Record<string, BrowserLevel>>(initial.browser ?? {});
-  const browser = Object.fromEntries(sites.flatMap((site) => (levels[site] && levels[site] !== "ask" ? [[site, levels[site]]] : [])));
+  // An explicit Ask overrides a parent rule. A listed domain with no choice still inherits it.
+  const browser = Object.fromEntries(sites.filter((site) => levels[site]).map((site) => [site, levels[site]]));
   const withLevels = (network: NetworkAccess): NetworkAccess => (Object.keys(browser).length > 0 ? { ...network, browser } : network);
   const current: NetworkAccess =
     mode === "none"
@@ -47,7 +49,12 @@ export function useNetworkDraft(initial: NetworkAccess) {
         : withLevels(scriptsOnline ? { mode: "full", domains: [] } : { mode: "limited", domains: ["*"] });
   const add = (site: string) => setSites((list) => (list.includes(site) ? list : [...list, site]));
   const remove = (site: string) => setSites((list) => list.filter((s) => s !== site));
-  const levelOf = (site: string): BrowserLevel => levels[site] ?? "ask";
+  const levelOf = (site: string): BrowserLevel => {
+    for (let host = site; host.includes("."); host = host.slice(host.indexOf(".") + 1)) {
+      if (browser[host]) return browser[host];
+    }
+    return "ask";
+  };
   const setLevel = (site: string, level: BrowserLevel) => setLevels((all) => ({ ...all, [site]: level }));
   return { mode, setMode, scriptsOnline, setScriptsOnline, sites, add, remove, levelOf, setLevel, current };
 }
@@ -66,11 +73,11 @@ export function runSummary(run: RunSwitches, limits: MachineLimits): string {
   const commandsOn = run.commands && limits.capabilities?.commands === true;
   const failed = limits.isolation?.state === "failed";
   const scripts = !scriptsOn
-    ? "No scripts"
+    ? msg("off")
     : failed
       ? run.unisolated
-        ? "Scripts without isolation"
-        : "No scripts: the isolation check failed"
-      : "Scripts";
-  return `${scripts}, ${commandsOn ? "commands" : "no commands"}`;
+        ? msg("unrestricted")
+        : msg("failedCheck")
+      : msg("scripts");
+  return msg("summary", { scripts, commands: commandsOn ? msg("on") : msg("noCommands") });
 }

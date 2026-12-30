@@ -1,12 +1,29 @@
-import { useEffect, useMemo, useState } from "react";
-import { addSkillPlugin, getSkillPlugin, getSkillPluginFile } from "../../../lib/rest";
-import type { SkillPluginDetail } from "../../../types/settings";
-import { ArrowLeftIcon, CheckIcon } from "../../icons";
-import { shortDate, buildFileTree, tabClass } from "./helpers";
+import { sk } from "../../../lib/skillsCopy";
+import { useCallback, useEffect, useState } from "react";
+import { addSkillPlugin, getSkillPlugin, getSkillPluginFile, resolveSkillPlugin } from "../../../lib/pluginRest";
+import type { SkillPluginDetail } from "../../../types/plugins";
+import { primaryButtonClass } from "../SettingRow";
+import { CheckIcon } from "../../icons";
+import { ListSkeleton } from "../../Skeleton";
+import { PluginHeader, Requirements } from "./PluginHeader";
+import { PluginOrigin } from "./PluginOrigin";
+import { ComponentGroups } from "./ComponentGroups";
+import { hasConnector, isInstalled, shortDate, tabClass } from "./helpers";
 import { SkillBadge } from "./badges";
-import { FileTreeView } from "./FileTree";
-import { FileViewer } from "./FileViewer";
+import { ContentBrowser } from "./PackageContents";
 import type { PluginTab } from "./types";
+
+async function openPlugin(id: string, retry: boolean, signal: AbortSignal) {
+  if (!retry) {
+    const detail = await getSkillPlugin(id);
+    signal.throwIfAborted();
+    if (detail.status !== "pending") return detail;
+  }
+  // Persisting a pin needs a launch token. A GET must remain read-only.
+  const resolved = await resolveSkillPlugin(id);
+  if ("error" in resolved) throw new Error(resolved.error);
+  return resolved;
+}
 
 export function PluginDetailView({
   id,
@@ -21,23 +38,28 @@ export function PluginDetailView({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<PluginTab>("overview");
   const [selected, setSelected] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  const pin = plugin?.source ? plugin.revision ?? plugin.commit : undefined;
 
-  const load = () => {
-    getSkillPlugin(id)
+  const load = useCallback((retry = false) => {
+    const controller = new AbortController();
+    openPlugin(id, retry, controller.signal)
       .then((detail) => {
+        if (controller.signal.aborted) return;
         setPlugin(detail);
-        setSelected((prev) => prev ?? (detail.files.find((f) => f.endsWith("/SKILL.md")) ?? detail.files[0] ?? null));
+        setSelected((prev) => prev && detail.files.includes(prev)
+          ? prev : (detail.files.find((f) => f.endsWith("/SKILL.md")) ?? detail.files[0] ?? null));
       })
-      .catch((err: unknown) => setLoadError(err instanceof Error ? err.message : "Couldn't load this plugin."));
-  };
-  useEffect(load, [id]);
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setLoadError(err instanceof Error ? err.message : sk("packageError"));
+      });
+    return () => controller.abort();
+  }, [id]);
+  useEffect(() => load(), [load]);
 
-  const tree = useMemo(() => buildFileTree(plugin?.files ?? []), [plugin]);
   const tabButton = (value: PluginTab, label: string, count?: number) => (
-    <button type="button" className={tabClass(tab === value)} onClick={() => setTab(value)}>
+    <button type="button" aria-pressed={tab === value} className={tabClass(tab === value)} onClick={() => setTab(value)}>
       {label}
       {count !== undefined && <span className="text-[var(--muted)]"> &middot; {count}</span>}
     </button>
@@ -46,104 +68,75 @@ export function PluginDetailView({
   const add = async () => {
     setAdding(true);
     setAddError(null);
-    const result = await addSkillPlugin(id);
+    // A user-added source can change in another window. Curated entries
+    // are pinned by the bundled catalog and keep their original endpoint.
+    const result = await addSkillPlugin(id, pin);
     setAdding(false);
-    if ("error" in result) setAddError(result.error);
+    if ("error" in result) {
+      setAddError(result.error);
+      if (plugin?.revision) setTab("overview");
+    }
     load();
     onAdded();
   };
 
-  const back = (
-    <button type="button" className="flex w-fit items-center gap-2 text-[15px] text-[var(--fg)] hover:opacity-70" onClick={onBack}>
-      <ArrowLeftIcon className="h-4 w-4" /> Discover
-    </button>
-  );
   if (!plugin) {
     return (
       <div className="flex flex-col gap-5">
-        {back}
-        <p className="text-sm text-[var(--muted)]">{loadError ?? "Loading..."}</p>
+        <button type="button" className="w-fit text-sm" onClick={onBack}>{sk("discover")}</button>
+        {loadError ? <p role="alert" className="text-sm text-[var(--danger)]">{loadError}</p> : <ListSkeleton label={sk("loading")} />}
       </div>
     );
   }
-  const complete = plugin.added === plugin.skills.length;
-
+  const complete = isInstalled(plugin);
+  const source = [sk(plugin.source ? "origin_custom" : "origin_official"), plugin.author, plugin.source ?? plugin.repo,
+    plugin.revision && plugin.version && sk("version", { name: plugin.version }),
+    plugin.updated && shortDate(plugin.updated)].filter(Boolean).join(" · ");
   return (
-    <div className="flex h-full min-h-0 flex-col gap-5">
-      {back}
-      <div className="flex items-center gap-4">
-        <SkillBadge large />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-lg font-semibold">{plugin.title}</div>
-          <div className="text-sm text-[var(--muted)]">
-            by {plugin.author}
-            {plugin.version && <> &middot; v{plugin.version}</>} &middot; {plugin.skills.length} skills &middot; updated{" "}
-            {shortDate(plugin.updated)}
-          </div>
-        </div>
-        {complete ? (
+    <div className="@container flex h-full min-h-0 flex-col gap-5">
+      <PluginHeader name={plugin.title} onBack={onBack} backLabel={sk("discover")} source={source} icon={<SkillBadge large />}>
+        {plugin.status || (!plugin.skills.length && !hasConnector(plugin)) ? <span className="text-sm text-[var(--muted)]">{sk("notSupported")}</span> : complete ? (
           <span className="flex shrink-0 items-center gap-1 px-3 text-sm text-[var(--muted)]">
-            <CheckIcon className="h-4 w-4" /> Added
+            <CheckIcon className="h-4 w-4" /> {sk("added")}
           </span>
         ) : (
           <button
             type="button"
             disabled={adding}
-            className="shrink-0 rounded-lg bg-[var(--primary)] px-4 py-1.5 text-sm font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)] disabled:opacity-60"
+            className={primaryButtonClass}
             onClick={add}
           >
-            {adding ? "Adding..." : plugin.added > 0 ? "Add the rest" : "Add"}
+            {adding ? sk("adding") : plugin.added > 0 ? sk("addRest") : sk("install")}
           </button>
         )}
-      </div>
+      </PluginHeader>
+      {plugin.update_available && <p role="status" className="rounded-lg bg-[var(--card-bg)] p-3 text-sm">{sk("updateHint")}</p>}
       {addError && (
         <p role="alert" className="text-sm text-[var(--danger)]">
           {addError}
         </p>
       )}
-      <div className="flex border-b border-[var(--border)]">
-        {tabButton("overview", "Overview")}
-        {tabButton("contents", "Contents", plugin.files.length)}
-        {tabButton("skills", "Skills", plugin.skills.length)}
+      <div className="flex flex-wrap border-b border-[var(--border)]">
+        {tabButton("overview", sk("overview"))}
+        {plugin.files.length > 0 && tabButton("contents", sk("contents"), plugin.files.length)}
+        {plugin.skills.length > 0 && tabButton("skills", sk("skills"), plugin.skills.length)}
       </div>
 
       {tab === "overview" && (
         <div className="flex flex-col gap-4">
-          <p className="text-[15px] leading-relaxed">{plugin.description}</p>
-          <p className="text-sm text-[var(--muted)]">
-            {plugin.source
-              ? `From github.com/${plugin.repo}, a source you added that no one has reviewed. Adding it downloads the whole plugin, as the source had it when you added it, into your skills folder; look through every file first under Contents.`
-              : `From github.com/${plugin.repo}, under the ${plugin.license === "Apache-2.0" ? "Apache License 2.0" : plugin.license}. Adding it downloads ${plugin.skills.length} skills into your skills folder; you can look through every file first under Contents.`}
-          </p>
+          {(plugin.status || plugin.revision) && <PluginOrigin plugin={plugin} onRetry={() => { setPlugin(null); setLoadError(null); load(true); }} />}
+          <p className="text-[15px] leading-relaxed [overflow-wrap:anywhere]">{plugin.description}</p>
+          <ComponentGroups items={[...(plugin.components ?? []).filter((item) => item.kind !== "skill"),
+            ...plugin.skill_details.map((s) => ({ ...s, kind: "skill" as const }))]}
+            onFile={(path) => { setSelected(path); setTab("contents"); }} />
+          <Requirements items={plugin.requirements} />
+          {!plugin.status && !plugin.revision && <PluginCredits plugin={plugin} />}
         </div>
       )}
 
       {tab === "contents" && (
-        <div className="flex min-h-[420px] flex-1 overflow-hidden rounded-xl border border-[var(--border)]">
-          <div className="w-60 shrink-0 overflow-y-auto border-r border-[var(--border)] bg-[var(--card-bg)]/40 p-2">
-            <FileTreeView
-              node={tree}
-              prefix=""
-              depth={0}
-              selectedPath={selected}
-              collapsed={collapsed}
-              onToggleDir={(path) =>
-                setCollapsed((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(path)) next.delete(path);
-                  else next.add(path);
-                  return next;
-                })
-              }
-              onSelectFile={setSelected}
-            />
-          </div>
-          {selected ? (
-            <FileViewer source={plugin.id} path={selected} load={(path) => getSkillPluginFile(plugin.id, path)} />
-          ) : (
-            <p className="p-5 text-sm text-[var(--muted)]">No files.</p>
-          )}
-        </div>
+        <ContentBrowser key={pin ?? plugin.commit} files={plugin.files} source={plugin.id} selected={selected} onSelect={setSelected}
+          load={(path) => getSkillPluginFile(plugin.id, path, pin)} />
       )}
 
       {tab === "skills" && (
@@ -154,7 +147,9 @@ export function PluginDetailView({
               type="button"
               className="flex w-full flex-col gap-0.5 border-b border-[var(--border)] py-3.5 text-left last:border-b-0 hover:opacity-80"
               onClick={() => {
-                setSelected(plugin.files.find((f) => f.endsWith(`${skill.name}/SKILL.md`)) ?? null);
+                setSelected(skill.path && plugin.files.includes(skill.path)
+                  ? skill.path
+                  : plugin.files.find((f) => f === `${skill.name}/SKILL.md` || f.endsWith(`/${skill.name}/SKILL.md`)) ?? null);
                 setTab("contents");
               }}
             >
@@ -165,5 +160,21 @@ export function PluginDetailView({
         </div>
       )}
     </div>
+  );
+}
+
+function PluginCredits({ plugin }: { plugin: SkillPluginDetail }) {
+  return (
+    <>
+      {plugin.source && !plugin.license && <p className="text-sm text-[var(--muted)]">{sk("unknownLicense")}</p>}
+      <p className="break-all text-sm text-[var(--muted)]">
+        {[plugin.version && sk("version", { name: plugin.version }), plugin.license && sk("licenseName", { name: plugin.license }), plugin.commit].filter(Boolean).join(" · ")}
+      </p>
+      <p className="text-sm text-[var(--muted)]">
+        {plugin.source
+          ? sk("userSource", { name: plugin.repo })
+          : sk("catalogSource", { name: plugin.repo, detail: plugin.license === "Apache-2.0" ? "Apache License 2.0" : plugin.license, count: plugin.skills.length })}
+      </p>
+    </>
   );
 }

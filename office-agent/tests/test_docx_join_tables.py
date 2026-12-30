@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from coscribe_pptx._ooxml_validate import ooxml_errors
+from coscribe_ooxml import ooxml_errors
 from docx import Document
 from docx.shared import Twips
 from lxml import etree
@@ -135,9 +135,9 @@ def test_a_shape_wrapped_in_alternate_content_is_judged_by_its_fallback():
 
 
 def _wml() -> Path:
-    from coscribe_pptx import _ooxml_validate
+    import coscribe_ooxml
 
-    return Path(_ooxml_validate._WML_XSD)
+    return Path(coscribe_ooxml.WORD_SCHEMA)
 
 
 def test_the_structure_view_says_a_table_follows_another_and_floats(tmp_path: Path):

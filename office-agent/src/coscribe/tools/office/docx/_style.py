@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 from typing import Any
 
 ACCENT = "1F4E79"
@@ -26,13 +28,21 @@ _LANGUAGE_ALIASES = {
     "zh-hant": "zh-TW",
     "zh-hk": "zh-TW",
     "zh-mo": "zh-TW",
+    "zh-cmn-hans": "zh-CN",
+    "zh-cmn-hant": "zh-TW",
+    "cmn-hans": "zh-CN",
+    "cmn-hant": "zh-TW",
     "ja": "ja-JP",
+    "ja-jpan": "ja-JP",
     "ko": "ko-KR",
+    "ko-kore": "ko-KR",
 }
+_SCRIPT_TAG = re.compile(r"((zh-)?cmn|zh|ja|ko)-(hans|hant|jpan|kore)(?=-|$)")
 _LANGUAGE_TAG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
 _KANA = re.compile(r"[\u3040-\u30ff\u31f0-\u31ff]")
 _HANGUL = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
 TABLE_STYLE_ID = "ReportTable"
+CELL_MARGIN_TWIPS = 100
 _TABLE_STYLE_NAME = "Report Table"
 
 _CJK = re.compile(r"[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]")
@@ -68,7 +78,9 @@ def document_language(language: str, text: str) -> str:
             raise ValueError(
                 f'language is a language tag such as "zh-CN" or "en-US", got {language!r}'
             )
-        canonical = _LANGUAGE_ALIASES.get(language.lower())
+        # The script decides the characters: zh-Hant-CN is written in Traditional Chinese.
+        by_script = _SCRIPT_TAG.match(language.lower())
+        canonical = _LANGUAGE_ALIASES.get(by_script[0] if by_script else language.lower())
         if canonical:
             return canonical
         main, _, region = language.partition("-")
@@ -118,7 +130,42 @@ def apply_house_style(document: Any, *, language: str) -> None:
     _add_page_number_footer(document)
 
 
-def _set_fonts(r_pr: Any, east_asian_face: str) -> None:
+def _chinese_doc_face() -> str:
+    # Word accepts one family per script. Prefer the installed system face, or name
+    # YaHei for the reader's machine when the exporter has no CJK fonts.
+    windows = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+    yahei = _EAST_ASIAN["zh-CN"][0]
+    for path, face in (
+        (windows / "msyh.ttc", yahei),
+        (windows / "msyh.ttf", yahei),
+        (Path("/System/Library/Fonts/PingFang.ttc"), "PingFang SC"),
+        (Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"), "Noto Sans CJK SC"),
+        (Path("/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc"), "Noto Sans CJK SC"),
+    ):
+        if path.is_file():
+            return face
+    return yahei
+
+
+def match_doc_digits(document: Any) -> None:
+    """Match digits to Han in fresh Doc exports. Inspect visible text, excluding picture paths."""
+    from docx.oxml.ns import qn
+
+    text = "".join(node.text or "" for node in document.element.iter(qn("w:t")))
+    if (
+        not re.search(r"[\u3400-\u4dbf\u4e00-\u9fff]", text)
+        or document_language("", text) != "zh-CN"
+    ):
+        return
+    face = _chinese_doc_face()
+    defaults = document.styles.element.find(qn("w:docDefaults")).find(qn("w:rPrDefault"))
+    _set_fonts(defaults.find(qn("w:rPr")), face, face)
+    for name in (TITLE_STYLE, "Heading 1", "Heading 2", "Heading 3"):
+        _set_fonts(document.styles[name].element.get_or_add_rPr(), face, face)
+    _set_theme_east_asian_font(document, face, "Hans")
+
+
+def _set_fonts(r_pr: Any, east_asian_face: str, latin_face: str = LATIN_FONT) -> None:
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
 
@@ -129,8 +176,8 @@ def _set_fonts(r_pr: Any, east_asian_face: str) -> None:
     # A theme attribute wins over the explicit font on the same element.
     for theme in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
         fonts.attrib.pop(qn(theme), None)
-    fonts.set(qn("w:ascii"), LATIN_FONT)
-    fonts.set(qn("w:hAnsi"), LATIN_FONT)
+    fonts.set(qn("w:ascii"), latin_face)
+    fonts.set(qn("w:hAnsi"), latin_face)
     fonts.set(qn("w:cs"), LATIN_FONT)
     fonts.set(qn("w:eastAsia"), east_asian_face)
 
@@ -221,8 +268,9 @@ def _table_style_element() -> Any:
         f"<w:top {border}/><w:left {border}/><w:bottom {border}/><w:right {border}/>"
         f"<w:insideH {border}/><w:insideV {border}/>"
         '</w:tblBorders><w:tblCellMar><w:top w:w="20" w:type="dxa"/>'
-        '<w:left w:w="100" w:type="dxa"/><w:bottom w:w="20" w:type="dxa"/>'
-        '<w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr>'
+        f'<w:left w:w="{CELL_MARGIN_TWIPS}" w:type="dxa"/>'
+        '<w:bottom w:w="20" w:type="dxa"/>'
+        f'<w:right w:w="{CELL_MARGIN_TWIPS}" w:type="dxa"/></w:tblCellMar></w:tblPr>'
         '<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:bCs/><w:color w:val="FFFFFF"/></w:rPr>'
         f'<w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="{ACCENT}"/></w:tcPr></w:tblStylePr>'
         '<w:tblStylePr w:type="lastRow"><w:rPr><w:b/><w:bCs/></w:rPr>'

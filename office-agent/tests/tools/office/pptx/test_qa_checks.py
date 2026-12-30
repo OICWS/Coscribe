@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from coscribe.tools.office.pptx.qa import (
     check_low_contrast,
     check_missing_visual_elements,
@@ -299,3 +301,51 @@ def test_rendered_layout_check_flags_small_body_text_and_sparse_content_slides()
     )
     _, sparse_with_chart = check_rendered_layout(layout, prs)
     assert sparse_with_chart == []
+
+
+@pytest.mark.parametrize("lower", ["slide", "layout"])
+@pytest.mark.parametrize("fill", ["gradient", "theme", "see-through", "none", "solid"])
+@pytest.mark.parametrize("holder", ["shape", "slide", "layout"])
+def test_a_backing_of_no_known_colour_is_not_taken_for_the_one_below(  # Bug 207
+    holder: str, fill: str, lower: str
+) -> None:
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.enum.dml import MSO_THEME_COLOR
+    from pptx.oxml import parse_xml
+    from pptx.util import Inches
+
+    white = RGBColor(0xFF, 0xFF, 0xFF)
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    layout = slide.slide_layout
+    layout.slide_master.background.fill.solid()
+    layout.slide_master.background.fill.fore_color.rgb = white
+    if holder == "shape":
+        below = (slide if lower == "slide" else layout).background.fill
+        below.solid()
+        below.fore_color.rgb = white
+    box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(3), Inches(1))
+    box.text_frame.text = "White words"
+    box.text_frame.paragraphs[0].runs[0].font.color.rgb = white
+    paint = (
+        box.fill if holder == "shape" else (slide if holder == "slide" else layout).background.fill
+    )
+    if fill == "gradient":
+        paint.gradient()
+    elif fill == "none":
+        paint.background()
+    else:
+        paint.solid()
+        paint.fore_color.rgb = white
+        if fill == "theme":
+            paint.fore_color.theme_color = MSO_THEME_COLOR.TEXT_1
+        elif fill == "see-through":
+            space = "http://schemas.openxmlformats.org/drawingml/2006/main"
+            colour = paint._xPr.find(f"{{{space}}}solidFill/{{{space}}}srgbClr")
+            colour.append(parse_xml(f'<a:alpha xmlns:a="{space}" val="10000"/>'))
+
+    reported = bool(check_low_contrast(prs))
+
+    # Only a shape with no fill shows what is behind it.
+    assert reported is (fill == "solid" or (fill == "none" and holder == "shape"))
