@@ -5,6 +5,7 @@ import { ALWAYS_PINNED, TOOLBAR_ITEMS, type Toolbar, type ToolbarItem } from "..
 import { DRAWS_TITLE_BAR, TITLE_BAR_ICON, DIALOG_INSET_CLASS } from "../../lib/titleBar";
 import { useClickOutside } from "../../lib/useClickOutside";
 import { CheckIcon, ChevronDownIcon, PencilIcon } from "../icons";
+import { itemClass, menuClass } from "../menuStyle";
 
 /** One thing the bar can hold: a button when pinned, a row of the menu when not. */
 export interface ToolbarEntry {
@@ -22,8 +23,7 @@ export interface ToolbarEntry {
   badge?: ReactNode;
 }
 
-export const toolbarMenuRow =
-  "flex min-h-[35px] w-full items-center gap-2.5 rounded-lg px-[11px] py-1.5 text-left text-sm leading-5 hover:bg-[var(--card-bg)]";
+const toolbarMenuRow = `${itemClass} min-h-[35px]`;
 
 export function ToolbarOptions({ toolbar, dismiss }: { toolbar: Toolbar; dismiss: () => void }) {
   return (
@@ -66,7 +66,7 @@ export function ToolbarMenu({ entries, toolbar }: { entries: ToolbarEntry[]; too
         <ChevronDownIcon {...icon} />
       </button>
       {open && (
-        <div role="menu" data-native-overlay="" className="absolute right-0 top-full z-40 mt-1 w-56 rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 shadow-[var(--shadow)]">
+        <div role="menu" data-native-overlay="" className={`${menuClass} absolute right-0 top-full z-40! mt-1 w-56`}>
           {entries.map(({ id, label, menuLabel, Icon, active, onSelect, badge }) => (
             <button
               key={id}

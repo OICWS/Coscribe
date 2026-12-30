@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon, ChevronDownIcon } from "./icons";
+import { itemClass, menuClass } from "./menuStyle";
 
 export interface SelectOption<T extends string | number> {
   value: T;
@@ -66,7 +67,7 @@ function OptionRow<T extends string | number>({
         role="menuitemradio"
         aria-checked={checked}
         disabled={option.disabled}
-        className={`flex min-h-[35px] w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm outline-none hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${
+        className={`${itemClass} min-h-[35px] outline-none focus-visible:bg-[var(--card-bg)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${
           checked ? "bg-[var(--card-bg)]" : ""
         } ${option.group ? "pl-5" : ""}`}
         onClick={onPick}
@@ -165,7 +166,7 @@ function MenuPopup<T extends string | number>({
       aria-label={label}
       aria-labelledby={label ? undefined : labelledBy}
       style={place}
-      className="fixed z-[70] min-w-[10rem] max-w-[min(32rem,calc(100vw-1rem))] overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 text-[var(--fg)] shadow-[var(--shadow)]"
+      className={`${menuClass} fixed z-[70]! min-w-[10rem] max-w-[min(32rem,calc(100vw-1rem))] overflow-y-auto text-[var(--fg)]`}
       onKeyDown={onKeyDown}
     >
       {options.map((option, index) => (

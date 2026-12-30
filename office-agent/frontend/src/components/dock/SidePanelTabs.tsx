@@ -6,7 +6,8 @@ import { useClickOutside } from "../../lib/useClickOutside";
 import { showArtifacts } from "../../lib/nav";
 import { ArtifactsIcon } from "../artifacts";
 import { useTabContextMenu } from "./TabContextMenu";
-import { toolbarMenuRow, ToolbarOptions } from "./ToolbarMenu";
+import { ToolbarOptions } from "./ToolbarMenu";
+import { itemClass, menuClass } from "../menuStyle";
 import { BookOpenIcon, BrowserIcon, CheckIcon, CloseIcon, ExpandIcon, FileTextIcon, FolderIcon, LayoutRightIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, PlusIcon, ShrinkIcon, SubAgentsIcon } from "../icons";
 import type { SidePanel } from "./conversationPanels";
 import { activityLabel, TaskCount, UnreadDot } from "./PanelActivity";
@@ -30,7 +31,7 @@ function Tools({ tabs, dismiss }: { tabs: SidePanel; dismiss: () => void }) {
     <div role="menu" aria-label={panelsCopy("tabPanels")} className="flex flex-col">
       {PANEL_IDS.filter((id) => id === "memory" ? tabs.memoryAvailable : id !== "viewer" || tabs.ids.includes(id)).map((id) => (
         <button key={id} type="button" role="menuitem" aria-description={activityLabel(id, tabs)} onClick={() => { dismiss(); tabs.select(id); }}
-          className={toolbarMenuRow}>
+          className={`${itemClass} min-h-[35px]`}>
           <ToolIcon id={id} tabs={tabs} />
           <span className="flex-1">{PANEL_TITLES[id]}</span>
           {id === "background" && <TaskCount waiting={tabs.waiting} running={tabs.running} />}
@@ -39,7 +40,7 @@ function Tools({ tabs, dismiss }: { tabs: SidePanel; dismiss: () => void }) {
       ))}
       <div role="separator" className="mx-2 my-1 border-t border-[var(--border)]" />
       <button type="button" role="menuitem" onClick={() => { dismiss(); showArtifacts(); }}
-        className={toolbarMenuRow}>
+        className={`${itemClass} min-h-[35px]`}>
         <ArtifactsIcon className="h-4 w-4 shrink-0" />
         {panelsCopy("artifacts")}
       </button>
@@ -71,7 +72,7 @@ function AddPanel({ tabs }: { tabs: SidePanel }) {
         <PlusIcon className="h-4 w-4" />
       </button>
       {open && (
-        <div data-native-overlay="" className="absolute right-2 top-full z-10 max-h-[calc(100dvh-8rem)] w-64 max-w-[calc(100%-1rem)] overflow-auto rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 shadow-[var(--shadow)]">
+        <div data-native-overlay="" className={`${menuClass} absolute right-2 top-full z-10! max-h-[calc(100dvh-8rem)] w-64 max-w-[calc(100%-1rem)] overflow-auto`}>
           <Tools tabs={tabs} dismiss={() => setOpen(false)} />
         </div>
       )}

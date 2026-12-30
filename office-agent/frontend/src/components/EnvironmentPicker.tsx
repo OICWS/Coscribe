@@ -6,6 +6,7 @@ import { getEnvironments } from "../lib/rest";
 import type { Environment } from "../types/settings";
 import { DEFAULT_ENVIRONMENT, EnvironmentDialog } from "./EnvironmentDialog";
 import { FolderIcon, CheckIcon, PlusIcon, SearchIcon, SettingsIcon } from "./icons";
+import { itemClass, menuClass } from "./menuStyle";
 
 interface EnvironmentPickerProps {
   /** The id of the environment this conversation (or task) uses. */
@@ -47,7 +48,7 @@ function EnvironmentMenu({
     <div
       ref={menuRef} data-native-overlay=""
       style={placement}
-      className={`${placement ? "fixed z-[60]" : "absolute bottom-full left-0 z-20 mb-1 max-w-full"} w-72 rounded-[10px] border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]`}
+      className={`${menuClass} ${placement ? "fixed z-[60]!" : "absolute bottom-full left-0 z-20! mb-1 max-w-full"} w-72`}
     >
       <div className="flex items-center gap-2 px-2.5 py-1.5">
         <SearchIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
@@ -68,7 +69,7 @@ function EnvironmentMenu({
               type="button"
               role="menuitemradio"
               aria-checked={environment.id === current}
-              className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 text-left text-sm"
+              className={`${itemClass} min-w-0 flex-1`}
               onClick={() => onPick(environment.id)}
             >
               <span className="flex h-4 w-4 shrink-0 items-center justify-center">
@@ -91,7 +92,7 @@ function EnvironmentMenu({
       <div className="mx-1 my-1 border-t border-[var(--border)]" />
       <button
         type="button"
-        className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm hover:bg-[var(--card-bg)]"
+        className={itemClass}
         onClick={() => onEdit(null)}
       >
         <PlusIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />

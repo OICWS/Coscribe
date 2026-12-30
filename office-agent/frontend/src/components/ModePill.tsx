@@ -4,6 +4,7 @@ import { permissionOption } from "../lib/permissionModes";
 import { getConfig } from "../lib/rest";
 import { useClickOutside } from "../lib/useClickOutside";
 import { AlertCircleIcon, CheckIcon, HandIcon, ListChecksIcon, PencilIcon, ReloadIcon, ShieldCheckIcon } from "./icons";
+import { itemClass, menuClass } from "./menuStyle";
 
 // Order also defines the 1–5 keyboard shortcuts.
 const MODES = ["auto", "manual", "accept-edits", "plan", "bypass"] as const;
@@ -118,7 +119,7 @@ function PermissionMenu({ modes, current, defaultMode, canBypass, onSelect, onSe
     <div
       role="menu" data-native-overlay=""
       aria-label={t("permissionTitle")}
-      className="absolute @max-[700px]:max-w-full bottom-full left-0 z-20 mb-1 max-h-[min(30rem,calc(100dvh-5rem))] w-[min(24.5rem,calc(100vw-1.5rem))] [&:lang(zh)]:w-[min(27rem,calc(100vw-1.5rem))] overflow-y-auto whitespace-normal rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] px-1 pb-1 pt-2 shadow-[var(--shadow)]"
+      className={`${menuClass} absolute @max-[700px]:max-w-full bottom-full left-0 z-20! mb-1 max-h-[min(30rem,calc(100dvh-5rem))] w-[min(24.5rem,calc(100vw-1.5rem))] [&:lang(zh)]:w-[min(27rem,calc(100vw-1.5rem))] overflow-y-auto whitespace-normal`}
     >
       <div aria-hidden className="px-2 pb-1 text-[13px] leading-5 text-[var(--muted)]">{t("permissionTitle")}</div>
       {modes.map((mode, index) => {
@@ -132,10 +133,10 @@ function PermissionMenu({ modes, current, defaultMode, canBypass, onSelect, onSe
             role="menuitemradio"
             aria-checked={selected}
             aria-keyshortcuts={String(index + 1)}
-            className="grid w-full grid-cols-[minmax(0,1fr)_1rem] items-start gap-3 rounded-lg px-2 py-1 text-left [&:lang(zh)]:py-1.5 hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)]"
+            className={`${itemClass} focus-visible:bg-[var(--card-bg)]`}
             onClick={() => onSelect(mode)}
           >
-            <span className={danger ? "min-w-0 text-[var(--danger)]" : "min-w-0"}>
+            <span className={`min-w-0 flex-1 ${danger ? "text-[var(--danger)]" : ""}`}>
               <span className="flex items-center gap-2 text-sm leading-5 [&:lang(zh)]:text-base">
                 {label}
                 {mode === "auto" && !selected && <Badge text={t("modeRecommended")} />}
@@ -145,7 +146,7 @@ function PermissionMenu({ modes, current, defaultMode, canBypass, onSelect, onSe
                 {description}
               </span>
             </span>
-            <span aria-hidden className="grid h-5 place-items-center text-[13px] text-[var(--muted)]">
+            <span aria-hidden className="grid h-5 w-4 shrink-0 self-start place-items-center text-[13px] text-[var(--muted)]">
               {selected ? <CheckIcon className={`h-4 w-4 ${danger ? "text-[var(--danger)]" : "text-[var(--accent)]"}`} /> : index + 1}
             </span>
           </button>
@@ -157,7 +158,7 @@ function PermissionMenu({ modes, current, defaultMode, canBypass, onSelect, onSe
           <button
             type="button"
             role="menuitem"
-            className="w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)]"
+            className={`${itemClass} focus-visible:bg-[var(--card-bg)]`}
             onClick={onSettings}
           >
             {t("bypassSettings")}

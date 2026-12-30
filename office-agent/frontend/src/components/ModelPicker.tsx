@@ -6,6 +6,7 @@ import { getProviders } from "../lib/rest";
 import { useClickOutside } from "../lib/useClickOutside";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, SparkIcon } from "./icons";
 import { ModelTip, type ModelTipAnchor } from "./ModelTip";
+import { itemClass, menuClass } from "./menuStyle";
 
 interface ModelPickerProps {
   currentModel: string;
@@ -114,7 +115,7 @@ export function ModelPicker({ currentModel, onSwitch }: ModelPickerProps) {
       {open && (
         <div
           role="menu" data-native-overlay=""
-          className="absolute bottom-full right-0 z-20 mb-1 w-64 max-w-full @max-[540px]:max-h-[60dvh] @max-[540px]:overflow-y-auto rounded-[12px] border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]"
+          className={`${menuClass} absolute bottom-full right-0 z-20! mb-1 w-64 max-w-full @max-[540px]:max-h-[60dvh] @max-[540px]:overflow-y-auto`}
         >
           {top.map((choice, index) => row(choice, index + 1))}
           {choices.length === 0 && <div className="px-3 py-2 text-sm text-[var(--muted)]">{chat("noModels")}</div>}
@@ -137,7 +138,7 @@ function MoreModels({ open, onOpen, children }: { open: boolean; onOpen: (open: 
       <button
         type="button"
         aria-expanded={open}
-        className={`hidden @[540px]:flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm hover:bg-[var(--card-bg)] ${open ? "bg-[var(--card-bg)]" : ""}`}
+        className={`${itemClass} @max-[540px]:hidden justify-between ${open ? "bg-[var(--card-bg)]" : ""}`}
         onMouseEnter={() => onOpen(true)}
         onClick={() => onOpen(!open)}
       >
@@ -145,7 +146,7 @@ function MoreModels({ open, onOpen, children }: { open: boolean; onOpen: (open: 
         <ChevronRightIcon className="h-3.5 w-3.5 text-[var(--muted)]" />
       </button>
       <div className={`@[540px]:absolute @[540px]:bottom-0 @[540px]:right-full @[540px]:w-64 @[540px]:pr-1 ${open ? "" : "@[540px]:hidden"}`}>
-        <div className="@[540px]:max-h-80 @[540px]:overflow-y-auto @[540px]:rounded-[12px] @[540px]:border border-[var(--border)] bg-[var(--panel-bg)] @[540px]:p-1 @[540px]:shadow-[var(--shadow)]">
+        <div className={`${menuClass} @[540px]:max-h-80 @[540px]:overflow-y-auto @max-[540px]:border-0 @max-[540px]:rounded-none @max-[540px]:py-0 @max-[540px]:shadow-none`}>
           {children}
         </div>
       </div>
@@ -172,7 +173,7 @@ function ModelOption({
     <button
       type="button"
       role="menuitem"
-      className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--card-bg)]"
+      className={`${itemClass} justify-between`}
       onClick={onPick}
       onMouseEnter={onHover}
       onMouseLeave={onLeave}
