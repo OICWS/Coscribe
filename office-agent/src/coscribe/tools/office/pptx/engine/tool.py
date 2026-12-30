@@ -11,6 +11,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx.compiler import checking_pictures
 from coscribe_pptx.template import describe
 
 from .....runtime import tool_metadata
@@ -130,10 +131,10 @@ def build_engine_tools(
         out = scope.resolve(path, write=True)
         _refuse_pages_away_from(out, folder, scope, pages_dir)
         for page in page_files(folder, (".svg", ".html")):
-            scope.check_page(page)
+            scope.check_readable(page)
         source_paths = _existing_sources(scope, sources or [])
         _seed_from_conversation(folder, state_dir, thread_id)
-        with file_lock(out):
+        with file_lock(out), checking_pictures(scope.check_readable):
             try:
                 report = build_deck(
                     folder,

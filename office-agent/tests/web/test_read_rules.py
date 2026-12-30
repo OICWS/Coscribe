@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage
 from openpyxl import Workbook
 from PIL import Image
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from coscribe.conversation import WorkspacePermissions, page_tools
 from coscribe.tools import WorkspaceScope
@@ -235,6 +236,54 @@ def test_a_deck_is_built_beside_a_file_its_pages_do_not_name(place: Place) -> No
         _receive_until(ws, "history")
         _say(ws, "go", answer=True)
     assert (place.workspace / "deck.pptx").is_file(), place.model.received[-1][-1].content
+
+
+@pytest.mark.parametrize(
+    "image",
+    [
+        '<image href="../private/{name}" {box}/>',
+        '<image href="../private/{escaped}" {box}/>',
+        '<image href="../private/{quoted}" {box}/>',
+        '<image data-note="a > b" src="x" href="../private/{name}" {box}/>',
+        '<image xmlns:link="http://www.w3.org/1999/xlink" link:href="../private/{name}" {box}/>',
+        "<image href = '../slides/../private/{name}' {box}></image>",
+        '<img src="../private/{name}" alt="x" style="{css}"/>',
+        '<img alt="a > b" style="{css}" src="../private/{escaped}"/>',
+    ],
+)
+@pytest.mark.parametrize("verdict", ["deny", "ask"])
+def test_a_deck_is_not_built_with_a_picture_a_rule_names(
+    place: Place, image: str, verdict: str
+) -> None:
+    slides, name = place.workspace / "slides", "R&D plan.png"
+    Image.new("RGB", (30, 20), "red").save(place.workspace / "private" / name)
+    drawn = image.format(
+        name="a.png",
+        escaped="R&amp;D plan.png",
+        quoted="R%26D%20plan.png",
+        box='x="0" y="0" width="300" height="200"',
+        css="left:0px;top:0px;width:300px;height:200px",
+    )
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{}</svg>'
+    if image.startswith("<img"):
+        (slides / "1.svg").unlink()
+        page, body = "1.html", f"<section>{drawn}</section>"
+    else:
+        page, body = "1.svg", svg.format(drawn)
+    (slides / page).write_text(body, encoding="utf-8")
+    build = ("BuildPresentation", {"pages_dir": "slides", "path": "deck.pptx"})
+    again = AIMessage(content="", tool_calls=[_tool_call("again", *build)])
+    place.model.responses = [_calls(build), AIMessage(content="ok"), again, AIMessage(content="ok")]
+    deck = place.workspace / "deck.pptx"
+    with place.open() as client, client.websocket_connect("/ws/t1") as ws:
+        _receive_until(ws, "history")
+        _say(ws, "go", answer=True)
+        shapes = [s for slide in Presentation(str(deck)).slides for s in slide.shapes]
+        assert [s for s in shapes if s.shape_type == MSO_SHAPE_TYPE.PICTURE]
+        deck.unlink()
+        place.rules(**{verdict: RULES})
+        _say(ws, "again", answer=True)
+    assert not deck.exists() and RULES[1] in str(place.model.received[-1][-1].content)
 
 
 def test_a_folder_is_not_walked_to_look_at_the_folder(

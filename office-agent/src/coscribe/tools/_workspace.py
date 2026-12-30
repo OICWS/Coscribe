@@ -15,11 +15,10 @@ import json
 import os
 import re
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import ExitStack, contextmanager, suppress
+from contextlib import ExitStack, contextmanager
 from contextvars import Context, ContextVar
 from copy import copy
 from pathlib import Path, PureWindowsPath
-from urllib.parse import unquote
 
 from ..needs_permission import NeedsPermission
 from ..runtime import current_agent
@@ -30,14 +29,6 @@ _OFFICE_LOCK_REFUSAL = (
     "goes away when the program closes the document. Don't delete, move or replace it. If a "
     "file can't be changed because it is open, ask the user to close it and tell you when to "
     "continue."
-)
-
-
-# What a slide's page brings in: a tag's `src` or `href`, a style's `url(...)`. A link to go to
-# brings nothing in.
-_BROUGHT_IN = re.compile(
-    r"""<(?!(?:a|area)\s)[^<>]*?\s(?:src|(?:xlink:)?href)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^"'\s<>]+))"""
-    r"""|\burl\(\s*["']?([^"')]+)"""
 )
 
 
@@ -359,25 +350,11 @@ class WorkspaceScope:
         """The rules on reading, for a file a tool opens without `resolve`, or every file of a
         folder it opens or moves whole."""
         if self._read_check is not None:
-            self._read_check(str(path), path)
+            self._read_check(str(path), path.resolve())
             for folder, _, names in os.walk(path):
                 for name in names:
                     self._read_check(os.path.join(folder, name), Path(folder) / name)
         return path
-
-    def check_page(self, page: Path) -> None:
-        """The rules on reading, for a page a tool builds a slide from: the page and the files it
-        brings in, which come out in what the tool makes."""
-        if self._read_check is None:
-            return
-        self._read_check(str(page), page)
-        source = page.read_text(encoding="utf-8", errors="replace") if page.is_file() else ""
-        named = {unquote("".join(found).strip()) for found in _BROUGHT_IN.findall(source)}
-        for name in named:
-            file = page.parent / name
-            with suppress(ValueError):  # what a script holds is no path
-                if os.path.isfile(file):
-                    self._read_check(str(file), file.resolve())
 
     def _allowed(self, path: str, *, write: bool, delete: bool, image: bool) -> Path:
         _check_path_parts(path)
