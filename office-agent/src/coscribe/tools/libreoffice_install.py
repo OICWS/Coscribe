@@ -13,14 +13,17 @@ import hashlib
 import logging
 import platform
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from ..state_files import replace_with_retry
 from ._office_bins import run_killable
@@ -37,11 +40,16 @@ class _Pin(TypedDict):
     url: str
     size: int
     sha256: str
+    fallback_url: NotRequired[str]
 
 
 _PINS: dict[str, _Pin] = {
     "win32/amd64": {
         "url": "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.1.1/win/x86_64/"
+        "LibreOffice_26.8.1.1_Win_x86-64.msi",
+        # The archive repeatedly returned HTTP 500; the official development server has the
+        # exact signed file. Do not carry this temporary source into the next stable pin.
+        "fallback_url": "https://dev-builds.libreoffice.org/pre-releases/win/x86_64/"
         "LibreOffice_26.8.1.1_Win_x86-64.msi",
         "size": 374870016,
         "sha256": "c6298b10cfa1748bcbedad94c62ce771e240e5021bfd6d7a967cd571b04b5312",
@@ -158,7 +166,13 @@ def install_libreoffice(
     try:
         say("download")
         package = staging / "LibreOffice.msi"
-        _download(url or pins["url"], pins, package, progress)
+        _download(
+            url or pins["url"],
+            pins,
+            package,
+            progress,
+            fallback_url=pins.get("fallback_url") if url is None else None,
+        )
         say("unpack")
         unpacked = staging / "u"
         _unpack(package, unpacked)
@@ -201,9 +215,36 @@ def _launcher(folder: Path) -> Path:
 _ATTEMPTS = 3
 
 
-def _download(url: str, pins: _Pin, target: Path, progress: Progress | None) -> None:
-    """A mirror or a connection that drops part-way is tried again; a file that arrives whole and
-    does not match the pin is not."""
+class _NetworkDownloadError(OSError):
+    """A transient failure of the network operation, not a refusal to write the file."""
+
+
+@contextmanager
+def _network_errors() -> Iterator[None]:
+    # A timeout during a disk write or a progress callback must not select another source.
+    try:
+        yield
+    except OSError as exc:
+        if isinstance(exc, urllib.error.HTTPError):
+            transient = 500 <= exc.code < 600
+        else:
+            reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+            transient = isinstance(reason, (ConnectionError, TimeoutError, socket.gaierror))
+        if transient:
+            raise _NetworkDownloadError(str(exc)) from exc
+        raise
+
+
+def _download(
+    url: str,
+    pins: _Pin,
+    target: Path,
+    progress: Progress | None,
+    *,
+    fallback_url: str | None = None,
+) -> None:
+    """Use the last existing attempt for the pinned fallback only after primary network failures."""
+    only_network_failures = True
     for attempt in range(1, _ATTEMPTS + 1):
         try:
             digest, done = _fetch(url, pins["size"], target, progress)
@@ -214,6 +255,12 @@ def _download(url: str, pins: _Pin, target: Path, progress: Progress | None) -> 
                     "Could not download LibreOffice: the connection failed or the disk refused "
                     "the file."
                 ) from exc
+            only_network_failures = only_network_failures and isinstance(exc, _NetworkDownloadError)
+            if attempt == _ATTEMPTS - 1 and fallback_url and only_network_failures:
+                logger.warning(
+                    "Trying the pinned LibreOffice fallback after primary network failures"
+                )
+                url = fallback_url
             time.sleep(2.0 * attempt)
             continue
         if done != pins["size"] or digest != pins["sha256"]:
@@ -227,8 +274,14 @@ def _download(url: str, pins: _Pin, target: Path, progress: Progress | None) -> 
 def _fetch(url: str, total: int, target: Path, progress: Progress | None) -> tuple[str, int]:
     digest = hashlib.sha256()
     done = 0
-    with urllib.request.urlopen(url, timeout=_TIMEOUT) as response, open(target, "wb") as sink:
-        while chunk := response.read(_CHUNK):
+    with _network_errors():
+        response = urllib.request.urlopen(url, timeout=_TIMEOUT)
+    with response, open(target, "wb") as sink:
+        while True:
+            with _network_errors():
+                chunk = response.read(_CHUNK)
+            if not chunk:
+                break
             digest.update(chunk)
             sink.write(chunk)
             done += len(chunk)
