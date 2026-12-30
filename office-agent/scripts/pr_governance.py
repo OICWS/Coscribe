@@ -12,7 +12,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, cast
 
-from scripts import pr_format
+from scripts import pr_format, pr_task
 
 Record = dict[str, Any]
 POLICY = Path(__file__).with_name("pr_labels.toml")
@@ -124,22 +124,19 @@ class Report:
 
     def classify(self, pr: Record, policy: Record, area: str) -> None:
         tags = labels(pr)
-        owners = tags.intersection(policy["owners"])
         kinds = tags.intersection(policy["kinds"])
         bot = pr["author"]["__typename"] == "Bot"
         human = re.search(r"(?im)^contributor:[ \t]*human[ \t]*\r?$", area)
-        contributor = "agent" if owners else "undeclared"
         self.data.update(
-            owners=sorted(owners),
             kinds=sorted(kinds),
-            contributor="bot" if bot else "human" if human else contributor,
+            contributor="bot" if bot else "human" if human else "agent",
         )
         if bot:
             return
-        if len(owners) != (0 if human else 1):
-            self.note(
-                "OWNER", "Use one registered owner or Contributor: human in Area without one."
-            )
+        tasks, _ = pr_task.tasks(pr["body"])
+        assigned = any(pr_task.TASK_ID.fullmatch(task) for task in tasks)
+        if not human and not assigned and not re.search(r"(?im)^owner:[ \t]*\S", area):
+            self.note("OWNER", "Name the assigned Task ID or write Owner: <name> in Area.")
         if not kinds:
             self.note("KIND", "Add a change label from " + ", ".join(policy["kinds"]) + ".")
 
@@ -183,7 +180,10 @@ class Report:
 
     def observe(self, repo: str, head: str, base: str) -> None:
         policy = tomllib.loads(POLICY.read_text(encoding="utf-8"))
-        sources = [Path(p).read_text(encoding="utf-8") for p in (__file__, pr_format.__file__)]
+        sources = [
+            Path(p).read_text(encoding="utf-8")
+            for p in (__file__, pr_format.__file__, pr_task.__file__)
+        ]
         self.data["policy"] = digest([policy, *sources])
         number = self.data["pr"]
         data = github(repo, number, set())

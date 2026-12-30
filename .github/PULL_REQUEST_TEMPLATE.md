@@ -8,7 +8,7 @@
 
 ## Area
 
-<!-- Add one agent owner label or write `Contributor: human` here on its own line. Add change and applicable topic labels. If you lack access, list needed labels in Follow-ups. See docs/workflow.md. -->
+<!-- If the Task ID does not name the owner, write `Owner: <name>` here on its own line. A human contributor writes `Contributor: human` instead. Add change and applicable topic labels. If you lack access, list needed labels in Follow-ups. See docs/workflow.md. -->
 <!-- runtime / tools / server / workflows / code / secrets / frontend / desktop / docs / ci / evals: one area per PR; the title is `[area] goal` and the branch `<area>/<slug>` (the `PR text` check reads them) -->
 
 ## How it was checked

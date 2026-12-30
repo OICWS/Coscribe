@@ -43,9 +43,9 @@ def pr(monkeypatch: pytest.MonkeyPatch) -> Record:
         headRefOid="h",
         baseRefOid="b",
         baseRef={"target": {"oid": "b"}},
-        body="## Issue\nCloses #1\nPart of #2\n## Area\nci",
+        body="## Issue\nCloses #1\nPart of #2\n## Area\nci\nOwner: Example",
         files=page({"path": "src/x.py"}),
-        labels=tags("codex", "bug", "python"),
+        labels=tags("bug", "python"),
         closingIssuesReferences=page(task(1)),
         reviews=page(),
     )
@@ -107,20 +107,43 @@ def test_correction_keeps_the_umbrella_open(pr: Record) -> None:
     ],
 )
 def test_declarations(pr: Record, issue: str, expected: set[str]) -> None:
-    pr.update(body="## Issue\n" + issue, closingIssuesReferences=page())
+    pr.update(
+        body="## Issue\n" + issue + "\n## Area\nOwner: Example",
+        closingIssuesReferences=page(),
+    )
     assert rules() == expected
 
 
-def test_another_owner_only_needs_registration(
+def test_owner_comes_from_task_or_description_not_labels(pr: Record) -> None:
+    for identity in ((), ("codex",), ("dots", "duet", "planner"), ("unregistered",)):
+        pr["labels"] = tags("bug", "python", *identity)
+        assert rules() == set()
+        assert gov.report(REPO, 9)["contributor"] == "agent"
+    pr["body"] = "## Issue\nCloses #1\nPart of #2\nTask: 49-3\n## Area\nci"
+    assert rules() == set()
+    pr["body"] = pr["body"].replace("Task: 49-3", "Task: M4")
+    assert rules() == set()
+    pr["body"] = pr["body"].replace("Task: M4\n", "")
+    pr["labels"] = tags("bug", "python", "codex")
+    assert rules() == {"OWNER"}
+    pr["body"] += "\n<!-- Owner: hidden -->"
+    assert rules() == {"OWNER"}
+    pr["body"] += "\nOwner: Example"
+    assert not rules()
+    pr["body"] = pr["body"].replace("Owner: Example", "Fixes bug 17 in #2065")
+    assert rules() == {"OWNER"}
+
+
+def test_other_labels_and_policy_digest_remain_observed(
     pr: Record, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pr["labels"] = tags("codex", "duet")
-    assert rules() == {"OWNER", "KIND", "TOPIC"}
-    pr.update(labels=tags("third", "bug", "python"), closingIssuesReferences=page(task(1, "third")))
-    assert rules() == {"OWNER"}
+    assert rules() == {"KIND", "TOPIC"}
+    pr["labels"] = tags("third", "python")
+    assert rules() == {"KIND"}
     before = gov.report(REPO, 9)
     registry = tmp_path / "pr_labels.toml"
-    policy = gov.POLICY.read_text(encoding="utf-8").replace("owners = [", 'owners = ["third", ')
+    policy = gov.POLICY.read_text(encoding="utf-8").replace("kinds = [", 'kinds = ["third", ')
     registry.write_text(policy, encoding="utf-8")
     monkeypatch.setattr(gov, "POLICY", registry)
     after = gov.report(REPO, 9)
@@ -154,7 +177,7 @@ def test_evidence_tracks_later_changes(pr: Record) -> None:
     pr["closingIssuesReferences"]["nodes"][0]["state"] = "CLOSED"
     assert len(snapshots | {snapshot()}) == 5
     pr["baseRef"]["target"]["oid"] = "new"
-    assert rules(head="old", base="b") == {"STALE", "BASE", "TARGET", "OWNER", "TOPIC"}
+    assert rules(head="old", base="b") == {"STALE", "BASE", "TARGET", "TOPIC"}
 
 
 def test_incomplete_or_mixed_reads_are_unknown(pr: Record, monkeypatch: pytest.MonkeyPatch) -> None:
