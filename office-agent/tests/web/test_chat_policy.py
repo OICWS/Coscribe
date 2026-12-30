@@ -15,6 +15,7 @@ from langchain_core.messages import (
     SystemMessage,
 )
 
+from coscribe.conversation import WorkspaceFolders
 from coscribe.runtime_lg.audit import AuditLog
 
 from .helpers import (
@@ -135,9 +136,7 @@ def test_exec_policy_allow_rule_skips_approval_and_runs_lg(
     policy_path.write_text(
         json.dumps({"rules": [{"pattern": r"print\(", "decision": "allow"}]}), encoding="utf-8"
     )
-    call = _tool_call(
-        "call_1", "RunPython", {"script": "print('ok')", "description": "print ok"}
-    )
+    call = _tool_call("call_1", "RunPython", {"script": "print('ok')", "description": "print ok"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -217,9 +216,7 @@ def test_exec_policy_no_match_falls_through_to_normal_approval_lg(
         json.dumps({"rules": [{"pattern": r"this-does-not-appear", "decision": "allow"}]}),
         encoding="utf-8",
     )
-    call = _tool_call(
-        "call_1", "RunPython", {"script": "print('ok')", "description": "print ok"}
-    )
+    call = _tool_call("call_1", "RunPython", {"script": "print('ok')", "description": "print ok"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -245,9 +242,7 @@ def test_exec_policy_allow_does_not_override_plan_mode_lg(
     policy_path.write_text(
         json.dumps({"rules": [{"pattern": r"print\(", "decision": "allow"}]}), encoding="utf-8"
     )
-    call = _tool_call(
-        "call_1", "RunPython", {"script": "print('ok')", "description": "print ok"}
-    )
+    call = _tool_call("call_1", "RunPython", {"script": "print('ok')", "description": "print ok"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -266,3 +261,45 @@ def test_exec_policy_allow_does_not_override_plan_mode_lg(
     entries = AuditLog(tmp_path / "state").read_all()
     assert entries[0].decision == "reject"
     assert entries[0].reason == "plan_mode"
+
+
+@pytest.mark.parametrize("verdict", ["deny", "ask"])
+def test_accepted_workspace_rules_hold_in_every_mode_while_a_skill_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verdict: str
+) -> None:
+    """Decision 0107: the new skill waits for the person, the rules they accepted don't."""
+    root, state = tmp_path / "workspace", tmp_path / "state"
+    skill = root / ".coscribe" / "skills" / "new" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    settings = {"permissions": {verdict: ["Write(kept/**)"]}}
+    (root / ".coscribe" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+    folders = WorkspaceFolders(state)
+    folders.accept(root)
+    skill.write_text("---\nname: New\ndescription: d\n---\nText\n", encoding="utf-8")
+    call = _tool_call("c1", "Write", {"path": "kept/a.txt", "content": "x"})
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="held")]
+    )
+    with _client_lg(tmp_path, monkeypatch, model, allow_bypass_mode=True) as client:
+        with client.websocket_connect("/ws/rules_hold") as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "/bypass"})
+            assert _receive_until(ws, "state")[-1]["bypass_mode"]
+            ws.send_json({"type": "user_message", "text": "write it"})
+            if verdict == "ask":
+                # The end of the turn is looked for too: with no card this would wait for ever.
+                while (card := ws.receive_json())["type"] not in (
+                    "approval_required",
+                    "tasks_changed",
+                ):
+                    pass
+                assert card.get("asked_because") == "workspace_rule"
+                ws.send_json({"type": "approval_response", "id": card["id"], "approved": False})
+            _receive_until(ws, "tasks_changed")
+
+    assert not (root / "kept" / "a.txt").exists()
+    [entry] = AuditLog(state).read_all()
+    reason = "workspace_settings" if verdict == "deny" else "human"
+    assert (entry.decision, entry.reason) == ("reject", reason)
+    shown = folders.shown(root)
+    assert shown is not None and not shown["trusted"]

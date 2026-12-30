@@ -101,7 +101,7 @@ class Calculation:
     inputs: dict[Cell, Value]
     results: dict[Cell, Decimal] = field(default_factory=dict)
     affected: set[Cell] = field(default_factory=set)
-    _visiting: set[Cell] = field(default_factory=set)
+    _visiting: list[Cell] = field(default_factory=list)
     _budget: int = 1_000_000
 
     def _value(self, cell: Cell) -> Decimal | None:
@@ -114,7 +114,8 @@ class Calculation:
             if type(value) not in (int, float):
                 raise EditRefused("A formula reads a non-numeric input.")
             return Decimal(str(value))
-        node = self.source.cells[cell[0]].get(address(cell))
+        at = address(cell)
+        node = self.source.cells[cell[0]].get(at)
         if node is None:
             return None
         formula = node.find(S + "f")
@@ -125,7 +126,7 @@ class Calculation:
             return stored_number(text) if text else None
         if cell in self._visiting or len(self._visiting) >= 100:
             raise EditRefused("Circular or deeply nested formula dependencies.")
-        self._visiting.add(cell)
+        self._visiting.append(cell)
 
         def read(ref: str) -> list[Decimal | None]:
             values = []
@@ -138,17 +139,20 @@ class Calculation:
                     self.affected.add(cell)
             return values
 
+        kind = formula.get("t", "normal")
+        allowed = {"t", "ca", "si", "ref"} if kind == "shared" else {"t", "ca"}
         if (
-            formula.get("t", "normal") != "normal"
-            or set(formula.attrib) - {"t", "ca"}
+            kind not in {"normal", "shared"}
+            or set(formula.attrib) - allowed
             or len(node.findall(S + "f")) != 1
             or any(len(value) or value.attrib for value in node.findall(S + "v"))
             or node.get("cm")
             or node.get("vm")
         ):
-            raise EditRefused("Shared, array, metadata or unsupported formulas.")
-        self.results[cell] = _calculate(formula.text or "", read)
-        self._visiting.remove(cell)
+            raise EditRefused("Unsupported array formula or formula metadata.")
+        text = self.source.shared[cell[0]][at] if kind == "shared" else formula.text or ""
+        self.results[cell] = _calculate(text, read)
+        self._visiting.pop()
         return self.results[cell]
 
     def check(self) -> None:
@@ -159,14 +163,16 @@ class Calculation:
                 for at, node in cells.items():
                     if node.find(S + "f") is None:
                         continue
+                    cell = (sheet, *split_cell(at))
                     try:
-                        self._value((sheet, *split_cell(at)))
+                        self._value(cell)
                     except Exception as error:
+                        failed = self._visiting[-1] if self._visiting else cell
                         reason = (
                             str(error)
                             if isinstance(error, EditRefused)
                             else "Invalid reference or arithmetic."
                         )
                         raise EditRefused(
-                            f"Formula unverified at {sheet}!{at}. {reason}"
+                            f"Formula unverified at {failed[0]}!{address(failed)}. {reason}"
                         ) from error

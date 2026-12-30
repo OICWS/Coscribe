@@ -1,6 +1,7 @@
 import importlib.util
+import re
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Literal, get_args, get_type_hints, is_typeddict
 
 import pytest
 
@@ -22,6 +23,42 @@ def test_the_checked_in_wire_types_match_the_generator() -> None:
         f"{generator.OUTPUT.name} is out of date with conversation/wire.py; "
         f"run `{generator.REGENERATE}` from office-agent/ and commit the result"
     )
+    assert generator.PAYLOAD_OUTPUT.read_text(encoding="utf-8") == generator.render_payloads()
+
+
+def test_generated_payload_and_event_modules_keep_every_wire_declaration() -> None:
+    from types import UnionType
+    from typing import Union, get_origin
+
+    from coscribe.conversation import wire
+
+    generator = _generator()
+    generated = generator.render() + generator.render_payloads()
+    assert 'export type * from "./wirePayloads.gen";' in generator.render()
+    for name, cls in vars(wire).items():
+        if name.startswith("_"):
+            continue
+        if is_typeddict(cls) and cls.__module__ == wire.__name__:
+            header = f"export interface {name} {{"
+            assert generated.count(header) == 1
+            block = generated.split(header, 1)[1].split("\n}", 1)[0].replace("Payload.", "")
+            actual = [
+                line.strip()
+                for line in block.splitlines()
+                if re.fullmatch(r"  [A-Za-z_]\w*\??: .+;", line)
+            ]
+            expected = []
+            for key, annotation in get_type_hints(cls).items():
+                optional = "?" if key in cls.__optional_keys__ else ""
+                expected.append(f"{key}{optional}: {generator.ts_type(annotation)};")
+            assert actual == expected
+        elif get_origin(cls) in (Union, UnionType):
+            header = f"export type {name} ="
+            assert generated.count(header) == 1
+            block = generated.split(header, 1)[1].split(";", 1)[0].replace("Payload.", "")
+            assert [m.strip(" |") for m in block.split("\n") if m.strip()] == [
+                member.__name__ for member in get_args(cls)
+            ]
 
 
 def test_every_wire_type_is_generated() -> None:

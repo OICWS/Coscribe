@@ -112,3 +112,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0104](0104-a-site-level-holds-wherever-a-steps-page-goes.md) | A site's level holds wherever a step's page goes, and a chosen level is kept (proposed; extends 0050) |
 | [0105](0105-choose-the-editor-for-each-slide.md) | Choose the editor for each slide (proposed, narrows 0072 and 0082, extends 0016 and 0093) |
 | [0106](0106-a-rule-on-reading-holds-in-the-file-tools.md) | A workspace's rule on reading holds in the file tools (proposed; extends 0048 and 0063) |
+| [0107](0107-accepted-rules-hold-while-a-folder-waits.md) | Accepted deny and ask rules hold while something else in the folder waits (proposed; extends 0044 and 0048) |

@@ -12,8 +12,8 @@ and `desktop.ts` the bridge to the Electron shell, `dockLayout.ts` and friends t
 (`conversation/`) or the Electron shell (`office-agent-desktop/`).
 
 ## Public interface
-None: no package exports. The contract is the wire. `src/types/wire.gen.ts` is generated from
-`conversation/wire.py` by `python scripts/gen_wire_ts.py` (never edit it); `wire.ts` re-exports it
+None: no package exports. The contract is the wire. `src/types/wire.gen.ts` and `src/types/wirePayloads.gen.ts` are generated from
+`conversation/wire.py` by `python scripts/gen_wire_ts.py` (never edit either); `wire.ts` remains the entrypoint and re-exports the types
 as `WsServerEvent` and `WsClientMessage`. `types/session.ts`, `settings.ts`, `workflow.ts`,
 `plugins.ts`, `activity.ts` and `proxy.ts` are hand-written REST shapes pinned only by the e2e specs, so change them with the route.
 
@@ -28,8 +28,8 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
 
 ## Invariants
 - A new or changed WebSocket event starts in `conversation/wire.py`; regenerate the types, then
-  fix the type errors. `check.sh` fails on a stale `wire.gen.ts`. `gen_wire_ts.py` writes the
-  file on any run; `--check` only verifies. A new field of the state event also goes through
+  fix the type errors. `check.sh` fails if either generated module is stale. `gen_wire_ts.py` writes both
+  files on a normal run; `--check` only verifies. A new field of the state event also goes through
   `state/reducer.ts` (initial state and its case), a prop in `App.tsx` and the component, and into
   the full payload `tests/web/test_chat_modes.py` expects.
 - For a new `.env` setting the UI edits, add the key to the allowlist in `web/routes/settings/config.py`
