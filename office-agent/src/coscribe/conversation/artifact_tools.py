@@ -64,6 +64,8 @@ def build_artifact_tools(
                     mine.relative(resolved) if resolved.is_relative_to(mine.root) else str(resolved)
                 )
                 readable = True
+            except WorkspaceScope.HeldByRule:
+                continue
             except (PermissionError, OSError, ValueError):
                 path, readable = file["location"], False
             heading = (file["excerpt"] or {}).get("heading")

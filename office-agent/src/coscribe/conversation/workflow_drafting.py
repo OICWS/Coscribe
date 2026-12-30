@@ -96,6 +96,9 @@ async def _page_now(ctx: StepContext) -> str | None:
 class WorkflowDraftingHost(Protocol):
     """What drafting reads and calls on the session it drafts for."""
 
+    @property
+    def _assembly(self) -> Any: ...
+
     def history_scope(self) -> WorkspaceScope | None: ...
 
     thread_id: str

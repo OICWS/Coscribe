@@ -487,7 +487,7 @@ class FileToolkit:
         self, source: str, destination: str, overwrite: bool = False
     ) -> dict[str, object]:
         """Move or rename a file or directory under the workspace."""
-        source_path = self._resolve(source, delete=True)
+        source_path = self._scope.check_readable(self._resolve(source, delete=True))
         dest_path = self._resolve(destination, write=True)
         if not source_path.exists():
             raise ValueError(f"Source does not exist: {source}")

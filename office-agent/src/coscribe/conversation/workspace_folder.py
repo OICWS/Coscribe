@@ -23,6 +23,7 @@ from .. import tools
 from ..state_files import read_state, write_state
 from ..tools import SkillInfo, load_skills
 from .memory_turn import MemoryTurn as MemoryTurn
+from .read_rules import ReadRules
 from .workspace_memory import MemoryConflict, WorkspaceMemory
 from .workspace_permissions import WorkspacePermissions
 
@@ -273,16 +274,16 @@ class WorkspaceTrust:
     `settings.json` alone, under that file's own path."""
 
     def __init__(self, state_dir: Path) -> None:
-        self._path = Path(state_dir) / "workspace-trust.json"
+        self.path = Path(state_dir) / "workspace-trust.json"
 
     def _all(self, *, changing: bool = False) -> dict[str, str]:
-        return read_state(self._path, dict, changing=changing)
+        return read_state(self.path, dict, changing=changing)
 
     def trusted(self, folder: Path, current: str) -> bool:
         return bool(current) and self._all().get(str(folder)) == current
 
     def accept(self, folder: Path, *, expected: str | None = None) -> None:
-        with tools.document_files.reserve_files(self._path):
+        with tools.document_files.reserve_files(self.path):
             data = self._all(changing=True)
             accepted = rule_snapshot(folder, strict=expected is not None)
             if expected is not None and accepted.current != expected:
@@ -294,7 +295,7 @@ class WorkspaceTrust:
         data.pop(str(settings_path(folder)), None)
         if settings is not None:
             data[str(settings_path(folder))] = _digest(settings)
-        write_state(self._path, data, indent=1)
+        write_state(self.path, data, indent=1)
 
     def settings_trusted(self, folder: Path, content: bytes) -> bool:
         return self._all().get(str(settings_path(folder))) == _digest(content)
@@ -305,7 +306,7 @@ class WorkspaceTrust:
         if seen.settings is None or self.settings_trusted(folder, seen.settings):
             return
         # Only a note for later: a record that is busy or can't be written doesn't stop this read.
-        with contextlib.suppress(OSError), tools.document_files.reserve_files(self._path):
+        with contextlib.suppress(OSError), tools.document_files.reserve_files(self.path):
             data = self._all(changing=True)
             if data.get(str(folder)) == seen.current:
                 self._write(data, folder, seen.settings)
@@ -371,6 +372,21 @@ class WorkspaceFolders:
             return {}
         # Parsed from the bytes that were compared, so a file swapped meanwhile is not what applies.
         return _limits(_parsed_settings(content))
+
+    def read_rules(self, host: Any) -> ReadRules:
+        """The rules on reading (decision 0106) as `host`'s tools meet them."""
+
+        def sources(folder: Path) -> list[tuple[int, int] | None]:
+            found: list[tuple[int, int] | None] = []
+            for file in (folder / COSCRIBE_DIR / "settings.json", self.trust.path):
+                try:
+                    stat = file.stat()
+                    found.append((stat.st_mtime_ns, stat.st_size))
+                except OSError:
+                    found.append(None)
+            return found
+
+        return ReadRules(host, self.accepted_settings, sources)
 
     def accepted_env(self, folder: Path) -> dict[str, str]:
         """The variables the folder's accepted `settings.json` gives scripts and commands."""

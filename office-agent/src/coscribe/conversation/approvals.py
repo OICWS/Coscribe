@@ -52,10 +52,11 @@ from .events import EventSink
 from .folder_access import decide_folder_request
 from .package_install import decide_package_install
 from .provenance import decide_ungated
+from .read_rules import ReadRules
 from .static_gate import StaticLayer
 from .wire import AskReason
 from .workspace_folder import WorkspaceFolders
-from .workspace_permissions import FolderVerdict, WorkspacePermissions
+from .workspace_permissions import FolderVerdict
 
 _COMMAND_TOOL = "RunCommandInBackground"
 _MEMORY_HERE = "Save for this folder"
@@ -299,7 +300,7 @@ class ApprovalDecider:
                 notes = self._host._assembly.workspace_folders
                 return _saved_to_memory(memory, notes, folder, line, answer)
             return await self._decide_question_request(args, websocket)
-        if name not in self._host._gated_tool_risks:
+        if name not in self._host._gated_tool_risks and self.folder_rule(name, args) is None:
             return await decide_ungated(self, audit_log, name, args, websocket)
         return await self._decide_gated_request(name, args, websocket, audit_log)
 
@@ -381,7 +382,7 @@ class ApprovalDecider:
             reason, message = refusal
             self._audit(audit_log, name, args, "reject", reason, message)
             return self._denied(name, message)
-        if self._host.plan_mode:
+        if self._host.plan_mode and name in self._host._gated_tool_risks:
             message = (
                 "Plan mode is active (read-only). Note this step with "
                 "TaskCreate instead; the user needs to turn plan mode "
@@ -391,9 +392,12 @@ class ApprovalDecider:
             return self._denied(name, message)
         if folder_rule is not None and folder_rule[0] == "ask":
             note = f"The workspace's settings ask for this ({folder_rule[1]})."
-            return await self._ask_person_only(
+            answer = await self._ask_person_only(
                 audit_log, name, args, websocket, "workspace_rule", note
             )
+            if answer["type"] == "approve":
+                self._host._assembly.read_rules.approve(name, args)
+            return answer
         if (bypass := self._bypass()) is not None:
             return await self._approved(audit_log, name, args, websocket, bypass)
         similar = similar_call(name, args)
@@ -446,13 +450,8 @@ class ApprovalDecider:
         return await self._ask_person_only(audit_log, name, args, websocket, because, reviewer_note)
 
     def folder_rule(self, name: str, args: dict[str, Any]) -> tuple[FolderVerdict, str] | None:
-        root = Path(self._host.workspace_root)
-        settings = self._host._assembly.workspace_folders.accepted_settings(root)
-        if not settings:
-            return None
-        metadata = self._host.tool_catalog().get(name)
-        risk = getattr(metadata, "risk_category", None)
-        return WorkspacePermissions(settings, root).decide(name, args, risk)
+        rules: ReadRules = self._host._assembly.read_rules
+        return rules.ruling(name, args)
 
     async def _ask_person_only(
         self,

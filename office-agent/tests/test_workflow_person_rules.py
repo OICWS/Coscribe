@@ -41,6 +41,8 @@ class Rules:
         self.checked.append((tool, args))
         return self.rulings.get(tool)
 
+    def approved(self, tool: str, args: dict[str, Any]) -> None: ...
+
     def record(self, tool: str, args: dict[str, Any], ruling: Ruling, answer: bool | None) -> None:
         self.recorded.append((tool, ruling.source, answer))
 

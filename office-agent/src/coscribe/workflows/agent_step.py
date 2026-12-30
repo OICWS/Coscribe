@@ -145,6 +145,8 @@ class AgentRequest:
             return _blocked(ruling.source, ruling.message)
         if answer is not None and answer.get("call_id") == call.call_id:
             if answer.get("approved") is True:
+                if rules is not None:
+                    rules.approved(call.tool, call.args)
                 return AgentDecision("approve", "human")
             return AgentDecision("reject", "human", str(answer.get("note") or "Declined."))
         if ruling is not None:

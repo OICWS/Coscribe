@@ -45,11 +45,12 @@ description: 把报告格式、文件命名等约定写一次。打开共享文�
 }
 ```
 
-这些规则只影响原本需要批准的操作。发生冲突时，`deny` 优先于 `ask`，`ask` 优先于 `allow`。请留意三项限制。
+这些规则影响原本需要批准的操作，以及读取文件。发生冲突时，`deny` 优先于 `ask`，`ask` 优先于 `allow`。请留意四项限制。
 
 - `allow` 无法免除对外操作的询问，例如通过连接器发送消息。
 - 单独一个 `*` 不能放行任何操作。
 - `ask` 在 **帮我判断** 模式下也会询问。在工作流里，运行会停下来等你回答。
+- 对 `Read` 设置的 `deny` 或 `ask` 适用于 Coscribe 自己的文件工具，包括读取、搜索、预览、复制、移动、转换和编辑，你上传的附件也一样。被 `deny` 拦住的图片附件不会发给模型，对话里会说明原因。脚本、命令和连接器不在内。如果也要拦住它们，请按名称禁止，例如 `RunPython`、`RunNode`、`RunScriptInBackground` 和 `RunCommandInBackground`。
 
 规则写法沿用 Claude Code 的格式。可以填工具名、用 `*` 匹配名称，也可以在括号里限定主要参数，例如 `Write(docs/*)`。对 `MoveFile` 和 `CopyFile`，路径可以是来源，也可以是目标。路径可用 `./` 开头，也支持 `**`。`Read` 包括 `Grep` 和 `Glob`，`Edit` 包括 `Write` 和 `MultiEdit`。旧工具名如 `write_file` 仍然有效。
 

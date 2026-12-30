@@ -73,7 +73,7 @@ from .agent_assembly import (
 from .approval_resume import ApprovalResumer
 from .approvals import ApprovalDecider, can_resolve_approvals
 from .edit_preview import build_document_edit_preview
-from .events import EventSink, QueuedSteer, Saved, TurnSocket, deliver_steers, keeps_running
+from .events import EventSink, QueuedSteer, Saved, TurnSocket, keeps_running
 from .events import confirm as _confirm
 from .history import CheckpointUpkeep, ConversationHistory
 from .prompts import INIT_PROMPT
@@ -463,10 +463,7 @@ class ChatSessionLG(PermissionModes):
             request_detach(self.thread_id, None, asyncio.get_running_loop(), "steer")
 
     async def _take_steers(self) -> list[tuple[str, list[str], str]]:
-        if not self._steers:
-            return []
-        steers, self._steers = self._steers, []
-        return await deliver_steers(self._live_websocket or self._turn_websocket, steers)
+        return await self._approval_resumer.steers()
 
     def _turn_lock_changed(self, active: bool) -> None:
         self._search_account.turn(active)
@@ -659,23 +656,23 @@ class ChatSessionLG(PermissionModes):
         self.lg_agent, self._gated_tool_risks = agent, risks_of_gated_tools(lg_tools)
 
     def _build_agent(self) -> Any:
-        agent = build_coordinator_agent(
-            self.settings,
-            self.thread_id,
-            skill_names=self.enabled_skill_names,
-            workspace_root=self.workspace_root,
-            extra_folders=self.extra_folders,
-            conversation_source=CheckpointConversations(self._checkpointer, self._query_scope),
-            script_env=self._assembly.script_env,
-            on_move=self._assembly.on_move,
-            search_account=lambda: self._search_account.current(self.model, self.model_string),
-        )
+        with WorkspaceScope.reading_under(self._assembly.read_rules.check):
+            agent = build_coordinator_agent(
+                self.settings,
+                self.thread_id,
+                skill_names=self.enabled_skill_names,
+                workspace_root=self.workspace_root,
+                extra_folders=self.extra_folders,
+                conversation_source=CheckpointConversations(self._checkpointer, self._query_scope),
+                script_env=self._assembly.script_env,
+                on_move=self._assembly.on_move,
+                search_account=lambda: self._search_account.current(self.model, self.model_string),
+            )
         return self._assembly.held_to_capabilities(agent)
 
     @property
     def folders(self) -> list[Path]:
-        """The folders this conversation works in, the main one first;
-        empty while it uses the app's default workspace."""
+        """The folders it works in, the main one first; none in the app's default workspace."""
         return [self.workspace_root, *self.extra_folders] if self._workspace_explicit else []
 
     @cached_property
@@ -1167,6 +1164,7 @@ class ChatSessionLG(PermissionModes):
         design_system: dict[str, Any] | None,
         open_file: dict[str, str] | None,
     ) -> chat_turn.ChatInput:
+        images, held_note = await self._approval_resumer.pictures(images, websocket)
         mode_note = self.mode_note
         # Notes here, not in the system prompt: see current_date_note()'s docstring (caching).
         described = conversation_context(self.settings, self.workspace_root, self.extra_folders)
@@ -1185,6 +1183,7 @@ class ChatSessionLG(PermissionModes):
             + open_question_note(history, text)
             + deck_note
             + ("" if told else context_note(context))
+            + held_note
             + user_input
         )
 

@@ -727,6 +727,11 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case "local_steers_withdrawn":
       return { ...state, items: state.items.filter((item) => !(item.kind === "steer" && action.ids.includes(item.id))) };
 
+    case "picture_held": {
+      const text = chat("pictureHeld", { file: action.path.split("/").pop() ?? "", rule: action.rule });
+      return { ...state, items: [...closeStreamingBubble(state.items), { id: genId(), kind: "system", text }] };
+    }
+
     case "steers_delivered":
       return {
         ...state,

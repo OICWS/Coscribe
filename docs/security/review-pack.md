@@ -27,7 +27,9 @@ runs, is refused or waits for a person. The precedence is one table, `ROWS` in
 1. A stop request refuses everything and logs nothing.
 2. A hook veto (`PreToolUse`) refuses, even a tool that is not gated, a pre-approved one or a run
    that skips approval.
-3. A tool that is not gated runs, in plan mode too.
+3. A tool that is not gated runs, in plan mode too, unless the workspace's accepted settings hold a
+   file it names back from reading: `deny` refuses, `ask` asks (decision 0106,
+   `conversation/read_rules.py`). The file tools check every file they open against the same rules.
 4. Plan mode refuses every gated call; standing approvals and Accept Edits do not lift it.
    Before it, a file-writing tool whose switch is off in Settings › Capabilities ("Create and edit
    files", "Artifacts") is refused without asking anyone, logged as `capability_off`
