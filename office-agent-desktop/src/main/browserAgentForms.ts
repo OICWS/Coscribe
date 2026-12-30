@@ -8,6 +8,7 @@ import type { WebContents } from "electron";
 import type { Command } from "./browserAgent";
 import { fillBatch } from "./browserAgentBatch";
 import { locate, splitRef } from "./browserAgentLocate";
+import { waitLimit } from "./browserAgentSteps";
 import type { PageDialog, TabCdp } from "./browserCdp";
 import type { Tab } from "./browserPanel";
 
@@ -21,6 +22,8 @@ export interface PageActions {
   click(wc: WebContents, cdp: TabCdp, point: { x: number; y: number }, clickCount: number): Promise<void>;
   pressKey(cdp: TabCdp, combo: string): Promise<void>;
   checkStop(): void;
+  /** Fails the step when its page is on a site the AI may not use. */
+  checkLanding(wc: WebContents): Promise<void>;
   describeDialog(dialog: PageDialog): string;
   snapshot(cdp: TabCdp): Promise<{ lines: string[] }>;
 }
@@ -117,6 +120,7 @@ export async function runSteps(page: PageActions, command: Command, tab: Tab, wc
   const done: string[] = [];
   for (const [index, step] of steps.entries()) {
     page.checkStop();
+    if (index) await page.checkLanding(wc);
     const [kind] = Object.keys(step).filter((k) => ["click", "type", "select", "press_key", "wait_for", "fill"].includes(k));
     try {
       if (kind === "fill") {
@@ -142,7 +146,7 @@ export async function runSteps(page: PageActions, command: Command, tab: Tab, wc
 
 /** Until one of the texts is on the page; which one comes back. */
 export async function waitForAny(page: PageActions, cdp: TabCdp, texts: string[], waitS: number): Promise<Record<string, unknown>> {
-  const deadline = Date.now() + waitS * 1000;
+  const late = waitLimit(waitS * 1000);
   for (;;) {
     page.checkStop();
     const { found } = await cdp
@@ -150,7 +154,7 @@ export async function waitForAny(page: PageActions, cdp: TabCdp, texts: string[]
       .catch(() => ({ found: null }));
     if (found !== null) return { found_text: found };
     if (cdp.dialog) throw new Error(page.describeDialog(cdp.dialog));
-    if (Date.now() >= deadline) throw new Error(`None of ${texts.map((t) => `"${t}"`).join(", ")} appeared after ${waitS}s.`);
+    if (late()) throw new Error(`None of ${texts.map((t) => `"${t}"`).join(", ")} appeared after ${waitS}s.`);
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }

@@ -1,4 +1,4 @@
-"""A pull request over its agent's limit, or pushed into a full queue, gives its runner back."""
+"""A pull request over the shared AI limit, or pushed into a full queue, gives its runner back."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ import pytest
 
 from scripts import ci_gate as gate
 
-OWNERS = ["codex", "dots", "duet", "planner"]
 OLD, NEW = "2026-12-22T08:00:00Z", "2026-12-24T08:00:00Z"
 
 
@@ -24,40 +23,72 @@ def _pull(number: int, *labels: str, created: str = NEW, **fields: Any) -> dict[
     }
 
 
-def test_the_sixth_open_pull_request_waits_and_the_first_five_do_not() -> None:
-    pulls = [_pull(n, "bug", "duet") for n in range(1, 7)] + [_pull(7, "codex")]
-    assert gate.ahead(6, pulls, OWNERS) == ("duet", [1, 2, 3, 4, 5])
-    assert not any(gate.ahead(n, pulls, OWNERS)[1] for n in (1, 5, 7))
-    assert gate.ahead(6, pulls[1:], OWNERS)[1] == []
+def _mixed_pulls() -> list[dict[str, Any]]:
+    return [
+        _pull(1, "codex", created=OLD),
+        _pull(2, "dots", draft=True),
+        _pull(3, "duet"),
+        _pull(4, "planner"),
+        _pull(5),
+        _pull(6, "bug", "enhancement"),
+        _pull(7, "codex", "dots"),
+        _pull(8, "documentation", draft=True),
+        _pull(9),
+    ]
 
 
-@pytest.mark.parametrize(("name", "limit"), [("codex", 16), ("dots", 8), ("planner", 8)])
-def test_an_agent_with_its_own_limit_may_have_that_many_open(name: str, limit: int) -> None:
-    pulls = [_pull(n, name) for n in range(1, limit + 2)]
-    assert gate.ahead(limit, pulls, OWNERS)[1] == []
-    assert gate.ahead(limit + 1, pulls, OWNERS) == (name, list(range(1, limit + 1)))
+def test_the_ninth_ai_pull_waits_and_the_first_eight_do_not(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pulls = _mixed_pulls()
+    monkeypatch.setattr(
+        gate,
+        "_api",
+        lambda path: list(reversed(pulls)) if path.startswith("pulls?") else {"total_count": 0},
+    )
+    for number in range(1, 9):
+        assert gate.main(["pr", str(number)]) == 0
+    capsys.readouterr()
+    assert gate.main(["pr", "9"]) == 1
+    assert "#1, #2, #3, #4, #5, #6, #7, #8" in capsys.readouterr().out
+    # Closing one of the first eight, including a draft, makes room.
+    pulls.pop(1)
+    assert gate.main(["pr", "9"]) == 0
 
 
-def test_pull_requests_without_an_agents_label_share_one_limit() -> None:
-    pulls = [_pull(n) for n in range(1, 7)]
-    assert gate.ahead(6, pulls, OWNERS) == ("no agent's label", [1, 2, 3, 4, 5])
-
-
-def test_older_pull_requests_finish_and_only_dots_waits_for_its_own() -> None:
-    old = [_pull(n, "codex", created=OLD) for n in range(1, 9)]
-    old += [_pull(n, "dots", created=OLD) for n in range(101, 109)]
-    assert gate.ahead(8, old, OWNERS)[1] == []
-    assert gate.ahead(18, old, OWNERS)[1] == []
-    assert gate.ahead(20, [*old, _pull(20, "codex")], OWNERS)[1] == []
-    assert len(gate.ahead(120, [*old, _pull(120, "dots")], OWNERS)[1]) == 8
-
-
-def test_people_and_bots_have_no_limit() -> None:
+def test_people_and_bots_never_occupy_ai_room(monkeypatch: pytest.MonkeyPatch) -> None:
     human = "## Area\r\n\r\nContributor: human\r\n"
-    pulls = [_pull(n, body=human) for n in range(1, 8)]
-    pulls += [_pull(n, user={"type": "Bot"}) for n in range(11, 18)]
-    assert gate.ahead(7, pulls, OWNERS)[1] == []
-    assert gate.ahead(17, pulls, OWNERS)[1] == []
+    pulls = [_pull(n, "codex", body=human) for n in range(1, 9)]
+    pulls += [_pull(n, "dots", user={"type": "Bot"}) for n in range(9, 17)]
+    pulls += [_pull(n, "duet", draft=True) for n in range(17, 26)]
+    monkeypatch.setattr(
+        gate, "_api", lambda path: pulls if path.startswith("pulls?") else {"total_count": 0}
+    )
+    for n in range(1, 25):
+        assert gate.main(["pr", str(n)]) == 0
+    assert gate.main(["pr", "25"]) == 1
+    pulls.append(_pull(26, body=human))
+    pulls.append(_pull(27, user={"type": "Bot"}))
+    assert gate.main(["pr", "26"]) == gate.main(["pr", "27"]) == 0
+
+
+def test_open_pull_limit_reads_all_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    pulls = _mixed_pulls()[:8] + [_pull(n, body="Contributor: human") for n in range(9, 101)]
+    pulls.append(_pull(101))
+    pages: list[int] = []
+
+    def api(path: str) -> Any:
+        if path.startswith("pulls?"):
+            page = int(path.rsplit("=", 1)[-1])
+            pages.append(page)
+            return pulls[(page - 1) * 100 : page * 100]
+        return {"total_count": 0}
+
+    monkeypatch.setattr(gate, "_api", api)
+    assert gate.main(["pr", "101"]) == 1
+    assert pages == [1, 2]
+    pulls.pop(0)
+    assert gate.main(["pr", "101"]) == 0
 
 
 @pytest.mark.parametrize(("queued", "pending", "code"), [(60, 40, 0), (60, 41, 1)])
@@ -76,13 +107,14 @@ def test_a_full_queue_stops_a_push(
 def test_the_job_fails_for_the_limit_when_the_queue_is_empty(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    pulls = [_pull(n, "duet") for n in range(1, 7)]
+    pulls = [_pull(n) for n in range(1, 10)]
     monkeypatch.setattr(
         gate, "_api", lambda path: pulls if path.startswith("pulls?") else {"total_count": 0}
     )
-    assert gate.main(["pr", "6"]) == 1
-    assert "#1, #2, #3, #4, #5" in capsys.readouterr().out
-    assert gate.main(["pr", "5"]) == 0
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    assert gate.main(["pr", "9"]) == 1
+    assert "#1, #2, #3, #4, #5, #6, #7, #8" in capsys.readouterr().out
+    assert gate.main(["pr", "8"]) == 0
 
 
 def test_a_second_attempt_passes_the_brake_so_merging_goes_on(
@@ -102,13 +134,13 @@ def test_a_second_attempt_passes_the_brake_so_merging_goes_on(
 def test_turned_away_runs_start_again_while_there_is_room(
     waiting: int, started: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pulls = [_pull(n, "duet", head={"sha": f"s{n}"}) for n in range(1, 8)]
-    pulls.append(_pull(8, "planner", head={"sha": "s8"}))
-    # 3 failed a real test, 4 passed, 5 has no run. 6 and 7 are still over the limit, and 8 was
-    # already started again once and turned away by the older limits of its own commit.
+    pulls = [_pull(n, head={"sha": f"s{n}"}) for n in range(1, 11)]
+    pulls[7]["labels"] = [{"name": "planner"}]
+    # 3 failed a real test, 4 passed, 5 to 7 have no run. 9 and 10 are still over the shared limit,
+    # and 8 was already started again once and turned away by the older limits of its own commit.
     runs = {
         f"s{n}": [{"id": 100 + n, "conclusion": "failure", "run_attempt": 2 if n == 8 else 1}]
-        for n in (1, 2, 3, 6, 7, 8)
+        for n in (1, 2, 3, 8, 9, 10)
     }
     runs["s4"] = [{"id": 104, "conclusion": "success"}]
 

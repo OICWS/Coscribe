@@ -302,3 +302,280 @@ it("preserves an argument with spaces when the user confirms the local service",
     body: { name: "runner", command: "demo", args: ["--dir", "My Files"], env: {} },
   }]);
 });
+
+// These fixtures deliberately share publisher strings, names and component types.
+function withPluginData(responses: Record<string, unknown>) {
+  const original = globalThis.fetch;
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+    path in responses && !init?.method ? Promise.resolve(Response.json(responses[path])) : original(path, init));
+}
+
+const choose = async (option: string) => {
+  await press("Filter plugins");
+  await press(option);
+};
+
+it("offers just Created by you in Settings and lets Escape return focus without closing Settings", async () => {
+  await render();
+  await press("Filter plugins");
+  const menu = box.querySelector('[role="menu"]')!;
+  expect(menu.textContent).toBe("Created by you");
+  expect(document.activeElement).toBe(buttons("Created by you")[0]);
+  const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  await act(async () => { document.activeElement!.dispatchEvent(escape); });
+  expect(escape.defaultPrevented).toBe(true);
+  expect(box.querySelector('[role="menu"]')).toBeNull();
+  expect(document.activeElement).toBe(buttons("Filter plugins")[0]);
+  expect(buttons("Sort by name")).toHaveLength(1);
+});
+
+it("finds local skills from /create-skill and Create with Coscribe without a save event, even after edits", async () => {
+  const skills = ["weekly-report", "from-creator"].map((name) => ({
+    ...sameName("user///" + name), name, conflict: false, enabled: true,
+  }));
+  withPluginData({ "/api/skills": skills });
+  for (const updated of ["2026-12-14", "2026-12-29"]) {
+    skills.forEach(skill => { skill.updated = updated; });
+    await render("skills");
+    await choose("Created by you");
+    expect(buttons("Open weekly-report")).toHaveLength(1);
+    expect(buttons("Open from-creator")).toHaveLength(1);
+    expect(buttons("Open toolkit")).toHaveLength(0);
+    await press("Options for from-creator");
+    expect(box.querySelector('[role="menu"]')?.textContent).not.toMatch(/as mine/i);
+    await act(async () => root.render(null));
+  }
+});
+
+it("keeps a marked upload through edits but forgets it on removal before a same-folder upload", async () => {
+  const upload: SkillInfo = { ...sameName("user///draft"), name: "draft", origin: "custom", conflict: false };
+  const skills = [upload];
+  withPluginData({ "/api/skills": skills });
+  const original = globalThis.fetch;
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+    if (path === "/api/skills/draft?source_id=user%2F%2F%2Fdraft" && init?.method === "DELETE") {
+      skills.pop();
+      return Promise.resolve(Response.json({ removed: "draft", skills: [] }));
+    }
+    return original(path, init);
+  });
+  await render();
+  await press("Options for draft");
+  await press("Mark as mine");
+  await act(async () => root.render(null));
+  upload.updated = "2026-12-29";
+  await render();
+  await choose("Created by you");
+  expect(buttons("Open draft")).toHaveLength(1);
+  await press("Options for draft");
+  await press("Remove");
+  const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find(button => button.textContent === "Remove");
+  await act(async () => confirm!.click());
+  expect(skills).toHaveLength(0);
+  await act(async () => root.render(null));
+  skills.push({ ...upload });
+  await render();
+  expect(buttons("Open draft")).toHaveLength(1);
+  await choose("Created by you");
+  expect(buttons("Open draft")).toHaveLength(0);
+});
+
+it("requires an explicit mark for uploads and distinguishes duplicate names", async () => {
+  withPluginData({ "/api/skills": ["a", "b"].map(source => ({
+    ...sameName(source), identity: source + ":shared", origin: "custom",
+  })) });
+  localStorage.clear();
+  await render();
+  await choose("Created by you");
+  expect(buttons("Open Browser")).toHaveLength(0);
+  expect(buttons("Open personal")).toHaveLength(0);
+  expect(buttons("Open toolkit")).toHaveLength(0);
+  expect(buttons("Open a:shared")).toHaveLength(0);
+  await press("Clear filter: Created by you");
+  await press("Options for b:shared");
+  await press("Mark as mine");
+  await choose("Created by you");
+  expect(buttons("Open a:shared")).toHaveLength(0);
+  expect(buttons("Open b:shared")).toHaveLength(1);
+  await press("Connectors");
+  expect(buttons("Open b:shared")).toHaveLength(0);
+  await press("Skills");
+  await press("Open b:shared");
+  await press("Your plugins");
+  expect(buttons("Open a:shared")).toHaveLength(0);
+  await press("Options for b:shared");
+  await press("Unmark as mine");
+  expect(buttons("Open b:shared")).toHaveLength(0);
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+  localStorage.clear();
+});
+
+it("combines the market filter with type, never promotes a third-party copy, and clears on tab changes", async () => {
+  const pack = {
+    skills: ["kit"], author: "Anthropic", repo: "anthropics/skills", commit: "a".repeat(40), description: "Example",
+    components: [{ kind: "connector", name: "crm" }], added: 0, license: "MIT", updated: "", version: "",
+  };
+  withPluginData({
+    "/api/skills/plugins": [
+      { ...pack, title: "Directory kit", id: "kit", source: null },
+      { ...pack, title: "Unchecked kit", id: "bad", source: null, status: "unverified" },
+      { ...pack, title: "Other kit", id: "other", source: "demo/list", revision: "pinned" },
+      { ...pack, title: "Only skill", id: "doc", source: "demo/list", components: [] },
+    ],
+    "/api/skills/sources": [{ repo: "demo/list", plugins: 2, elsewhere: 0 }],
+  });
+  await render();
+  await choose("Created by you");
+  await press("Find and add more plugins");
+  await press("Filter plugins");
+  expect(buttons("Created by you")).toHaveLength(0);
+  expect(buttons("Community")).toHaveLength(1);
+  await press("Verified");
+  expect(box.textContent).toContain("does not endorse the publisher or guarantee the plugin’s safety");
+  expect(box.textContent).toContain("Directory kit");
+  expect(box.textContent).toContain("Hosted service");
+  expect(box.textContent).not.toContain("Other kit");
+  expect(box.textContent).not.toContain("Unchecked kit");
+  expect(box.textContent).not.toContain("demo/list");
+  expect(buttons("Open Browser")).toHaveLength(0);
+  await choose("Community");
+  expect(box.textContent).toContain("Other kit");
+  expect(box.textContent).toContain("Only skill");
+  expect(box.textContent).not.toContain("Hosted service");
+  expect(box.textContent).not.toContain("Directory kit");
+  await press("Connectors");
+  expect(box.textContent).toContain("Other kit");
+  expect(box.textContent).not.toContain("Only skill");
+  await press("Filter plugins");
+  expect(buttons("Community")[0].getAttribute("aria-checked")).toBe("true");
+  await press("Community");
+  expect(box.textContent).toContain("Directory kit");
+  expect(box.textContent).toContain("Hosted service");
+  await choose("Verified");
+  await press("Your plugins");
+  expect(buttons("Open Browser")).toHaveLength(1);
+  expect(buttons("Open personal")).toHaveLength(1);
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
+it("does not label a namesake service with a different address as verified", async () => {
+  withPluginData({ "/api/mcp/servers": { provider: { connected: true, server_url: "https://custom.example" } } });
+  await render();
+  await press("Find and add more plugins");
+  await choose("Verified");
+  expect(box.textContent).not.toContain("Hosted service");
+});
+
+it("keeps a mixed plugin active under Skills, with a separate setup action and collapsible included skills", async () => {
+  const mixed = { ...kit, components: [{ kind: "connector", name: "notes", catalog: "provider" }, kit.components![2]] };
+  withPluginData({
+    "/api/skills/packages": [mixed],
+    "/api/skills": [
+      { ...sameName("mixed/summary"), name: "summary", plugin: kit.name, plugin_info: mixed, enabled: true },
+      { ...sameName("builtin/weekly"), source: "builtin", origin: "builtin", name: "weekly", conflict: false, enabled: true },
+    ],
+  });
+  await render("skills");
+  expect(buttons("Open toolkit")).toHaveLength(1);
+  expect(buttons("Open weekly")).toHaveLength(0);
+  await press("Included · weekly");
+  expect(buttons("Open weekly")).toHaveLength(1);
+  await press("Included · weekly");
+  expect(buttons("Open weekly")).toHaveLength(0);
+  const setup = buttons("Finish setup for toolkit")[0];
+  expect(setup.closest("section")?.querySelector("h3")?.textContent).toBe("Active");
+  expect(setup.closest("button button")).toBeNull();
+  await press("Connectors");
+  expect(buttons("Finish setup for toolkit")).toHaveLength(1);
+  await press("Finish setup for toolkit");
+  expect(box.querySelector("h2")?.textContent).toBe("Service");
+  expect(buttons("Connect")).toHaveLength(1);
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
+it("uses all live connections for mixed packages even when the connector row is filtered out", async () => {
+  await render("skills");
+  const section = buttons("Open toolkit")[0].closest("section")!;
+  expect(section.querySelector("h3")?.textContent).toBe("Active");
+  expect(section.textContent).toContain("Skills off");
+  expect(buttons("Finish setup for toolkit")).toHaveLength(0);
+  await press("Connectors");
+  expect(buttons("Open declarations")[0].textContent).not.toContain("Declared only");
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
+it("refreshes the package after a confirmed catalog connection and removes Finish setup", async () => {
+  let connected = false;
+  const original = globalThis.fetch;
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    if (path === "/api/skills/packages") return Response.json([{ ...kit, components: [
+      { kind: "connector", name: "crm", ...(connected ? { server: "provider" } : { catalog: "provider" }) },
+    ] }]);
+    if (path === "/api/mcp/servers") {
+      if (init?.method === "POST") connected = true;
+      else if (connected) return Response.json({ provider: { connected, server_url: "https://example.com", tools: [] } });
+    }
+    return original(path, init);
+  });
+  await render("skills");
+  await press("Finish setup for toolkit");
+  expect(connected).toBe(false);
+  await press("Connect");
+  await press("toolkit");
+  await press("Your plugins");
+  expect(buttons("Open toolkit")).toHaveLength(1);
+  expect(buttons("Finish setup for toolkit")).toHaveLength(0);
+  await press("All");
+  await choose("Created by you");
+  expect(buttons("Open Service")).toHaveLength(0);
+});
+
+it("lets the user choose the service if several parts still need setup", async () => {
+  await render("connectors");
+  await press("Finish setup for declarations");
+  expect(box.querySelector("h2")?.textContent).toBe("declarations");
+  expect(box.textContent).toContain("runner");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
+it("remembers only an accepted manual connector, clearing the mark on removal", async () => {
+  const original = globalThis.fetch;
+  let added = false;
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    if (path === "/api/mcp/servers/manual" && init?.method === "DELETE") {
+      added = false;
+      return Response.json({});
+    }
+    if (path === "/api/mcp/servers") {
+      if (init?.method === "POST") added = true;
+      else if (added) return Response.json({ manual: { connected: true, server_url: "https://example.org", tools: [] } });
+    }
+    return original(path, init);
+  });
+  await render();
+  await press("Find and add more plugins");
+  await press("Add");
+  await press("Add custom connector");
+  const dialog = document.querySelector('[role="dialog"]')!;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    dialog.querySelectorAll("input").forEach((field, i) => {
+      setValue.call(field, i ? "https://example.org" : "manual");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
+  const confirm = [...dialog.querySelectorAll("button")].find((button) => button.textContent === "Continue");
+  await act(async () => confirm!.click());
+  expect(added).toBe(true);
+  await press("Plugin marketplace");
+  await press("Your plugins");
+  await choose("Created by you");
+  expect(buttons("Open manual")).toHaveLength(1);
+  expect(localStorage.getItem("coscribe.createdPlugins")).not.toContain("example.org");
+  await press("Open manual");
+  await press("Disconnect");
+  expect(added).toBe(false);
+  expect(localStorage.getItem("coscribe.createdPlugins")).not.toContain("manual");
+});

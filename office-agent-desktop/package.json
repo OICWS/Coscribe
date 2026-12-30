@@ -27,7 +27,7 @@
   },
   "overrides": {
     "minimatch@>=7.0.0 <11.0.1": "^11.0.9",
-    "tar": "^8.0.5"
+    "tar": "^8.2.3"
   },
   "build": {
     "appId": "com.coscribe.desktop",

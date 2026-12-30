@@ -27,7 +27,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
-from ...needs_permission import SIGN_IN_MARK, SITE_MARK, NeedsPermission
+from ...needs_permission import SIGN_IN_MARK, SITE_MARK, STOPPED_AT_SITE_MARK, NeedsPermission
 from ...runtime import NetworkGuard, SecretError, placeholders_in, tool_metadata
 from .._document_commit import publish_new
 from .._workspace import WorkspaceScope
@@ -49,6 +49,7 @@ from .http_request import SecretAccess
 # The desktop app may first ask the user whether the AI can use the site
 # (it gives up after three minutes), so every call waits that much longer.
 _PERMISSION_WAIT = 190.0
+_ALLOW_SITE = "Allow it for the workflow, or name it in a step."
 _DOWNLOADS_FOLDER = "downloads"
 _EVALUATE_CHARS = 5_000
 _WHOLE_PLACEHOLDER = re.compile(r"\{\{secret:([A-Za-z_][A-Za-z0-9_]{0,63})\}\}")
@@ -97,6 +98,7 @@ class BrowserHost:
         self._outbox: asyncio.Queue[dict[str, Any]] | None = None
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._threads: dict[str, str] = {}
+        self._deadlines: dict[str, asyncio.Timeout] = {}
         self._ids = itertools.count(1)
 
     @property
@@ -115,6 +117,12 @@ class BrowserHost:
             self._fail_pending(_UNAVAILABLE)
 
     def resolve(self, request_id: str, reply: dict[str, Any]) -> bool:
+        """A step's result, or that it waits for the person's answer about one more site."""
+        if reply.get("asking"):
+            deadline = self._deadlines.get(request_id)
+            if deadline is not None and not deadline.expired():
+                deadline.reschedule((deadline.when() or 0) + _PERMISSION_WAIT)
+            return deadline is not None
         future = self._pending.pop(request_id, None)
         if future is None or future.done():
             return False
@@ -165,7 +173,9 @@ class BrowserHost:
             {"id": request_id, "thread_id": thread_id, "action": action, "args": args}
         )
         try:
-            reply = await asyncio.wait_for(future, timeout)
+            async with asyncio.timeout(timeout) as deadline:
+                self._deadlines[request_id] = deadline
+                reply = await future
         except TimeoutError as exc:
             # Cancel this request only: a later step in the same conversation may already exist.
             if self._outbox is not None:
@@ -181,6 +191,7 @@ class BrowserHost:
         finally:
             self._pending.pop(request_id, None)
             self._threads.pop(request_id, None)
+            self._deadlines.pop(request_id, None)
         if not reply.get("ok"):
             error = str(reply.get("error") or f"The browser couldn't {action}.")
             if error.startswith(SITE_MARK):
@@ -188,8 +199,16 @@ class BrowserHost:
                 raise NeedsPermission(
                     "site",
                     host,
-                    f"{host} isn't a site this workflow is allowed to use. "
-                    "Allow it for the workflow, or name it in a step.",
+                    f"{host} isn't a site this workflow is allowed to use. {_ALLOW_SITE}",
+                )
+            if error.startswith(STOPPED_AT_SITE_MARK):
+                host, _, why = error[len(STOPPED_AT_SITE_MARK) :].strip().partition(" ")
+                raise NeedsPermission(
+                    "site",
+                    host,
+                    f"The step stopped before its page opened {host}. What it did until then "
+                    f"stays done. {why or _ALLOW_SITE}",
+                    acted=True,
                 )
             if error.startswith(SIGN_IN_MARK):
                 raise _sign_in(error[len(SIGN_IN_MARK) :])
@@ -210,7 +229,13 @@ class BrowserHost:
         future = asyncio.run_coroutine_threadsafe(
             self.request(action, args, thread_id, timeout), loop
         )
-        return future.result(timeout + 5)
+        while True:
+            try:
+                return future.result(timeout + 5)
+            except TimeoutError:
+                # The request keeps its own deadline, which a question to the person moves.
+                if not loop.is_running():
+                    raise
 
 
 BROWSER_HOST = BrowserHost()

@@ -33,7 +33,7 @@ from lxml import etree
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
-from . import retained_png, svg_inline, svg_size
+from . import action_targets, retained_png, svg_delete, svg_inline, svg_size
 from .history import COMMENTS, HISTORY, read_log, record_state, state_digest
 from .object_ids import bind_ids
 from .panel_check import PanelCheck, Receipt, dependencies_of, links_of, pictures_of
@@ -149,11 +149,13 @@ def plan(
     original: str,
     source: str,
     root: Path,
+    *,
+    removed: str | None = None,
 ) -> Edit | None:
     """The edit as a change of this one slide, or None where only a full build can make it."""
     if not _eligible(page, manifest):
         return None
-    edit = _objects(page, index, manifest, check, original, source, root)
+    edit = _objects(page, index, manifest, check, original, source, root, removed)
     if edit is None:
         return None
     files = page_files(page.parent, (".svg", ".html"))
@@ -344,6 +346,7 @@ def _objects(
     original: str,
     source: str,
     root: Path,
+    removed: str | None,
 ) -> Edit | None:
     slide = check.prs.slides[index]
     if any(rel.is_external or rel.reltype not in _NEIGHBOURS for rel in slide.part.rels.values()):
@@ -354,26 +357,54 @@ def _objects(
     if motion is not None:
         return motion
     width = page_width(page.read_text(encoding="utf-8"))
-    changed = change_objects(
-        page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width
-    )
-    selection = None
+    args = (page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width)
+    changed, selection = _select_change(args, removed)
     if changed is None:
-        selection = svg_inline.project(
-            page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width
-        )
-        if selection is not None:
-            changed = selection.page
-    if changed is None:
-        changed = svg_size.project(
-            page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width
-        )
-        if changed is None:
-            return None
+        return None
 
+    changed = action_targets.bind(slide, changed, lambda svg: _compile(page, svg, root))
     ids = _shape_ids(slide, changed, lambda svg: _compile(page, svg, root))
     if ids is None:
         return None
+    return _apply_objects(check, index, changed, selection, ids, removed)
+
+
+def _select_change(
+    args: tuple[Path, str, str, str, Path, float], removed: str | None
+) -> tuple[Changed | None, svg_inline.Selection | None]:
+    if removed is not None:
+        return svg_delete.project(*args, removed), None
+    changed = change_objects(*args)
+    if changed is not None:
+        return changed, None
+    selection = svg_inline.project(*args)
+    if selection is not None:
+        return selection.page, selection
+    return svg_size.project(*args), None
+
+
+def _apply_objects(
+    check: PanelCheck,
+    index: int,
+    changed: Changed,
+    selection: svg_inline.Selection | None,
+    ids: dict[str, str],
+    removed: str | None,
+) -> Edit:
+    slide = check.prs.slides[index]
+    if removed is not None:
+        number = ids[removed]
+
+        def delete(saved: Any, built: Any) -> None:
+            shape = _shape(saved, number)
+            if shape.tag != _P + "sp":
+                raise VerificationError("PowerPoint save refused, unexpected object to delete.")
+            shape.getparent().remove(shape)
+
+        def allow_delete() -> None:
+            check.scope.request(index + 1, int(number), "delete")
+
+        return Edit(svg_delete.reserve(changed.svg, number), delete, allow_delete)
     px = check.prs.slide_width / CANVAS[0]
 
     def allow() -> None:
@@ -602,6 +633,12 @@ def stage(
     record["slide_ids"] = manifest["slide_ids"]
     write_manifest(work, record)
     record_state(work, files, "you")
+    # Undo only collects the final ZIP times lazily on all-SVG decks.
+    # Record this local SVG edit while its candidate is still private.
+    if any(page.suffix == ".html" for page in files):
+        from .history import remember_archive
+
+        remember_archive(work, candidate)
     receipt = check.verify(candidate)
     verify_revision(work, candidate, record, files)
     pictures = live_inputs(files, folder, root, check.original, manifest, index)

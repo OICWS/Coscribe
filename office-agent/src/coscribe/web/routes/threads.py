@@ -53,6 +53,7 @@ from ..schemas import (
     ThreadFork,
     ThreadMetaPatch,
     ThreadRename,
+    ThreadSearch,
     WorkflowDraftRequest,
 )
 from ..state import AppState
@@ -60,6 +61,8 @@ from ..state import AppState
 logger = logging.getLogger(__name__)
 
 SIDE_CHAT_FAILED = "The model could not answer. Try again, or check the model in Settings."
+# Results a person would read; past them, another word finds the chat sooner.
+SEARCH_LIMIT = 50
 
 
 async def _threads_waiting_for_input(state: AppState) -> set[str]:
@@ -165,6 +168,20 @@ def _listing_routes(router: APIRouter, state: AppState) -> None:
                 if is_thread_id(thread_id) and not thread_id.startswith(SCHEDULED_THREAD_PREFIX)
             }
         }
+
+
+def _search_route(router: APIRouter, state: AppState) -> None:
+    async def search_threads(body: ThreadSearch) -> dict[str, Any]:
+        """What was said in the listed conversations, for the ones that say `query`. A POST, so
+        that the words searched for stay out of the addresses a log keeps."""
+        reader = CheckpointConversations(
+            state.checkpointer_holder["checkpointer"], state.thread_files.query_scope
+        )
+        wanted = [tid for tid in body.thread_ids if not tid.startswith(SCHEDULED_THREAD_PREFIX)]
+        found, unreadable, more = await reader.search(body.query, wanted, limit=SEARCH_LIMIT)
+        return {"results": [m._asdict() for m in found], "unreadable": unreadable, "more": more}
+
+    router.add_api_route("/api/threads/search", search_threads, methods=["POST"])
 
 
 def _archive_inactive(state: AppState, summaries: list[dict[str, Any]]) -> None:
@@ -603,6 +620,7 @@ def _background_task_routes(router: APIRouter, state: AppState) -> None:
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
     _listing_routes(router, state)
+    _search_route(router, state)
     _group_and_lifecycle_routes(router, state)
     _delete_and_rename_routes(router, state)
     _fork_route(router, state)

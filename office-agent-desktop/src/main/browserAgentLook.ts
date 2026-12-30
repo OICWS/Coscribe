@@ -6,6 +6,7 @@
 
 import type { WebContents } from "electron";
 import type { PageActions } from "./browserAgentForms";
+import { waitLimit } from "./browserAgentSteps";
 import type { TabCdp } from "./browserCdp";
 
 // What a vision model reads at full detail; wider pages are scaled down.
@@ -63,7 +64,7 @@ export async function look(page: PageActions, wc: WebContents, cdp: TabCdp): Pro
 export async function readText(page: PageActions, cdp: TabCdp, args: Record<string, unknown>, waitS: number): Promise<Record<string, unknown>> {
   const start = Number(args.start ?? 0);
   if (!Number.isSafeInteger(start) || start < 0) throw new Error("start must be a nonnegative safe integer.");
-  const deadline = Date.now() + waitS * 1000;
+  const late = waitLimit(waitS * 1000);
   for (;;) {
     page.checkStop();
     const part = await cdp
@@ -72,7 +73,7 @@ export async function readText(page: PageActions, cdp: TabCdp, args: Record<stri
       .catch(() => ({ text: null } as const));
     if (part.text !== null) return part;
     if (cdp.dialog) throw new Error(page.describeDialog(cdp.dialog));
-    if (Date.now() >= deadline) throw new Error(`"${args.near}" didn't appear on the page within ${waitS}s.`);
+    if (late()) throw new Error(`"${args.near}" didn't appear on the page within ${waitS}s.`);
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }

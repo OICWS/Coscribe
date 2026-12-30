@@ -6,7 +6,11 @@ writes the tree an unpacked MSI leaves, so everything around it is what is teste
 
 from __future__ import annotations
 
+import builtins
 import hashlib
+import io
+import socket
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -191,6 +195,10 @@ def test_the_pinned_download_is_the_one_whose_signature_was_checked() -> None:
     assert pins["sha256"] == "c6298b10cfa1748bcbedad94c62ce771e240e5021bfd6d7a967cd571b04b5312"
     assert pins["size"] == 374870016
     assert install.LIBREOFFICE_VERSION in str(pins["url"])
+    assert pins["fallback_url"] == (
+        "https://dev-builds.libreoffice.org/pre-releases/win/x86_64/"
+        "LibreOffice_26.8.1.1_Win_x86-64.msi"
+    )
 
 
 def test_a_download_that_drops_is_tried_again(
@@ -223,6 +231,176 @@ def test_a_download_that_keeps_failing_gives_up_with_a_fixed_text(
     with pytest.raises(install.LibreOfficeUnavailable, match="connection failed") as caught:
         install.install_libreoffice(tmp_path)
     assert "secret" not in str(caught.value)
+
+
+_PRIMARY = "https://primary.invalid/LibreOffice.msi"
+_FALLBACK = "https://fallback.invalid/LibreOffice.msi"
+_PAYLOAD = b"not really an msi"
+
+
+@pytest.fixture
+def mirrors(served: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    pins = dict(install._PINS["win32/amd64"], url=_PRIMARY, fallback_url=_FALLBACK)
+    monkeypatch.setattr(install, "_PINS", {"win32/amd64": pins})
+    monkeypatch.setattr(install.time, "sleep", lambda _seconds: None)
+
+    def unpack(package: Path, target: Path) -> None:
+        assert package.read_bytes() == _PAYLOAD
+        _tree(target)
+
+    monkeypatch.setattr(install, "_unpack", unpack)
+
+
+def _responses(
+    monkeypatch: pytest.MonkeyPatch, responses: dict[str, list[io.BytesIO | OSError]]
+) -> list[str]:
+    calls: list[str] = []
+
+    def urlopen(url: str, *, timeout: float) -> io.BytesIO:
+        assert timeout == install._TIMEOUT
+        calls.append(url)
+        outcome = responses[url].pop(0)
+        if isinstance(outcome, OSError):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(install.urllib.request, "urlopen", urlopen)
+    return calls
+
+
+def _http(code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError(_PRIMARY, code, "test", None, None)
+
+
+@pytest.mark.parametrize("errors", [[], [_http(500)]])
+def test_primary_success_does_not_use_fallback(
+    tmp_path: Path, mirrors: None, monkeypatch: pytest.MonkeyPatch, errors: list[OSError]
+) -> None:
+    calls = _responses(monkeypatch, {_PRIMARY: [*errors, io.BytesIO(_PAYLOAD)]})
+    install.install_libreoffice(tmp_path)
+    assert calls == [_PRIMARY] * (len(errors) + 1)
+    assert install.installed(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _http(500),
+        urllib.error.URLError(ConnectionRefusedError()),
+        TimeoutError(),
+        socket.gaierror(),
+    ],
+)
+def test_two_primary_network_failures_use_the_pinned_fallback(
+    tmp_path: Path, mirrors: None, monkeypatch: pytest.MonkeyPatch, error: OSError
+) -> None:
+    calls = _responses(monkeypatch, {_PRIMARY: [error] * 3, _FALLBACK: [io.BytesIO(_PAYLOAD)]})
+    install.install_libreoffice(tmp_path)
+    assert calls == [_PRIMARY, _PRIMARY, _FALLBACK]
+    assert list((tmp_path / "libreoffice").iterdir()) == [install.install_dir(tmp_path)]
+
+
+def test_partial_network_download_cannot_pollute_the_fallback(
+    tmp_path: Path, mirrors: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Dropped(io.BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            if self.tell():
+                raise ConnectionResetError("dropped")
+            return super().read(size)
+
+    calls = _responses(
+        monkeypatch,
+        {
+            _PRIMARY: [
+                Dropped(b"old partial bytes that are longer than the payload") for _ in range(3)
+            ],
+            _FALLBACK: [io.BytesIO(_PAYLOAD)],
+        },
+    )
+    install.install_libreoffice(tmp_path)
+    assert calls == [_PRIMARY, _PRIMARY, _FALLBACK]
+    assert list((tmp_path / "libreoffice").iterdir()) == [install.install_dir(tmp_path)]
+
+
+@pytest.mark.parametrize("payload", [b"short", b"x" * len(_PAYLOAD)])
+@pytest.mark.parametrize("on_fallback", [False, True])
+def test_download_integrity_failure_never_uses_another_source(
+    tmp_path: Path,
+    mirrors: None,
+    monkeypatch: pytest.MonkeyPatch,
+    payload: bytes,
+    on_fallback: bool,
+) -> None:
+    responses = {_PRIMARY: [_http(500)] * 3, _FALLBACK: [io.BytesIO(payload)]}
+    if not on_fallback:
+        responses[_PRIMARY] = [io.BytesIO(payload)]
+    calls = _responses(monkeypatch, responses)
+    with pytest.raises(install.LibreOfficeUnavailable, match="does not match"):
+        install.install_libreoffice(tmp_path)
+    assert calls == ([_PRIMARY, _PRIMARY, _FALLBACK] if on_fallback else [_PRIMARY])
+    assert list((tmp_path / "libreoffice").iterdir()) == []
+
+
+@pytest.mark.parametrize("error", [_http(403), urllib.error.URLError("certificate rejected")])
+def test_refused_or_unclassified_requests_do_not_use_fallback(
+    tmp_path: Path, mirrors: None, monkeypatch: pytest.MonkeyPatch, error: OSError
+) -> None:
+    calls = _responses(monkeypatch, {_PRIMARY: [error] * 3})
+    with pytest.raises(install.LibreOfficeUnavailable, match="connection failed"):
+        install.install_libreoffice(tmp_path)
+    assert calls == [_PRIMARY] * 3
+    assert list((tmp_path / "libreoffice").iterdir()) == []
+
+
+@pytest.mark.parametrize("error", [PermissionError("disk refused"), TimeoutError("disk timed out")])
+def test_disk_failure_does_not_use_fallback(
+    tmp_path: Path, mirrors: None, monkeypatch: pytest.MonkeyPatch, error: OSError
+) -> None:
+    calls = _responses(monkeypatch, {_PRIMARY: [io.BytesIO(_PAYLOAD) for _ in range(3)]})
+    real_open = builtins.open
+
+    def open_file(file: object, mode: str = "r", *args: object, **kwargs: object) -> object:
+        if isinstance(file, Path) and file.name == "LibreOffice.msi" and mode == "wb":
+            raise error
+        return real_open(file, mode, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(builtins, "open", open_file)
+    with pytest.raises(install.LibreOfficeUnavailable, match="disk refused"):
+        install.install_libreoffice(tmp_path)
+    assert calls == [_PRIMARY] * 3
+    assert list((tmp_path / "libreoffice").iterdir()) == []
+
+
+def test_an_earlier_refusal_prevents_fallback_even_if_next_attempt_has_a_network_failure(
+    tmp_path: Path, mirrors: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _responses(monkeypatch, {_PRIMARY: [_http(403), _http(500), _http(500)]})
+    with pytest.raises(install.LibreOfficeUnavailable, match="connection failed"):
+        install.install_libreoffice(tmp_path)
+    assert calls == [_PRIMARY] * 3
+    assert list((tmp_path / "libreoffice").iterdir()) == []
+
+
+def test_both_sources_failing_keep_the_existing_error_and_attempt_budget(
+    tmp_path: Path, mirrors: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _responses(monkeypatch, {_PRIMARY: [_http(500)] * 3, _FALLBACK: [_http(500)]})
+    with pytest.raises(install.LibreOfficeUnavailable, match="connection failed"):
+        install.install_libreoffice(tmp_path)
+    assert calls == [_PRIMARY, _PRIMARY, _FALLBACK]
+    assert list((tmp_path / "libreoffice").iterdir()) == []
+
+
+@pytest.mark.parametrize("url", [_PRIMARY, "https://custom.invalid/LibreOffice.msi"])
+def test_explicit_url_never_uses_fallback(
+    tmp_path: Path, mirrors: None, monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    calls = _responses(monkeypatch, {url: [_http(500)] * 3})
+    with pytest.raises(install.LibreOfficeUnavailable, match="connection failed"):
+        install.install_libreoffice(tmp_path, url=url)
+    assert calls == [url] * 3
+    assert list((tmp_path / "libreoffice").iterdir()) == []
 
 
 def test_a_data_folder_too_deep_for_windows_is_said_not_left_to_fail_silently(

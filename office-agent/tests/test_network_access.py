@@ -167,7 +167,7 @@ def test_the_browser_gets_each_sites_level(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("parent", ["allow", "off"])
-def test_a_browser_step_gets_the_explicit_ask_exception(tmp_path: Path, parent: str) -> None:
+def test_a_browser_step_gets_every_level_chosen_for_a_site(tmp_path: Path, parent: str) -> None:
     rules = {
         "inbox.mail.example.com": "ask",
         "https://MAIL.example.com/": "ask",
@@ -177,7 +177,12 @@ def test_a_browser_step_gets_the_explicit_ask_exception(tmp_path: Path, parent: 
     in_environment(tmp_path, "t1", network={"mode": "full", "browser": rules})
     host = _Host()
     _navigate(host, NetworkGuard(tmp_path, "t1"))("https://mail.example.com")
-    assert host.args[0]["browser_sites"] == {"example.com": parent, "mail.example.com": "ask"}
+    assert host.args[0]["browser_sites"] == {
+        "inbox.mail.example.com": "ask",
+        "mail.example.com": "ask",
+        "example.com": parent,
+        "notexample.com": "ask",
+    }
 
 
 def test_an_isolated_script_has_the_network_only_with_full_access(

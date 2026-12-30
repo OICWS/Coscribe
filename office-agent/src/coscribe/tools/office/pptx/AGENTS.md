@@ -37,9 +37,9 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 - `EditSlideText` (`text_tools.py`) and `EditShape` take a single target or `edits` as a JSON array string. Paragraph and notes edits exist only as entries of `edits`, which keeps the schema short. A paragraph is named by its words, and a name that fits several is refused.
   Verify native edits with `DeckEdit` in `edit_commit.py`. For a page picture, bind the compiled page before save and verify it inside the panel commit.
 - Every write is validated against the OOXML schemas before the file is touched, for faults the edit brings in (`DeckEdit.check_schema`). Slides leave through `coscribe_pptx.slide_removal`, pictures enter through `coscribe_ooxml.upright_picture`.
-- Protect the entire generated PPTX, including themes, document settings and embedded data.
-  Compare package contents and slide hashes with the last build. Never adopt the current
-  file as proof for an older record. See `tests/test_deck_package.py` (#1408).
+- Protect the whole PPTX including themes, settings and embedded data. Check the package and slide hashes against the last build. Never use the current file as proof for an older record. See `tests/test_deck_package.py` (#1408).
+- After a PowerPoint save, choose the editor per slide (decision 0105). In `engine/file_edit.py`, reproduce the recorded build, project only the requested changes onto the actual file, then verify the schema, fields and package. A drawing match alone never permits a write.
+- `engine/file_revision.py` binds the exact file and verified pages to one history state. Undo stops at the latest external save. Replacing that save in a rebuild requires approval.
 - Slides panel edits, arrangement and history changes use `engine/panel_revision.py` under
   the deck lock. Preview and editor reads leave healthy builds untouched, including a
   renamed deck. The opaque page version carries the full deck revision and a deck-local
@@ -57,4 +57,4 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
-2026-12-29 (SVG edits, transitions and publication, #2083). 2026-12-24 (local moves, resizes, words and colours, #1786). 2026-12-22 (local title saves, staged revision check and retained pictures, #1786).
+2026-12-29 (SVG edits, transitions, per-slide ownership and verified history, #2083). 2026-12-24 (local moves, resizes, words and colours, #1786). 2026-12-22 (local title saves, staged revision check and retained pictures, #1786).

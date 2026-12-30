@@ -17,6 +17,8 @@ class BrowserHostReply(BaseModel):
     ok: bool
     result: dict[str, Any] | None = None
     error: str | None = None
+    # Not the reply yet: the person is being asked about a site the step has come to.
+    asking: bool = False
 
 
 class SkillEnabledUpdate(BaseModel):
@@ -264,6 +266,11 @@ class ArtifactShow(BaseModel):
 
 class ThreadRename(BaseModel):
     title: str
+
+
+class ThreadSearch(BaseModel):
+    query: str = Field(max_length=200, pattern=r"\S")
+    thread_ids: list[str]
 
 
 class ThreadFork(BaseModel):

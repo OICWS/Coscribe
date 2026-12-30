@@ -162,7 +162,7 @@ test("a workspace's Sites limit its conversations to the sites listed", async ({
     expect((await environmentNamed(request, name))?.network).toEqual({
       mode: "limited",
       domains: ["example.com", "docs.python.org", "mail.example.com", "docs.example.com"],
-      browser: { "example.com": "allow", "mail.example.com": "ask" },
+      browser: { "example.com": "allow", "docs.python.org": "ask", "mail.example.com": "ask" },
     });
 
     // The Browser panel's prompt keeps a level the same way, in the conversation's workspace.

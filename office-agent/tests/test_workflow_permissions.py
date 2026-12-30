@@ -191,6 +191,37 @@ async def test_a_browser_step_on_a_sign_in_form_waits_for_the_person_not_a_heal(
     assert outcome.status == "completed"
 
 
+async def test_a_step_stopped_at_a_site_after_it_acted_is_not_run_again(tmp_path: Path) -> None:
+    clicks: list[str] = []
+
+    def click(ref: str) -> str:
+        clicks.append(ref)
+        raise NeedsPermission("site", "pay.example", "It stopped at pay.example.", acted=True)
+
+    async def no_heal(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a site the person hasn't allowed is not an agent's to get past")
+
+    workflow = parse_workflow(
+        {"autonomy": "self_healing", "steps": [
+            {"id": "send", "kind": "tool", "title": "Send", "tool": "Click",
+             "args": {"ref": 'button "Send"'},
+             "on_failure": {"retries": 2, "wait_seconds": 0}}]}
+    )  # fmt: skip
+    ctx = StepContext(
+        tools={"Click": click},
+        workspace_root=tmp_path,
+        state_dir=tmp_path,
+        make_model=lambda _model: None,
+        ask_permission=True,
+        run_agent=no_heal,
+    )
+
+    outcome = await WorkflowRun(workflow, ctx, InMemorySaver(), "t4", lambda _r: None).start({})
+
+    assert (outcome.status, outcome.error) == ("failed", "It stopped at pay.example.")
+    assert clicks == ['button "Send"']
+
+
 async def test_declining_a_permission_fails_the_step(tmp_path: Path) -> None:
     harness = _Harness(tmp_path)
     run = harness.run()
@@ -288,20 +319,31 @@ def test_a_path_outside_the_scope_asks_for_its_nearest_folder(tmp_path: Path) ->
     assert "outside any allowed directory" in str(raised.value)
 
 
-def test_the_browser_host_turns_the_desktop_apps_site_refusal_into_a_permission_ask() -> None:
+@pytest.mark.parametrize(
+    ("acted", "reason", "said"),
+    [
+        (False, "", "Allow it for the workflow"),
+        (True, "", "stays done. Allow it for the workflow"),
+        (True, " It isn't used in the browser.", "stays done. It isn't used in the browser."),
+    ],
+)
+def test_the_browser_host_turns_the_desktop_apps_site_refusal_into_a_permission_ask(
+    acted: bool, reason: str, said: str
+) -> None:
     import asyncio
 
-    from coscribe.needs_permission import SITE_MARK
+    from coscribe.needs_permission import SITE_MARK, STOPPED_AT_SITE_MARK
     from coscribe.tools.web.browser import BrowserHost
 
     host = BrowserHost()
+    mark = STOPPED_AT_SITE_MARK if acted else SITE_MARK
 
     async def scenario() -> NeedsPermission:
         outbox = host.attach()
 
         async def desktop() -> None:
             sent = await outbox.get()
-            host.resolve(sent["id"], {"ok": False, "error": f"{SITE_MARK}evil.example.com"})
+            host.resolve(sent["id"], {"ok": False, "error": f"{mark}evil.example.com{reason}"})
 
         asyncio.create_task(desktop())
         try:
@@ -311,7 +353,8 @@ def test_the_browser_host_turns_the_desktop_apps_site_refusal_into_a_permission_
         raise AssertionError("no refusal")
 
     asked = asyncio.run(scenario())
-    assert (asked.kind, asked.target) == ("site", "evil.example.com")
+    assert (asked.kind, asked.target, asked.acted) == ("site", "evil.example.com", acted)
+    assert said in asked.message
 
 
 def test_sites_in_reads_the_hosts_a_runs_outputs_show() -> None:

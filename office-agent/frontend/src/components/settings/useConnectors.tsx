@@ -1,3 +1,4 @@
+import { connectorCreationKey, markCreated } from "./skills/createdPlugins";
 import { cx } from "../../lib/connectionsCopy";
 import { useEffect, useState } from "react";
 import {
@@ -113,11 +114,15 @@ function connectorActions(
   { apps, withPending, setNotice, setOpenName, refresh, pollLiveServers }: ReturnType<typeof useConnectorData>,
   refreshPackages: () => void,
 ) {
-  const performAdd = (name: string, server: LocalServerArgs | RemoteServerArgs) =>
+  const performAdd = (name: string, server: LocalServerArgs | RemoteServerArgs, manual = false) =>
     withPending(name, async () => {
       setNotice(null);
       const result = await addMcpServer(name, server);
       const rejected = Object.values(result.rejected);
+      if (!rejected.length) {
+        markCreated(connectorCreationKey(name), manual);
+        refreshPackages();
+      }
       if (rejected.length > 0) setNotice({ text: cx("rejected", { name: rejected[0] }), error: true });
       else if (result.signin) setNotice({ text: cx("loginMessage"), error: false, signin: { name, url: result.signin.url } });
       else if (result.connected) setNotice(null);
@@ -150,6 +155,7 @@ function connectorActions(
   const disconnect = async (name: string) => {
     try {
       await removeMcpServer(name);
+      markCreated(connectorCreationKey(name), false);
     } catch {
       setNotice({ text: sk("connectionError"), error: true });
       return;
@@ -191,7 +197,7 @@ export function useConnectors(
   start: string | null, tab: Tab, setTab: (tab: Tab) => void, search: string,
   refreshPackages: () => void, parentPlugin?: string,
 ) {
-  const [adding, setAdding] = useState<ConnectorDraft | null>(null);
+  const [adding, setAdding] = useState<{ initial?: ConnectorDraft } | null>(null);
   const data = useConnectorData(start);
   const { rows, apps, notice, opened, status, refresh, setNotice, setOpenName, setPolicies, backToList } = data;
   const { performAdd, needsSetup, connectCatalog, signIn, disconnect, reconnect, checkUpdate, applyUpdate } = connectorActions(data, refreshPackages);
@@ -244,6 +250,8 @@ export function useConnectors(
     setOpenName(name);
   };
   const cards = discover.flatMap(({ name, title, catalogEntry: entry, serverInfo }) => entry ? [{
+    // A manually configured server can share a directory name but point elsewhere.
+    checkedAddress: !!entry.server_url?.startsWith("https://") && (!serverInfo || serverInfo.server_url === entry.server_url),
     title, element: <DiscoverCard key={`server:${name}`} entry={entry} added={serverInfo !== null} needsSetup={needsSetup(entry)}
       pending={pendingConnectorAdds.has(name)} onOpen={() => openRow(name)}
       onAdd={() => needsSetup(entry) ? openRow(name) : connectCatalog(entry)}
@@ -251,20 +259,20 @@ export function useConnectors(
   }] : []);
   const dialog = adding && (
     <AddCustomConnectorDialog
-      initial={adding}
+      initial={adding.initial}
       existing={rows.map((r) => r.name)}
       onClose={() => setAdding(null)}
       onAdd={(name, server) => {
         setAdding(null);
         setOpenName(name);
-        void performAdd(name, server).then(refreshPackages);
+        void performAdd(name, server, !adding.initial);
       }}
     />
   );
   return {
     detail, dialog, yours, rows, openRow, status, refresh, disconnect, reconnect,
-    onCustom: () => setAdding({ name: "" }),
-    openDraft: setAdding,
+    onCustom: () => setAdding({}),
+    openDraft: (initial: ConnectorDraft) => setAdding({ initial }),
     notice: notice && <NoticeText notice={notice} />,
     cards,
   };

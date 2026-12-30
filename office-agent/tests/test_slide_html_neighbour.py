@@ -1,6 +1,7 @@
 """A saved section next to an SVG page must not force that page to convert too."""
 
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from PIL import Image
@@ -19,7 +20,7 @@ from coscribe.tools.office.pptx.engine import build_deck
 from .test_deck_edit import _deck
 from .test_deck_edit_safety import _snapshot
 from .test_deck_sections import SECTION
-from .test_local_slide_edit import _TITLE, _change, _parts
+from .test_local_slide_edit import _OTHER, _TITLE, _change, _parts
 
 _TEXT = """<section>
 <p id="label" style="left:80px;top:200px;width:720px;height:150px;font-size:40px">
@@ -45,7 +46,7 @@ def test_a_plain_section_keeps_its_place_and_snapshot(tmp_path: Path, index: int
     assert not result["receipt"]["unverified"]
     assert (pages / neighbour).read_text(encoding="utf-8") == _TEXT
     assert Presentation(deck).slides[index].shapes.title.text == "Bravo"
-    after = _parts(deck)
+    after, edited = _parts(deck), deck.read_bytes()
     assert before.keys() == after.keys()
     assert [k for k in before if before[k] != after[k]] == [f"ppt/slides/slide{index + 1}.xml"]
     with pytest.raises(SlideChanged):
@@ -54,10 +55,31 @@ def test_a_plain_section_keeps_its_place_and_snapshot(tmp_path: Path, index: int
     step_history(deck, -1, resource_root=tmp_path)
     assert deck.read_bytes() == original
     assert (pages / neighbour).read_text(encoding="utf-8") == _TEXT
-    step_history(deck, 1, resource_root=tmp_path)
+    with patch("zipfile.time.localtime", return_value=(2007, 10, 10, 8, 9, 10, 2, 283, 0)):
+        step_history(deck, 1, resource_root=tmp_path)
+    assert deck.read_bytes() == edited
     assert _parts(deck) == after
     assert build_deck(pages, deck, resource_root=tmp_path).ok
     assert _parts(deck) == after
+
+
+def test_redo_keeps_the_formatting_and_original_archive_beside_a_section(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _TITLE), ("02.html", _TEXT), ("03.svg", _OTHER))
+    before = deck.read_bytes()
+    change = _change(deck)
+    change["source"] = change["source"].replace("Bravo", "<b>Al</b>pha")
+    saved = save_slide(deck, 0, **change)
+    assert saved["name"] == "01.svg"
+    assert not saved["receipt"]["unverified"]
+    edited = deck.read_bytes()
+
+    with patch("zipfile.time.localtime", return_value=(2007, 10, 10, 8, 9, 10, 2, 283, 0)):
+        step_history(deck, -1, resource_root=tmp_path, discard=True)
+        assert deck.read_bytes() == before
+        step_history(deck, 1, resource_root=tmp_path)
+    assert deck.read_bytes() == edited
+    assert (tmp_path / "pages/02.html").read_text(encoding="utf-8") == _TEXT
+    assert Presentation(deck).slides[0].shapes.title.text_frame.paragraphs[0].runs[0].font.bold
 
 
 def test_section_with_picture_still_needs_a_full_build(tmp_path: Path) -> None:

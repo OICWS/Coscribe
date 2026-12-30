@@ -9,7 +9,7 @@
  * The app's own list is what the UI moves into the workspaces once; until then it still counts.
  */
 
-import { app, ipcMain, type BrowserWindow, type WebContents } from "electron";
+import { app, ipcMain, type BrowserWindow } from "electron";
 import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -140,25 +140,6 @@ export function checkNetworkSites(host: string, networkSites: unknown): void {
   throw new Error(
     `${normalizeSite(host) ?? host} is outside the domains this conversation may reach. The user can add it under Edit workspace > Sites.`,
   );
-}
-
-/** Where a step ended up: a redirect or a clicked link can leave the list. The page is left for
- * a blank one, and the step fails, so its result never reaches the model. */
-export function checkNetworkLanding(page: WebContents | undefined, networkSites: unknown): void {
-  let host: string;
-  try {
-    const url = new URL(page?.getURL() ?? "");
-    if (url.protocol !== "http:" && url.protocol !== "https:") return;
-    host = url.hostname;
-  } catch {
-    return;
-  }
-  try {
-    checkNetworkSites(host, networkSites);
-  } catch (err) {
-    void page?.loadURL("about:blank").catch(() => undefined);
-    throw err;
-  }
 }
 
 export type SiteLevel = "allow" | "ask" | "off";
