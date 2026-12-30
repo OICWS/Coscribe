@@ -4,8 +4,7 @@ import { readStored, writeStored } from "../../lib/storage";
 import { useDockPanel } from "./dockContext";
 import { ChevronDownIcon } from "../icons";
 
-const TITLES = { progress: "Progress", outputs: "Outputs", context: "Context" };
-type SectionId = keyof typeof TITLES;
+type SectionId = "progress" | "outputs" | "context";
 const COLLAPSED_KEY = "coscribe.taskPanel.collapsed";
 
 function readCollapsed() {
@@ -13,9 +12,10 @@ function readCollapsed() {
 }
 
 function summary(id: SectionId, count: number, done?: number) {
-  if (id === "progress") return count ? `${done} of ${count} done` : "0 steps";
-  const noun = id === "outputs" ? "file" : "item";
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+  if (id === "progress") return count
+    ? panelsText("completedCount", { done: done ?? 0, total: count })
+    : panelsText("noSteps");
+  return panelsText(id === "outputs" ? "outputCount" : "contextCount", { count });
 }
 
 export function TaskPanelSection({ id, count, done, children }: {

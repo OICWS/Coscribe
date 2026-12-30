@@ -2,6 +2,7 @@ import { panelsCopy } from "../lib/panelsCopy";
 import { panelsText } from "../lib/taskPanelsCopy";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { taskReferences, deliverables, EMPTY_OUTPUTS, type DeliveryEvidence } from "../lib/taskDeliverables";
+import { ListSkeleton } from "./Skeleton";
 import { useDockPanel } from "./dock";
 import {
   acceptWorkspaceNotes,
@@ -198,7 +199,7 @@ export function TaskPanel({
             {activity ? panelsCopy("tabCouldnTRefreshTaskDetails") : panelsCopy("tabCouldnTLoadTaskDetails")}
             <button type="button" onClick={retry} className="rounded px-2 py-1 font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-soft)]">{panelsCopy("tabRetry")}</button>
           </div>
-        ) : tabbed && !activity && <p role="status" className="px-4 pb-3 text-xs text-[var(--muted)]">{panelsCopy("tabLoadingTaskDetails")}</p>}
+        ) : tabbed && !activity && <ListSkeleton label={panelsCopy("tabLoadingTaskDetails")} rows={3} className="px-2" />}
         <Section id="progress" count={progressItems?.length} done={progressItems?.filter((t) => t.status === "completed").length}>
           <ProgressSection tasks={progressItems?.length ? progressItems : null} steps={workflowSteps} onOpenPlan={onOpenPlan} />
         </Section>

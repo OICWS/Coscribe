@@ -1,6 +1,7 @@
 import { panelsCopy } from "../../lib/panelsCopy";
 import { filesCopy } from "../../lib/filesCopy";
-import { type KeyboardEvent, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { ViewerAdopted } from "../../lib/useOpenFile";
 import { saveBlob } from "../../lib/slides";
 import { SCHEDULED_THREAD_PREFIX } from "../../lib/nav";
 import { readStored, writeStored } from "../../lib/storage";
@@ -168,7 +169,8 @@ function ThreadFiles({ threadId, refreshKey, onView, onPreview }: FilesPanelProp
   const preview = active && roots && availability === "inline" && kind !== "binary" && kind !== "office"
     ? appPath(roots, active) : null;
   const report = useEffectEvent((id: string, path: string | null) => onPreview?.(id, path));
-  useEffect(() => {
+  // Select the path before the preview publishes its loaded revision in a passive effect.
+  useLayoutEffect(() => {
     report(threadId, preview);
     return () => report(threadId, null);
   }, [threadId, preview]);
@@ -289,6 +291,7 @@ function PreviewPane({ threadId, file, roots, source, wrap, refreshKey, onView, 
   const path = roots ? appPath(roots, file) : undefined;
   const focus = selected ? undefined : select;
   const pane = useFrameFocus(focus);
+  const adopt = useContext(ViewerAdopted);
   return (
     <div
       ref={pane}
@@ -316,16 +319,19 @@ function PreviewPane({ threadId, file, roots, source, wrap, refreshKey, onView, 
             <NoPreview threadId={threadId} path={path} onView={onView} availability={availability} />
           </div>
         ) : (
-          <FilePreview
-            threadId={threadId}
-            file={file}
-            kind={kind}
-            path={path}
-            source={source}
-            wrap={wrap}
-            refreshKey={refreshKey}
-            fallback={path && <NoPreview threadId={threadId} path={path} onView={onView} />}
-          />
+          // Changing the provider replays useViewerContent for the selected pane without remounting it.
+          <ViewerAdopted.Provider value={selected ? adopt : undefined}>
+            <FilePreview
+              threadId={threadId}
+              file={file}
+              kind={kind}
+              path={path}
+              source={source}
+              wrap={wrap}
+              refreshKey={refreshKey}
+              fallback={path && <NoPreview threadId={threadId} path={path} onView={onView} />}
+            />
+          </ViewerAdopted.Provider>
         )}
       </div>
     </div>

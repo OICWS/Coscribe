@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setLocale } from "../lib/i18n";
 import * as rest from "../lib/rest";
 import type { ProgressItem } from "../lib/workflowProgress";
 import type { ThreadActivity } from "../types/session";
@@ -35,6 +36,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
+  setLocale("en");
   localStorage.removeItem(preference);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -141,4 +143,34 @@ it("keeps file errors visible when the user collapses Outputs", async () => {
   });
   expect(expanded("Outputs")).toBe("false");
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("report.pdf");
+});
+
+it("delays the task skeleton and removes it when activity arrives", async () => {
+  vi.spyOn(rest, "getThreadActivity").mockResolvedValue(active);
+  show();
+  const skeleton = host.querySelector('[role="status"][aria-busy="true"]');
+  expect(skeleton?.getAttribute("aria-label")).toBe("Loading task details…");
+  expect(skeleton?.childElementCount).toBe(0);
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  expect(skeleton?.childElementCount).toBeGreaterThan(0);
+  await settle();
+  expect(host.querySelector('[aria-busy="true"]')).toBeNull();
+});
+
+it("translates empty and populated section counts when the language changes", async () => {
+  vi.spyOn(rest, "getThreadActivity").mockResolvedValueOnce(empty).mockResolvedValue(active);
+  setLocale("zh-CN");
+  show();
+  await settle();
+  expect(button("进度").textContent).toContain("0 个步骤");
+  expect(button("生成的文件").textContent).toContain("0 个文件");
+  show("2");
+  await settle();
+  expect(button("进度").textContent).toContain("已完成 1/2");
+  expect(button("生成的文件").textContent).toContain("1 个文件");
+  expect(button("参考内容").textContent).toContain("1 项");
+  setLocale("en");
+  show("2");
+  expect(button("Progress").textContent).toContain("1 of 2 done");
+  expect(button("Outputs").textContent).toContain("1 file");
 });
