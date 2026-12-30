@@ -797,26 +797,20 @@ function App() {
     panel === "task" ? taskPanelShown : panel === "viewer" ? Boolean(viewerFile) : (panel !== "memory" || memory.canOpen) && openPanels.includes(panel);
   const visiblePanels = PANEL_IDS.filter((panel) => panelOpen(panel) && !poppedOut.includes(panel));
   const renderPanel = (panel: PanelId) => {
-    if (panel === "task") {
-      return (
-        <TaskPanel
-          {...taskProps}
-          onOpenTask={showScheduledTaskPage}
-          onSaveAsWorkflow={threadTask ? undefined : () => startWorkflowDraft("")}
-          busy={state.turnInFlight}
-          onView={viewFile}
-          onOpenPlan={() => setPanelOpen("plan", true)}
-        />
-      );
-    }
-    if (panel === "viewer" && viewerFile) {
-      return <ViewerAdopted.Provider value={opened.adopt}>
-        <ViewerPanel key={`${threadId}:${viewerFile}`} path={viewerFile} {...viewerProps} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />
-      </ViewerAdopted.Provider>;
-    }
-    if (panel === "browser") {
-      return <BrowserPanel threadId={threadId} onSendToChat={onBrowserPanelCapture} onStopAgent={onStop} />;
-    }
+    if (panel === "task") return (
+      <TaskPanel
+        {...taskProps}
+        onOpenTask={showScheduledTaskPage}
+        onSaveAsWorkflow={threadTask ? undefined : () => startWorkflowDraft("")}
+        busy={state.turnInFlight}
+        onView={viewFile}
+        onOpenPlan={() => setPanelOpen("plan", true)}
+      />
+    );
+    if (panel === "viewer" && viewerFile) return <ViewerAdopted.Provider value={opened.adopt}>
+      <ViewerPanel key={`${threadId}:${viewerFile}`} path={viewerFile} {...viewerProps} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />
+    </ViewerAdopted.Provider>;
+    if (panel === "browser") return <BrowserPanel threadId={threadId} onSendToChat={onBrowserPanelCapture} onStopAgent={onStop} />;
     if (panel === "files") return <ViewerAdopted.Provider value={opened.renewPreview}>
       <FilesPanel threadId={threadId} refreshKey={refreshSignal} onView={viewFile} onPreview={opened.preview} />
     </ViewerAdopted.Provider>;
@@ -851,12 +845,10 @@ function App() {
     if (intent === "review" && panel === "background" && taskId) {
       setSubAgentFocus((last) => ({ threadId, taskId, request: (last?.request ?? 0) + 1 }));
     }
-    if (poppedOut.includes(panel)) focusPanelWindow(panel);
-    else if (!tabbed && panelOpen(panel)) closePanel(panel);
-    else {
-      if (tabbed && (panel === "files" || panel === "viewer")) opened.selectPanel(panel);
-      setPanelOpen(panel, true);
-    }
+    if (poppedOut.includes(panel)) return void focusPanelWindow(panel);
+    if (!tabbed && panelOpen(panel)) return closePanel(panel);
+    if (tabbed && (panel === "files" || panel === "viewer")) opened.selectPanel(panel);
+    setPanelOpen(panel, true);
   };
   const tabs = tabbed && inConversation ? { ...sidePanel(visiblePanels, togglePanelOrWindow, subAgents.running, subAgents.waiting, toolbar), memoryAvailable: memory.canOpen } : undefined;
   const panelToggles = (
