@@ -251,6 +251,8 @@ class ApprovalResumer:
             return ruled is None or ruled[0] == "deny"
         if host.plan_mode:
             return True
+        if ruled is not None and ruled[0] == "ask":
+            return False
         if host._auto_approves(name) is not None:
             return True
         if host._auto_review_active():

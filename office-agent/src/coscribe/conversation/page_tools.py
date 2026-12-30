@@ -9,11 +9,18 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
+from contextlib import suppress
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from coscribe_dashboard import dashboard_folder, is_dashboard, render_dashboard
+from coscribe_dashboard import (
+    DashboardDataError,
+    dashboard_folder,
+    is_dashboard,
+    read_dashboard_data,
+    render_dashboard,
+)
 
 from .. import tools
 from ..runtime import tool_metadata
@@ -44,6 +51,19 @@ _LONGEST_PAGE = 4000
 
 
 _PARTS = re.compile(r"""<coscribe-part\s+name\s*=\s*["']?([\w-]+)""", re.IGNORECASE)
+
+
+def _check_page(scope: WorkspaceScope, page: Path) -> None:
+    """The workspace's rules on reading, for all that a page is drawn from (decision 0106)."""
+    scope.check_page(page, _PARTS, PART_SUFFIX)
+    if not page.is_file() or not is_dashboard(page.read_bytes()):
+        return
+    folder = dashboard_folder(page)
+    names: list[str] = []
+    with suppress(DashboardDataError):  # the page then says what is wrong with its data
+        names = list(read_dashboard_data(page)["datasets"])
+    for data in (folder / "datasets.json", *(folder / "data" / f"{name}.json" for name in names)):
+        scope.check_page(data)
 
 
 def served_page(page: Path, body: bytes, scheme: str | None = None) -> bytes:
@@ -219,8 +239,7 @@ def build_page_tools(
         images: list[dict[str, Any]] = []
         for target in targets:
             page: Path = target["page"]
-            scope().check_page(page, _PARTS, PART_SUFFIX)
-            scope().check_readable(dashboard_folder(page))
+            _check_page(scope(), page)
             if not page.is_file():
                 pages.append({"board": target["id"], "problem": f"{page.name} does not exist"})
                 continue

@@ -249,6 +249,29 @@ def test_looking_at_a_design_checks_the_parts_and_pictures_it_places(
     assert {"home.html", "head.part.html", "a b.png"} <= set(held) and "said.txt" not in held
 
 
+def test_looking_at_a_dashboard_checks_the_data_it_is_drawn_from(tmp_path: Path) -> None:
+    held: list[str] = []
+
+    def check(path: str, _file: Path) -> None:
+        held.append(Path(path).name)
+        if path.endswith("sales.json"):
+            raise WorkspaceScope.HeldByRule("held")
+
+    with WorkspaceScope.reading_under(check):
+        scope = WorkspaceScope(tmp_path)
+    folder = tmp_path / "sales.dashboard"
+    (folder / "data").mkdir(parents=True)
+    (folder / "datasets.json").write_text('{"datasets": {"sales": {}}}', encoding="utf-8")
+    for name in ("sales", "unused"):
+        (folder / "data" / f"{name}.json").write_text("[]", encoding="utf-8")
+    page = tmp_path / "sales.html"
+    page.write_text('<meta name="coscribe" content="dashboard"><p></p>', encoding="utf-8")
+    look = next(t for t in page_tools.build_page_tools(lambda: scope) if t.__name__ == "ViewPage")
+    with pytest.raises(PermissionError, match="held"):
+        look("sales.html")
+    assert held[-2:] == ["datasets.json", "sales.json"] and "unused.json" not in held
+
+
 def test_an_attached_file_is_held_too_and_the_person_still_opens_it(place: Place) -> None:
     place.rules(deny=RULES)
     with place.open() as client:
@@ -310,11 +333,17 @@ def test_a_workflow_step_meets_the_rule(place: Place, step: dict[str, Any], held
         assert run["status"] == ("completed" if held == "yes" else "failed")
 
 
-def test_an_unattended_turn_waits_for_the_answer(place: Place) -> None:
+@pytest.mark.parametrize("mode", ["manual", "auto", "skip"])
+@pytest.mark.parametrize(
+    "call",
+    [("Read", {"path": ENV}), ("CopyFile", {"source": ENV, "destination": "copy.txt"})],
+    ids=lambda c: str(c[0]),
+)
+def test_an_unattended_turn_waits_for_the_answer(place: Place, call: Call, mode: str) -> None:
     place.rules(ask=RULES)
-    place.model.responses = [_calls(("Read", {"path": ENV})), AIMessage(content="done")]
+    place.model.responses = [_calls(call), AIMessage(content="done")]
     with place.open() as client:
-        body = {"name": "T", "kind": "manual", "at": "", "prompt": "read it"}
+        body = {"name": "T", "kind": "manual", "at": "", "prompt": "go", "approval_mode": mode}
         task = client.post("/api/scheduled-tasks", json=body).json()["trigger_id"]
         started = client.post(f"/api/scheduled-tasks/{task}/run", json={}).json()["run"]["run_id"]
         assert _settled(client, task, started)["status"] == "needs_approval"
