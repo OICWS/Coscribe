@@ -9,8 +9,16 @@ const { join } = require('node:path');
 const scratch = mkdtempSync(join(tmpdir(), 'coscribe-browser-'));
 const handlers = new Map();
 const session = new EventEmitter();
-Object.assign(session, { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} });
+let beforeRequest = (_details, go) => go({});
+const requests = new Set();
+const redirects = {};
+Object.assign(session, {
+  setPermissionRequestHandler() {}, setPermissionCheckHandler() {},
+  webRequest: { onBeforeRequest: (_filter, fn) => { beforeRequest = fn; }, onSendHeaders() {} },
+});
 let onEvaluate = () => ({});
+let granted = false;
+let asked = async () => {};
 const contents = [];
 const external = [];
 class Contents extends EventEmitter {
@@ -22,7 +30,13 @@ class Contents extends EventEmitter {
   getTitle() { return this.url; }
   isLoading() { return false; }
   isDestroyed() { return this.destroyed; }
+  stop() {}
   async loadURL(url) {
+    for (let next = url; next; url = next, next = redirects[next]) {
+      const { cancel } = await new Promise(go => beforeRequest({ webContents: this, url: next, method: 'GET' }, go));
+      if (cancel) throw new Error('ERR_ABORTED');
+      requests.add(next);
+    }
     this.url = url;
     this.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url });
     this.emit('did-navigate');
@@ -79,7 +93,8 @@ Module._load = function(name, ...rest) {
   };
   if (name === './browserCdp') return cdpMock;
   if (name === './browserPermissions') return {
-    checkNetworkLanding() {}, checkSite() {}, isAllowed: () => true,
+    checkSite(site) { if (site === 'off.example') throw new Error('off.example is kept out.'); },
+    isAllowed: site => site !== 'ask.example' || granted, requestPermission: site => asked(site),
     browserSettings: () => ({}), normalizeSite: x => x,
     async stepDesktopLayout() { return false; },
   };
@@ -94,9 +109,11 @@ const permissions = require('../dist/main/browserPermissions.js');
 Module._load = load;
 let stream;
 const replies = new Map();
+const questions = new Set();
 global.fetch = async (url, options) => {
   if (url.endsWith('/result')) {
     const reply = JSON.parse(options.body);
+    if (reply.asking) { questions.add(reply.id); return { ok: true }; }
     replies.get(reply.id)?.(reply);
     replies.delete(reply.id);
     return { ok: true };
@@ -428,9 +445,39 @@ async function tabActions() {
   assert.deepEqual(last.closed.map(t => t.url).sort(), ['https://busy.example/', 'https://two.example/']);
   assert.deepEqual(panel.allTabs('c').map(t => t.name), ['used']);
 
+  // Where a redirect takes a step's page is decided before it is asked for (decision 0104).
+  const pageUrl = () => panel.activeTab('a').view.webContents.getURL();
+  await call('navigate', { url: 'https://first.example/' });
+  redirects['https://first.example/off'] = 'https://off.example/';
+  redirects['https://first.example/ask'] = 'https://ask.example/';
+  assert.match((await request('navigate', { url: 'https://first.example/off' }).result).error, /kept out/);
+  assert.ok(!requests.has('https://off.example/'));
+  assert.equal(pageUrl(), 'https://first.example/', 'the page stays where it was');
+  let yes;
+  asked = () => new Promise(resolve => { yes = () => { granted = true; resolve(); }; });
+  const { id: asking, result: held } = request('navigate', { url: 'https://first.example/ask' });
+  while (!yes) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(!requests.has('https://ask.example/'), 'the request waits for the answer');
+  assert.ok(questions.has(asking), 'the server hears that the person is being asked');
+  yes();
+  assert.equal((await held).ok, true);
+  assert.equal(pageUrl(), 'https://ask.example/');
+  // The person's own moves are theirs.
+  while (steps.runningSteps.size) await new Promise(resolve => setImmediate(resolve));
+  await panel.activeTab('a').view.webContents.loadURL('https://off.example/');
+  assert.equal(pageUrl(), 'https://off.example/');
+  await panel.activeTab('a').view.webContents.loadURL('https://first.example/');
+
   await call('tabs', { op: 'list' });
   await assert.rejects(steps.browserOperation(new Promise(() => {}), 1), /stopped responding/);
   const step = { threadId: 'a', requestId: 'cancel', stop: false };
+  // A wait doesn't run out while the person is asked about a site.
+  const asks = { threadId: 'a', requestId: 'asks', stop: false, asking: Promise.resolve() };
+  const over = steps.stepContext.run(asks, () => steps.waitLimit(30));
+  for (let n = 0; n < 5; n++, await new Promise(resolve => setTimeout(resolve, 20))) assert.equal(over(), false);
+  asks.asking = undefined;
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(over(), true);
   const cancelled = steps.stepContext.run(step, () => steps.browserOperation(new Promise(() => {})));
   step.stop = true;
   await assert.rejects(cancelled, /Stopped/);
@@ -506,7 +553,7 @@ async function tabActions() {
   assert.equal(permissions.isAllowed('mail.example.com', 'c'), false);
   await permissions.requestPermission('mail.example.com', 'c', win);
   assert.equal(permissions.isAllowed('mail.example.com', 'c'), true);
-  console.log('Browser regressions passed: reuse, popup feedback/select/close, closing several pages, download ownership/cleanup/isolation, cancellation, protocol timeout, site levels and chat grants.');
+  console.log('Browser regressions passed: reuse, popup feedback/select/close, closing several pages, download ownership/cleanup/isolation, cancellation, protocol timeout, redirects within a step, site levels and chat grants.');
   await tabActions();
   console.log('Browser regressions passed: reuse, popup feedback/select/close, closing several pages, desktop tab actions, download ownership/cleanup/isolation, cancellation, protocol timeout and site levels.');
 })().then(() => { rmSync(scratch, { recursive: true, force: true }); process.exit(0); }, error => {

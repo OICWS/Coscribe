@@ -167,7 +167,7 @@ export function onTabDownload(handler: (item: DownloadItem, wc: WebContents) => 
   downloadHandler = handler;
 }
 
-function tabSession(): Session {
+export function tabSession(): Session {
   if (browserSession) return browserSession;
   browserSession = session.fromPartition(PARTITION);
   browserSession.on("will-download", (_event, item, wc) => downloadHandler?.(item, wc));
@@ -204,7 +204,7 @@ export function sendTabs(): void {
   });
 }
 
-function tabFor(sender: WebContents): Tab | undefined {
+export function tabFor(sender: WebContents): Tab | undefined {
   return tabs.find((t) => t.view.webContents === sender);
 }
 

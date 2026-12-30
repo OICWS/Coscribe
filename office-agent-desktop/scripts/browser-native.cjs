@@ -59,15 +59,15 @@ if (!process.versions.electron) {
   const scratch = mkdtempSync(join(tmpdir(), 'coscribe-native-'));
   try {
     const result = require('node:child_process').spawnSync(electron,
-      [...(process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu'] : []), __filename],
-      { stdio: 'inherit', timeout: 80000, env: { ...process.env, COSCRIBE_NATIVE_DATA: scratch } });
+      [...(process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu'] : []), '--host-resolver-rules=MAP *.test 127.0.0.1', __filename],
+      { stdio: 'inherit', timeout: 140000, env: { ...process.env, COSCRIBE_NATIVE_DATA: scratch } });
     if (result.error) console.error(result.error.message);
     process.exitCode = result.status === 0 ? 0 : 1;
   } finally { rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 } else {
   const { app, BrowserWindow } = electron;
   app.setPath('userData', process.env.COSCRIBE_NATIVE_DATA);
-  const timeout = setTimeout(() => { console.error('Native popup test timed out'); app.exit(1); }, 70000);
+  const timeout = setTimeout(() => { console.error('Native popup test timed out'); app.exit(1); }, 130000);
   app.whenReady().then(async () => {
     const panel = require('../dist/main/browserPanel');
     const { cdpFor } = require('../dist/main/browserCdp');
@@ -164,6 +164,7 @@ if (!process.versions.electron) {
     global.fetch = async (url, options) => {
       if (url.endsWith('/result')) {
         const reply = JSON.parse(options.body);
+        if (reply.asking) return { ok: true };
         results.get(reply.id)(reply); results.delete(reply.id);
         return { ok: true };
       }
@@ -172,10 +173,10 @@ if (!process.versions.electron) {
     require('../dist/main/browserAgent').startBrowserAgent(1, 'native-test', () => window);
     await new Promise(resolve => setImmediate(resolve));
     let requestId = 0;
-    const command = (action, args) => new Promise(resolve => {
+    const command = (action, args, thread = group) => new Promise(resolve => {
       const id = `native-${++requestId}`;
       results.set(id, resolve);
-      stream.enqueue(Buffer.from(`data: ${JSON.stringify({ id, thread_id: group, action, args })}\n\n`));
+      stream.enqueue(Buffer.from(`data: ${JSON.stringify({ id, thread_id: thread, action, args })}\n\n`));
     });
     await require('./browser-office-form.cjs')(background, command);
     const fields = ['Company Code', 'Posting From', 'Posting To', 'Fiscal Year', 'Business Area', 'Document Type'];
@@ -436,10 +437,12 @@ if (!process.versions.electron) {
     } finally {
       electron.dialog.showMessageBox = showMessageBox;
     }
+    window.webContents.send = originalSend;
+    await require('./browser-site-levels.cjs')(window, permissions, command);
     panel.destroyBrowserPanel();
     await require('./interface-zoom.cjs')();
     clearTimeout(timeout);
-    console.log('Native browser checks passed: popups, bounds, overlays, background input, form events, every field kind, page steps, waiting for one of several texts, drag and drop, file drop, the AI clipboard, tables across pages and scrolling, page PDF, sign-in handover, a picture and clicks by position, text by a label, layout width by context and site, takeover and permission queue.');
+    console.log('Native browser checks passed: popups, bounds, overlays, background input, form events, every field kind, page steps, waiting for one of several texts, drag and drop, file drop, the AI clipboard, tables across pages and scrolling, page PDF, sign-in handover, a picture and clicks by position, text by a label, layout width by context and site, takeover, permission queue and the sites a step may go to.');
     app.exit(0);
   }).catch(error => { console.error(error); app.exit(1); });
 }

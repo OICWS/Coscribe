@@ -873,6 +873,8 @@ any words you wrote on it.
   sites…" opens the workspace, where Sites holds every level. A site set to
   Use without asking is how an unattended scheduled task gets through
   without a prompt (an unanswered prompt counts as no after three minutes).
+  The level holds for every site a step's page goes on to, through a redirect,
+  a link or a new tab (decision 0104).
   The app's older global list is moved once into the workspaces that reach
   each site, then emptied.
 - Up to 9 tabs, as in Claude's browser: past that "+" is disabled, a link

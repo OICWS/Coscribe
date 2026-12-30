@@ -104,6 +104,10 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
   their reviewed sites inside those limits. For a chat, a workspace allowance wins, then
   a temporary grant, then a prompt. A more specific Ask needs a grant at that site or
   below, even when the server omits the default level for a listed site.
+  `browserSiteGate.ts` asks the same of every address a step's page or a tab it opened goes to,
+  before the request is sent (decision 0104), and of the page between the actions of one step.
+  A request waits while the person is asked. A saved workflow's step stops at a site it doesn't
+  name; the run asks and repeats the step only if the step had sent nothing yet.
   Settings → Browser can list and revoke a single chat's grant. These grants live in
   memory until quit, separately from the cookies and site data shared by all chats.
 - **Tab menus.** `browserTabActions.ts` resolves the clicked tab by ID within

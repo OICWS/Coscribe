@@ -208,3 +208,5 @@ covers compact toolbar actions in both hosts. `TaskPanel.test.tsx` and
 `src/components/dock/TabContextMenu.tsx` shares tab actions across tool, file and
 desktop browser tabs. `tabbed-panels.spec.ts`, `files/FilesPanel.test.tsx`
 and `BrowserPanel.test.tsx` cover menu targets, reordering and batch closes.
+2026-12-29: read against the code with saved site levels (#2156); the files, tests, helpers and
+settings keys it names exist, and the send hold, launch-token and feature-index rules still hold.

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { SiteRules } from "./browserSiteGate";
 
 /** A step under way, and whether its conversation was stopped. Conversations
  * run steps side by side, so each step finds its own through its async context. */
@@ -6,7 +7,18 @@ export interface Step {
   threadId: string;
   requestId: string;
   tabId?: number;
+  action: string;
   stop: boolean;
+  /** The sites its pages may go to; browserSiteGate.ts checks each before it is asked for. */
+  sites?: SiteRules;
+  /** Why the page was kept from going somewhere. The step ends there. */
+  blocked?: Error;
+  /** It has sent or done something that running it again would repeat. */
+  acted?: boolean;
+  /** Tells the server that the person is being asked, so that it waits longer for the step. */
+  onAsk?: () => void;
+  /** Open while the person is asked about a site; the step's own waits don't run out meanwhile. */
+  asking?: Promise<void>;
 }
 export const stepContext = new AsyncLocalStorage<Step>();
 export const runningSteps = new Map<string, Step>();
@@ -43,20 +55,40 @@ export function cancelFrameOff(threadId: string): void {
   clearTimeout(frameOffTimers.get(threadId));
 }
 
+/** Whether a wait of `timeoutMs` in this step is over. Ask at each look: the time the person takes
+ * to answer about a site the page has come to isn't counted. */
+export function waitLimit(timeoutMs: number): () => boolean {
+  const step = stepContext.getStore();
+  let last = Date.now();
+  let until = last + timeoutMs;
+  return () => {
+    const now = Date.now();
+    if (step?.asking) until += now - last;
+    last = now;
+    return now >= until;
+  };
+}
+
 /** A renderer can stop answering without emitting a navigation or dialog event.
  * Bound each protocol operation so it cannot hold the conversation's queue forever. */
 export async function browserOperation<T>(work: Promise<T>, timeoutMs = 20_000): Promise<T> {
   const step = stepContext.getStore();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let poll: ReturnType<typeof setInterval> | undefined;
+  let done = false;
   try {
     return await Promise.race([work, new Promise<never>((_resolve, reject) => {
       const check = () => { if (step?.stop) reject(new Error("Stopped by the user or a timed-out browser request.")); };
       check();
       poll = setInterval(check, 50);
-      timer = setTimeout(() => reject(new Error("The browser stopped responding; list the tabs and retry the step.")), timeoutMs);
+      const expire = () => {
+        if (step?.asking) void step.asking.then(() => { if (!done) timer = setTimeout(expire, timeoutMs); });
+        else reject(new Error("The browser stopped responding; list the tabs and retry the step."));
+      };
+      timer = setTimeout(expire, timeoutMs);
     })]);
   } finally {
+    done = true;
     clearTimeout(timer);
     clearInterval(poll);
   }

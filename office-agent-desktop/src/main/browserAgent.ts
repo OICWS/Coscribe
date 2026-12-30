@@ -22,9 +22,10 @@ import { runData } from "./browserAgentData";
 import { signInNeeded } from "./browserAgentSignIn";
 import { pageAgent } from "./browserAgentPage";
 import { locate, scrollArea, splitRef } from "./browserAgentLocate";
-import { type Step, browserOperation, handleBrowserControl, cancelFrameOff, enqueue, running, runningSteps, scheduleFrameOff, stepContext } from "./browserAgentSteps";
+import { type Step, browserOperation, handleBrowserControl, cancelFrameOff, enqueue, running, runningSteps, scheduleFrameOff, stepContext, waitLimit } from "./browserAgentSteps";
 import { type AgentFrame, type Download, type PageDialog, type TabCdp, cdpFor, existingCdp } from "./browserCdp";
-import { checkNetworkLanding, checkSite, inSites, isAllowed, normalizeSite, requestPermission, stepDesktopLayout } from "./browserPermissions";
+import { stepDesktopLayout } from "./browserPermissions";
+import { type SiteRules, checkLanding, guardSites, siteOf, stepError, useSite } from "./browserSiteGate";
 import {
   sendAgentEvent,
   setTabActivity,
@@ -37,6 +38,7 @@ import {
   onTabDownload,
   openerOf,
   releaseTabs,
+  tabSession,
   tabShown,
   waitForPanelOpen,
   isPanelOpen,
@@ -95,6 +97,9 @@ function downloadsFor(threadId: string): Download[] {
 
 function checkStop(): void {
   if (running.stop) throw new Error("Stopped by the user.");
+  // The page was kept from going to a site: nothing more of the step runs on the one it is on.
+  const blocked = stepContext.getStore()?.blocked;
+  if (blocked) throw blocked;
 }
 
 function waitSeconds(args: Record<string, unknown>): number {
@@ -134,10 +139,15 @@ async function inPage<T>(wc: WebContents, action: string, args: Record<string, u
  * never started. */
 async function settle(wc: WebContents, timeoutMs = SETTLE_TIMEOUT_MS): Promise<void> {
   await sleep(250);
-  const deadline = Date.now() + timeoutMs;
-  const tabId = stepContext.getStore()?.tabId;
-  if (wc.isLoading() && tabId) setTabActivity(tabId, "waiting");
-  while (wc.isLoading() && Date.now() < deadline) await sleep(100);
+  const late = waitLimit(timeoutMs);
+  const step = stepContext.getStore();
+  if (wc.isLoading() && step?.tabId) setTabActivity(step.tabId, "waiting");
+  // The page may wait for the person's answer about where it is going.
+  while ((!late() && wc.isLoading()) || step?.asking) {
+    checkStop();
+    await sleep(100);
+  }
+  checkStop();
   await cdpFor(wc).idle();
 }
 
@@ -149,6 +159,7 @@ async function load(wc: WebContents, url: string): Promise<void> {
   try {
     await browserOperation(wc.loadURL(target), LOAD_TIMEOUT_MS);
   } catch (err) {
+    checkStop();
     const message = err instanceof Error ? err.message : String(err);
     // A redirect or a script navigating straight away aborts the first
     // load; the page that replaced it is what the model wants.
@@ -327,7 +338,7 @@ async function resolveTarget(cdp: TabCdp, target: string, waitS = DEFAULT_WAIT_S
   const [, role, name, nth] = match;
   const prefix = name === undefined ? `- ${role.toLowerCase()} [ref=` : `- ${role.toLowerCase()} "${name}" `;
   const index = Math.max(Number(nth ?? 1), 1) - 1;
-  const deadline = Date.now() + waitS * 1000;
+  const late = waitLimit(waitS * 1000);
   // Mid-redraw a page can briefly hold an extra copy of a field, so "the
   // fourth 'to' box" lands on the wrong one: act only once two looks agree
   // and nothing has been added or removed for a moment -- two looks alone
@@ -356,7 +367,7 @@ async function resolveTarget(cdp: TabCdp, target: string, waitS = DEFAULT_WAIT_S
     }
     previous = seen;
     if (cdp.dialog) throw new Error(describeDialog(cdp.dialog));
-    if (Date.now() >= deadline) {
+    if (late()) {
       throw new Error(
         seen
           ? `${text} kept changing on the page for ${waitS}s -- call ReadPage to see what's there.`
@@ -452,8 +463,8 @@ type DownloadReport = { path: string; name: string; state: string };
 async function newDownloads(threadId: string, waitMs: number, tabId?: number): Promise<DownloadReport[]> {
   const inbox = downloadsFor(threadId);
   const belongs = (d: Download) => belongsToTab(threadId, tabId, d);
-  const deadline = Date.now() + waitMs;
-  while (inbox.some((d) => belongs(d) && d.state === "progressing") && Date.now() < deadline && !running.stop) await sleep(200);
+  const late = waitLimit(waitMs);
+  while (inbox.some((d) => belongs(d) && d.state === "progressing") && !late() && !running.stop) await sleep(200);
   const news: DownloadReport[] = [];
   for (const d of inbox) {
     if (!belongs(d)) continue;
@@ -489,7 +500,7 @@ function endActivity(threadId: string): void {
  * done, under way, or starting while waiting -- and none is still going;
  * then takes them. */
 async function waitForDownload(threadId: string, waitS: number, tabId?: number): Promise<DownloadReport[]> {
-  const deadline = Date.now() + waitS * 1000;
+  const late = waitLimit(waitS * 1000);
   for (;;) {
     checkStop();
     const open = downloadsFor(threadId).filter((d) => !d.claimed && belongsToTab(threadId, tabId, d));
@@ -507,7 +518,7 @@ async function waitForDownload(threadId: string, waitS: number, tabId?: number):
     const current = tabId ? allTabs(threadId).find(tab => tab.id === tabId) : activeTab(threadId);
     const dialog = current && existingCdp(current.view.webContents)?.dialog;
     if (dialog) throw new Error(describeDialog(dialog));
-    if (Date.now() >= deadline) {
+    if (late()) {
       throw new Error(
         going.length
           ? `Still downloading ${going.map((d) => d.path).join(", ")} after ${waitS}s.`
@@ -594,7 +605,7 @@ async function run(command: Command): Promise<Record<string, unknown>> {
   if (JSON.stringify(pages) !== reportedTabs.get(command.thread_id)) result.tabs = pages.tabs;
   reportedTabs.set(command.thread_id, JSON.stringify(pages));
   for (const opened of allTabs(command.thread_id)) {
-    if (!beforeIds.has(opened.id)) checkNetworkLanding(opened.view.webContents, args.network_sites);
+    if (!beforeIds.has(opened.id)) await checkLanding(opened.view.webContents);
   }
   if (tab.popupBlocked) {
     result.note = "A popup was blocked because all tabs are in use; close an unused tab and retry.";
@@ -605,7 +616,7 @@ async function run(command: Command): Promise<Record<string, unknown>> {
   return result;
 }
 
-const pageActions = { act, resolveTarget, settle, click, pressKey, checkStop, describeDialog, snapshot: (cdp: TabCdp) => snapshotFrame(cdp, cdp.main, 0) };
+const pageActions = { act, resolveTarget, settle, click, pressKey, checkStop, checkLanding, describeDialog, snapshot: (cdp: TabCdp) => snapshotFrame(cdp, cdp.main, 0) };
 
 async function act(
   command: Command,
@@ -720,7 +731,7 @@ async function act(
         return withTab(tab);
       }
       const wantGone = !args.text;
-      const deadline = Date.now() + waitS * 1000;
+      const late = waitLimit(waitS * 1000);
       for (;;) {
         checkStop();
         const { found } = await cdp
@@ -728,7 +739,7 @@ async function act(
           .catch(() => ({ found: false }));
         if (found !== wantGone) return withTab(tab, { found });
         if (cdp.dialog) throw new Error(describeDialog(cdp.dialog));
-        if (Date.now() >= deadline) {
+        if (late()) {
           throw new Error(`"${text}" ${wantGone ? "was still on the page" : "didn't appear"} after ${waitS}s.`);
         }
         await sleep(500);
@@ -779,12 +790,7 @@ function siteFor(command: Command): string | null {
     if (!tab || tab.blank) return null;
     url = tab.view.webContents.getURL();
   }
-  try {
-    const { protocol, hostname } = new URL(url);
-    return protocol === "http:" || protocol === "https:" ? hostname : null;
-  } catch {
-    return null;
-  }
+  return siteOf(url);
 }
 
 /** Starts the connection loop for the life of the app. */
@@ -792,6 +798,7 @@ export function startBrowserAgent(port: number, token: string, getWindow: () => 
   const base = `http://127.0.0.1:${port}/internal/browser-host`;
   const headers = { "x-coscribe-browser-token": token };
   onTabDownload(onDownload);
+  guardSites(tabSession(), getWindow);
 
 
   const reply = async (id: string, body: Record<string, unknown>) => {
@@ -820,6 +827,7 @@ export function startBrowserAgent(port: number, token: string, getWindow: () => 
     // the page can open it: not with the window in the tray, nor while
     // the user is on another page, where every step would wait in vain.
     const win = getWindow();
+    const sites: SiteRules = { ...command.args };
     if (!isPanelOpen() && win?.isVisible() && !win.isMinimized()) {
       sendAgentEvent({ open: true, threadId: command.thread_id });
       const declined = panelDeclinedAt.get(command.thread_id) ?? 0;
@@ -829,19 +837,7 @@ export function startBrowserAgent(port: number, token: string, getWindow: () => 
     }
     try {
       const site = siteFor(command);
-      const { network_sites: networkSites, browser_sites: browserSites, allowed_sites: reviewed } = command.args ?? {};
-      if (site) checkSite(site, networkSites, browserSites);
-      // A saved workflow's steps were reviewed and saved by the user -- that's consent to the
-      // sites they name -- and a prompt would stall a run no one is watching. Any other site is
-      // refused, and the run stops to ask the person instead.
-      const savedWorkflow = command.args?.saved_workflow === true;
-      if (site && savedWorkflow && Array.isArray(reviewed)) {
-        if (!inSites(site, reviewed.map(String)) && !isAllowed(site, command.thread_id, browserSites, networkSites)) {
-          throw new Error(`NEEDS_SITE_PERMISSION:${normalizeSite(site) ?? site}`);
-        }
-      } else if (site && !savedWorkflow && !isAllowed(site, command.thread_id, browserSites, networkSites)) {
-        await requestPermission(site, command.thread_id, getWindow(), browserSites, networkSites);
-      }
+      if (site) await useSite(site, command.thread_id, sites);
     } catch (err) {
       await reply(command.id, { ok: false, error: err instanceof Error ? err.message : String(err) });
       return;
@@ -856,14 +852,17 @@ export function startBrowserAgent(port: number, token: string, getWindow: () => 
     const frameTab = command.action === "tabs" || (command.action === "wait_for" && command.args.download)
       ? undefined : allTabs(command.thread_id).find(tab => tab.id === command.tabId);
     if (frameTab && !frameTab.blank) void inPage(frameTab.view.webContents, "agent_frame", { on: true }).catch(() => undefined);
-    const step: Step = { threadId: command.thread_id, requestId: command.id, tabId: command.tabId, stop: false };
+    const step: Step = { threadId: command.thread_id, requestId: command.id, tabId: command.tabId, action: command.action, stop: false, sites, onAsk: () => void reply(command.id, { ok: true, asking: true }) };
     runningSteps.set(command.id, step);
     try {
-      const result = await stepContext.run(step, () => run(command));
-      checkNetworkLanding(allTabs(command.thread_id).find(t => t.id === command.tabId)?.view.webContents, command.args?.network_sites);
+      const result = await stepContext.run(step, async () => {
+        const done = await run(command);
+        await checkLanding(allTabs(command.thread_id).find(t => t.id === command.tabId)?.view.webContents);
+        return done;
+      });
       await reply(command.id, { ok: true, result });
     } catch (err) {
-      await reply(command.id, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      await reply(command.id, { ok: false, error: stepError(step, err) });
     } finally {
       if (runningSteps.get(command.id) === step) runningSteps.delete(command.id);
       if (command.tabId) setTabActivity(command.tabId);
