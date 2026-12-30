@@ -251,19 +251,29 @@ def test_a_folder_is_not_walked_to_look_at_the_folder(
 
 @pytest.mark.parametrize("verdict", ["deny", "ask"])
 def test_a_preview_is_kept_back_with_the_file_it_was_drawn_from(place: Place, verdict: str) -> None:
-    write = _calls(("WritePdf", {"path": "private/new.pdf", "content": MARK}))
-    place.model.responses = [write, AIMessage(content="ok")]
+    model = place.model
+    model.profile = {"image_inputs": True}
+    model.responses = [_calls(("WritePdf", {"path": "private/new.pdf", "content": MARK}))]
+    model.responses += [AIMessage(content="ok")]
     with place.open() as client, client.websocket_connect("/ws/t1") as ws:
         _receive_until(ws, "history")
         (made,), _ = _say(ws, "write it", answer=True)
-        look = _calls(("ViewImage", {"path": json.loads(made)["preview_path"]}))
-        place.model.responses += [look, AIMessage(content="ok")]
-        (seen,), _ = _say(ws, "look")
+        name = json.loads(made)["preview_path"]
+        review = {"original_request": "x", "summary_of_work": "x", "preview_name": name}
+
+        def pictures() -> tuple[int, str]:
+            look, ask = ("ViewImage", {"path": name}), ("ReviewWork", {**review, "file_path": ""})
+            model.responses += [_calls(look), AIMessage(content="ok"), _calls(ask)]
+            model.responses += [AIMessage(content="ok"), AIMessage(content="ok")]
+            model.received.clear()
+            results = _say(ws, "look")[0] + _say(ws, "review")[0]
+            shown = [m for m in model.received if "data:image" in str(m[-1].content)]
+            return len(shown), "".join(results)
+
+        assert pictures()[0] == 2
         place.rules(**{verdict: RULES})
-        place.model.responses += [look, AIMessage(content="ok")]
-        (kept,), _ = _say(ws, "look again")
-    assert '"pictures": 1' in seen
-    assert '"pictures"' not in kept and "settings" in kept
+        shown, said = pictures()
+    assert shown == 0 and said.count("settings") == 2
 
 
 def test_looking_at_a_design_checks_the_parts_and_pictures_it_places(

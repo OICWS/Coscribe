@@ -332,9 +332,7 @@ class AgentAssembly:
             model,
             reviewer_tools,
             self._host.settings.state_dir,
-            scope_for=lambda owner: (
-                self._host.history_scope() if owner == self._host.thread_id else None
-            ),
+            scope_for=lambda owner: self.preview_scope() if owner == self._host.thread_id else None,
             select_messages=self.model_messages,
         )
         code_tools: list[Callable[..., Any]] = []
