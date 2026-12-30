@@ -13,8 +13,10 @@ tool that `ToolSearch` found made the provider re-read the whole
 conversation uncached (22-56% of a long DeepSeek task, ROADMAP Phase 8cj).
 So `ToolSearch` returns the best matches' descriptions *and parameter
 schemas* as its result (the weaker ones as a name and a line, fetched in
-full by searching that name), and the model runs one through `UseTool`. What a
-request sends is the core set plus those two tools, always.
+full by searching that name), and the model runs one through `UseTool`. Normal
+requests send the core set plus those two tools. One accounting-loss retry
+may add the latest fully searched tools for that invocation only; this is
+not a change to the conversation's fixed tool list.
 
 **Why every other layer still sees the real tool name.** Approvals, hooks,
 the audit log and the chat's tool rows are all keyed on the name of the
@@ -46,6 +48,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Awaitable, Callable, Iterable, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Annotated, Any
 
@@ -569,6 +572,61 @@ def _request_tool_allowed(tool: Any, allowed_names: set[str]) -> bool:
     return getattr(tool, "name", None) in allowed_names
 
 
+# Only the enclosing deferral middleware can supply actual graph tools.
+# The context is task-local and is reset even when the model raises.
+_full_request: ContextVar[ModelRequest[Any] | None] = ContextVar(
+    "deferred_tool_request", default=None
+)
+
+
+def _full_search_names(content: Any) -> set[str]:
+    if not isinstance(content, str):
+        return set()
+    try:
+        entries = json.loads(content)
+    except ValueError:
+        return set()
+    if not isinstance(entries, list):
+        return set()
+    return {
+        entry["name"]
+        for entry in entries
+        if isinstance(entry, dict)
+        and isinstance(entry.get("name"), str)
+        and isinstance(entry.get("description"), str)
+        and isinstance(entry.get("parameters"), dict)
+    }
+
+
+def _latest_search_names(messages: Sequence[AnyMessage]) -> set[str]:
+    """Only paired, successful full schemas from the latest search batch."""
+    results: dict[str, set[str]] = {}
+    for message in reversed(messages):
+        if starts_a_turn(message):
+            break
+        if isinstance(message, ToolMessage) and message.name == SEARCH_TOOLS_NAME:
+            if message.status == "success":
+                results[message.tool_call_id] = _full_search_names(message.content)
+        if isinstance(message, AIMessage):
+            ids = [call["id"] for call in message.tool_calls if call["name"] == SEARCH_TOOLS_NAME]
+            if ids:
+                return set().union(*(results.get(key or "", set()) for key in ids))
+    return set()
+
+
+def retry_with_found_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
+    """Temporarily advertise real, just-searched tools on this one retry."""
+    full = _full_request.get()
+    if full is None or full.model is not request.model or full.state is not request.state:
+        return request
+    names = _latest_search_names(request.messages)
+    bound = {getattr(tool, "name", None) for tool in request.tools}
+    extras = [
+        tool for tool in full.tools if isinstance(tool, BaseTool) and tool.name in names - bound
+    ]
+    return request.override(tools=[*request.tools, *extras]) if extras else request
+
+
 class DeferredToolMiddleware(AgentMiddleware):
     """Narrows `request.tools` to `core_tool_names` plus `ToolSearch` and
     `UseTool`, translates between the model's `UseTool` calls and the
@@ -616,4 +674,9 @@ class DeferredToolMiddleware(AgentMiddleware):
         request: ModelRequest[Any],
         handler: Callable[[ModelRequest[Any]], Awaitable[ModelResponse[Any] | AIMessage]],
     ) -> ModelResponse[Any] | AIMessage:
-        return self._translated(request, await handler(self._narrowed(request)))
+        token = _full_request.set(request)
+        try:
+            response = await handler(self._narrowed(request))
+        finally:
+            _full_request.reset(token)
+        return self._translated(request, response)

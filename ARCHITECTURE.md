@@ -319,7 +319,10 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
   hidden, `ToolSearch` returns the ones the model asks for with their
   parameters, and it runs them through `UseTool`, so finding a tool never
   changes the cached prefix. The first read of a Word, Excel or PowerPoint file
-  also brings the parameters of that format's usual edit tools.
+  also brings the parameters of that format's usual edit tools. A stopped
+  Chat Completions reply with strongly unexplained output accounting may
+  temporarily declare just the latest fully searched tools on its one
+  model-only retry (0001); the ordinary request list is unchanged.
 - Provider quirks that break the cache are handled per provider (DeepSeek
   needs its reasoning sent back; there, all built-in tools are bound up
   front instead of discovered).

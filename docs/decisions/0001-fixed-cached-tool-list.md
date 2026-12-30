@@ -18,6 +18,16 @@ Per-conversation facts (folders, global instructions, a conversation's secret na
 arrive as a note on the user's message or through a tool result, never in a tool
 schema or the system prompt.
 
+## Recovery exception (Bug 428)
+If a Chat Completions reply claims to have stopped but its output accounting
+strongly indicates missing content or tool calls, the existing model-only
+retry may temporarily declare the tools from the latest successful full
+search results in the current turn. The retry uses the same graph, messages,
+session and approval gates. This does not add any tool to the fixed list;
+ordinary requests continue to use the cached list. The exceptional request
+may miss the provider's cached prefix. Exhaustion leaves the run unfinished;
+completed tools are not replayed.
+
 ## Consequences
 - A new tool is added to the fixed list once, in a category that is deferred
   unless it is in `CORE_TOOL_NAMES`.
