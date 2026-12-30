@@ -72,7 +72,8 @@ coscribe runs on your own computer.
 - **The built-in browser** (desktop app) uses the sign-ins kept in its own profile, separate
   from your everyday browser. Each site has a level in the conversation's workspace (decision
   0050): a site set to "Use without asking" gets no prompt, one set to "Not in the browser" is
-  refused, and any other site is asked about the first time. Clicking, typing and uploading are
+  refused, and any other site is asked about the first time. The level is checked before each
+  address a step's page goes to, redirects and links included (decision 0104). Clicking, typing and uploading are
   approved like other actions with outside effects; a page's text is outside content.
 - **Connectors** sign in through the service's own page in your browser; their
   tokens are kept in the keychain (or a 0600 file when there is none).

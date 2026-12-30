@@ -203,7 +203,7 @@ def test_a_folder_that_holds_home_is_too_broad(monkeypatch: pytest.MonkeyPatch) 
     assert not Environments.too_broad(Path("/srv/other"))
 
 
-def test_a_site_keeps_its_browser_level_and_only_default_ask_is_left_out(tmp_path: Path) -> None:
+def test_a_site_keeps_the_browser_level_chosen_for_it(tmp_path: Path) -> None:
     environments = Environments(tmp_path)
     network = {
         "mode": "limited",
@@ -219,7 +219,12 @@ def test_a_site_keeps_its_browser_level_and_only_default_ask_is_left_out(tmp_pat
     assert env["network"] == {
         "mode": "limited",
         "domains": ["example.com"],
-        "browser": {"example.com": "allow", "docs.example.com": "ask", "b.org": "off"},
+        "browser": {
+            "example.com": "allow",
+            "docs.example.com": "ask",
+            "unrelated.org": "ask",
+            "b.org": "off",
+        },
     }
     assert (
         "browser"
@@ -256,6 +261,44 @@ def test_resetting_a_site_to_ask_overrides_its_parent_in_a_pending_chat(
         reopened.set_browser_level("chat", "other.org", "ask")
 
 
+@pytest.mark.parametrize("through", ["the workspace", "the prompt"])
+def test_a_chosen_ask_holds_whatever_its_parent_is_set_to_later(
+    tmp_path: Path, through: str
+) -> None:
+    from coscribe.runtime import NetworkGuard
+    from coscribe.runtime.network_access import site_level
+
+    envs = Environments(tmp_path)
+    env = envs.create({"name": "Mail", "network": {"mode": "full"}}, set())["id"]
+    envs.assign("chat", env)
+    chosen = {"mail.example.com": "ask", "example.com": "allow"}
+    for site, level in chosen.items():
+        # Each is saved on its own, with a restart in between.
+        envs = Environments(tmp_path)
+        if through == "the prompt":
+            envs.set_browser_level("chat", site, level)
+        else:
+            # The editor saves what it was given and the change.
+            kept = envs.get(env)["network"].get("browser", {})
+            network = {"mode": "full", "browser": {**kept, site: level}}
+            envs.update(env, {"network": network}, set())
+
+    assert Environments(tmp_path).get(env)["network"]["browser"] == chosen
+    levels = NetworkGuard(tmp_path, "chat").browser_levels()
+    assert levels == chosen
+    assert site_level(levels, "inbox.mail.example.com") == "ask"
+
+
+def test_a_site_nobody_chose_a_level_for_follows_its_parent(tmp_path: Path) -> None:
+    envs = Environments(tmp_path)
+    network = {"mode": "limited", "domains": ["example.com", "mail.example.com"]}
+    env = envs.create({"name": "Mail", "network": network}, set())
+    assert env["network"] == network
+    envs.assign("chat", env["id"])
+    envs.set_browser_level("chat", "example.com", "allow")
+    assert envs.get(env["id"])["network"]["browser"] == {"example.com": "allow"}
+
+
 def test_always_allow_adds_the_site_to_the_conversations_workspace_only(tmp_path: Path) -> None:
     environments = Environments(tmp_path)
     listed = environments.create(
@@ -272,7 +315,7 @@ def test_always_allow_adds_the_site_to_the_conversations_workspace_only(tmp_path
     assert "browser" not in environments.for_thread("t2")["network"]
 
     environments.set_browser_level("t1", "docs.example.com", "ask")
-    assert "browser" not in environments.for_thread("t1")["network"]
+    assert environments.for_thread("t1")["network"]["browser"] == {"docs.example.com": "ask"}
 
 
 def test_the_global_list_moves_into_each_workspace_that_reaches_the_site(tmp_path: Path) -> None:
@@ -405,7 +448,7 @@ def test_explicit_browser_grant_survives_restart_without_applying_other_changes(
     with pytest.raises(EnvironmentRefused):
         envs.set_browser_level("a", "unrelated.org", "allow")
     envs.set_browser_level("a", "docs.example.com", "ask")
-    assert NetworkGuard(tmp_path, "a").browser_levels() == {}
+    assert NetworkGuard(tmp_path, "a").browser_levels() == {"docs.example.com": "ask"}
 
 
 @pytest.mark.parametrize("reverse", [False, True])
