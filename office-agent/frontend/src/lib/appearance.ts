@@ -10,7 +10,7 @@ import { setThemeSource, setUiLanguage } from "./electron";
 import { getConfig, updateConfig } from "./rest";
 
 export type ThemeChoice = "system" | "light" | "dark";
-export type InterfaceFontChoice = "default" | "system";
+export type InterfaceFontChoice = "inter" | "default" | "system";
 export type MotionChoice = "system" | "reduced";
 /** Simple draws a turn as its reply and, while it runs, one status line (simpleView.ts). */
 type ConversationViewChoice = "detailed" | "simple";
@@ -18,6 +18,7 @@ type ConversationViewChoice = "detailed" | "simple";
 export interface Appearance {
   uiLanguage: UiLanguage;
   theme: ThemeChoice;
+  panelLayout: "flexible" | "tabbed";
   interfaceFont: InterfaceFontChoice;
   motion: MotionChoice;
   conversationView: ConversationViewChoice;
@@ -26,7 +27,8 @@ export interface Appearance {
 const OPTIONS: { [K in keyof Appearance]: readonly Appearance[K][] } = {
   uiLanguage: ["en", "zh-CN"],
   theme: ["system", "light", "dark"],
-  interfaceFont: ["default", "system"],
+  panelLayout: ["flexible", "tabbed"],
+  interfaceFont: ["inter", "default", "system"],
   motion: ["system", "reduced"],
   conversationView: ["detailed", "simple"],
 };
@@ -34,12 +36,13 @@ const OPTIONS: { [K in keyof Appearance]: readonly Appearance[K][] } = {
 const CONFIG_KEYS: { [K in keyof Appearance]: string } = {
   uiLanguage: "COSCRIBE_UI_LANGUAGE",
   theme: "COSCRIBE_THEME",
+  panelLayout: "COSCRIBE_PANEL_LAYOUT",
   interfaceFont: "COSCRIBE_INTERFACE_FONT",
   motion: "COSCRIBE_MOTION",
   conversationView: "COSCRIBE_CONVERSATION_VIEW",
 };
 
-const DEFAULTS: Appearance = { uiLanguage: "en", theme: "system", interfaceFont: "default", motion: "system", conversationView: "detailed" };
+const DEFAULTS: Appearance = { uiLanguage: "en", theme: "system", panelLayout: "flexible", interfaceFont: "inter", motion: "system", conversationView: "detailed" };
 const HINT_KEY = "coscribe-appearance";
 
 function valid(raw: Partial<Record<keyof Appearance, unknown>>): Partial<Appearance> {
@@ -120,6 +123,7 @@ export function startAppearance(detached = false): void {
         ...valid({
           uiLanguage: config.COSCRIBE_UI_LANGUAGE,
           theme: saved[CONFIG_KEYS.theme],
+          panelLayout: saved[CONFIG_KEYS.panelLayout],
           interfaceFont: saved[CONFIG_KEYS.interfaceFont],
           motion: saved[CONFIG_KEYS.motion],
           conversationView: saved[CONFIG_KEYS.conversationView],

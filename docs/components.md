@@ -38,6 +38,7 @@ split the reading or explain the size, and keep all relevant tests and the CI se
 | `needs_permission` | `office-agent/src/coscribe/needs_permission.py` | runtime \| config | @OICWS | none |
 | `frontend` | `office-agent/frontend` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
 | `frontend.artifacts` | `office-agent/frontend/src/components/artifacts` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `frontend.browser` | `office-agent/frontend/src/components/browser` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
 | `frontend.chatlog` | `office-agent/frontend/src/components/chatlog` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
 | `frontend.design` | `office-agent/frontend/src/components/design` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
 | `frontend.doc` | `office-agent/frontend/src/components/doc` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |

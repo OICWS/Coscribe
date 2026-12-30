@@ -19,6 +19,14 @@ Vite proxies `/api/*` and `/ws/*` to a running `coscribe-web` (default `http://1
 `COSCRIBE_BACKEND` to change it). Start both with the same `COSCRIBE_LAUNCH_TOKEN` when the
 backend asks for one: the Vite page has none of its own, so Vite adds it to what it proxies.
 
+## Interface fonts
+
+The build bundles Inter from `@fontsource-variable/inter` with regular and
+italic styles. The Inter license is copied from `public/`. Figtree and
+OpenDyslexic are available offline too. In `src/lib/appearance.ts`, an absent
+font preference selects Inter. The stored value `default` selects Figtree
+for compatibility with existing settings.
+
 ## Checks
 
 ```sh

@@ -12,13 +12,14 @@ it("uses a validated hint until the server answers and rolls back an unsaved lan
   const { startAppearance, setAppearance } = await import("./appearance");
   const { t } = await import("./i18n");
   const root = document.documentElement;
-  getConfig.mockResolvedValue({ COSCRIBE_UI_LANGUAGE: null });
+  getConfig.mockResolvedValue({ COSCRIBE_UI_LANGUAGE: null, COSCRIBE_PANEL_LAYOUT: null });
   startAppearance();
   expect(root.lang).toBe("zh-CN");
-  expect(root.dataset.interfaceFont).toBe("default");
+  expect(root.dataset.interfaceFont).toBe("inter");
   expect(root.hasAttribute("data-simplified-chinese")).toBe(true);
   await Promise.resolve();
   expect(root.lang).toBe("en");
+  expect(JSON.parse(localStorage.getItem("coscribe-appearance")!).panelLayout).toBe("flexible");
   expect(setUiLanguage).toHaveBeenCalledWith("en");
   updateConfig.mockRejectedValueOnce(new Error("offline"));
   const saving = setAppearance("uiLanguage", "zh-CN");
@@ -50,10 +51,10 @@ it("uses a validated hint until the server answers and rolls back an unsaved lan
 });
 
 it.each([
-  ["simplified-chinese", "default"],
+  ["simplified-chinese", "inter"],
   ["segoe-ui", "system"],
-  ["dyslexic", "default"],
-  ["unrecognised", "default"],
+  ["dyslexic", "inter"],
+  ["unrecognised", "inter"],
   ["default", "default"],
   ["system", "system"],
 ])("restores the %s hint and server value as %s without rewriting it", async (stored, expected) => {

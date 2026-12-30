@@ -29,6 +29,7 @@ import { openLinkFromApp } from "./browserPanel";
 import { setStartUpFailure } from "./startUpReportWindow";
 import { t } from "./uiLanguage";
 import { titleBarWindowOptions } from "./windowChrome";
+import { interfaceZoomFactor } from "./interfaceZoom";
 import { rememberWindowsPlacement, windowsPlacement } from "./windowPlacement";
 import { sidecarProcess, shouldKeepRunningInBackground } from "./sidecar";
 
@@ -161,6 +162,7 @@ export function createMainWindow(port: number, preloadPath: string): BrowserWind
     show: !placement?.maximized,
     ...titleBarWindowOptions(),
     webPreferences: {
+      zoomFactor: interfaceZoomFactor(),
       preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,

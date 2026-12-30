@@ -6,11 +6,10 @@ import {
   useRef,
   useState,
   type RefObject,
-  type SVGProps,
 } from "react";
 import { askSideQuestion, type SideChatMessage } from "../lib/rest";
 import { useDockPanel } from "./dock";
-import { ArrowUpIcon, EyeIcon } from "./icons";
+import { ArrowUpIcon, EyeIcon, MessagesIcon } from "./icons";
 
 const Markdown = lazy(() =>
   import("./Markdown").then((m) => ({ default: m.Markdown })),
@@ -19,7 +18,10 @@ const Markdown = lazy(() =>
 /** A temporary conversation beside the current one. Its messages live only in this component:
  * closing the panel, another conversation or a reload drops them, because the answers were read
  * against the conversation as it was then. */
-export function SideChatPanel({ threadId }: { threadId: string }) {
+export function SideChatPanel({ threadId, onUnreadChange }: {
+  threadId: string;
+  onUnreadChange?: (unread: boolean) => void;
+}) {
   const dock = useDockPanel();
   const [messages, setMessages] = useState<SideChatMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -28,18 +30,26 @@ export function SideChatPanel({ threadId }: { threadId: string }) {
   const log = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const alive = useRef(true);
+  const last = messages.at(-1);
+  const seen = useRef<SideChatMessage | string | undefined>(undefined);
+
+  useEffect(() => {
+    const latest = error ?? last;
+    if (!dock.hidden && latest !== seen.current) {
+      log.current?.scrollTo({ top: log.current.scrollHeight });
+      seen.current = latest;
+    }
+    onUnreadChange?.(dock.hidden && last?.role === "assistant" && last !== seen.current);
+  }, [last, error, dock.hidden, onUnreadChange]);
 
   useEffect(() => {
     alive.current = true;
     box.current?.focus();
     return () => {
       alive.current = false;
+      onUnreadChange?.(false);
     };
-  }, []);
-
-  useEffect(() => {
-    log.current?.scrollTo({ top: log.current.scrollHeight });
-  }, [messages, waiting, error]);
+  }, [onUnreadChange]);
 
   const send = async () => {
     const text = draft.trim();
@@ -61,8 +71,9 @@ export function SideChatPanel({ threadId }: { threadId: string }) {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className={`flex h-full min-h-0 flex-col ${dock.tabbed ? "pt-3" : ""}`}>
       <div
+        hidden={dock.tabbed}
         className="flex h-12 shrink-0 items-center gap-2 px-3"
         {...dock.headerProps}
       >
@@ -71,7 +82,7 @@ export function SideChatPanel({ threadId }: { threadId: string }) {
         </span>
         {dock.controls}
       </div>
-      <p className="mx-3 mb-1 flex items-center gap-1.5 rounded-lg bg-[var(--card-bg)] px-3 py-2 text-[12.5px] text-[var(--muted)]">
+      <p className="mx-3 mb-1 flex items-center gap-1.5 rounded-lg bg-[var(--card-bg)] px-3 py-2 text-[13px] leading-5 text-[var(--muted)]">
         <EyeIcon className="h-3.5 w-3.5 shrink-0" />
         {chat("sideInfo")}
       </p>
@@ -114,7 +125,7 @@ function SideLog({
           </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-3 text-[14.5px]">
+        <div className="chat-text flex flex-col gap-3 [overflow-wrap:anywhere]">
           {messages.map((m, i) =>
             m.role === "user" ? (
               <div
@@ -124,7 +135,7 @@ function SideLog({
                 {m.text}
               </div>
             ) : (
-              <div key={i} className="py-0.5 text-[var(--agent-bubble-fg)]">
+              <div key={i} className="chat-text py-0.5 text-[var(--agent-bubble-fg)]">
                 <Suspense
                   fallback={<p className="whitespace-pre-wrap">{m.text}</p>}
                 >
@@ -164,13 +175,13 @@ function SideComposer({
 }) {
   return (
     <div className="px-3 pb-3">
-      <div className="flex items-end gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg)] py-2 pl-3.5 pr-2 hover:border-[var(--border-hover)] focus-within:border-[var(--border-hover)]">
+      <div className="flex items-end gap-2 rounded-2xl border border-[var(--border)] bg-[var(--field-bg)] py-2 pl-3.5 pr-2 hover:border-[var(--border-hover)] focus-within:border-[var(--border-hover)]">
         <textarea
           ref={boxRef}
           rows={1}
           value={draft}
           aria-label={chat("sideQuestion")}
-          className="field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none self-center bg-transparent py-1 text-[14.5px] leading-6 outline-none"
+          className="field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none self-center bg-transparent py-1 chat-text outline-none"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
@@ -190,23 +201,5 @@ function SideComposer({
         </button>
       </div>
     </div>
-  );
-}
-
-/** Two speech bubbles: Side chat, a conversation beside the current one. */
-export function MessagesIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      {...props}
-    >
-      <path d="M16.5 10a6.5 6.5 0 0 1-9.4 5.8L3 17l1.2-3.8A6.5 6.5 0 1 1 16.5 10z" />
-      <path d="M18.8 9.9a5.5 5.5 0 0 1 1.6 7.9l.9 3.2-3.2-.9a5.5 5.5 0 0 1-7.3-2.5" />
-    </svg>
   );
 }

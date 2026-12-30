@@ -1,21 +1,41 @@
-import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 test.use({ viewport: { width: 1100, height: 700 } });
 
 const row = (id: string) => ({ id, name: id, inputs: [], outputs: [], effort_levels: [], context: null, tools: true, kind: "chat", known: false, web_search: false });
 
-test("the model menu opens over the notices above the message box", async ({ page }) => {
-  // Enough models that the open menu reaches up past the notice row.
+async function offerModels(page: Page, names: string[]) {
   await page.route("**/api/providers", async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     const response = await route.fetch();
     const providers = await response.json();
     for (const info of Object.values(providers) as { models: unknown[] }[]) {
-      info.models = ["fake", "second", "third", "fourth"].map(row);
+      info.models = names.map(row);
     }
     await route.fulfill({ response, json: providers });
   });
+}
+
+test("a narrow composer offers all models in a single scrollable menu", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 670 });
+  await offerModels(page, Array.from({ length: 14 }, (_, i) => `Model ${i + 1}`));
+  await page.goto(freshThreadPath("narrow-picker"));
+  await waitForConnected(page);
+  await page.getByTestId("model-pill").click();
+  const menu = page.getByTestId("composer-tools").getByRole("menu");
+  const last = menu.getByRole("menuitem", { name: "Model 14" }).first();
+  await expect(last).toBeAttached();
+  await expect(menu.getByRole("button", { name: "More models" })).toBeHidden();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+});
+
+test("the model menu opens over the notices above the message box", async ({ page }) => {
+  // Enough models that the open menu reaches up past the notice row.
+  await offerModels(page, ["fake", "second", "third", "fourth"]);
   let socket: WebSocketRoute | null = null;
   let replied = false;
   await page.routeWebSocket("**/ws/**", (ws) => {

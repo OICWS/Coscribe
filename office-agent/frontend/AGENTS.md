@@ -194,5 +194,19 @@ settings. After a conflict, the draft stays with its workspace and rule. Reopeni
 revision and the user must save again to apply the draft.
 2026-12-26 — Checked the language picker, its save path, both Settings catalogs and the per-file
 JSX guard against #1745. The browser registry schedules both `ui-language` and `workspace-memory`.
+2026-12-29: checked the panel and appearance paths. The dock owns both layouts.
+`tests/e2e/tabbed-panels.spec.ts` checks switching, resizing, per-conversation state,
+the compact composer and two Files previews. `src/components/files/comparison.test.ts`
+checks which tabs stay open when selecting, replacing or closing either preview.
+The Tabbed panel picker and Flexible toolbar menu share their actions in
+`src/components/dock/ToolbarMenu.tsx`. The browser shortcut list stays available
+from these menus and the keyboard.
+The same browser tests check unread replies, approval jumps and the web
+browser's viewport and selection coordinates. `src/components/BrowserPanel.test.tsx`
+covers compact toolbar actions in both hosts. `TaskPanel.test.tsx` and
+`BackgroundTasksPanel.test.tsx` cover activity changes and approval focus.
+`src/components/dock/TabContextMenu.tsx` shares tab actions across tool, file and
+desktop browser tabs. `tabbed-panels.spec.ts`, `files/FilesPanel.test.tsx`
+and `BrowserPanel.test.tsx` cover menu targets, reordering and batch closes.
 2026-12-29: read against the code with saved site levels (#2156); the files, tests, helpers and
 settings keys it names exist, and the send hold, launch-token and feature-index rules still hold.

@@ -1,10 +1,4 @@
-/** Small line-icon set, feather-icons style (24 viewBox, stroke-based) --
- * matches the visual language of the original hand-written frontend's
- * inline SVGs, which is part of what the Tailwind-only rewrite initially
- * lost (plain text/emoji reads as far less polished). Kept as tiny
- * function components rather than a dependency -- there are only a
- * handful of them and this keeps them auditable/tree-shakeable. */
-
+/** Line icons share a 24-unit view box so they stay aligned at toolbar sizes. */
 import type { SVGProps } from "react";
 
 function Icon({ children, ...props }: SVGProps<SVGSVGElement>) {
@@ -352,17 +346,21 @@ export function BrowserIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** Background tasks header button + panel: feather-icons "git-branch" -- a
- * delegated sub-task branching off the main conversation and rejoining
- * it, which reads more specifically as "spawned work" than a generic
- * bot/cpu glyph would. */
+export function MessagesIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M7 4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-7l-5.4 3v-3.8A4 4 0 0 1 3 14V8a4 4 0 0 1 4-4Z" />
+      <path d="M7.5 9h9m-9 4h5" />
+    </Icon>
+  );
+}
+
 export function SubAgentsIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <Icon {...props}>
-      <line x1="6" y1="3" x2="6" y2="15" />
-      <circle cx="18" cy="6" r="3" />
-      <circle cx="6" cy="18" r="3" />
-      <path d="M18 9a9 9 0 0 1-9 9" />
+      <path d="M3 5h16M3 11h6M3 17h4" />
+      <circle cx="16" cy="15" r="6" />
+      <path d="M16 12v3l2 1" />
     </Icon>
   );
 }

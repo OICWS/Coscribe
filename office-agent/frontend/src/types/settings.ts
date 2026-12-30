@@ -47,6 +47,11 @@ export interface ConfigResponse {
   COSCRIBE_KEEP_AWAKE_ON_BATTERY: string | null;
   COSCRIBE_USER_NAME: string | null;
   COSCRIBE_USER_ROLE: string | null;
+  COSCRIBE_THEME: string | null;
+  COSCRIBE_INTERFACE_FONT: string | null;
+  COSCRIBE_MOTION: string | null;
+  COSCRIBE_CONVERSATION_VIEW: string | null;
+  COSCRIBE_PANEL_LAYOUT: string | null;
   /** Desktop-shell-only, Rust-consumed (see office-agent-desktop's
    * lib.rs) -- "false" opts out of the default hide-on-close/keep-
    * running-in-background behavior. Absent/null/anything but exactly

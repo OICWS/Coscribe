@@ -10,6 +10,7 @@
 import { BrowserWindow, ipcMain, screen, type WebContents } from "electron";
 import { openLinkFromApp, releaseBrowserPanelHost } from "./browserPanel";
 import { titleBarWindowOptions } from "./windowChrome";
+import { interfaceZoomFactor } from "./interfaceZoom";
 
 const OPEN_CHANNEL = "panel-window:open";
 const FOCUS_CHANNEL = "panel-window:focus";
@@ -27,7 +28,7 @@ interface OpenRequest {
   panel: string;
   title: string;
   threadId: string;
-  /** The panel's box on screen, in CSS pixels. */
+  /** The panel's box in the main window's content area, in CSS pixels. */
   x: number;
   y: number;
   width: number;
@@ -61,12 +62,17 @@ function open(main: BrowserWindow, request: OpenRequest, preloadPath: string): v
     return;
   }
   const origin = new URL(main.webContents.getURL()).origin;
-  const width = Math.max(360, finite(request.width, 480));
-  const height = Math.max(320, finite(request.height, 640));
-  // Where the panel was on screen, kept inside the display it is on.
-  const area = screen.getDisplayNearestPoint({ x: finite(request.x, 0), y: finite(request.y, 0) }).workArea;
-  const x = Math.min(Math.max(finite(request.x, area.x), area.x), area.x + area.width - width);
-  const y = Math.min(Math.max(finite(request.y, area.y), area.y), area.y + area.height - height);
+  // The window origin is already in screen DIPs. Only the page's offsets
+  // and dimensions change with the interface zoom.
+  const bounds = main.getContentBounds();
+  const zoom = main.webContents.getZoomFactor();
+  const left = bounds.x + finite(request.x * zoom, 0);
+  const top = bounds.y + finite(request.y * zoom, 0);
+  const area = screen.getDisplayNearestPoint({ x: left, y: top }).workArea;
+  const width = Math.min(area.width, Math.max(360, finite(request.width * zoom, 480)));
+  const height = Math.min(area.height, Math.max(320, finite(request.height * zoom, 640)));
+  const x = Math.min(Math.max(left, area.x), area.x + area.width - width);
+  const y = Math.min(Math.max(top, area.y), area.y + area.height - height);
   const win = new BrowserWindow({
     title: request.title || "Coscribe",
     x,
@@ -78,6 +84,7 @@ function open(main: BrowserWindow, request: OpenRequest, preloadPath: string): v
     useContentSize: true,
     ...titleBarWindowOptions(),
     webPreferences: {
+      zoomFactor: interfaceZoomFactor(),
       preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,

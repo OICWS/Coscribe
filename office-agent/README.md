@@ -1436,9 +1436,60 @@ directly on runtime_lg -- `ChatSessionLG` compiles and drives a LangGraph
 agent per thread, it isn't a bridge in front of a separate execution
 engine.
 
-**Task details panel** (closed by default and toggled from the toolbar. The last
-choice is remembered in the browser, and explicit choices for individual conversations
-apply until the next reload) -- three collapsible sections, all derived
+**Panel layout** in Settings → General → Appearance offers two ways to work.
+**Flexible** is the default. Drag panel headers or dividers to arrange multiple tools
+around the conversation. **Tabbed** shares one right panel between tools. Use the
+toolbar or **+** to select a tool, or open a file to see it in Viewer. Select a tab
+to return to it. The browser's own pages stay inside Browser. Drag the divider to
+resize the panel, or expand it temporarily for a large document.
+
+In a Tabbed conversation, pinned tools appear above the conversation while
+the panel is closed. Once it opens, use the tabs or **+** to switch tools.
+**+** also offers **Artifacts** and **Edit toolbar**.
+If there are no tabs yet, **Show side panel** opens the same choices. In
+Flexible, use the toolbar's **More** menu. In the web app, either menu
+includes **Keyboard shortcuts**. Press `?` outside the message box to open
+the list directly.
+
+Hide the whole panel to give the conversation more room. Its button brings back
+the same tabs, selection and width. Each conversation remembers these choices
+until the main window reloads. The × on a tab closes just that tool. Switching
+back to Flexible restores the arrangement of the panels that are still open.
+
+Right-click a tool tab, a file tab or a desktop browser tab, or focus it and
+press Shift+F10. **Reorder** moves that tab left or right without changing
+which tab you're viewing. You can close that tab, the others, the tabs to
+its right or all tabs in the same row. Closing a file tab keeps the file
+on disk. Closing all browser tabs leaves a blank page. For a web page, the
+menu also offers to open it in your system's default browser.
+
+A blue dot on **Side chat** marks a new reply. An amber number on
+**Background tasks** counts requests waiting for approval. Click the number
+to review the oldest request, or the tab name to resume where you left off.
+**Task details** shows the current step and folds empty sections. Sections
+you open or close by hand keep that choice while the tool stays mounted.
+
+In the web app, **Browser** fits pages to the Tabbed panel after you finish
+resizing it. Expand the panel for a wider view. Flexible keeps the desktop
+viewport. When the toolbar is narrow, open **More page actions** for Forward,
+Reload and Select element.
+
+As the conversation narrows, the workspace and permission buttons show icons.
+The effort control turns into a small level indicator. Hover over a control to
+read its label. The attachment and send buttons move below the draft so the
+text can use the full width of the message box.
+
+**Files** opens a temporary preview when you select a file. Double-click a file
+or pin its tab to keep it open. Choose **Compare** to see two files together.
+If only one file is open, pick a second in the file tree. With several tabs
+open, Compare starts with the current tab and its neighbour. Select a preview
+before switching its file or showing its source. Each preview scrolls separately.
+The two files sit side by side when there is room and stack in a narrow panel.
+**Exit split** keeps the tabs open.
+
+**Task details** starts closed. Flexible remembers the last choice in the browser.
+An explicit choice in a conversation takes precedence until the next reload.
+The panel has three collapsible sections, all derived
 from the thread's own checkpointed messages via
 `GET /api/threads/{id}/activity`, so they cover runs nobody watched. Progress and
 Context refresh as calls finish. Chat outputs refresh when the turn ends.
@@ -1459,8 +1510,7 @@ Context refresh as calls finish. Chat outputs refresh when the turn ends.
   built-in tools it used (with counts).
 
 On a scheduled run the panel's header names the task (click for its page)
-and shows that run's status. The Browser and Sub Agents panels use the
-same space, so opening either one hides this panel until it's toggled back.
+and shows that run's status.
 
 The ring below the message box shows how much of the model's context window
 the thread is using. The web app gets the window size from bundled model
@@ -1476,7 +1526,8 @@ Click the model pill to switch this thread to a chat model configured in
 After a restart, the thread uses its saved choice if the model is still
 enabled and can load. Otherwise, Coscribe tries the default model.
 
-The **+** button next to the message box opens three things:
+Use **+** inside the message box to attach a file or photo. Type `/` for
+commands. Settings also provides connector and provider options.
 
 - **Slash commands** -- the same autocomplete list that also pops up
   automatically while typing `/` in the message box (fixed commands plus
@@ -1517,19 +1568,28 @@ The **+** button next to the message box opens three things:
   which read and write the `providers.json` file the
   `COSCRIBE_PROVIDERS_CONFIG_PATH` setting points at (see
   [Custom LLM providers](#custom-llm-providers) above).
-- **Appearance** (top of Settings → General) -- Theme (match the system,
-  light or dark). Interface font applies to menus, panels and conversations,
-  not to the fonts inside Office documents. Choose Default (bundled Figtree
-  with local script fallbacks) or System (the operating system's UI fonts).
-  The font choice is independent of the app language, which offers English
-  and Simplified Chinese. Figtree is bundled under the OFL. Motion (follow
+- **Appearance** in Settings → General includes Theme (match the system,
+  light or dark) and Interface font for menus, panels and conversations.
+  Inter is the default when no font is saved. The other choices are Figtree and System.
+  The stored value `default` still means Figtree.
+  For Chinese text on Windows, Inter uses Microsoft YaHei UI when installed,
+  followed by Microsoft YaHei. Figtree prefers Simplified Chinese
+  fonts when selected explicitly or when the browser uses Simplified Chinese.
+  Inter, Figtree and OpenDyslexic are bundled under the OFL. Motion (follow
   the system, or reduced) and Conversation view (Detailed, every step of a
-  turn; or Simple, the reply and, while it works, one status line). Applied
+  turn; or Simple, the reply and, while it works, one status line). Panel
+  layout selects Flexible or Tabbed. Applied
   the moment you pick it, and saved as `COSCRIBE_THEME`,
-  `COSCRIBE_INTERFACE_FONT`, `COSCRIBE_MOTION`, `COSCRIBE_CONVERSATION_VIEW` in `.env` --
+  `COSCRIBE_INTERFACE_FONT`, `COSCRIBE_MOTION`, `COSCRIBE_CONVERSATION_VIEW` and `COSCRIBE_PANEL_LAYOUT` in `.env` --
   the desktop app serves the page from a new port each launch, so browser
   storage wouldn't keep it. Claude's own Anthropic Serif isn't offered: it
   is Anthropic's proprietary typeface and can't be redistributed.
+- **Zoom** in the desktop app's Appearance section changes the interface from
+  50% to 200%. Hold Ctrl and scroll, or press Ctrl with + or −. Click Reset
+  in the temporary zoom indicator or press Ctrl+0 to return to 100%. The app
+  remembers the size for the next launch. Browser tabs, the design canvas
+  and slide previews keep their own zoom gestures. In the web app, use the
+  browser's page zoom.
 - **Tools settings tab** -- a read-only list of the built-in tools the
   Coordinator always has access to (file/document/spreadsheet/task/
   memory/subagent, plus Skill-loading tools if any Skills are configured),

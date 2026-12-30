@@ -45,6 +45,12 @@ once the app loads, so Back never returns to it. Only the desktop
 shell's preload exposes `platform`, so a browser tab keeps its plain
 layout.
 
+The main window and detached panels share **Settings → General → Appearance → Zoom**.
+Ctrl+wheel and the View menu use half a Chromium zoom level per step. Ctrl+0
+resets the interface to 100%. The shell keeps the factor in
+`interface-zoom.json` under Electron's user data directory across port changes.
+It converts page coordinates to window units once, using the host zoom factor.
+The Browser panel's web content keeps its independent zoom.
 The application and tray menus, Browser panel menu and dialogs, and startup error box use
 `src/main/uiLanguage.ts`. The shell reads `COSCRIBE_UI_LANGUAGE` from its app-data `.env`
 before building menus. It defaults to English and uses Simplified Chinese for `zh-CN`.
@@ -104,6 +110,11 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
   name; the run asks and repeats the step only if the step had sent nothing yet.
   Settings → Browser can list and revoke a single chat's grant. These grants live in
   memory until quit, separately from the cookies and site data shared by all chats.
+- **Tab menus.** `browserTabActions.ts` resolves the clicked tab by ID within
+  the visible conversation. Reordering preserves selection and creation order
+  for workflow targets. The main process checks the current HTTP or HTTPS URL
+  before opening a page in the system browser. `browserPanel.ts` closes a
+  group of tabs together and restores a blank page when the last one closes.
 
 - **Tabs, shared with the AI.** `browserPanel.ts` keeps one
   `WebContentsView` per tab, with sixteen tabs per conversation and background views

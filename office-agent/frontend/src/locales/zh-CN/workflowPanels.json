@@ -95,6 +95,15 @@
   "settings": "设置",
   "created": "创建于",
   "edited": "修改于",
+  "noSteps": "0 个步骤",
+  "outputCount": {
+    "one": "{count} 个文件",
+    "other": "{count} 个文件"
+  },
+  "contextCount": {
+    "one": "{count} 项",
+    "other": "{count} 项"
+  },
   "completedCount": "已完成 {done}/{total}",
   "stepsCount": "已完成 {done}/{total} 个步骤",
   "file": "文件"

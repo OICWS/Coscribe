@@ -1,20 +1,14 @@
 /**
- * The Browser panel: real browser tabs, each a `WebContentsView` child of
- * the main window, with the active tab over the panel's content area
- * and background views kept off-window. The React panel draws the tab strip and
- * address bar and reports where the content area is; this file owns the
- * tabs. Both the user and coscribe's AI (browserAgent.ts) drive the same
- * tabs.
+ * The user and the AI drive the same native tabs. React reports the
+ * content area for the visible WebContentsView. Background views stay
+ * attached off-window so they can still receive input.
  *
  * Tabs share one persistent session ("persist:coscribe-browser"), apart
  * from the app's own pages, so sign-ins survive restarts and stay out of
  * coscribe's UI.
  *
- * Element picking draws inside the page (browserPanelContent.ts, each
- * tab's preload): the page is a separately composited native surface the
- * React DOM can't paint over. This side forwards pick mode and turns a
- * picked element's rect into a screenshot with `capturePage`, which works
- * in the same CSS-pixel space getBoundingClientRect returns.
+ * The React DOM can't paint over a native view, so the tab's preload
+ * (browserPanelContent.ts) draws the element picker inside the page.
  */
 
 import {
@@ -41,6 +35,8 @@ import { browserOperation, runningSteps, tabHasWork } from "./browserAgentSteps"
 import { existingCdp } from "./browserCdp";
 import { CONTENT_SIGNED_IN_CHANNEL, LOGIN_OFFER_EVENT, loginOffer } from "./browserLoginOffer";
 import { browserSettings, desktopLayoutFor, normalizeSite, setDesktopLayout, updateBrowserSettings } from "./browserPermissions";
+import { nativeBounds, setBoundsReliably, forgetBounds } from "./browserBounds";
+import { openTabExternally, registerTabActions } from "./browserTabActions";
 
 // preload/index.ts repeats these strings: a sandboxed preload can only
 // require electron's own modules, never a project file.
@@ -79,12 +75,7 @@ const MIN_ZOOM_FACTOR = 0.25;
 const MAX_ZOOM_FACTOR = 5;
 const ZOOM_STEP_FACTOR = 1.1;
 
-export interface PanelRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+export type PanelRect = Rectangle;
 
 interface PickedElementInfo {
   tag: string;
@@ -265,17 +256,6 @@ export function waitForPanelOpen(timeoutMs: number): Promise<boolean> {
   });
 }
 
-const appliedBounds = new WeakMap<WebContentsView, PanelRect>();
-function setBoundsReliably(view: WebContentsView, rect: PanelRect): void {
-  const previous = appliedBounds.get(view);
-  if (previous && previous.x === rect.x && previous.y === rect.y && previous.width === rect.width && previous.height === rect.height) return;
-  appliedBounds.set(view, { ...rect });
-  // electron/electron#39993: one setBounds can leave the view painting at
-  // its old size, stretched and blurry; the second call forces the layout.
-  view.setBounds(rect);
-  view.setBounds(rect);
-}
-
 const activityIdleTimers = new Map<number, ReturnType<typeof setTimeout>>();
 export function setTabActivity(id: number, activity?: "working" | "waiting"): void {
   clearTimeout(activityIdleTimers.get(id));
@@ -304,8 +284,11 @@ export function setViewHidden(hidden: boolean): void {
   layout();
 }
 
-/** Attaches the active tab's view over the panel (if it has a page to
- * show) and detaches every other tab's. */
+// A host zoom change can leave the CSS rectangle unchanged.
+export function refreshBrowserPanelBounds(): void {
+  if (panelRect && !viewHidden) layout();
+}
+
 function layout(): void {
   if (!win || win.isDestroyed()) return;
   const children = win.contentView.children;
@@ -314,9 +297,10 @@ function layout(): void {
     const show = panelRect !== null && tab.group === viewedGroup && isActive && !tab.blank && !viewHidden;
     const attached = children.includes(tab.view);
     if (show) {
-      if (!attached) { appliedBounds.delete(tab.view); win.contentView.addChildView(tab.view); }
-      setBoundsReliably(tab.view, panelRect!);
-      lastPanelSize = { width: panelRect!.width, height: panelRect!.height };
+      if (!attached) { forgetBounds(tab.view); win.contentView.addChildView(tab.view); }
+      const bounds = nativeBounds(panelRect!, win.webContents.getZoomFactor());
+      setBoundsReliably(tab.view, bounds);
+      lastPanelSize = { width: bounds.width, height: bounds.height };
       void existingCdp(tab.view.webContents)
         ?.fit(false, lastPanelSize)
         .catch(() => undefined);
@@ -324,7 +308,7 @@ function layout(): void {
       // The AI may be working in it with the panel closed. Detached, the
       // page takes no clicks; off-window it takes them but gets no
       // viewport, which the agent then sets (tabShown, hiddenTabSize).
-      if (!attached) { appliedBounds.delete(tab.view); win.contentView.addChildView(tab.view); }
+      if (!attached) { forgetBounds(tab.view); win.contentView.addChildView(tab.view); }
       setBoundsReliably(tab.view, { x: -(lastPanelSize.width + 10_000), y: 0, ...lastPanelSize });
     } else if (attached) {
       win.contentView.removeChildView(tab.view);
@@ -441,11 +425,13 @@ export function createTab(url?: string, group: string = viewedGroup, popup?: Web
       return opened.view.webContents;
     } };
   });
-  wc.on("before-input-event", (_event, input) => {
+  wc.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown" || (!input.control && !input.meta)) return;
     if (input.key === "+" || input.key === "=") wc.setZoomFactor(clampZoomFactor(wc.getZoomFactor() * ZOOM_STEP_FACTOR));
     else if (input.key === "-") wc.setZoomFactor(clampZoomFactor(wc.getZoomFactor() / ZOOM_STEP_FACTOR));
     else if (input.key === "0") wc.setZoomFactor(1);
+    else return;
+    event.preventDefault(); // Keep the application menu from also zooming the host.
   });
   tabs.push(tab);
   if (!activeIds.has(group)) activeIds.set(group, tab.id);
@@ -470,10 +456,11 @@ export function selectTab(id: number): Tab | undefined {
 }
 
 export function closeTab(id: number): void {
-  const index = tabs.findIndex((t) => t.id === id);
-  if (index < 0) return;
-  const position = groupTabs(tabs[index].group).findIndex((t) => t.id === id);
-  const [tab] = tabs.splice(index, 1);
+  const tab = tabs.find((t) => t.id === id);
+  if (tab) closeTabs([tab]);
+}
+
+function disposeTab(tab: Tab): void {
   if (win && !win.isDestroyed() && win.contentView.children.includes(tab.view)) {
     win.contentView.removeChildView(tab.view);
   }
@@ -481,15 +468,28 @@ export function closeTab(id: number): void {
   // time Electron has already dropped the view's webContents.
   const contents = tab.view.webContents as WebContents | undefined;
   if (contents && !contents.isDestroyed()) contents.close();
-  favicons.delete(id);
-  if (activeIds.get(tab.group) === id) {
-    const rest = groupTabs(tab.group);
-    const next = rest.find((t) => t.id === tab.openerId) ?? rest[Math.min(position, rest.length - 1)];
-    if (next) activeIds.set(tab.group, next.id);
-    else activeIds.delete(tab.group);
+  favicons.delete(tab.id);
+  clearTimeout(activityIdleTimers.get(tab.id));
+  activityIdleTimers.delete(tab.id);
+}
+
+/** Remove a group's closing tabs together before any destroyed callbacks run,
+ * so no page about to close is ever selected or published as the new active tab. */
+function closeTabs(closing: Tab[], preferred?: Tab): void {
+  if (!closing.length) return;
+  const group = closing[0].group;
+  const active = activeTab(group);
+  const position = active ? groupTabs(group).indexOf(active) : -1;
+  for (const tab of closing) tabs.splice(tabs.indexOf(tab), 1);
+  const rest = groupTabs(group);
+  if (active && closing.includes(active)) {
+    const next = preferred ?? rest.find((t) => t.id === active.openerId) ?? rest[Math.min(position, rest.length - 1)];
+    if (next) activeIds.set(group, next.id);
+    else activeIds.delete(group);
   }
+  for (const tab of closing) disposeTab(tab);
   // The panel always has a tab to show, even after the last one closes.
-  if (tab.group === viewedGroup && !groupTabs(viewedGroup).length) createTab();
+  if (group === viewedGroup && !groupTabs(group).length) createTab();
   layout();
   sendTabs();
 }
@@ -607,16 +607,7 @@ function registerContentMessages(): void {
   });
 }
 
-export function registerBrowserPanelHandlers(window: BrowserWindow): void {
-  win = window;
-  // A reload of the app page starts it with the panel closed; the tab
-  // view, a native layer, would otherwise stay painted over whatever the
-  // page shows next.
-  window.webContents.on("did-start-navigation", (details) => {
-    if (details.isMainFrame && !details.isSameDocument && panelRect && win === window) closePanel();
-  });
-  registerContentMessages();
-  ipcMain.handle("browser-panel:take-over", (_event, id: number, enabled: boolean) => userControl(id, enabled));
+function registerPanelPlacement(): void {
   ipcMain.handle(BROWSER_PANEL_OPEN_CHANNEL, (event, rect: PanelRect) => {
     const host = BrowserWindow.fromWebContents(event.sender);
     if (host) openPanel(host, rect);
@@ -631,6 +622,23 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
   ipcMain.handle(BROWSER_PANEL_CLOSE_CHANNEL, (event) => {
     if (isHost(event.sender)) closePanel();
   });
+}
+
+export function registerBrowserPanelHandlers(window: BrowserWindow): void {
+  win = window;
+  // A reload of the app page starts it with the panel closed; the tab
+  // view, a native layer, would otherwise stay painted over whatever the
+  // page shows next.
+  window.webContents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument && panelRect && win === window) closePanel();
+  });
+  registerContentMessages();
+  registerTabActions({
+    host: () => panelRect && win && !win.isDestroyed() ? win.webContents : undefined,
+    current: () => groupTabs(viewedGroup), tabs, close: closeTabs, send: sendTabs,
+  });
+  ipcMain.handle("browser-panel:take-over", (_event, id: number, enabled: boolean) => userControl(id, enabled));
+  registerPanelPlacement();
   ipcMain.handle(BROWSER_PANEL_NAVIGATE_CHANNEL, (_event, url: string) => {
     const tab = ensureActiveTab();
     tab.userTouched = true;
@@ -659,7 +667,7 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
     if (tab) tab.userTouched = true;
   });
   ipcMain.handle(BROWSER_PANEL_CLOSE_TAB_CHANNEL, (_event, id: number) => closeTab(Number(id)));
-  ipcMain.handle(BROWSER_PANEL_OPEN_EXTERNAL_CHANNEL, () => openActiveExternally());
+  ipcMain.handle(BROWSER_PANEL_OPEN_EXTERNAL_CHANNEL, () => openTabExternally(activeTab()));
   // Same preference as the panel menu. Site grants never cross this channel.
   ipcMain.handle("browser-panel:open-links", async (_event, enabled: unknown) => {
     if (enabled === undefined) return browserSettings().openLinksInBuiltIn;
@@ -679,6 +687,7 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
   });
   ipcMain.on(BROWSER_PANEL_SHOW_MENU_CHANNEL, (event, position: { x: number; y: number }) => {
     const menuWindow = BrowserWindow.fromWebContents(event.sender) ?? window;
+    const zoom = menuWindow.webContents.getZoomFactor();
     const tab = activeTab();
     Menu.buildFromTemplate([
       { label: t("saveScreenshot"), enabled: Boolean(tab && !tab.blank), click: () => void saveScreenshot(menuWindow) },
@@ -687,7 +696,8 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
         label: t("closeOthers"),
         enabled: groupTabs(viewedGroup).length > 1,
         click: () => {
-          for (const other of groupTabs(viewedGroup)) if (other.id !== activeIds.get(viewedGroup)) closeTab(other.id);
+          const group = groupTabs(viewedGroup);
+          if (tab && group.includes(tab)) closeTabs(group.filter((other) => other !== tab), tab);
         },
       },
       { type: "separator" },
@@ -703,7 +713,12 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
       },
       { type: "separator" },
       { label: t("clearData"), click: () => void clearBrowsingData(menuWindow) },
-    ]).popup({ window: menuWindow, x: Math.round(Number(position?.x) || 0), y: Math.round(Number(position?.y) || 0) });
+    ]).popup({
+      window: menuWindow,
+      // The toolbar reports CSS pixels. Electron places menus in host window units.
+      x: Math.round((Number(position?.x) || 0) * zoom),
+      y: Math.round((Number(position?.y) || 0) * zoom),
+    });
   });
 }
 
@@ -765,12 +780,6 @@ export function openLinkFromApp(url: string): void {
   if (tabLimitReached()) void ensureActiveTab().view.webContents.loadURL(url).catch(() => undefined);
   else selectTab(createTab(url).id);
   win.webContents.send(BROWSER_AGENT_EVENT, { open: true });
-}
-
-function openActiveExternally(): void {
-  const tab = activeTab();
-  const url = tab && !tab.blank ? tab.view.webContents.getURL() : "";
-  if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
 }
 
 async function clearBrowsingData(window: BrowserWindow): Promise<boolean> {

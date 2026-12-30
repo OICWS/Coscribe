@@ -2,32 +2,59 @@
 // frame on one of the login's hosts, and never in a result or an error; and a sign-in the person
 // types by hand is offered for saving, but not one the AI makes or one over http.
 const assert = require('node:assert/strict');
-const { mkdtempSync, rmSync } = require('node:fs');
+const { mkdtempSync, rmSync, writeSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const electron = require('electron');
+// Record only synthetic smoke milestones; defer output until an existing terminal path.
+const evidence = [];
+const note = (stage, flags) => evidence.push({ stage, ...flags });
+const report = () => {
+  try {
+    for (const event of evidence) writeSync(2, `[saved-login-smoke] ${JSON.stringify(event)}\n`);
+  } catch { /* Diagnostics must not change the test result. */ }
+};
 if (!process.versions.electron) {
   const scratch = mkdtempSync(join(tmpdir(), 'coscribe-secret-'));
+  note('temporary-profile-created', { completed: true });
   try {
     const result = require('node:child_process').spawnSync(electron,
       [...(process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu'] : []), __filename],
       { stdio: 'inherit', timeout: 80000, env: { ...process.env, COSCRIBE_SECRET_DATA: scratch } });
+    note('child-returned', { returned: true, exitSucceeded: result.status === 0, spawnError: !!result.error, signaled: !!result.signal });
     if (result.error) console.error(result.error.message);
     process.exitCode = result.status === 0 ? 0 : 1;
-  } finally { rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+  } finally {
+    let completed = false;
+    try {
+      rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      completed = true;
+    } finally {
+      note('temporary-profile-cleanup', { completed });
+      report();
+    }
+  }
 } else {
   const { app, BrowserWindow, session } = electron;
   app.setPath('userData', process.env.COSCRIBE_SECRET_DATA);
-  const timeout = setTimeout(() => { console.error('Saved login test timed out'); app.exit(1); }, 70000);
+  note('temporary-profile-configured', { configured: !!process.env.COSCRIBE_SECRET_DATA });
+  const timeout = setTimeout(() => {
+    note('child-exit', { success: false, timedOut: true });
+    report();
+    console.error('Saved login test timed out');
+    app.exit(1);
+  }, 70000);
   const PASSWORD = 'correct-horse-battery';
   const secret = { name: 'OA_LOGIN', value: PASSWORD, hosts: ['oa.example.com', '*.sso.example.com'] };
   const FORM = '<title>Sign in</title><input id="u" aria-label="User"><input id="p" type="password" aria-label="Password" oninput="document.title = \'typed\'">'
     + '<textarea id="t" aria-label="Notes"></textarea><button type="button" id="show">Show password</button><button type="button" id="go">Sign in</button>';
   app.whenReady().then(async () => {
+    note('electron-ready', { ready: true });
     const tabs = session.fromPartition('persist:coscribe-browser');
     for (const scheme of ['https', 'http']) {
       tabs.protocol.handle(scheme, () => new Response(FORM, { headers: { 'content-type': 'text/html' } }));
     }
+    note('fixture-registration-called', { completed: true });
     const panel = require('../dist/main/browserPanel');
     const { cdpFor } = require('../dist/main/browserCdp');
     const { typeSecret, hostAllowed } = require('../dist/main/browserAgentSecret');
@@ -45,12 +72,15 @@ if (!process.versions.electron) {
       await cdp.drive('t1', undefined, false, { width: 800, height: 600 });
       const { lines } = await cdp.agent(cdp.main, 'snapshot');
       const line = lines.find(l => l.includes(`"${label}"`));
+      note('expected-snapshot', { returned: true, expectedPresent: !!line, assertionAboutToRun: true });
       assert.ok(line, `${label} in the snapshot: ${lines.join('\n')}`);
+      note('snapshot-assertion-passed', { passed: true });
       return /\[ref=(e\d+)\]/.exec(line)[1];
     };
     const value = id => wc.executeJavaScript(`document.getElementById(${JSON.stringify(id)}).value`);
     const refused = async (url, label, words) => {
       await wc.loadURL(url);
+      note('refusal-fixture-navigation', { fulfilled: true });
       const error = await typeSecret(input, wc, cdp, { ref: await refOf(label), secret }).then(() => null, e => e);
       assert.ok(error, `${url} ${label} must be refused`);
       assert.match(error.message, words);
@@ -62,6 +92,7 @@ if (!process.versions.electron) {
     assert.ok(!hostAllowed('oa.example.com', 'oa.example.com.evil.test'));
 
     await wc.loadURL('https://oa.example.com/login');
+    note('initial-fixture-navigation', { fulfilled: true });
     const result = await typeSecret(input, wc, cdp, { ref: await refOf('Password'), secret });
     assert.ok(!JSON.stringify(result).includes(PASSWORD), 'the result never holds the value');
     assert.equal(await value('p'), PASSWORD);
@@ -129,7 +160,15 @@ if (!process.versions.electron) {
     assert.equal(offers[1].host, 'oa.example.com');
 
     panel.destroyBrowserPanel();
+    note('native-panel-cleanup', { completed: true });
     clearTimeout(timeout);
+    note('child-exit', { success: true, timedOut: false });
+    report();
     app.exit(0);
-  }).catch(error => { console.error(error); app.exit(1); });
+  }).catch(error => {
+    note('child-exit', { success: false, timedOut: false });
+    report();
+    console.error(error);
+    app.exit(1);
+  });
 }

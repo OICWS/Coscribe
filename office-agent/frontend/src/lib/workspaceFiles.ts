@@ -160,11 +160,16 @@ export interface Tabs {
 
 export const NO_TABS: Tabs = { open: [], active: null };
 
-export function openTab(tabs: Tabs, ref: FileRef, keep = false): Tabs {
+export function openTab(tabs: Tabs, ref: FileRef, keep = false): Tabs & { active: FileRef } {
   const existing = tabs.open.find((t) => sameRef(t.ref, ref));
   if (existing) {
-    const open = keep ? tabs.open.map((t) => (t === existing ? { ...t, kept: true } : t)) : tabs.open;
-    return { open, active: ref };
+    // A refreshed tree can report a new size for an open file. Keep the
+    // preview limit in sync when the tab is selected again.
+    const active = ref.size != null && ref.size !== existing.ref.size ? ref : existing.ref;
+    const kept = keep || existing.kept;
+    const open = active === existing.ref && kept === existing.kept ? tabs.open
+      : tabs.open.map((t) => (t === existing ? { ref: active, kept } : t));
+    return { open, active };
   }
   const previewAt = tabs.open.findIndex((t) => !t.kept);
   const tab = { ref, kept: keep };

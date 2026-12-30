@@ -1,27 +1,27 @@
+import { useEffectEvent, useLayoutEffect, Activity, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { panelsCopy } from "../lib/panelsCopy";
 import { formatNumber } from "../lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import {
   CloseIcon,
-  CursorClickIcon,
-  ExternalLinkIcon,
   GlobeIcon,
-  MoreIcon,
+  MenuIcon,
   PlusIcon,
-  ReloadIcon,
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  PencilIcon,
   StopIcon,
 } from "./icons";
 import { DEFAULT_ENVIRONMENT, EnvironmentDialog } from "./EnvironmentDialog";
-import { BrowserAnnotator, type PageCapture } from "./BrowserAnnotator";
+import { BrowserAnnotator, type PageCapture } from "./browser";
+import { BrowserToolbar } from "./browser";
+import { useTabContextMenu } from "./dock";
 import {
   browserPanelBack,
   browserPanelTakeOver,
   browserPanelCapture,
   browserPanelClose,
   browserPanelCloseTab,
+  browserPanelDefaultBrowserName,
+  browserPanelTabAction,
   browserPanelForward,
   browserPanelNavigate,
   browserPanelNewTab,
@@ -48,7 +48,7 @@ import {
 import { getThreads, setThreadBrowserSite } from "../lib/rest";
 import { useOverlayOverlap } from "../lib/useOverlayOverlap";
 import { useBackdropOpen } from "../lib/titleBar";
-import { PickedPreview, type BrowserCapture, type PickedElement } from "./PickedPreview";
+import { PickedPreview, type BrowserCapture, type PickedElement } from "./browser";
 import { useDockPanel } from "./dock";
 import { SaveLoginOffer } from "./settings";
 
@@ -73,11 +73,15 @@ function displayUrl(url: string): string {
 
 function TabButton({
   tab,
+  position,
+  trigger,
   active,
   onSelect,
   onClose,
 }: {
   tab: BrowserTab;
+  position: number;
+  trigger: ReturnType<typeof useTabContextMenu<number>>["trigger"];
   active: boolean;
   onSelect: () => void;
   onClose: () => void;
@@ -85,19 +89,23 @@ function TabButton({
   const [faviconFailed, setFaviconFailed] = useState(false);
   useEffect(() => setFaviconFailed(false), [tab.favicon]);
   const ref = useRef<HTMLDivElement>(null);
+  const { hidden } = useDockPanel();
   useEffect(() => {
-    if (active) ref.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active]);
+    if (active && !hidden) ref.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active, hidden, position]);
   return (
     <div
+      {...trigger(tab.id)}
       role="tab"
+      tabIndex={active ? 0 : -1}
+      aria-label={tab.title || panelsCopy("newTab")}
       aria-selected={active}
       title={tab.url || tab.title}
       ref={ref}
-      className={`@container group flex h-7 max-w-[180px] flex-1 basis-[180px] cursor-default items-center gap-1.5 rounded-lg border px-1.5 text-[13px] ${
+      className={`@container group flex h-[34px] max-w-[180px] flex-1 basis-[180px] cursor-default items-center gap-2 rounded-[9px] border px-2.5 text-[14px] leading-5 @max-[280px]:gap-1 @max-[280px]:px-1.5 ${
         active
-          ? "min-w-[56px] border-[var(--border-hover)] bg-[var(--bg)] text-[var(--fg)]"
-          : "min-w-[26px] border-transparent text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
+          ? "min-w-[74px] border-[var(--border)] bg-[var(--field-bg)] text-[var(--fg)] shadow-[var(--tab-shadow)] @max-[280px]:min-w-[58px]"
+          : "min-w-[38px] border-transparent text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] data-[menu-open]:bg-[var(--card-bg)] @max-[280px]:min-w-[30px]"
       }`}
       onMouseDown={(e) => {
         // Middle-click closes, as in a browser.
@@ -107,13 +115,20 @@ function TabButton({
         }
       }}
       onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onSelect();
+        }
+      }}
     >
       {tab.loading ? (
-        <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-[var(--muted)] border-t-transparent" />
+        <span className="size-4 shrink-0 animate-spin rounded-full border-[1.5px] border-[var(--muted)] border-t-transparent" />
       ) : tab.favicon && !faviconFailed ? (
-        <img src={tab.favicon} alt="" className="h-3.5 w-3.5 shrink-0" onError={() => setFaviconFailed(true)} />
+        <img src={tab.favicon} alt="" className="size-4 shrink-0" onError={() => setFaviconFailed(true)} />
       ) : (
-        <GlobeIcon className="h-3.5 w-3.5 shrink-0" />
+        <GlobeIcon className="size-4 shrink-0" strokeWidth={1.75} />
       )}
       <span className="min-w-0 flex-1 truncate">{tab.title || panelsCopy("newTab")}</span>
       <button
@@ -125,8 +140,40 @@ function TabButton({
           onClose();
         }}
       >
-        <CloseIcon className="h-3 w-3" />
+        <CloseIcon className="size-3.5" />
       </button>
+    </div>
+  );
+}
+
+function PageTabs({ tabs, activeId }: { tabs: BrowserTab[]; activeId: number | null }) {
+  const { hidden } = useDockPanel();
+  const menu = useTabContextMenu({
+    ids: tabs.map((tab) => tab.id),
+    disabled: hidden,
+    onAction: browserPanelTabAction,
+    canOpenExternally: (id) => /^https?:\/\//i.test(tabs.find((tab) => tab.id === id)?.url ?? ""),
+    browserName: browserPanelDefaultBrowserName,
+  });
+  return (
+    <div role="tablist" aria-label={panelsCopy("tabs")} className="@container flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1 [scrollbar-width:none]"
+      onWheel={(e) => { if (!e.ctrlKey && e.deltaY) e.currentTarget.scrollLeft += e.deltaY; }}
+      onKeyDown={(event) => {
+        const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+        const position = items.indexOf(event.target as HTMLElement);
+        const next = { ArrowLeft: position - 1, ArrowRight: position + 1, Home: 0, End: -1 }[event.key];
+        if (position < 0 || next === undefined) return;
+        event.preventDefault();
+        const target = items.at(next % items.length);
+        target?.focus();
+        target?.click();
+      }}>
+      {tabs.map((tab, position) => (
+        <TabButton key={tab.id} tab={tab} position={position} trigger={menu.trigger} active={tab.id === activeId}
+          onSelect={() => void browserPanelSelectTab(tab.id)}
+          onClose={() => void browserPanelCloseTab(tab.id)} />
+      ))}
+      {menu.popup}
     </div>
   );
 }
@@ -139,7 +186,7 @@ function useHostEvents(
   setPermission: (r: BrowserPermissionRequest | null) => void,
   setWorkspace: (environmentId: string) => void,
 ) {
-  useEffect(() => void browserPanelViewGroup(threadId), [threadId]);
+  useLayoutEffect(() => void browserPanelViewGroup(threadId), [threadId]);
   useEffect(() => onBrowserPermission(setPermission), [setPermission]);
   useEffect(
     () =>
@@ -157,6 +204,48 @@ function useHostEvents(
 async function answerAlways(permission: BrowserPermissionRequest): Promise<void> {
   const saved = await setThreadBrowserSite(permission.threadId, permission.host, "allow").catch(() => ({ error: "" }));
   await answerBrowserPermission(permission.requestId, "error" in saved ? "always" : "workspace");
+}
+
+function pageBounds(container: HTMLElement | null): BrowserPanelRect | null {
+  const box = container?.getBoundingClientRect();
+  if (!box || Math.round(box.width) < 1 || Math.round(box.height) < 1) return null;
+  // Electron rounds the edges after applying the host's interface zoom.
+  return { x: box.left, y: box.top, width: box.width, height: box.height };
+}
+
+function useNativePage(container: RefObject<HTMLDivElement | null>, boundsKey: string, covered: boolean) {
+  const previous = useRef<{ key: string; hidden: boolean } | null>(null);
+  const sync = useEffectEvent(() => {
+    const last = previous.current;
+    const rect = covered ? null : pageBounds(container.current);
+    const hidden = rect === null;
+    const key = rect ? JSON.stringify(rect) : last?.key ?? "";
+    if (!last) {
+      // Automation waits for Open even when the panel starts behind another tab.
+      // Start off screen at the host's default size until there is a real box.
+      void browserPanelOpen(rect ?? { x: -1025, y: 0, width: 1024, height: 768 });
+    } else if (rect && key !== last.key) {
+      void browserPanelReposition(rect);
+    }
+    // Reposition before revealing the native view, or it can cover another panel.
+    if (last?.hidden !== hidden) void browserPanelSetViewHidden(hidden);
+    previous.current = { key, hidden };
+  });
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(sync);
+    if (container.current) observer.observe(container.current);
+    window.addEventListener("resize", sync);
+    return () => {
+      window.removeEventListener("resize", sync);
+      observer.disconnect();
+      previous.current = null;
+      void browserPanelClose();
+    };
+  }, [container]);
+
+  // A move to a box of the same size is no resize, so the observer misses it.
+  useLayoutEffect(() => sync(), [boundsKey, covered]);
 }
 
 /** The desktop app's Browser panel: real tabs (native views the desktop
@@ -183,7 +272,6 @@ export function DesktopBrowserPanel({
   const [permission, setPermission] = useState<BrowserPermissionRequest | null>(null);
   const [workspace, setWorkspace] = useState<string | null>(null);
   const dock = useDockPanel();
-  const repositionRef = useRef<() => void>(() => {});
   // While panels are dragged or a menu is open the live page, drawn by the
   // OS above the window, would cover them: a picture of it stands in.
   const [snapshot, setSnapshot] = useState<string | null>(null);
@@ -194,27 +282,7 @@ export function DesktopBrowserPanel({
     if (!editingAddress) setAddress(active?.url ?? "");
   }, [active?.url, editingAddress]);
 
-  // The native view is laid over containerRef's box; it moves whenever
-  // that box does -- the window resizing, the panel being resized or moved,
-  // the sidebar opening.
-  useEffect(() => {
-    let cancelled = false;
-    let observer: ResizeObserver | undefined;
-    const rect = (): BrowserPanelRect | null => {
-      const box = containerRef.current?.getBoundingClientRect();
-      if (!box) return null;
-      return { x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) };
-    };
-    let previous = "";
-    const reposition = () => {
-      const next = rect();
-      const key = JSON.stringify(next);
-      if (next && !cancelled && key !== previous) {
-        previous = key;
-        void browserPanelReposition(next);
-      }
-    };
-    repositionRef.current = reposition;
+  useLayoutEffect(() => {
     const stopTabs = onBrowserPanelTabs((payload) => {
       setTabs(payload.tabs);
       setActiveId(payload.activeId);
@@ -223,32 +291,14 @@ export function DesktopBrowserPanel({
       setPicked(payload);
       setPickMode(false);
     });
-    (async () => {
-      const first = rect();
-      if (!first || cancelled) return;
-      await browserPanelOpen(first);
-      if (cancelled) return;
-      window.addEventListener("resize", reposition);
-      if (containerRef.current) {
-        observer = new ResizeObserver(reposition);
-        observer.observe(containerRef.current);
-      }
-    })();
     return () => {
-      cancelled = true;
       stopTabs();
       stopPicked();
-      window.removeEventListener("resize", reposition);
-      observer?.disconnect();
-      void browserPanelClose();
     };
   }, []);
 
-  // A move to a box of the same size is no resize, so the observer misses it.
-  useEffect(() => repositionRef.current(), [dock.boundsKey]);
-
   const popoverOverlaps = useOverlayOverlap(containerRef);
-  const freezePage = dock.frozen || popoverOverlaps;
+  const freezePage = !dock.hidden && (dock.frozen || popoverOverlaps);
   useEffect(() => {
     if (!freezePage) {
       setSnapshot(null);
@@ -269,8 +319,8 @@ export function DesktopBrowserPanel({
   }, [freezePage]);
 
   useEffect(() => {
-    void browserPanelSetPickMode(pickMode);
-  }, [pickMode]);
+    void browserPanelSetPickMode(pickMode && !dock.hidden);
+  }, [pickMode, dock.hidden]);
 
   useEffect(() => {
     return onBrowserAgent((payload) => {
@@ -292,9 +342,8 @@ export function DesktopBrowserPanel({
   // drawing layer or any dialog needs that spot, the view steps aside.
   const backdropOpen = useBackdropOpen();
   const viewHidden = annotation !== null || backdropOpen || dock.hidden || snapshot !== null;
-  useEffect(() => {
-    void browserPanelSetViewHidden(viewHidden);
-  }, [viewHidden]);
+  useHostEvents(threadId, setPermission, setWorkspace);
+  useNativePage(containerRef, dock.boundsKey, viewHidden);
 
   // The drawing is of one page at one moment: switching tabs or the AI
   // acting on the page ends it.
@@ -302,8 +351,6 @@ export function DesktopBrowserPanel({
   useEffect(() => {
     if (agent?.busy && agent.tabId === activeId) setAnnotation(null);
   }, [agent, activeId]);
-
-  useHostEvents(threadId, setPermission, setWorkspace);
 
   const answerPermission = (answer: BrowserPermissionAnswer) => {
     if (!permission) return;
@@ -323,26 +370,8 @@ export function DesktopBrowserPanel({
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
-        <div
-          role="tablist"
-          aria-label={panelsCopy("tabs")}
-          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
-          onWheel={(e) => {
-            // Only a narrow panel overflows, and a mouse wheel has no sideways axis.
-            if (e.deltaY) e.currentTarget.scrollLeft += e.deltaY;
-          }}
-        >
-          {tabs.map((tab) => (
-            <TabButton
-              key={tab.id}
-              tab={tab}
-              active={tab.id === activeId}
-              onSelect={() => void browserPanelSelectTab(tab.id)}
-              onClose={() => void browserPanelCloseTab(tab.id)}
-            />
-          ))}
-        </div>
+      <div className="flex h-12 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
+        <PageTabs key={threadId} tabs={tabs} activeId={activeId} />
         <button
           type="button"
           title={tabs.length >= MAX_TABS ? panelsCopy("limit", { limit: formatNumber(MAX_TABS) }) : panelsCopy("newTab")}
@@ -365,89 +394,55 @@ export function DesktopBrowserPanel({
             browserPanelShowMenu(box.left, box.bottom + 4);
           }}
         >
-          <MoreIcon className="h-4 w-4" />
+          <MenuIcon className="h-4 w-4" />
         </button>
         {dock.controls}
       </div>
 
-      <div className="flex h-10 items-center gap-0.5 px-2 pb-1.5">
-        <button type="button" title={panelsCopy("back")} aria-label={panelsCopy("back")} disabled={!active?.canGoBack} className={iconButton} onClick={() => void browserPanelBack()}>
-          <ArrowLeftIcon className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          title={panelsCopy("forward")}
-          aria-label={panelsCopy("forward")}
-          disabled={!active?.canGoForward}
-          className={iconButton}
-          onClick={() => void browserPanelForward()}
-        >
-          <ArrowRightIcon className="h-4 w-4" />
-        </button>
-        <button type="button" title={panelsCopy("reload")} aria-label={panelsCopy("reload")} disabled={!active?.url} className={iconButton} onClick={() => void browserPanelReload()}>
-          <ReloadIcon className="h-[15px] w-[15px]" />
-        </button>
-        <div className="mx-1 flex h-8 min-w-0 flex-1 items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] focus-within:border-[var(--border-hover)]">
-          <input
-            ref={addressRef}
-            aria-label={panelsCopy("address")}
-            className={`h-full min-w-0 flex-1 bg-transparent px-2.5 text-[13px] outline-none placeholder:text-[var(--muted)] ${editingAddress ? "text-left" : "text-center"}`}
-            placeholder={panelsCopy("typeUrl")}
-            spellCheck={false}
-            value={editingAddress ? address : displayUrl(address)}
-            onFocus={(e) => {
-              setEditingAddress(true);
-              requestAnimationFrame(() => e.target.select());
-            }}
-            onBlur={() => setEditingAddress(false)}
-            onChange={(e) => setAddress(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") go();
-              if (e.key === "Escape") {
-                setAddress(active?.url ?? "");
-                addressRef.current?.blur();
-              }
-            }}
-          />
-          <button
-            type="button"
-            title={panelsCopy("external")}
-            aria-label={panelsCopy("external")}
-            disabled={!active?.url}
-            className="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-35"
-            onClick={() => void browserPanelOpenExternal()}
-          >
-            <ExternalLinkIcon className="h-3.5 w-3.5" />
-          </button>
-        </div>
-        <button
-          type="button"
-          title={panelsCopy("annotateHint")}
-          aria-label={panelsCopy("annotate")}
-          aria-pressed={annotation !== null}
-          disabled={!active?.url}
-          className={`${iconButton} ${annotation ? "!bg-blue-500/15 !text-blue-600" : ""}`}
-          onClick={() => (annotation ? stopAnnotating() : void startAnnotating())}
-        >
-          <PencilIcon className="h-[15px] w-[15px]" />
-        </button>
-        <button
-          type="button"
-          title={panelsCopy("selectHint")}
-          aria-label={panelsCopy("element")}
-          aria-pressed={pickMode}
-          disabled={!active?.url}
-          className={`${iconButton} ${pickMode ? "!bg-[var(--accent)]/15 !text-[var(--accent)]" : ""}`}
-          onClick={() => {
-            if (annotation) stopAnnotating();
-            setPickMode((v) => !v);
+      <BrowserToolbar
+        back={browserPanelBack}
+        forward={browserPanelForward}
+        reload={browserPanelReload}
+        picking={pickMode}
+        select={() => {
+          if (annotation) stopAnnotating();
+          setPickMode((v) => !v);
+        }}
+        native={{
+          canGoBack: !!active?.canGoBack,
+          canGoForward: !!active?.canGoForward,
+          hasPage: !!active?.url,
+          external: browserPanelOpenExternal,
+          annotating: !!annotation,
+          annotate: annotation ? stopAnnotating : startAnnotating,
+        }}
+      >
+        <input
+          ref={addressRef}
+          aria-label={panelsCopy("address")}
+          className={`h-full min-w-0 flex-1 bg-transparent px-2.5 text-[14px] outline-none placeholder:text-[var(--muted)] ${editingAddress ? "text-left" : "text-center"}`}
+          placeholder={panelsCopy("typeUrl")}
+          spellCheck={false}
+          value={editingAddress ? address : displayUrl(address)}
+          onFocus={(e) => {
+            setEditingAddress(true);
+            requestAnimationFrame(() => {
+              if (document.activeElement === e.target) e.target.select();
+            });
           }}
-        >
-          <CursorClickIcon className="h-4 w-4" />
-        </button>
-      </div>
+          onBlur={() => setEditingAddress(false)}
+          onChange={(e) => setAddress(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) go();
+            if (e.key === "Escape") {
+              setAddress(active?.url ?? "");
+              addressRef.current?.blur();
+            }
+          }}
+        />
+      </BrowserToolbar>
 
-      <div className="h-8 shrink-0">
+      <div hidden={showEmptyState && !active?.activity && !active?.userControlled} className="h-8 shrink-0">
         {(active?.activity || active?.userControlled) && (
           <div className="mx-2 mb-1.5 flex items-center gap-2 rounded-lg bg-[var(--accent)]/10 px-2.5 py-1.5 text-xs text-[var(--fg)]">
             {!active.userControlled && <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--accent)] motion-reduce:animate-none" />}
@@ -468,11 +463,7 @@ export function DesktopBrowserPanel({
 
       </div>
       {permission && (
-        <div
-          role="alertdialog"
-          aria-label={panelsCopy("permission")}
-          className="mx-2 mb-1.5 flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]"
-        >
+        <SitePermission hidden={dock.hidden}>
           <div className="flex items-start gap-2.5">
             <GlobeIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--muted)]" />
             <div className="min-w-0 text-sm">
@@ -509,13 +500,17 @@ export function DesktopBrowserPanel({
               {panelsCopy("always")}
             </button>
           </div>
-        </div>
+        </SitePermission>
       )}
       <SaveLoginOffer key={threadId} threadId={threadId} />
       <div className="flex min-h-0 flex-1 flex-col px-1.5 pb-1.5">
-        <div ref={containerRef} data-testid="browser-page-area" className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-[var(--bg)]">
+        <div ref={containerRef} data-native-browser={!viewHidden && active?.url ? "" : undefined} data-testid="browser-page-area" className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-[var(--bg)]">
           {snapshot && <img src={snapshot} alt="" className="absolute inset-0 h-full w-full object-cover" />}
-          {annotation && <BrowserAnnotator capture={annotation} onClose={stopAnnotating} onSendToChat={onSendToChat} />}
+          {annotation && (
+            <Activity mode={dock.hidden ? "hidden" : "visible"}>
+              <BrowserAnnotator capture={annotation} onClose={stopAnnotating} onSendToChat={onSendToChat} />
+            </Activity>
+          )}
           {showEmptyState && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-6 text-center">
               <GlobeIcon className="mb-1 h-5 w-5 text-[var(--muted)]" />
@@ -534,4 +529,23 @@ export function DesktopBrowserPanel({
       {picked && <PickedPreview picked={picked} onDiscard={() => setPicked(null)} onSendToChat={onSendToChat} />}
     </div>
   );
+}
+
+/** A site request expires even when a different tab fills the panel. */
+function SitePermission({ hidden, children }: { hidden: boolean; children: React.ReactNode }) {
+  const prompt = (
+    <div
+      role="alertdialog"
+      aria-label={panelsCopy("permission")}
+      className="mx-2 mb-1.5 flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]"
+    >
+      {children}
+    </div>
+  );
+  return hidden ? createPortal(
+    <div className="fixed right-2 top-14 z-40 max-h-[calc(100dvh-4rem)] w-[400px] max-w-[calc(100vw-1rem)] overflow-auto">
+      {prompt}
+    </div>,
+    document.body,
+  ) : prompt;
 }

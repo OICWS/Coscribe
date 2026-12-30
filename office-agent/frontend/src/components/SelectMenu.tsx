@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon, ChevronDownIcon } from "./icons";
+import { itemClass, menuClass } from "./menuStyle";
 
 export interface SelectOption<T extends string | number> {
   value: T;
@@ -14,7 +15,7 @@ export interface SelectOption<T extends string | number> {
 
 const TRIGGER = {
   plain:
-    "flex h-8 max-w-full items-center gap-2 rounded-lg px-3 text-sm text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--border)_50%,var(--card-bg))] aria-expanded:bg-[color-mix(in_srgb,var(--border)_50%,var(--card-bg))]",
+    "flex min-h-[34px] max-w-full items-center gap-2 rounded-lg px-3 text-sm text-[var(--fg)] hover:bg-[var(--card-bg)] aria-expanded:bg-[var(--card-bg)]",
   field:
     "flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-[var(--border)] bg-transparent px-2.5 py-1.5 text-left text-sm text-[var(--fg)] outline-none transition-colors hover:border-[var(--border-hover)] focus-visible:ring-2 focus-visible:ring-[var(--accent-soft)] aria-expanded:border-[var(--border-hover)] aria-[invalid=true]:border-[var(--danger)] disabled:cursor-not-allowed disabled:opacity-50",
 };
@@ -33,17 +34,17 @@ interface Place {
 
 /** Where the menu goes: under the trigger, or above it when there is more room there. It is
  * fixed to the viewport in a portal, so a dialog or a scrolling side panel can't clip it. */
-function placeFor(trigger: HTMLElement, alignEnd: boolean): Place {
+function placeFor(trigger: HTMLElement, alignEnd: boolean, menuSize?: { width: number; height: number }): Place {
   const rect = trigger.getBoundingClientRect();
   const below = window.innerHeight - rect.bottom - GAP * 2;
   const above = rect.top - GAP * 2;
-  const up = below < Math.min(MENU_MAX_HEIGHT, 160) && above > below;
+  const up = below < (menuSize?.height ?? 160) && above > below;
   const horizontal = alignEnd ? { right: Math.max(GAP, window.innerWidth - rect.right) } : { left: Math.max(GAP, rect.left) };
   return {
     ...horizontal,
     ...(up ? { bottom: window.innerHeight - rect.top + GAP } : { top: rect.bottom + GAP }),
-    minWidth: rect.width,
-    maxHeight: Math.max(120, Math.min(MENU_MAX_HEIGHT, up ? above : below)),
+    minWidth: menuSize ? Math.min(menuSize.width, rect.right - GAP) : rect.width,
+    maxHeight: Math.max(120, Math.min(menuSize?.height ?? MENU_MAX_HEIGHT, up ? above : below)),
   };
 }
 
@@ -66,8 +67,8 @@ function OptionRow<T extends string | number>({
         role="menuitemradio"
         aria-checked={checked}
         disabled={option.disabled}
-        className={`flex w-full items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm outline-none hover:bg-[color-mix(in_srgb,var(--border)_50%,var(--card-bg))] focus-visible:bg-[color-mix(in_srgb,var(--border)_50%,var(--card-bg))] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${
-          checked ? "bg-[color-mix(in_srgb,var(--border)_50%,var(--card-bg))]" : ""
+        className={`${itemClass} min-h-[35px] outline-none focus-visible:bg-[var(--card-bg)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${
+          checked ? "bg-[var(--card-bg)]" : ""
         } ${option.group ? "pl-5" : ""}`}
         onClick={onPick}
       >
@@ -165,7 +166,7 @@ function MenuPopup<T extends string | number>({
       aria-label={label}
       aria-labelledby={label ? undefined : labelledBy}
       style={place}
-      className="fixed z-[70] min-w-[10rem] max-w-[min(32rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 text-[var(--fg)] shadow-[var(--shadow)]"
+      className={`${menuClass} fixed z-[70]! min-w-[10rem] max-w-[min(32rem,calc(100vw-1rem))] overflow-y-auto text-[var(--fg)]`}
       onKeyDown={onKeyDown}
     >
       {options.map((option, index) => (
@@ -199,6 +200,7 @@ export function SelectMenu<T extends string | number>({
   variant = "plain",
   className = "",
   triggerClassName = "",
+  menuSize,
   disabled = false,
   invalid = false,
 }: {
@@ -214,6 +216,8 @@ export function SelectMenu<T extends string | number>({
   className?: string;
   /** On the button itself: a smaller padding or font beside compact inputs. */
   triggerClassName?: string;
+  /** Preferred size for short values whose menu can fit in the viewport. */
+  menuSize?: { width: number; height: number };
   disabled?: boolean;
   invalid?: boolean;
 }) {
@@ -228,7 +232,7 @@ export function SelectMenu<T extends string | number>({
     if (refocus) triggerRef.current?.focus();
   }, []);
   const show = () => {
-    if (triggerRef.current && !disabled) setPlace(placeFor(triggerRef.current, alignEnd));
+    if (triggerRef.current && !disabled) setPlace(placeFor(triggerRef.current, alignEnd, menuSize));
   };
 
   return (

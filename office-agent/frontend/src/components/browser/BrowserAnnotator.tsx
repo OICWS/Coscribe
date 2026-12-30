@@ -1,5 +1,5 @@
-import { panelsCopy } from "../lib/panelsCopy";
-import { ImageAnnotator } from "./ImageAnnotator";
+import { panelsCopy } from "../../lib/panelsCopy";
+import { ImageAnnotator } from "../ImageAnnotator";
 import type { BrowserCapture } from "./PickedPreview";
 
 export interface PageCapture {

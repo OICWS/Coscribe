@@ -138,6 +138,7 @@ def test_browser_host_is_closed_when_not_started_by_the_desktop_app(
 @pytest.mark.parametrize(
     ("font", "stored"),
     [
+        ("inter", "inter"),
         ("default", "default"),
         ("system", "system"),
         ("segoe-ui", "system"),
@@ -165,6 +166,29 @@ def test_appearance_settings_save_to_env_and_come_back_without_a_restart(
     expected = {**updates, "COSCRIBE_INTERFACE_FONT": stored}
     assert {key: config[key] for key in updates} == expected
     assert {key: dotenv_values(tmp_path / ".env")[key] for key in updates} == expected
+
+
+def test_panel_layout_switches_live_and_rejects_unknown_layouts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    env = tmp_path / ".env"
+    env.write_text("", encoding="utf-8")
+    key = "COSCRIBE_PANEL_LAYOUT"
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        # No saved preference: the frontend supplies Flexible without writing it back.
+        assert client.get("/api/config").json()[key] is None
+        assert key not in dotenv_values(env)
+        for layout in ("tabbed", "flexible"):
+            response = client.post("/api/config", json={"updates": {key: layout}})
+            assert response.json() == {"restart_required": False, "rejected": {}}
+            assert client.get("/api/config").json()[key] == layout
+            assert dotenv_values(env)[key] == layout
+
+        invalid = client.post("/api/config", json={"updates": {key: "unknown"}})
+        assert key in invalid.json()["rejected"]
+        assert client.get("/api/config").json()[key] == "flexible"
+        assert dotenv_values(env)[key] == "flexible"
 
 
 @pytest.mark.parametrize(

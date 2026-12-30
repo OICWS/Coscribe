@@ -34,13 +34,14 @@ const readPinned = () => normalizePinned(readStored(KEY));
 const writePinned = (items: readonly ToolbarItem[]) => writeStored(KEY, JSON.stringify(items));
 
 /** The pinned items, kept in the browser as they change. */
-export function usePinnedItems(): [ToolbarItem[], (items: ToolbarItem[]) => void] {
+export function useToolbar(showShortcuts: () => void) {
   const [pinned, setPinned] = useState(readPinned);
-  return [
-    pinned,
-    (items) => {
-      setPinned(items);
-      writePinned(items);
-    },
-  ];
+  const [editing, setEditing] = useState(false);
+  const onPinnedChange = (items: ToolbarItem[]) => {
+    setPinned(items);
+    writePinned(items);
+  };
+  return { pinned, onPinnedChange, editing, setEditing, showShortcuts };
 }
+
+export type Toolbar = ReturnType<typeof useToolbar>;

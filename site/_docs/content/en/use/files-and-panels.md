@@ -18,6 +18,8 @@ Once you close a notice, it stays closed until the file changes again. You can s
 
 ## Search and preview in Files {#the-files-panel}
 
+Choose **Compare files** and select a second file to keep both previews visible. A narrow panel stacks the previews. Right-click a tab to close or reorder files. In **Settings → General → Panel layout**, select **Tabbed** to switch between tools in one side panel. Choose **Flexible** to arrange several tools at once.
+
 Choose where to look. **This conversation** shows attachments and recorded file activity for this conversation. **Whole workspace** shows the folders available to it. When viewing a scheduled run, **This run** is selected by default.
 
 With the panel open, you can also press <kbd>Ctrl</kbd> + <kbd>P</kbd> to find a file. Use the **...** menu to copy its path, show it in its folder or download it.

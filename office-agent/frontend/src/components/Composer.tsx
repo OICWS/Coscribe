@@ -217,6 +217,19 @@ export function Composer({
     el.style.height = `${el.scrollHeight}px`;
   };
 
+  useEffect(() => {
+    const field = textareaRef.current;
+    if (!field || typeof ResizeObserver === "undefined") return;
+    let width = field.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === field.clientWidth) return;
+      width = field.clientWidth;
+      resize();
+    });
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, []);
+
   const selectAutocomplete = (index: number) => {
     const cmd = menu.matches[index];
     if (!cmd) return;
@@ -511,7 +524,7 @@ export function Composer({
           {artifact && <ArtifactChip kind={artifact} designSystem={designSystem} onDesignSystem={onDesignSystem} onManageDesignSystems={onManageDesignSystems} onRemove={onArtifactRemoved} />}
           <textarea
           ref={textareaRef}
-          className={`max-h-40 min-w-0 flex-1 resize-none bg-transparent px-0.5 pr-9 text-[0.9rem] leading-normal outline-none ${artifact ? "mt-[3px]" : ""}`}
+          className={`chat-text max-h-40 min-w-0 flex-1 resize-none bg-transparent px-0.5 pr-9 text-[0.9rem] leading-normal outline-none ${artifact ? "mt-[3px]" : ""}`}
           rows={1}
           disabled={isCompacting}
           value={value}
@@ -552,9 +565,9 @@ export function Composer({
       </div>
 
       {sendFailed && canSend && <p role="alert" className="pt-2 text-sm text-[var(--danger)]">{chat("sendFailed")}</p>}
-      <div className="flex items-center justify-between gap-2 whitespace-nowrap pt-2">
+      <div data-testid="composer-tools" className="relative flex items-center justify-between gap-1 whitespace-nowrap pt-2 @max-[600px]:flex-wrap">
         {/* ml-1.5 puts the + under the first letter typed in the box above. */}
-        <div className="ml-1.5 flex min-w-0 items-center gap-0.5">
+        <div className="flex min-w-0 items-center gap-0.5 @[400px]:ml-1 @max-[600px]:max-w-[46%]">
           <input
             ref={fileInputRef}
             type="file"
@@ -578,7 +591,7 @@ export function Composer({
           {modePill}
         </div>
         <RunStatus key={threadId} threadId={threadId} turnInFlight={turnInFlight} compaction={compaction} serverStartedAt={turnStartedAt} totalTokens={totalTokens} workflowTest={workflowTest} stopping={stopping} />
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-0.5 @[520px]:gap-1.5 @max-[400px]:max-w-[calc(100%-6.75rem)]">
           {modelPicker}
           {effortPicker}
           {usageRing}

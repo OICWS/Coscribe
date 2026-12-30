@@ -59,6 +59,7 @@ description: 查找换行、复制对话、停止回答和切换工作区的快�
 | 按键 | 作用 |
 |---|---|
 | <kbd>Ctrl</kbd> + <kbd>N</kbd> | 新对话。 |
+| Ctrl + 滚轮或 Ctrl + 加号、减号 | 缩放桌面端界面。按 Ctrl + 0 恢复默认大小。 |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> | 选择工作区。 |
 | <kbd>Ctrl</kbd> + <kbd>,</kbd> | 打开设置。 |
 | <kbd>Ctrl</kbd> + <kbd>W</kbd> | 离开这个对话，开一个新对话。 |

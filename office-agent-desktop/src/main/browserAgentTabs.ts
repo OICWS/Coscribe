@@ -31,7 +31,8 @@ export function commandTab(command: Command): Tab {
   if (command.tabId !== undefined) tab = tabs.find(t => t.id === command.tabId);
   else if (requested === "current") tab = activeTab(command.thread_id);
   else if (requested === "opener") tab = tabs.find(t => t.id === selected?.openerId);
-  else if (requested === "last_opened") tab = [...tabs].reverse().find(t => t.openerId === selected?.id);
+  // Tab ids increase at creation. The person can rearrange the strip independently.
+  else if (requested === "last_opened") tab = [...tabs].sort((a, b) => b.id - a.id).find(t => t.openerId === selected?.id);
   else if (requested) tab = tabs.find(t => t.id === Number(requested) || t.name === requested);
   else tab = selected ?? ensureActiveTab(command.thread_id);
   if (!tab) throw new Error(`No browser tab matches ${requested ?? command.tabId}.`);

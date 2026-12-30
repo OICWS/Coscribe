@@ -18,7 +18,7 @@ export function SettingsSection({ title, description, action, children }: { titl
     <section className="flex flex-col">
       <div className="mb-1 flex items-start justify-between gap-4">
         <div className="min-w-0">
-          {title && <h2 className="text-[17px] font-semibold text-[var(--fg)]">{title}</h2>}
+          {title && <h2 className="text-[17px] font-semibold leading-6 text-[var(--fg)]">{title}</h2>}
           {description && <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">{description}</p>}
         </div>
         {action && <div className="shrink-0">{action}</div>}
@@ -40,14 +40,14 @@ export function SettingRows({ children }: { children: ReactNode }) {
  * the right. */
 export function SettingRow({ label, description, control }: { label: string; description?: ReactNode; control: ReactNode }) {
   return (
-    <div data-setting-label={label} className="setting-row relative isolate has-[[aria-expanded=true]]:z-10 flex min-h-[64px] items-center justify-between gap-10 py-3.5">
+    <div data-setting-label={label} className="setting-row relative isolate has-[[aria-expanded=true]]:z-10 flex min-h-[64px] items-center justify-between gap-8 py-3.5 @max-[480px]/settings:flex-col @max-[480px]/settings:items-start @max-[480px]/settings:gap-2">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span data-setting-name className="relative text-[15px] text-[var(--fg)]">
+        <span data-setting-name className="relative text-sm font-medium text-[var(--fg)]">
           {label}
         </span>
-        {description && <span className="text-[13px] leading-snug text-[var(--muted)]">{description}</span>}
+        {description && <span className="text-[13px] leading-5 text-[var(--muted)]">{description}</span>}
       </div>
-      <div className="shrink-0">{control}</div>
+      <div className="max-w-full shrink-0">{control}</div>
     </div>
   );
 }

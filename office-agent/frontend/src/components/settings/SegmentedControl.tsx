@@ -16,7 +16,7 @@ export function SegmentedControl<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="flex items-center gap-0.5 rounded-lg bg-[var(--card-bg)] p-0.5">
+    <div className="flex flex-wrap items-center gap-0.5 rounded-[10px] bg-[var(--card-bg)] p-[3px]">
       {options.map((option) => (
         <button
           key={option.value}
@@ -25,7 +25,7 @@ export function SegmentedControl<T extends string>({
           aria-label={option.title}
           title={option.title}
           className={`rounded-md px-2.5 py-1 text-sm transition-colors ${
-            option.value === value ? "bg-[var(--bg)] text-[var(--fg)] shadow-sm" : "text-[var(--muted)] hover:text-[var(--fg)]"
+            option.value === value ? "bg-[var(--field-bg)] text-[var(--fg)] shadow-[var(--tab-shadow)]" : "text-[var(--muted)] hover:text-[var(--fg)]"
           }`}
           onClick={() => onChange(option.value)}
         >
