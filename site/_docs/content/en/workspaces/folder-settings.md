@@ -24,7 +24,7 @@ A new or changed skill, note or connector waits for your agreement. Meanwhile, t
 | `.coscribe/settings.json` | Permission rules (`allow`, `ask`, `deny`) and environment variables for scripts. |
 | `.coscribe/mcp.json` | [Connectors](../customize/connectors.md) this folder uses. |
 
-You maintain `memory.md`, `settings.json` and `mcp.json`. Coscribe never writes to them on its own. Conversation attachments go in `.coscribe/uploads/`.
+You maintain `memory.md`, `settings.json` and `mcp.json`. Coscribe never writes to them on its own, and its file tools never move or rename the `.coscribe` folder or the workspace folder itself. Conversation attachments go in `.coscribe/uploads/`.
 
 ## Set rules for actions that need approval {#permission-rules}
 

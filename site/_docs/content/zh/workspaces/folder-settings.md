@@ -24,7 +24,7 @@ description: 把报告格式、文件命名等约定写一次。打开共享文�
 | `.coscribe/settings.json` | 权限规则（`allow`、`ask`、`deny`）和传给脚本的设置值。 |
 | `.coscribe/mcp.json` | 这个文件夹使用的[连接器](../customize/connectors.md)。 |
 
-`memory.md`、`settings.json` 和 `mcp.json` 由你维护，Coscribe 不会自行写入。对话附件保存在 `.coscribe/uploads/`。
+`memory.md`、`settings.json` 和 `mcp.json` 由你维护，Coscribe 不会自行写入，文件工具也不会移动或重命名 `.coscribe` 文件夹和工作区文件夹本身。对话附件保存在 `.coscribe/uploads/`。
 
 ## 规定哪些操作要先问你 {#permission-rules}
 
