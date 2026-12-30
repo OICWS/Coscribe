@@ -66,7 +66,7 @@ const cdpMock = {
     if (!cdps.has(wc)) cdps.set(wc, {
       threadId: '', main: {}, dialog: null, driving: false, downloads: [],
       async drive(threadId, dir) { this.threadId = threadId; this.downloadDir = dir; this.driving = true; },
-      async fit() {}, async idle() {},
+      async fit() {}, async idle() {}, async verifyViewport() {},
       async evaluateInPage(expression) { return { value: await onEvaluate(wc, expression) }; },
     });
     return cdps.get(wc);

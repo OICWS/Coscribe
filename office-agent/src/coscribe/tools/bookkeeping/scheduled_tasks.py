@@ -16,6 +16,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import ValidationError
 
+from ...browser_viewport import BrowserViewport
 from ...runtime import DEFAULT_ENVIRONMENT, Environments, tool_metadata
 from ...state_files import write_state_text
 from ...workflow_spec import parse_workflow, workflow_error
@@ -54,7 +55,8 @@ TASK_DRAFT_TOOL_NAMES: frozenset[str] = frozenset({"CreateScheduledTask", "EditS
 
 # EditScheduledTask's fields, as the draft the user reviews names them.
 _EDITABLE_FIELDS = tuple(
-    "name kind at prompt weekday day_of_month start_date model approval_mode".split()
+    "name kind at prompt weekday day_of_month start_date model "
+    "approval_mode browser_viewport".split()
 )
 
 # What a task that starts by itself is told in `watch`, and keeps on its rule.
@@ -70,6 +72,9 @@ _EVIDENCE = frozenset(
 
 # Older run records are dropped from the trigger, and their conversations deleted with them.
 MAX_RUNS_KEPT = 50
+# Match the original desktop width floor and a cold-start panel's height.
+_DEFAULT_VIEWPORT = BrowserViewport(width=1280, height=768)
+_KEEP_VIEWPORT = object()
 # The notes a run carries forward are part of every future run's prompt,
 # so they're kept deliberately small.
 MAX_NOTES_CHARS = 4000
@@ -223,6 +228,7 @@ class ScheduledTriggerStore:
                 inputs=inputs,
                 event=event,
                 workspace_id=trigger.environment,
+                browser_viewport=trigger.browser_viewport,
             )
             trigger.runs, pruned = retain_runs([*trigger.runs, run], MAX_RUNS_KEPT)
             trigger.last_run_at = run.started_at
@@ -410,6 +416,7 @@ def create_trigger(
     workflow: dict[str, Any] | None = None,
     environment: str | None = None,
     watch: dict[str, Any] | None = None,
+    browser_viewport: object = _DEFAULT_VIEWPORT,
     how: str = "created",
 ) -> ScheduledTrigger:
     """Validate and persist a new ScheduledTrigger. Shared by the model's CreateScheduledTask
@@ -441,6 +448,7 @@ def create_trigger(
         max_steps=_checked_steps(max_steps, DEFAULT_MAX_STEPS),
         notes_enabled=notes_enabled,
         workflow=normalized_workflow,
+        browser_viewport=BrowserViewport.read(browser_viewport),
         environment=_checked_environment(store, environment),
     )
     _watch_folder(trigger)
@@ -467,6 +475,7 @@ def update_trigger(
     workflow: dict[str, Any] | None = None,
     environment: str | None = None,
     watch: dict[str, Any] | None = None,
+    browser_viewport: object = _KEEP_VIEWPORT,
     how: str = "edited",
     restored_from: int | None = None,
 ) -> ScheduledTrigger:
@@ -503,6 +512,8 @@ def update_trigger(
     trigger.approval_mode, trigger.max_steps = approval_mode, steps
     trigger.notes_enabled = notes_enabled
     trigger.workflow = normalized_workflow
+    if browser_viewport is not _KEEP_VIEWPORT:
+        trigger.browser_viewport = BrowserViewport.read(browser_viewport)
     trigger.environment = _checked_environment(store, environment)
     _watch_folder(trigger)
     store.save(trigger)
@@ -540,6 +551,7 @@ def patch_trigger(
         "max_steps": trigger.max_steps,
         "notes_enabled": trigger.notes_enabled,
         "workflow": trigger.workflow,
+        "browser_viewport": trigger.browser_viewport,
         "environment": trigger.environment,
         "watch": {k: getattr(rule, k) for k in _WATCH_FIELDS},
     }
@@ -581,6 +593,9 @@ def edit_draft(store: ScheduledTriggerStore, changes: dict[str, Any]) -> dict[st
         "start_date": rule.start_date,
         "model": trigger.model,
         "approval_mode": trigger.approval_mode,
+        "browser_viewport": (
+            trigger.browser_viewport.model_dump() if trigger.browser_viewport else None
+        ),
     }
     given = {k: v for k, v in changes.items() if k in _EDITABLE_FIELDS and v is not None}
     if given.get("kind") in ("connector", "webhook") and given["kind"] != current["kind"]:
@@ -608,6 +623,7 @@ def build_scheduled_task_tools(
         start_date: Optional[str] = None,  # noqa: UP045
         model: Optional[str] = None,  # noqa: UP045
         approval_mode: str = "manual",
+        browser_viewport: BrowserViewport | None = None,
     ) -> dict[str, Any]:
         """Draft a scheduled task (a reusable workflow) for the user to
         review -- they can edit any field before saving, or dismiss it;
@@ -656,6 +672,7 @@ def build_scheduled_task_tools(
             start_date=start_date,
             model=model,
             approval_mode=approval_mode,
+            browser_viewport=_DEFAULT_VIEWPORT if browser_viewport is None else browser_viewport,
         )
         return trigger.to_dict()
 
@@ -670,6 +687,7 @@ def build_scheduled_task_tools(
         start_date: Optional[str] = None,  # noqa: UP045
         model: Optional[str] = None,  # noqa: UP045
         approval_mode: Optional[str] = None,  # noqa: UP045
+        browser_viewport: BrowserViewport | None = None,
     ) -> dict[str, Any]:
         """Propose changes to a saved scheduled task -- its instructions,
         name, schedule, model or approval setting. The user reviews the
@@ -704,18 +722,12 @@ def build_scheduled_task_tools(
                 "start_date": start_date,
                 "model": model,
                 "approval_mode": approval_mode,
+                "browser_viewport": browser_viewport,
             },
         )
-        trigger = _load_or_raise(trigger_id)
-        updated = update_trigger(
-            store,
-            trigger_id,
-            **{field: draft[field] for field in _EDITABLE_FIELDS},
-            notes_enabled=trigger.notes_enabled,
-            workflow=trigger.workflow,
-            environment=trigger.environment,
-        )
-        return updated.to_dict()
+        # A proposal may leave the task's layout, steps and other settings untouched.
+        changes = {field: draft[field] for field in draft["changed"]}
+        return patch_trigger(store, trigger_id, changes).to_dict()
 
     def list_scheduled_tasks() -> list[dict[str, Any]]:
         """List every scheduled task, across all conversations."""

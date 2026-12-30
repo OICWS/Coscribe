@@ -23,7 +23,7 @@ import { signInNeeded } from "./browserAgentSignIn";
 import { pageAgent } from "./browserAgentPage";
 import { locate, scrollArea, splitRef } from "./browserAgentLocate";
 import { type Step, browserOperation, handleBrowserControl, cancelFrameOff, enqueue, running, runningSteps, scheduleFrameOff, stepContext, waitLimit } from "./browserAgentSteps";
-import { type AgentFrame, type Download, type PageDialog, type TabCdp, cdpFor, existingCdp } from "./browserCdp";
+import { type AgentFrame, type BrowserViewport, type Download, type PageDialog, type TabCdp, cdpFor, existingCdp } from "./browserCdp";
 import { stepDesktopLayout } from "./browserPermissions";
 import { type SiteRules, checkLanding, guardSites, siteOf, stepError, useSite } from "./browserSiteGate";
 import {
@@ -33,18 +33,16 @@ import {
   allTabs,
   closeEmptyDownloadPopup,
   ensureActiveTab,
-  hiddenTabSize,
+  driveTab,
   normalizeUrl,
   onTabDownload,
   openerOf,
   releaseTabs,
   tabSession,
-  tabShown,
   waitForPanelOpen,
   isPanelOpen,
   type Tab,
 } from "./browserPanel";
-
 
 const RECONNECT_DELAY_MS = 2000;
 // The agent's frame and click marks: its own world, separate from the
@@ -113,6 +111,8 @@ export interface Command {
   thread_id: string;
   action: string;
   args: Record<string, unknown>;
+  /** Run metadata, independent of site consent and tool arguments. */
+  browser_viewport?: BrowserViewport;
   /** When the desktop app got it: a stop covers what arrived before it. */
   receivedAt?: number;
   tabId?: number;
@@ -166,6 +166,7 @@ async function load(wc: WebContents, url: string): Promise<void> {
     if (!message.includes("ERR_ABORTED")) throw new Error(message.replace(/^Error invoking remote method.*?: /, ""));
     await settle(wc, LOAD_TIMEOUT_MS);
   }
+  await cdpFor(wc).verifyViewport();
 }
 
 // Input goes through the DevTools protocol rather than sendInputEvent,
@@ -249,10 +250,10 @@ function describeDialog(dialog: PageDialog): string {
   return `${kind} dialog is open on the page: "${dialog.message}". Answer it with AnswerDialog before anything else.`;
 }
 
-/** A frame's snapshot lines, with each iframe it shows read in turn and
- * indented under it. */
-async function snapshotFrame(cdp: TabCdp, frame: AgentFrame, depth: number): Promise<{ lines: string[]; url: string }> {
-  const { lines, url } = await cdp.agent<{ lines: string[]; url: string }>(frame, "snapshot");
+type PageSnapshot = { lines: string[]; url: string; viewport: BrowserViewport };
+/** Indent each iframe's contents, retaining the outer frame's CSS dimensions. */
+async function snapshotFrame(cdp: TabCdp, frame: AgentFrame, depth: number): Promise<PageSnapshot> {
+  const { lines, url, viewport } = await cdp.agent<PageSnapshot>(frame, "snapshot");
   const out: string[] = [];
   for (const raw of lines) {
     const line = frame.key ? raw.replace(/\[ref=e/g, `[ref=${frame.key}e`) : raw;
@@ -288,7 +289,7 @@ async function snapshotFrame(cdp: TabCdp, frame: AgentFrame, depth: number): Pro
     // A frame whose page hasn't arrived yet still holds its blank placeholder.
     if (inner.length === 0) out.push(innerUrl === "about:blank" ? "  - (still loading -- wait, then take a new snapshot)" : "  - (empty)");
   }
-  return { lines: out, url };
+  return { lines: out, url, viewport };
 }
 
 async function upload(wc: WebContents, cdp: TabCdp, ref: unknown, files: string[]): Promise<string> {
@@ -571,12 +572,11 @@ async function run(command: Command): Promise<Record<string, unknown>> {
   const tab = commandTab(command);
   const wc = tab.view.webContents;
   if (tab.userControlled) throw new Error("The user has taken over this page. Wait for them to allow automation again.");
-  if (command.action !== "navigate" && tab.blank) {
-    throw new Error("The current tab is empty -- open a page with OpenPage first.");
-  }
-  const cdp = cdpFor(wc);
-  await cdp.drive(command.thread_id, args.download_dir, !tabShown(tab), hiddenTabSize(), args.saved_workflow === true, await stepDesktopLayout(command.action, args, wc.getURL()));
+  if (command.action !== "navigate" && tab.blank) throw new Error("The current tab is empty -- open a page with OpenPage first.");
+  const desktop = await stepDesktopLayout(command.action, args, wc.getURL());
+  const cdp = await driveTab(tab, args.download_dir, command.browser_viewport, args.saved_workflow === true, desktop);
   if (cdp.dialog && command.action !== "handle_dialog") throw new Error(describeDialog(cdp.dialog));
+  if (command.action !== "navigate") await cdp.verifyViewport();
 
   let result: Record<string, unknown>;
   try {
@@ -636,16 +636,16 @@ async function act(
       return withTab(tab);
     case "snapshot": {
       await settle(wc);
-      const full = (await snapshotFrame(cdp, cdp.main, 0)).lines.join("\n");
-      const start = Number(args.start) || 0;
-      const max = Number(args.max_chars) || 12000;
+      const { lines, viewport } = await snapshotFrame(cdp, cdp.main, 0);
+      const full = lines.join("\n");
+      const start = Number(args.start) || 0, max = Number(args.max_chars) || 12000;
       let end = Math.min(full.length, start + max);
       // Break at a line, not mid-element.
       if (end < full.length) {
         const cut = full.lastIndexOf("\n", end);
         if (cut > start) end = cut;
       }
-      return withTab(tab, { text: full.slice(start, end), total_chars: full.length });
+      return withTab(tab, { text: full.slice(start, end), total_chars: full.length, viewport: args.saved_workflow ? undefined : viewport });
     }
     case "click": {
       const point = await locate(cdp, args.ref);

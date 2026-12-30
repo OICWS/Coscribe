@@ -173,10 +173,10 @@ if (!process.versions.electron) {
     require('../dist/main/browserAgent').startBrowserAgent(1, 'native-test', () => window);
     await new Promise(resolve => setImmediate(resolve));
     let requestId = 0;
-    const command = (action, args, thread = group) => new Promise(resolve => {
+    const command = (action, args, thread = group, browser_viewport) => new Promise(resolve => {
       const id = `native-${++requestId}`;
       results.set(id, resolve);
-      stream.enqueue(Buffer.from(`data: ${JSON.stringify({ id, thread_id: thread, action, args })}\n\n`));
+      stream.enqueue(Buffer.from(`data: ${JSON.stringify({ id, thread_id: thread, action, args, browser_viewport })}\n\n`));
     });
     await require('./browser-office-form.cjs')(background, command);
     const fields = ['Company Code', 'Posting From', 'Posting To', 'Fiscal Year', 'Business Area', 'Document Type'];
@@ -438,6 +438,9 @@ if (!process.versions.electron) {
       electron.dialog.showMessageBox = showMessageBox;
     }
     window.webContents.send = originalSend;
+    await require('./browser-viewport.cjs')({
+      panel, invoke, command: (action, args, size) => command(action, args, group, size), window, source, group,
+    });
     await require('./browser-site-levels.cjs')(window, permissions, command);
     panel.destroyBrowserPanel();
     await require('./interface-zoom.cjs')();

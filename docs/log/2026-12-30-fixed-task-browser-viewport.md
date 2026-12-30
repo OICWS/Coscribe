@@ -1,0 +1,25 @@
+# Keep a task's browser layout stable during replay (shipped)
+
+A report button could move into a menu when someone narrowed the panel or reduced
+the window height. A minimum width alone could not keep the recorded layout.
+
+## Shipped
+
+- The task editor shows the proposed CSS width and height and lets the person
+  change them. New browser tasks default to 1280 × 768 without a suggestion.
+  Older workflows keep their 1280-pixel minimum and variable height until enabled.
+- The scheduler copies the chosen size into each run. Electron clips the visible
+  page to the panel and keeps the layout and picture coordinates independent of
+  panel size. Closing the run releases the lock. Ordinary chat still adapts.
+- A mismatched layout stops the step and reports both dimensions before a click.
+  For example, at 125% display scale Chromium rendered 1365 × 769 as 1366 × 770.
+  The latter size replayed exactly in the same test.
+
+## Not verified
+
+- Windows with real mixed-DPI monitors and the native taskbar (#2024).
+- Live model choices and external accounts. Tests used local responsive pages.
+
+## Follow-ups
+
+- Repeat the native browser checks on Windows under #2024.

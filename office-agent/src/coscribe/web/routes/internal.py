@@ -6,6 +6,7 @@ import asyncio
 import hmac
 import json
 from collections.abc import AsyncIterator
+from typing import Any
 
 from fastapi import (
     APIRouter,
@@ -13,11 +14,40 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from ...tools import BROWSER_HOST
+from ...tools import BROWSER_HOST, ScheduledTriggerStore, parse_run_thread_id
 from ..schemas import (
     BrowserHostReply,
 )
 from ..state import AppState
+
+
+def _run_viewport(store: ScheduledTriggerStore, thread_id: str) -> dict[str, int] | None:
+    parsed = parse_run_thread_id(thread_id)
+    if parsed is None:
+        return None
+    trigger = store.load(parsed[0])
+    run = trigger.find_run(parsed[1]) if trigger else None
+    if not run or run.thread_id != thread_id or run.status not in {"running", "needs_approval"}:
+        return None
+    return run.browser_viewport.model_dump() if run.browser_viewport else None
+
+
+async def _with_viewport(
+    command: dict[str, Any],
+    store: ScheduledTriggerStore,
+    active: dict[str, dict[str, int] | None],
+) -> dict[str, Any]:
+    # Only the scheduler supplies metrics. In particular a timed prompt is still
+    # subject to its normal approvals, not the consent of a reviewed workflow.
+    thread = command["thread_id"]
+    if command["action"] == "activity" and not command["args"]["active"]:
+        active.pop(thread, None)
+    if not command["id"] or parse_run_thread_id(thread) is None:
+        return command
+    if thread not in active:
+        active[thread] = await asyncio.to_thread(_run_viewport, store, thread)
+    viewport = active[thread]
+    return {**command, "browser_viewport": viewport} if viewport else command
 
 
 def router(state: AppState) -> APIRouter:
@@ -63,6 +93,8 @@ def router(state: AppState) -> APIRouter:
         if not _is_browser_host(request):
             return JSONResponse({"error": "Not the desktop app's browser."}, status_code=403)
         outbox = BROWSER_HOST.attach()
+        store = ScheduledTriggerStore(settings.state_dir)
+        active: dict[str, dict[str, int] | None] = {}
 
         async def command_source() -> AsyncIterator[str]:
             try:
@@ -75,6 +107,7 @@ def router(state: AppState) -> APIRouter:
                         # noticed, and commands can be minutes apart.
                         yield ": ping\n\n"
                         continue
+                    command = await _with_viewport(command, store, active)
                     yield f"data: {json.dumps(command)}\n\n"
             finally:
                 BROWSER_HOST.detach(outbox)

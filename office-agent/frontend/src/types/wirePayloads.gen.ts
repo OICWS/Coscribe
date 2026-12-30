@@ -189,10 +189,7 @@ export interface WorkflowStepRecord {
   pause?: WorkflowPause | null;
 }
 
-/**
- * CreateScheduledTask's arguments as the model drafted them, or for EditScheduledTask the
- * whole task as it would be saved. Nothing is saved until the user reviews it.
- */
+/** A proposed task or edit. Nothing is saved until the person reviews it. */
 export interface TaskDraft {
   name?: string;
   kind?: string;
@@ -203,10 +200,8 @@ export interface TaskDraft {
   start_date?: string | null;
   model?: string | null;
   approval_mode?: string;
-  /**
-   * Set when this is a change to a saved task: which saved task, and which fields
-   * change.
-   */
+  browser_viewport?: Record<string, number> | null;
+  /** For an edit, the task and fields that change. */
   trigger_id?: string;
   changed?: string[];
 }

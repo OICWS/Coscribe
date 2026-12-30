@@ -605,3 +605,69 @@ def test_a_one_time_task_that_already_ran_can_still_be_renamed(tmp_path: Path) -
     assert (renamed.name, renamed.schedule, renamed.next_run_at) == ("Sent", past, None)
     with pytest.raises(ValueError, match="must be in the future"):
         patch_trigger(store, task.trigger_id, {"at": "2020-05-01T10:15"})
+
+
+@pytest.mark.parametrize("invalid", [
+    {"width": True, "height": 768}, {"width": "1440", "height": 900},
+    {"width": 1280, "height": 720.5}, {"width": 1024}, {"height": 768},
+    {"width": 319, "height": 768}, {"width": 1440, "height": 0},
+    {"width": 3841, "height": 1080}, {"width": 1280, "height": 2161},
+    {"width": 1440, "height": 900, "saved_workflow": True},
+])
+def test_invalid_browser_viewport_keeps_saved_task(tmp_path: Path, invalid: dict[str, Any]) -> None:
+    store = ScheduledTriggerStore(tmp_path)
+    task = create_trigger(store, name="Report", kind="manual", at="", prompt="Open report")
+    with pytest.raises(ValueError):
+        patch_trigger(store, task.trigger_id, {"name": "Changed", "browser_viewport": invalid})
+    saved = store.load(task.trigger_id)
+    assert saved is not None and saved.to_dict() == task.to_dict()
+
+
+def test_browser_size_belongs_to_the_run_after_edit_and_reopen(tmp_path: Path) -> None:
+    store = ScheduledTriggerStore(tmp_path)
+    viewport = {"width": 1440, "height": 900}
+    next_size = {"width": 1440, "height": 640}
+    task = create_trigger(
+        store, name="Report", kind="manual", at="", prompt="", browser_viewport=viewport,
+        workflow={"steps": [{"id": "open", "kind": "tool", "title": "Open", "tool": "OpenPage",
+                             "args": {"url": "https://reports.example.com"}}]},
+    )
+    tid = task.trigger_id
+    _, run, _ = store.start_run(tid, "manual")
+    first = run.run_id
+    store.finish_run(tid, first, "failed", "try again")
+    updated = patch_trigger(store, tid, {"browser_viewport": next_size})
+    assert updated.permissions == task.permissions and updated.workflow == task.workflow
+    assert updated.environment == task.environment and updated.approval_mode == task.approval_mode
+    restored = ScheduledTriggerStore(tmp_path)
+    restored.reopen_run(tid, first)
+    again = restored.load(tid)
+    assert again and again.runs[-1].to_dict()["browser_viewport"] == viewport
+    restored.finish_run(tid, first, "completed")
+    _, second, _ = restored.start_run(tid, "manual")
+    assert second.to_dict()["browser_viewport"] == next_size
+    old = task.to_dict()
+    del old["browser_viewport"]
+    legacy = ScheduledTrigger.from_dict(old)
+    assert legacy.browser_viewport is None
+    assert "browser_viewport" not in legacy.to_dict()
+
+
+def test_model_schedule_tools_propose_a_pair_without_changing_approval(tmp_path: Path) -> None:
+    from langchain_core.tools import tool as wrap
+
+    tools = _tools_by_name(tmp_path)
+    create = wrap(tools["CreateScheduledTask"])
+    edit = wrap(tools["EditScheduledTask"])
+    args = {"name": "Export", "kind": "daily", "at": "09:00", "prompt": "Read today's sales"}
+    with pytest.raises(ValueError):
+        create.invoke({**args, "browser_viewport": {"height": 700}})
+    proposed = {"width": 1600, "height": 900}
+    task = create.invoke({**args, "browser_viewport": proposed})
+    assert task["browser_viewport"] == proposed
+    renamed = edit.invoke({"trigger_id": task["trigger_id"], "name": "Revised"})
+    assert renamed["browser_viewport"] == proposed
+    smaller = {"width": 1280, "height": 720}
+    changed = edit.invoke({"trigger_id": task["trigger_id"], "browser_viewport": smaller})
+    assert changed["browser_viewport"] == smaller
+    assert changed["approval_mode"] == task["approval_mode"] == "manual"

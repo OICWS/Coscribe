@@ -259,3 +259,32 @@ def test_push_notification_reaches_the_desktop_app_with_the_conversation_title(
     }
     result = [m for m in fake_model.received[-1] if isinstance(m, ToolMessage)][-1]
     assert '"sent": true' in str(result.content)
+
+
+async def test_run_viewport_does_not_grant_site_access(tmp_path: Path) -> None:
+    from coscribe.tools import ScheduledTriggerStore, create_trigger, patch_trigger
+    from coscribe.web.routes.internal import _with_viewport
+
+    store = ScheduledTriggerStore(tmp_path)
+    size = {"width": 1366, "height": 768}
+    task = create_trigger(
+        store, name="Report", kind="daily", at="09:00", prompt="Open today's report",
+        browser_viewport=size,
+    )
+    _, run, _ = store.start_run(task.trigger_id, "scheduled")
+    active: dict[str, dict[str, int] | None] = {}
+    args = {"browser_sites": {"example.com": "block"}}
+    cmd = {"id": "1", "thread_id": run.thread_id, "action": "navigate", "args": args}
+    patch_trigger(store, task.trigger_id, {"browser_viewport": {"width": 1600, "height": 900}})
+    expected = {**cmd, "browser_viewport": size}
+    assert await _with_viewport(cmd, store, active) == expected
+    assert "saved_workflow" not in args
+    assert await _with_viewport(cmd, ScheduledTriggerStore(tmp_path), {}) == expected
+    for thread in ("regular-chat", "scheduled-legacy", "scheduled-unknown-run"):
+        chat = {**cmd, "thread_id": thread}
+        assert await _with_viewport(chat, store, active) == chat
+    end = {"id": "", "thread_id": run.thread_id, "action": "activity", "args": {"active": False}}
+    assert await _with_viewport(end, store, active) == end
+    assert run.thread_id not in active
+    store.finish_run(task.trigger_id, run.run_id, "completed")
+    assert await _with_viewport(cmd, store, active) == cmd

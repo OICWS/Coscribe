@@ -23,6 +23,10 @@ const messages = {
   forceReload: ["Force Reload", "强制重新加载"],
   toggleDevTools: ["Toggle Developer Tools", "切换开发者工具"],
   resetZoom: ["Actual Size", "实际大小"],
+  viewportMismatch: [
+    "The step stopped. The task requested {expected} CSS pixels, but the page uses {actual}. Check the browser viewport in the task settings.",
+    "已停止这一步。任务要求 {expected} CSS 像素，网页实际为 {actual}。请检查任务设置中的浏览器视口。",
+  ],
   zoomIn: ["Zoom In", "放大"],
   zoomOut: ["Zoom Out", "缩小"],
   toggleFullScreen: ["Toggle Full Screen", "切换全屏"],

@@ -305,6 +305,7 @@ class ScheduledTaskCreate(BaseModel):
     # None keeps the task's own number (150 for a new task).
     max_steps: int | None = None
     notes_enabled: bool = True
+    browser_viewport: dict[str, Any] | None = None
     workflow: dict[str, Any] | None = None
     environment: str | None = None
     # For an "every" or "folder" kind: {"minutes"} or {"folder", "pattern", "input"}.

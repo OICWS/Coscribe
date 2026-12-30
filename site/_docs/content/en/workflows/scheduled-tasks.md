@@ -17,6 +17,14 @@ With written instructions, the model decides which steps to take each time. To d
 
 For the same steps each time, choose **Build a workflow** to create a [workflow](workflows.md). After a job in a conversation, you may also see **Save as workflow** on the **Save this job?** card. To keep instructions for future reference, choose **Save as skill**. See [Skills](../customize/skills.md).
 
+## Keep a web page the same size {#browser-viewport}
+
+A site can move **Export** into a menu when the window gets smaller. Open **Browser viewport** in the task editor to review the AI suggestion or set the width and height in CSS pixels. Try the size where the steps worked. New tasks start at 1280 × 768 if no size was suggested.
+
+With **Keep the page size fixed** on, a smaller panel shows part of the page. The task can still click beyond that edge. Changes apply to the next run. Older tasks keep their previous layout until you turn this on. The setting leaves ordinary chats and site permissions unchanged.
+
+Display scaling can round a page dimension by one pixel. If the page size differs, Coscribe reports both sizes before continuing with a click. Choose a size tested on this display and run the task again.
+
 ## Choose when it runs {#choose-when-it-runs}
 
 | **Frequency** | When it runs |
