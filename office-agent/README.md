@@ -1438,16 +1438,15 @@ engine.
 
 **Panel layout** in Settings → General → Appearance offers two ways to work.
 **Flexible** is the default. Drag panel headers or dividers to arrange multiple tools
-around the conversation. **Tabbed** shares one right panel between tools. Use the
-toolbar or **+** to select a tool, or open a file to see it in Viewer. Select a tab
+around the conversation. **Tabbed** shares one right panel between tools. Use **Show side panel**
+and select a tool, or open a file to see it in Viewer. Select a tab
 to return to it. The browser's own pages stay inside Browser. Drag the divider to
 resize the panel, or expand it temporarily for a large document.
 
-In a Tabbed conversation, pinned tools appear above the conversation while
-the panel is closed. Once it opens, use the tabs or **+** to switch tools.
-**+** also offers **Artifacts** and **Edit toolbar**.
-If there are no tabs yet, **Show side panel** opens the same choices. In
-Flexible, use the toolbar's **More** menu. In the web app, either menu
+In Tabbed, **Show side panel** opens the tool list when you have no tabs.
+Use **+** to add another tool. The side panel button shows unread replies
+and background task counts even when the panel is closed. In Flexible,
+use **More → Edit toolbar** to choose pinned tools. In the web app, either menu
 includes **Keyboard shortcuts**. Press `?` outside the message box to open
 the list directly.
 

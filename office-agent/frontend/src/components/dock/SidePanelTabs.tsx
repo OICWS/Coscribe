@@ -3,10 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { PANEL_IDS, PANEL_TITLES, STAYS_IN_MAIN_WINDOW, type PanelId } from "../../lib/dockLayout";
 import { useAppearance } from "../../lib/appearance";
 import { useClickOutside } from "../../lib/useClickOutside";
-import { showArtifacts } from "../../lib/nav";
-import { ArtifactsIcon } from "../artifacts";
+import { DRAWS_TITLE_BAR } from "../../lib/titleBar";
 import { useTabContextMenu } from "./TabContextMenu";
-import { ToolbarOptions } from "./ToolbarMenu";
+import { ShortcutsItem } from "./ToolbarMenu";
 import { itemClass, menuClass } from "../menuStyle";
 import { BookOpenIcon, BrowserIcon, CheckIcon, CloseIcon, ExpandIcon, FileTextIcon, FolderIcon, LayoutRightIcon, ListChecksIcon, MessagesIcon, PanelRightIcon, PlusIcon, ShrinkIcon, SubAgentsIcon } from "../icons";
 import type { SidePanel } from "./conversationPanels";
@@ -30,7 +29,11 @@ function Tools({ tabs, dismiss }: { tabs: SidePanel; dismiss: () => void }) {
   return (
     <div role="menu" aria-label={panelsCopy("tabPanels")} className="flex flex-col">
       {PANEL_IDS.filter((id) => id === "memory" ? tabs.memoryAvailable : id !== "viewer" || tabs.ids.includes(id)).map((id) => (
-        <button key={id} type="button" role="menuitem" aria-description={activityLabel(id, tabs)} onClick={() => { dismiss(); tabs.select(id); }}
+        <button key={id} type="button" role="menuitem" aria-description={activityLabel(id, tabs)} onClick={() => {
+            dismiss();
+            if (id === "background" && tabs.waiting) tabs.select(id, "review");
+            else tabs.select(id);
+          }}
           className={`${itemClass} min-h-[35px]`}>
           <ToolIcon id={id} tabs={tabs} />
           <span className="flex-1">{PANEL_TITLES[id]}</span>
@@ -38,13 +41,8 @@ function Tools({ tabs, dismiss }: { tabs: SidePanel; dismiss: () => void }) {
           {tabs.ids.includes(id) && <CheckIcon className="h-4 w-4 text-[var(--accent-ink)]" />}
         </button>
       ))}
-      <div role="separator" className="mx-2 my-1 border-t border-[var(--border)]" />
-      <button type="button" role="menuitem" onClick={() => { dismiss(); showArtifacts(); }}
-        className={`${itemClass} min-h-[35px]`}>
-        <ArtifactsIcon className="h-4 w-4 shrink-0" />
-        {panelsCopy("artifacts")}
-      </button>
-      <ToolbarOptions toolbar={tabs.toolbar} dismiss={dismiss} />
+      {!DRAWS_TITLE_BAR && <div role="separator" className="mx-2 my-1 border-t border-[var(--border)]" />}
+      <ShortcutsItem onSelect={() => { dismiss(); tabs.showShortcuts(); }} />
     </div>
   );
 }

@@ -48,7 +48,7 @@ function EnvironmentMenu({
     <div
       ref={menuRef} data-native-overlay=""
       style={placement}
-      className={`${menuClass} ${placement ? "fixed z-[60]!" : "absolute bottom-full left-0 z-20! mb-1 max-w-full"} w-72`}
+      className={`${menuClass} ${placement ? "fixed z-[60]!" : "absolute bottom-full left-0 z-20! mb-1 max-w-full @[700px]:max-w-none"} w-72`}
     >
       <div className="flex items-center gap-2 px-2.5 py-1.5">
         <SearchIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />

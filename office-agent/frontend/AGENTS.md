@@ -198,7 +198,7 @@ JSX guard against #1745. The browser registry schedules both `ui-language` and `
 `tests/e2e/tabbed-panels.spec.ts` checks switching, resizing, per-conversation state,
 the compact composer and two Files previews. `src/components/files/comparison.test.ts`
 checks which tabs stay open when selecting, replacing or closing either preview.
-The Tabbed panel picker and Flexible toolbar menu share their actions in
+The Tabbed panel picker and Flexible toolbar menu share the keyboard shortcuts item in
 `src/components/dock/ToolbarMenu.tsx`. The browser shortcut list stays available
 from these menus and the keyboard.
 The same browser tests check unread replies, approval jumps and the web
