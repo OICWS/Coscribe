@@ -367,7 +367,8 @@ test.describe("App language", () => {
     await expect(root).toHaveAttribute("lang", "en");
     await expect(page.locator("body")).toHaveCSS("font-family", /^"?Inter/);
     await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
-    await expect(page.getByRole("status")).toHaveText("Saved");
+    const settings = page.getByRole("button", { name: "Close settings", exact: true }).locator("..");
+    await expect(settings.getByRole("status")).toHaveText("Saved");
   });
 
   test("Chinese settings explain rejected changes and a failed connection without raw errors", async ({ page, request }) => {
