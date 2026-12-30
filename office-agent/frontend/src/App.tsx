@@ -853,7 +853,10 @@ function App() {
     }
     if (poppedOut.includes(panel)) focusPanelWindow(panel);
     else if (!tabbed && panelOpen(panel)) closePanel(panel);
-    else setPanelOpen(panel, true);
+    else {
+      if (tabbed && (panel === "files" || panel === "viewer")) opened.selectPanel(panel);
+      setPanelOpen(panel, true);
+    }
   };
   const tabs = tabbed && inConversation ? { ...sidePanel(visiblePanels, togglePanelOrWindow, subAgents.running, subAgents.waiting, toolbar), memoryAvailable: memory.canOpen } : undefined;
   const panelToggles = (
