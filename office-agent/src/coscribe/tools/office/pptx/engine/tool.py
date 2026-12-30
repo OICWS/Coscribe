@@ -129,7 +129,7 @@ def build_engine_tools(
             raise ValueError(f"path must end in .pptx: {path}")
         out = scope.resolve(path, write=True)
         _refuse_pages_away_from(out, folder, scope, pages_dir)
-        for page in folder.iterdir():
+        for page in page_files(folder, (".svg", ".html")):
             scope.check_page(page)
         source_paths = _existing_sources(scope, sources or [])
         _seed_from_conversation(folder, state_dir, thread_id)

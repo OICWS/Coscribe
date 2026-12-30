@@ -4,6 +4,7 @@ conversation, a sub-agent and a workflow (decision 0106)."""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,8 @@ from langchain_core.messages import AIMessage
 from openpyxl import Workbook
 from PIL import Image
 from pptx import Presentation
+
+from coscribe.conversation import WorkspacePermissions
 
 from ..test_pdf_edit import _pdf
 from .helpers import _receive_until, _tool_call
@@ -191,6 +194,33 @@ def test_other_files_and_new_ones_are_as_before(place: Place, call: Call) -> Non
     assert "The workspace's settings" not in told.replace("The workspace's settings keep", "")
     made = str(call[1].get("destination") or call[1].get("path") or "open.txt")
     assert (place.workspace / made).is_file()
+
+
+def test_a_deck_is_built_beside_a_file_its_pages_do_not_name(place: Place) -> None:
+    place.rules(deny=RULES)
+    slides = place.workspace / "slides"
+    (slides / "notes.env").write_text("KEY=1", encoding="utf-8")
+    page = slides / "1.svg"
+    page.write_text(page.read_text().replace("../private/a.png", "../open.png"), encoding="utf-8")
+    Image.new("RGB", (30, 20), "red").save(place.workspace / "open.png")
+    build = ("BuildPresentation", {"pages_dir": "slides", "path": "deck.pptx"})
+    place.model.responses = [_calls(build), AIMessage(content="ok")]
+    with place.open() as client, client.websocket_connect("/ws/t1") as ws:
+        _receive_until(ws, "history")
+        _say(ws, "go", answer=True)
+    assert (place.workspace / "deck.pptx").is_file(), place.model.received[-1][-1].content
+
+
+def test_a_folder_is_not_walked_to_look_at_the_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = {"permissions": {"deny": ["Read(**/*.env)"]}}
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "x.env").write_text("KEY=1", encoding="utf-8")
+    rules = WorkspacePermissions(settings, tmp_path)
+    assert rules.reading("a", inside=True) == ("deny", "Read(**/*.env)")
+    monkeypatch.setattr(os, "walk", lambda *_: pytest.fail("walked the folder"))
+    assert rules.reading("a") is None
 
 
 def test_an_attached_file_is_held_too_and_the_person_still_opens_it(place: Place) -> None:

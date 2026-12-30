@@ -241,8 +241,10 @@ class WorkspacePermissions:
                 for each, root in ((folder, self._root), (folder.resolve(), self._root.resolve()))
             ):
                 return verdict, rule.shown()
+        if not inside:
+            return None
         files = (os.path.join(at, name) for at, _, names in os.walk(folder) for name in names)
-        held = [found for file in files if inside and (found := self.reading(file))]
+        held = [found for file in files if (found := self.reading(file))]
         return min(held, key=lambda found: _ORDER.index(found[0]), default=None)
 
     def decide(
