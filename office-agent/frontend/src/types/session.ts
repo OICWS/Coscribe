@@ -235,9 +235,8 @@ export interface WorkspaceNotes {
   /** The `permissions` rules of its settings.json, and whether they differ from the accepted ones. */
   rules: { deny: string[]; ask: string[]; allow: string[] };
   rules_changed: boolean;
-  /** The variables its settings.json gives scripts and commands, by name. */
+  /** What its settings.json gives scripts and commands, and the servers its mcp.json names. */
   variables: Record<string, string>;
-  /** The servers its mcp.json names. */
   connectors: string[];
   /** False while what is there now (new, or changed outside coscribe) wasn't accepted. */
   trusted: boolean;
