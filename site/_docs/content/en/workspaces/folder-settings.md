@@ -13,6 +13,8 @@ Open **Task details** and find **What Coscribe knows about this folder**. Anyone
 2. Review the actions listed under **Runs without asking**, **Always asks first** and **Never runs**.
 3. Click **Use them** if you agree. If someone changes these files outside Coscribe, it asks again.
 
+A new or changed skill, note or connector waits for your agreement. Meanwhile, the **Always asks first** and **Never runs** rules you accepted earlier still apply, as long as `.coscribe/settings.json` hasn’t changed.
+
 ## Find the files behind the settings {#what-a-folder-can-hold}
 
 | File | What it does |

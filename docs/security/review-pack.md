@@ -42,7 +42,8 @@ runs, is refused or waits for a person. The precedence is one table, `ROWS` in
    After it, the `permissions` of the workspace's accepted `.coscribe/settings.json` (decision
    0048, `conversation/workspace_permissions.py`): `deny` refuses before plan mode is read, `ask`
    asks even under a standing approval, `allow` approves (not in plan mode, and never a command
-   only the person may approve); a file not accepted changes nothing. Logged as
+   only the person may approve); a file not accepted changes nothing. While something else in the
+   folder waits for the person, an accepted file's `deny` and `ask` hold (decision 0107). Logged as
    `workspace_settings`.
 6. A standing approval (`preapproved`) approves any risk tier and is logged as such.
 7. Accept Edits approves local writes only; scripts and external actions still ask. Auto mode
