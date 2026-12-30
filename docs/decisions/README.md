@@ -81,7 +81,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0069](0069-office-engines-are-packages-the-app-and-plugins-share.md) | Office engines are packages the app and its plugins share; MCP is an adapter (proposed; adds to 0058) |
 | [0070](0070-the-planner-merges-accepted-backend-pull-requests.md) | The planner merges accepted backend pull requests; the maintainer merges frontend ones (accepted; narrows 0006; changed by 0071; frontend merges changed by 0078; who merges changed by 0089) |
 | [0071](0071-github-is-the-shared-memory-between-sessions.md) | GitHub is the shared memory between sessions: issue fields, not comments or chats (proposed; claiming changed by 0101) |
-| [0072](0072-native-presentation-edits.md) | An imported presentation keeps its native slide parts (proposed) |
+| [0072](0072-native-presentation-edits.md) | An imported presentation keeps its native slide parts (proposed, narrowed by 0105) |
 | [0073](0073-auto-mode-asks-the-person-before-it-takes-away-their-file.md) | Auto mode asks the person before it takes away their file, and no tool removes an Office lock file (proposed; narrows 0065) |
 | [0074](0074-recovering-an-approved-pdf-insertion.md) | Recover a single approved PDF insertion on retry (proposed, narrows 0035) |
 | [0075](0075-advisory-checks-for-shared-work.md) | Verify shared work from GitHub and the repository (accepted, builds on 0071) |
@@ -91,7 +91,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0079](0079-the-office-runtime-host-stays-in-python.md) | The Office runtime host stays in Python; only a measured component may move to Rust (accepted; narrows 0077) |
 | [0080](0080-duet-merges-accepted-pull-requests-that-need-no-planner-check.md) | Duet merges accepted pull requests that need no planner check (accepted; changes 0078; changed by 0081; who merges changed by 0089) |
 | [0081](0081-duet-plans-routine-batches-the-coordinator-oversees.md) | Duet plans routine batches; the coordinator session oversees (accepted; changes 0080; who merges changed by 0089) |
-| [0082](0082-generated-icons-keep-their-svg-owner.md) | Isolated grouped icon edits preserve the authored SVG (proposed, narrows 0016) |
+| [0082](0082-generated-icons-keep-their-svg-owner.md) | Isolated grouped icon edits preserve the authored SVG (proposed, narrows 0016, narrowed by 0105) |
 | [0084](0084-verified-office-edits.md) | Verify changes to existing Office files before publication (accepted; Excel, Word, PowerPoint, PDF and scoped scripts) |
 | [0085](0085-the-merger-turns-on-auto-merge-after-reading-the-diff.md) | The merger turns on auto-merge after reading the diff (accepted; changes 0006, 0007, 0078; when E2E runs changed by 0092) |
 | [0086](0086-app-language.md) | The UI is offered in English and Simplified Chinese (accepted) |
@@ -109,3 +109,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0101](0101-rules-name-roles-and-a-coordinator-assigns-tasks.md) | Rules name roles, and a coordinator assigns every task by ID (accepted; changes 0071 and 0089, builds on 0100) |
 | [0102](0102-a-problem-report-copies-no-text.md) | A problem report copies no text, only names the program itself defines (proposed; builds on 0045 and 0052) |
 | [0103](0103-a-persons-rules-hold-in-workflows.md) | A person's own rules hold for a workflow's steps as they hold in a conversation (proposed; narrows 0028, applies 0048 and 0062) |
+| [0105](0105-choose-the-editor-for-each-slide.md) | Choose the editor for each slide (proposed, narrows 0072 and 0082, extends 0016 and 0093) |
