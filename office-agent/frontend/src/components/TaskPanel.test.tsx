@@ -174,3 +174,20 @@ it("translates empty and populated section counts when the language changes", as
   expect(button("Progress").textContent).toContain("1 of 2 done");
   expect(button("Outputs").textContent).toContain("1 file");
 });
+
+it.each([
+  [false, "en", "they apply only once you say so"],
+  [true, "en", "The rules in this folder’s settings changed or were removed. Check them and confirm again."],
+  [true, "zh-CN", "这个文件夹的规则已被改动或移除，请重新确认。"],
+] as const)("says whether a waiting folder's rules changed (%s, %s)", async (changed, locale, text) => {
+  setLocale(locale);
+  const workspace = {
+    notes: false, skills: [], settings: true, connectors: [], variables: {}, trusted: false,
+    rules: { deny: ["Write"], ask: [], allow: [] }, rules_changed: changed,
+  };
+  const folder = { path: "/sales", name: "sales", brief: "", written_at: null, writing: false, workspace };
+  vi.spyOn(rest, "getThreadActivity").mockResolvedValue({ ...empty, folders: [folder] });
+  show();
+  await settle();
+  expect(host.textContent).toContain(text);
+});

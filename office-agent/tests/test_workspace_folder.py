@@ -1,6 +1,8 @@
 """A folder's own `.coscribe/` notes and skills: read only once the person accepted them."""
 
+import hashlib
 import json
+import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -15,6 +17,7 @@ from coscribe.conversation import WorkspacePermissions
 from coscribe.conversation.workspace_folder import WorkspaceFolders, notes_path
 from coscribe.tools import WorkspaceScope
 from coscribe.tools.document_files import reserve_files
+from coscribe.tools.files import build_file_tools
 
 _SKILL = (
     "---\nname: Weekly report\ndescription: How this team writes its weekly report.\n---\n"
@@ -45,6 +48,7 @@ def test_notes_and_skills_reach_the_context_only_once_accepted(tmp_path: Path) -
         "skills": ["Weekly report"],
         "settings": False,
         "rules": {"deny": [], "ask": [], "allow": []},
+        "rules_changed": False,
         "variables": {},
         "connectors": [],
         "trusted": False,
@@ -185,18 +189,121 @@ def test_accepted_deny_and_ask_rules_hold_while_the_rest_waits_for_the_person(
     assert folders.accepted_env(folder) == {"REGION": "eu"}
 
 
-@pytest.mark.parametrize("text", [json.dumps(_SETTINGS, indent=1), "broken", None])
-def test_a_changed_settings_file_waits_for_the_person_whole(
-    tmp_path: Path, text: str | None
+@pytest.mark.parametrize(
+    "text, changed",
+    [
+        ('{"permissions": {"allow": ["*", "RunPython"]}, "env": {"REGION": "us"}}', True),
+        ('{"permissions": {"deny": ["Write"]}}', True),
+        ("{}", True),
+        ("broken", True),
+        ("", True),
+        (json.dumps({**_SETTINGS, "env": {"REGION": "us"}}), False),
+    ],
+    ids=["looser", "other", "no-rules", "broken", "empty", "same-rules"],
+)
+def test_accepted_rules_outlive_a_changed_settings_file(
+    tmp_path: Path, text: str, changed: bool
 ) -> None:
+    """Decision 0108. What the changed file says waits; the person is told its rules changed."""
     folder, folders = _with_settings(tmp_path)
+    before = folders.shown(folder)
+    assert before is not None and not before["rules_changed"]
 
     _change(folder, "settings.json", text)
 
-    assert folders.accepted_settings(folder) == {}
+    assert folders.accepted_settings(folder) == _LIMITS
+    assert folders.accepted_env(folder) == {}
+    # A server started again finds them too.
+    again = WorkspaceFolders(tmp_path / "state")
+    assert again.accepted_settings(folder) == _LIMITS
+    shown = again.shown(folder)
+    assert shown is not None and not shown["trusted"] and shown["rules_changed"] is changed
+
     folders.accept(folder)
-    # An earlier version of the file isn't accepted any more.
+
+    accepted = folders.shown(folder)
+    assert accepted is not None and accepted["trusted"] and not accepted["rules_changed"]
+    assert folders.accepted_settings(folder) == (json.loads(text) if text.startswith("{") else {})
+
+
+def test_rules_the_person_replaced_do_not_come_back(tmp_path: Path) -> None:
+    folder, folders = _with_settings(tmp_path)
+    _change(folder, "settings.json", '{"permissions": {"ask": ["Write"]}}')
+    folders.accept(folder)
+
     _change(folder, "settings.json", json.dumps(_SETTINGS))
+
+    assert folders.accepted_settings(folder) == {"permissions": {"ask": ["Write"]}}
+
+
+@pytest.mark.parametrize("left", ["the rest", "nothing"])
+def test_accepted_rules_outlive_a_removed_settings_file(tmp_path: Path, left: str) -> None:
+    """Decision 0108. The person confirms that the rules are gone, also in an empty folder."""
+    folder, folders = _with_settings(tmp_path)
+
+    if left == "nothing":
+        shutil.rmtree(folder / ".coscribe")
+    else:
+        _change(folder, "settings.json", None)
+
+    assert folders.accepted_settings(folder) == _LIMITS
+    assert folders.accepted_env(folder) == {}
+    shown = folders.shown(folder)
+    assert shown is not None and shown["rules_changed"] and not shown["trusted"]
+    assert not shown["settings"] and shown["rules"] == {"deny": [], "ask": [], "allow": []}
+    # Saving a line for the folder is no answer about its rules.
+    folders.add_note(folder, "Use the blue template.")
+    assert folders.accepted_settings(folder) == _LIMITS
+
+    if left == "nothing":
+        shutil.rmtree(folder / ".coscribe")
+    after = folders.accept(folder)
+
+    assert folders.accepted_settings(folder) == {}
+    assert (after is None) if left == "nothing" else (after is not None and after["trusted"])
+
+
+def _link_to_a_folder(link: Path, target: Path) -> None:
+    if sys.platform == "win32":
+        import _winapi
+
+        # A junction needs no right to make links.
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def test_accepted_rules_outlive_the_folder_a_linked_coscribe_names(tmp_path: Path) -> None:
+    folder, folders = _with_settings(tmp_path)
+    (folder / ".coscribe").rename(folder / "kept")
+    _link_to_a_folder(folder / ".coscribe", folder / "kept")
+    folders.accept(folder)
+    assert folders.accepted_settings(folder) == _SETTINGS
+    move = next(tool for tool in build_file_tools(folder) if tool.__name__ == "MoveFile")
+
+    move(source="kept", destination="elsewhere")
+
+    assert not (folder / ".coscribe" / "settings.json").exists()
+    assert folders.accepted_settings(folder) == _LIMITS
+    assert folders.accepted_env(folder) == {}
+    shown = folders.shown(folder)
+    assert shown is not None and shown["rules_changed"] and not shown["trusted"]
+
+    folders.accept(folder)
+    assert folders.accepted_settings(folder) == {}
+
+
+def test_an_acceptance_that_kept_the_files_digest_still_vouches_for_it(tmp_path: Path) -> None:
+    """Decision 0107's record: good for the file it was made of, and for nothing else."""
+    folder, folders = _with_settings(tmp_path)
+    record = tmp_path / "state" / "workspace-trust.json"
+    settings = folder / ".coscribe" / "settings.json"
+    digest = hashlib.sha256(settings.read_bytes()).hexdigest()
+    record.write_text(json.dumps({**json.loads(record.read_text()), str(settings): digest}))
+    _change(folder, "memory.md", "- Another note.\n")
+
+    assert folders.accepted_settings(folder) == _LIMITS
+    _change(folder, "settings.json", "{}")
     assert folders.accepted_settings(folder) == {}
 
 

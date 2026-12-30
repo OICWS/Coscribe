@@ -232,8 +232,9 @@ export interface WorkspaceNotes {
   notes: boolean;
   skills: string[];
   settings: boolean;
-  /** The `permissions` rules of its settings.json that apply. */
+  /** The `permissions` rules of its settings.json, and whether they differ from the accepted ones. */
   rules: { deny: string[]; ask: string[]; allow: string[] };
+  rules_changed: boolean;
   /** The variables its settings.json gives scripts and commands, by name. */
   variables: Record<string, string>;
   /** The servers its mcp.json names. */

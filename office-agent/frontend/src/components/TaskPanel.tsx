@@ -562,7 +562,7 @@ function FolderNotes({ notes, onAccept }: { notes: WorkspaceNotes; onAccept: () 
     <div className="mt-2 rounded-lg border border-[var(--border-hover)] bg-[var(--bg)] p-3 text-xs" title={title}>
       <p className="text-[13px] font-medium">{panelsText("thisFolderBringsItsOwn")} {notesSummary(notes)}</p>
       <p className="mt-0.5 text-[var(--muted)]">
-        {panelsText("whoeverCanChangeTheFolderWrote")}
+        {panelsText(notes.rules_changed ? "folderRulesChanged" : "whoeverCanChangeTheFolderWrote")}
       </p>
       <NotesDetail notes={notes} />
       <div className="mt-3 flex items-center gap-2">
