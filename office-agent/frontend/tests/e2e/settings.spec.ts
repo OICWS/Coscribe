@@ -164,13 +164,13 @@ test("Plugins tab: a skill switched off from its menu shows Off, and back on", a
   await expect(row.getByText("Off", { exact: true })).toHaveCount(0);
 });
 
-test("General tab: Default and System are the only interface fonts and survive reload", async ({ page, request }) => {
+test("General tab: Inter, Figtree and System survive reload", async ({ page, request }) => {
   const prior = (await (await request.get("/api/config")).json()).COSCRIBE_INTERFACE_FONT;
   const setFont = async (font: string) => {
     const response = await request.post("/api/config", { data: { updates: { COSCRIBE_INTERFACE_FONT: font } } });
     expect(await response.json()).toMatchObject({ rejected: {}, restart_required: false });
   };
-  await setFont("default");
+  await setFont("inter");
   try {
     await page.goto(freshThreadPath("interface-font"));
     await waitForConnected(page);
@@ -178,9 +178,9 @@ test("General tab: Default and System are the only interface fonts and survive r
       page.evaluate((s) => getComputedStyle(document.querySelector(s) as Element).fontFamily, selector);
     const fontMenu = page.getByRole("button", { name: "Interface font" });
     await page.getByRole("button", { name: "Settings" }).click();
-    await expect(fontMenu).toHaveText("Default");
+    await expect(fontMenu).toHaveText("Inter");
     await fontMenu.click();
-    await expect(page.getByRole("menuitemradio")).toHaveText(["Default", "System"]);
+    await expect(page.getByRole("menuitemradio")).toHaveText(["Inter", "Figtree", "System"]);
     const saved = page.waitForResponse((r) => r.url().endsWith("/api/config") && r.request().method() === "POST");
     await page.getByRole("menuitemradio", { name: "System", exact: true }).click();
     expect(await (await saved).json()).toMatchObject({ rejected: {}, restart_required: false });
@@ -194,14 +194,14 @@ test("General tab: Default and System are the only interface fonts and survive r
     await expect(fontMenu).toHaveText("System");
     await fontMenu.click();
     const resaved = page.waitForResponse((r) => r.url().endsWith("/api/config") && r.request().method() === "POST");
-    await page.getByRole("menuitemradio", { name: "Default", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "Figtree", exact: true }).click();
     expect(await (await resaved).json()).toMatchObject({ rejected: {}, restart_required: false });
     await page.getByRole("button", { name: "Close settings" }).click();
     expect(await fontOf("textarea")).toMatch(/^"?Figtree/);
     expect(await fontOf("body")).toMatch(/^"?Figtree/);
     expect((await (await request.get("/api/config")).json()).COSCRIBE_INTERFACE_FONT).toBe("default");
   } finally {
-    await setFont(prior ?? "default");
+    await setFont(prior ?? "inter");
   }
 });
 
@@ -322,10 +322,10 @@ test.describe("App language", () => {
     const saved = page.waitForResponse((r) => r.url().endsWith("/api/config") && r.request().method() === "POST");
     await page.getByRole("menuitemradio", { name: "简体中文" }).click();
     await expect(root).toHaveAttribute("lang", "zh-CN");
-    await expect(root).toHaveAttribute("data-interface-font", "default");
-    await expect(page.locator("body")).toHaveCSS("font-family", /^"?Figtree/);
-    await expect(page.getByRole("button", { name: "应用语言" })).toHaveCSS("font-family", /^"?Figtree/);
-    await expect(page.getByRole("button", { name: "界面字体" })).toHaveText("默认");
+    await expect(root).toHaveAttribute("data-interface-font", "inter");
+    await expect(page.locator("body")).toHaveCSS("font-family", /^"?Inter/);
+    await expect(page.getByRole("button", { name: "应用语言" })).toHaveCSS("font-family", /^"?Inter/);
+    await expect(page.getByRole("button", { name: "界面字体" })).toHaveText("Inter");
     await expect(page.getByRole("heading", { name: "外观" })).toBeVisible();
     await expect(page.getByRole("button", { name: "常规", exact: true })).toHaveAttribute("aria-current", "page");
     expect(await (await saved).json()).toMatchObject({ rejected: {}, restart_required: false });
@@ -365,9 +365,10 @@ test.describe("App language", () => {
     await page.getByRole("button", { name: "应用语言" }).click();
     await page.getByRole("menuitemradio", { name: "English" }).click();
     await expect(root).toHaveAttribute("lang", "en");
-    await expect(page.locator("body")).toHaveCSS("font-family", /^"?Figtree/);
+    await expect(page.locator("body")).toHaveCSS("font-family", /^"?Inter/);
     await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
-    await expect(page.getByRole("status")).toHaveText("Saved");
+    const settings = page.getByRole("button", { name: "Close settings", exact: true }).locator("..");
+    await expect(settings.getByRole("status")).toHaveText("Saved");
   });
 
   test("Chinese settings explain rejected changes and a failed connection without raw errors", async ({ page, request }) => {

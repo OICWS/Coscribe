@@ -33,11 +33,13 @@ import { dragGutter, GAP, nodeAt, PANEL_IDS, withSizes, type Gutter, type PanelI
 import { useDockLayout, type DockState } from "../../lib/useDockLayout";
 import { DockControls, type DockActions } from "./DockControls";
 import { DockPanelContext, type DockPanelApi } from "./dockContext";
+import { type SidePanel } from "./conversationPanels";
+import { SidePanelTabs } from "./SidePanelTabs";
+import { CHAT_MIN, sidePanelLayout, TAB_HEIGHT } from "./sidePanelLayout";
 
 /** The conversation keeps at least CHAT_MIN beside the panels, else they lie
  * over it; a newly opened panel gets its own column while it keeps CHAT_ROOMY. The composer's
  * toolbar shortens its labels and drops the running time and tokens to fit, so CHAT_MIN can be small. */
-const CHAT_MIN = 320;
 const CHAT_ROOMY = 560;
 const PANEL_MIN = 140;
 const PREFERRED_WIDTH: Record<PanelId, number> = { task: 320, browser: 440, background: 440, viewer: 720, plan: 440, files: 760, memory: 440, side: 400 };
@@ -97,6 +99,7 @@ const GUTTER_LINE =
  * Every box is placed by position in one flat list, so moving a panel never
  * remounts it (the browser keeps its tabs). */
 export function PanelDock({
+  tabs,
   visible,
   titles,
   render,
@@ -105,6 +108,7 @@ export function PanelDock({
   leftInset,
   chat,
 }: {
+  tabs?: SidePanel;
   visible: readonly PanelId[];
   titles: Record<PanelId, string>;
   render: (id: PanelId) => ReactNode;
@@ -116,7 +120,13 @@ export function PanelDock({
   chat: ReactNode;
 }) {
   const [dock, setDock] = useDockLayout();
-  const [filled, setFilled] = useState<PanelId | null>(null);
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  const tabbed = Boolean(tabs);
+  const [fill, setFill] = useState<{ id: PanelId; thread?: string } | null>(null);
+  const setFilled = (id: PanelId | null) => setFill(id ? { id, thread: tabs?.threadId } : null);
+  const filled = fill?.id ?? null;
+  const canFill = tabs ? tabs.expanded && tabs.active === filled : filled && visible.includes(filled);
+  if (fill && (fill.thread !== tabs?.threadId || !canFill)) setFill(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [menuFor, setMenuFor] = useState<PanelId | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -138,17 +148,13 @@ export function PanelDock({
   const area: Rect = { x: leftInset, y: 0, w: Math.max(0, size.w - leftInset), h: size.h };
 
   useLayoutEffect(() => {
-    if (area.w <= 0) return;
+    if (tabbed || area.w <= 0) return;
     const ids = visibleKey ? (visibleKey.split(",") as PanelId[]) : [];
     setDock((prev) => sync(prev, ids, area.w, CHAT_ROOMY));
     // Only a change in which panels show re-places them, not every resize.
-  }, [visibleKey, area.w > 0, setDock]); // oxlint-disable-line react-hooks/exhaustive-deps
+  }, [visibleKey, area.w > 0, setDock, tabbed]); // oxlint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (filled && !visible.includes(filled)) setFilled(null);
-  }, [filled, visible]);
-
-  const arrangement = shown.length > 0 ? dock.arrangement : NO_PANELS;
+  const arrangement = !tabbed && shown.length > 0 ? dock.arrangement : NO_PANELS;
   const placed: ArrangementLayout = arrangementLayout(arrangement, area, CHAT_MIN);
   const preview =
     drag?.live && drag.drop
@@ -191,14 +197,14 @@ export function PanelDock({
       if (dragRef.current?.live) {
         dragRef.current = null;
         setDrag(null);
-      } else setFilled(null);
+      } else setFill(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [drag?.live, filled, menuFor]);
 
   const startDrag = (id: PanelId, e: ReactPointerEvent<HTMLElement>) => {
-    if (e.button !== 0 || filled) return;
+    if (e.button !== 0 || filled || tabbed) return;
     if ((e.target as HTMLElement).closest(INTERACTIVE)) return;
     dragRef.current = { id, startX: e.clientX, startY: e.clientY, dx: 0, dy: 0, live: false, drop: null };
     const onMove = (ev: PointerEvent) => {
@@ -230,18 +236,6 @@ export function PanelDock({
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
-  };
-
-  const track = (e: ReactPointerEvent<HTMLDivElement>, onMove: (ev: PointerEvent) => void) => {
-    e.preventDefault();
-    const handle = e.currentTarget;
-    handle.setPointerCapture(e.pointerId);
-    const onUp = () => {
-      handle.removeEventListener("pointermove", onMove);
-      handle.removeEventListener("pointerup", onUp);
-    };
-    handle.addEventListener("pointermove", onMove);
-    handle.addEventListener("pointerup", onUp);
   };
 
   const startGutter = (gutter: Gutter & { column: ColumnRef }, e: ReactPointerEvent<HTMLDivElement>) => {
@@ -277,23 +271,33 @@ export function PanelDock({
   const dragged = drag?.live ? drag.id : null;
   const fillRect: Rect = { x: area.x + GAP, y: GAP, w: Math.max(0, area.w - 2 * GAP), h: Math.max(0, area.h - 2 * GAP) };
   const resizable = !filled && !dragged;
+  const side = tabs?.expanded ? sidePanelLayout(area, widths[tabs.threadId] ?? PREFERRED_WIDTH.browser, !!filled) : null;
 
   return (
     <div ref={rootRef} className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
       <div
         hidden={filled !== null}
         className={`absolute flex flex-col ${dragged ? MOVING : ""}`}
-        style={boxStyle(shownLayout.chat)}
+        style={boxStyle(side?.chat ?? shownLayout.chat)}
       >
         {chat}
       </div>
+      {tabs && side && (
+        <div key={tabs.threadId} className={`absolute z-20 flex flex-col rounded-t-xl border border-[var(--panel-edge)] bg-[var(--panel-bg)] ${tabs.active ? "" : "rounded-b-xl shadow-[var(--panel-shadow)]"}`}
+          style={boxStyle(side.strip, tabs.active ? { height: TAB_HEIGHT } : {})}>
+          <SidePanelTabs tabs={tabs} actions={actions} />
+        </div>
+      )}
+      {tabs && side?.gutter && <SideResize side={side} resize={(w) => setWidths((prev) => ({ ...prev, [tabs.threadId]: w }))} />}
       {shown.map((id) => {
         let rect: Rect | undefined;
-        if (filled) rect = filled === id ? fillRect : undefined;
+        if (tabs) rect = tabs.active === id ? side?.panel : undefined;
+        else if (filled) rect = filled === id ? fillRect : undefined;
         else rect = dragged === id ? placed.panels[id] : shownLayout.panels[id];
         const isDragged = dragged === id;
         const api: DockPanelApi = {
           id,
+          tabbed,
           headerProps: {
             onPointerDown: (e) => startDrag(id, e),
             onDoubleClick: (e) => {
@@ -301,7 +305,7 @@ export function PanelDock({
             },
             "data-dock-header": true,
           },
-          controls: <DockControls id={id} title={titles[id]} actions={actions} />,
+          controls: tabs ? null : <DockControls id={id} title={titles[id]} actions={actions} />,
           frozen,
           hidden: !rect,
           boundsKey: rect ? `${rect.x},${rect.y},${rect.w},${rect.h}` : "",
@@ -315,10 +319,10 @@ export function PanelDock({
             data-panel={id}
             aria-label={titles[id]}
             hidden={!rect}
-            className={`group/panel absolute flex flex-col overflow-hidden rounded-xl border bg-[var(--panel-bg)] ${look}`}
+            className={`group/panel absolute flex flex-col overflow-hidden border bg-[var(--panel-bg)] ${tabs ? "rounded-b-xl border-t-0" : "rounded-xl"} ${look}`}
             style={boxStyle(rect, isDragged && drag ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : undefined)}
           >
-            {!filled && <MoveGrip onPointerDown={(e) => startDrag(id, e)} />}
+            {!tabs && !filled && <MoveGrip onPointerDown={(e) => startDrag(id, e)} />}
             <DockPanelContext.Provider value={api}>{render(id)}</DockPanelContext.Provider>
           </section>
         );
@@ -330,8 +334,19 @@ export function PanelDock({
           style={boxStyle(preview.panels[dragged])}
         />
       )}
-      {resizable &&
-        placed.gutters.map((gutter) => (
+      {resizable && <Gutters placed={placed} startGutter={startGutter} startColumnResize={startColumnResize} />}
+    </div>
+  );
+}
+
+function Gutters({ placed, startGutter, startColumnResize }: {
+  placed: ArrangementLayout;
+  startGutter: (gutter: ArrangementLayout["gutters"][number], e: ReactPointerEvent<HTMLDivElement>) => void;
+  startColumnResize: (ref: ColumnRef, e: ReactPointerEvent<HTMLDivElement>) => void;
+}) {
+  return (
+    <>
+      {placed.gutters.map((gutter) => (
           <div
             key={`${gutter.column.side}${gutter.column.index}:${gutter.path.join(".")}:${gutter.index}`}
             role="separator"
@@ -345,8 +360,7 @@ export function PanelDock({
             <span className={`${GUTTER_LINE} ${gutter.dir === "row" ? "w-0.5" : "h-0.5"}`} />
           </div>
         ))}
-      {resizable &&
-        placed.columnGutters.map(({ column, rect }) => (
+      {placed.columnGutters.map(({ column, rect }) => (
           <div
             key={`column:${column.side}${column.index}`}
             role="separator"
@@ -359,6 +373,37 @@ export function PanelDock({
             <span className={`${GUTTER_LINE} w-0.5`} />
           </div>
         ))}
+    </>
+  );
+}
+
+function track(e: ReactPointerEvent<HTMLDivElement>, onMove: (ev: PointerEvent) => void) {
+  e.preventDefault();
+  const handle = e.currentTarget;
+  handle.setPointerCapture(e.pointerId);
+  handle.addEventListener("pointermove", onMove);
+  handle.addEventListener("lostpointercapture", () => handle.removeEventListener("pointermove", onMove), { once: true });
+}
+
+function SideResize({ side, resize }: { side: ReturnType<typeof sidePanelLayout>; resize: (width: number) => void }) {
+  const width = side.panel.w;
+  const set = (w: number) => resize(Math.max(COLUMN_MIN, Math.min(side.max, Math.round(w))));
+  return (
+    <div role="separator" aria-label={panelsCopy("tabResizeSidePanel")} aria-orientation="vertical" tabIndex={0}
+      aria-valuemin={COLUMN_MIN} aria-valuemax={side.max} aria-valuenow={width}
+      className="group/gutter absolute z-20 flex touch-none cursor-col-resize items-center justify-center"
+      style={boxStyle(side.gutter ?? undefined)}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        set(width + (e.key === "ArrowLeft" ? 24 : -24));
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        const from = e.clientX;
+        track(e, (ev) => set(width + from - ev.clientX));
+      }}>
+      <span className="h-10 w-0.5 rounded-full bg-[var(--border)] group-hover/gutter:h-full group-hover/gutter:bg-[var(--accent)] group-focus-visible/gutter:h-full group-focus-visible/gutter:bg-[var(--accent)] group-active/gutter:h-full group-active/gutter:bg-[var(--accent)]" />
     </div>
   );
 }

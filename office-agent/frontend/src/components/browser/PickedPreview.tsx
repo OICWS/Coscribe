@@ -1,5 +1,5 @@
-import { panelsCopy } from "../lib/panelsCopy";
-import type { BrowserCapture } from "../lib/browserCapture";
+import { panelsCopy } from "../../lib/panelsCopy";
+import type { BrowserCapture } from "../../lib/browserCapture";
 
 export type { BrowserCapture };
 

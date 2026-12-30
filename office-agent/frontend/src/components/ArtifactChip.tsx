@@ -5,10 +5,10 @@ import { getDesignSystems } from "../lib/rest";
 import { useClickOutside } from "../lib/useClickOutside";
 import type { DesignSystemSummary } from "../types/settings";
 import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalLinkIcon, PlusIcon } from "./icons";
+import { itemClass, menuClass } from "./menuStyle";
 
 const REMOVE = { docs: "removeDoc", slides: "removeDeck", design: "removeDesign", dashboard: "removeDashboard", "design-system": "removeBrand" } as const;
-const item = "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--card-bg)]";
-const menu = "absolute bottom-full left-0 z-20 mb-2 min-w-72 max-w-96 rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 shadow-[var(--shadow)]";
+const menu = `${menuClass} absolute bottom-full left-0 z-20! mb-2 min-w-72 max-w-96 @max-[560px]:min-w-0 @max-[560px]:w-full`;
 
 /** A pill in the message box that opens a small menu above it. */
 function PillMenu({ pill, children }: { pill: (props: { open: boolean; onClick: () => void }) => ReactNode; children: (close: () => void) => ReactNode }) {
@@ -16,10 +16,10 @@ function PillMenu({ pill, children }: { pill: (props: { open: boolean; onClick: 
   const rootRef = useRef<HTMLDivElement>(null);
   useClickOutside(rootRef, () => setOpen(false), open);
   return (
-    <div className="relative shrink-0" ref={rootRef}>
+    <div className="shrink-0 @[560px]:relative" ref={rootRef}>
       {pill({ open, onClick: () => setOpen((v) => !v) })}
       {open && (
-        <div role="menu" className={menu}>
+        <div role="menu" data-native-overlay="" className={menu}>
           {children(() => setOpen(false))}
         </div>
       )}
@@ -52,21 +52,21 @@ function DesignSystemChoice({ chosen, onChoose, onManage }: { chosen: string | n
       {(close) => (
         <>
           {(systems ?? []).map((system) => (
-            <button key={system.id} type="button" role="menuitemradio" aria-checked={chosen === system.id} className={item} onClick={() => { close(); onChoose(system.id); }}>
+            <button key={system.id} type="button" role="menuitemradio" aria-checked={chosen === system.id} className={itemClass} onClick={() => { close(); onChoose(system.id); }}>
               <span className="min-w-0 flex-1 truncate">{system.name}</span>
               {chosen === system.id && <CheckIcon className="h-4 w-4 shrink-0" />}
             </button>
           ))}
           {chosen !== null && (
-            <button type="button" role="menuitem" className={item} onClick={() => { close(); onChoose(null); }}>
+            <button type="button" role="menuitem" className={itemClass} onClick={() => { close(); onChoose(null); }}>
               <CloseIcon className="h-4 w-4 shrink-0" /> {copy("noBrand")}
             </button>
           )}
           {(systems ?? []).length > 0 && <div className="my-1 border-t border-[var(--border)]" />}
-          <button type="button" role="menuitem" className={item} onClick={() => { close(); onManage(false); }}>
+          <button type="button" role="menuitem" className={itemClass} onClick={() => { close(); onManage(false); }}>
             <ExternalLinkIcon className="h-4 w-4 shrink-0" /> {copy("manage")}
           </button>
-          <button type="button" role="menuitem" className={item} onClick={() => { close(); onManage(true); }}>
+          <button type="button" role="menuitem" className={itemClass} onClick={() => { close(); onManage(true); }}>
             <PlusIcon className="h-4 w-4 shrink-0" /> {copy("newBrand")}
           </button>
         </>
@@ -92,7 +92,7 @@ export function ArtifactChip({
 }) {
   const { colour, label } = PAGE_KINDS[kind];
   return (
-    <div className="mr-2 flex shrink-0 items-center gap-1.5">
+    <div className="mr-2 flex max-w-full shrink-0 flex-wrap items-center gap-1.5">
       <PillMenu
         pill={({ open, onClick }) => (
           <button
@@ -109,7 +109,7 @@ export function ArtifactChip({
         )}
       >
         {(close) => (
-          <button type="button" role="menuitem" className={item} onClick={() => { close(); onRemove(); }}>
+          <button type="button" role="menuitem" className={itemClass} onClick={() => { close(); onRemove(); }}>
             <CloseIcon className="h-4 w-4 shrink-0" /> {copy(REMOVE[kind])}
           </button>
         )}

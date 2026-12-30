@@ -127,9 +127,10 @@ DESKTOP_ENV_VARS = [
 APPEARANCE_ENV_VARS: dict[str, tuple[str, ...]] = {
     "COSCRIBE_THEME": ("system", "light", "dark"),
     "COSCRIBE_UI_LANGUAGE": ("en", "zh-CN"),
-    "COSCRIBE_INTERFACE_FONT": ("default", "system"),
+    "COSCRIBE_INTERFACE_FONT": ("inter", "default", "system"),
     "COSCRIBE_MOTION": ("system", "reduced"),
     "COSCRIBE_CONVERSATION_VIEW": ("detailed", "simple"),
+    "COSCRIBE_PANEL_LAYOUT": ("flexible", "tabbed"),
 }
 
 

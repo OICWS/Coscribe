@@ -87,7 +87,7 @@ export function RunStatus({ threadId, turnInFlight, compaction, serverStartedAt,
   return (
     // The time and tokens wait for a wide composer; chat("stopping") shows at any width, as the only
     // sign that the stop was received while the turn takes time to end.
-    <span className={`${stopping ? "inline" : "hidden @[600px]:inline"} shrink-0 text-xs tabular-nums text-[var(--muted)]`} data-testid="run-status">
+    <span className={`${stopping ? "inline" : "hidden @[600px]:inline"} min-w-0 truncate @max-[600px]:order-last @max-[600px]:basis-full @max-[600px]:text-center text-xs tabular-nums text-[var(--muted)]`} data-testid="run-status">
       {workflowTest && (
         <span data-testid="workflow-test-progress">
           {chat("testing", workflowTest)}

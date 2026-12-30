@@ -1,3 +1,4 @@
+import { panelsCopy } from "../lib/panelsCopy";
 import { formatDate } from "../lib/i18n";
 import { chat } from "../lib/chatCopy";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -381,6 +382,7 @@ interface BackgroundTasksPanelProps {
   refreshKey: number;
   /** A run to open, e.g. one that just asked for approval. */
   focusTaskId: string | null;
+  focusRequest?: number;
   onApprove: (id: string, approved: boolean, scope?: ApprovalScope) => void;
   /** The finished tasks were removed: the server sends no event for it, and the chat shows them too. */
   onCleared?: () => void;
@@ -395,6 +397,7 @@ export function BackgroundTasksPanel({
   threadId,
   refreshKey,
   focusTaskId,
+  focusRequest,
   onApprove,
   onCleared,
 }: BackgroundTasksPanelProps) {
@@ -408,7 +411,7 @@ export function BackgroundTasksPanel({
 
   useEffect(() => {
     if (focusTaskId) setOpenId(focusTaskId);
-  }, [focusTaskId]);
+  }, [focusTaskId, focusRequest]);
 
   useEffect(() => {
     let cancelled = false;
@@ -455,7 +458,7 @@ export function BackgroundTasksPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
+      <div hidden={dock.tabbed && !openId} className="flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
         {openId && (
           <button
             type="button"
@@ -473,6 +476,7 @@ export function BackgroundTasksPanel({
         {dock.controls}
       </div>
 
+      {dock.tabbed && !openId && running.length > 0 && <TaskStatus running={running} />}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {openId ? (
           opened?.kind === "script" ? (
@@ -548,6 +552,16 @@ export function BackgroundTasksPanel({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function TaskStatus({ running }: { running: BackgroundEntry[] }) {
+  const waiting = running.filter(entry => entry.task.status === "needs_approval").length;
+  return (
+    <div role="status" aria-label={panelsCopy("taskStatus")} className="flex gap-3 px-4 py-2 text-xs text-[var(--muted)]">
+      {waiting > 0 && <span>{panelsCopy("waitingCount", { count: waiting })}</span>}
+      {running.length > waiting && <span>{panelsCopy("runningCount", { count: running.length - waiting })}</span>}
     </div>
   );
 }

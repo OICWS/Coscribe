@@ -95,6 +95,15 @@
   "settings": "settings",
   "created": "Created",
   "edited": "Edited",
+  "noSteps": "0 steps",
+  "outputCount": {
+    "one": "{count} file",
+    "other": "{count} files"
+  },
+  "contextCount": {
+    "one": "{count} item",
+    "other": "{count} items"
+  },
   "completedCount": "{done} of {total} done",
   "stepsCount": "{done} of {total} steps",
   "file": "file"

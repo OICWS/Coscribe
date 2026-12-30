@@ -56,6 +56,8 @@ const BROWSER_PANEL_SET_PICK_MODE_CHANNEL = "browser-panel:set-pick-mode";
 const BROWSER_PANEL_NEW_TAB_CHANNEL = "browser-panel:new-tab";
 const BROWSER_PANEL_SELECT_TAB_CHANNEL = "browser-panel:select-tab";
 const BROWSER_PANEL_CLOSE_TAB_CHANNEL = "browser-panel:close-tab";
+const BROWSER_PANEL_TAB_ACTION_CHANNEL = "browser-panel:tab-action";
+const BROWSER_PANEL_DEFAULT_BROWSER_CHANNEL = "browser-panel:default-browser";
 const BROWSER_PANEL_OPEN_EXTERNAL_CHANNEL = "browser-panel:open-external";
 const BROWSER_PANEL_TABS_EVENT = "browser-panel:tabs";
 const BROWSER_PANEL_SHOW_MENU_CHANNEL = "browser-panel:show-menu";
@@ -123,6 +125,13 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
   readUiPreference: (key: string): string | null | undefined => ipcRenderer.sendSync("ui-preference:read", key),
   writeUiPreference: (key: string, value: string): boolean => ipcRenderer.sendSync("ui-preference:write", key, value),
   setUiArtifactPin: (id: string, pinned: boolean): string | undefined => ipcRenderer.sendSync("ui-preference:pin", id, pinned),
+
+  changeInterfaceZoom(request: "sync" | "in" | "out" | number): void {
+    ipcRenderer.send("window:interface-zoom", request);
+  },
+  onInterfaceZoom(callback: (state: { percent: number; notify: boolean }) => void): () => void {
+    return subscribe("window:interface-zoom-changed", callback);
+  },
 
   /** Opens the application menu at a point in the window, in CSS pixels. */
   showAppMenu(x: number, y: number): void {
@@ -278,6 +287,12 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
   },
   browserPanelCloseTab(id: number): Promise<void> {
     return ipcRenderer.invoke(BROWSER_PANEL_CLOSE_TAB_CHANNEL, id);
+  },
+  browserPanelTabAction(id: number, action: string): Promise<void> {
+    return ipcRenderer.invoke(BROWSER_PANEL_TAB_ACTION_CHANNEL, id, action);
+  },
+  browserPanelDefaultBrowserName(id: number): Promise<string> {
+    return ipcRenderer.invoke(BROWSER_PANEL_DEFAULT_BROWSER_CHANNEL, id);
   },
   browserPanelOpenExternal(): Promise<void> {
     return ipcRenderer.invoke(BROWSER_PANEL_OPEN_EXTERNAL_CHANNEL);

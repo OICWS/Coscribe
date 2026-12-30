@@ -1,5 +1,5 @@
 import { formatNumber } from "./i18n";
-import { navCopy } from "./navigationCopy";
+import { panelsCopy } from "./panelsCopy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type BackgroundEntry, backgroundRuns, isEntryActive, loadBackgroundEntries } from "./backgroundTasks";
 
@@ -41,10 +41,17 @@ export function useRunningBackgroundTasks(threadId: string, tick: number, enable
   const statuses = useMemo(() => Object.fromEntries(tasks.map((entry) => [entry.task.task_id, entry.task.status])), [tasks]);
   const runs = useMemo(() => backgroundRuns(tasks, turnInFlight), [tasks, turnInFlight]);
 
-  const running = enabled ? active.length : 0;
-  const waiting = enabled ? active.filter((t) => t.task.status === "needs_approval").length : 0;
-  const title = running === 0 ? navCopy("background") : navCopy(waiting ? "pending" : "running", {
-    running: formatNumber(running), waiting: formatNumber(waiting),
-  });
-  return { statuses, runs, running, waiting, title };
+  const pending = enabled ? active.filter((t) => t.task.status === "needs_approval") : [];
+  const waiting = pending.length;
+  const running = enabled ? active.length - waiting : 0;
+  const title = backgroundTaskTitle(waiting, running);
+  return { statuses, runs, running, waiting, title, firstWaiting: pending[0]?.task.task_id };
+}
+
+export function backgroundTaskTitle(waitingCount: number, runningCount: number) {
+  if (!waitingCount && !runningCount) return panelsCopy("background");
+  const waiting = waitingCount ? panelsCopy("waitingCount", { count: formatNumber(waitingCount) }) : "";
+  const running = runningCount ? panelsCopy("runningCount", { count: formatNumber(runningCount) }) : "";
+  const activity = waiting && running ? panelsCopy("backgroundBoth", { waiting, running }) : waiting || running;
+  return panelsCopy("backgroundActivity", { activity });
 }

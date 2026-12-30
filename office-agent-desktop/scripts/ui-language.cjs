@@ -16,7 +16,7 @@ test("the saved app language and live changes reach native UI through the preloa
   let bridge, appMenu, trayMenu, popup, confirmation, error;
   class BrowserWindow extends EventEmitter {
     static fromWebContents = () => win;
-    webContents = Object.assign(new EventEmitter(), { mainFrame: {}, setWindowOpenHandler() {} });
+    webContents = Object.assign(new EventEmitter(), { mainFrame: {}, getZoomFactor: () => 1, setWindowOpenHandler() {} });
     loadFile() { return Promise.reject(new Error("missing splash")); }
     isDestroyed() { return false; }
   }

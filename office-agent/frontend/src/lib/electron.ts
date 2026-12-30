@@ -141,6 +141,16 @@ export async function browserPanelCloseTab(id: number): Promise<void> {
   await window.coscribeDesktop.browserPanelCloseTab(id);
 }
 
+export type BrowserTabAction = "close" | "closeOthers" | "closeRight" | "closeAll" | "moveLeft" | "moveRight" | "openExternal";
+
+export async function browserPanelTabAction(id: number, action: BrowserTabAction): Promise<void> {
+  await window.coscribeDesktop.browserPanelTabAction(id, action);
+}
+
+export async function browserPanelDefaultBrowserName(id: number): Promise<string> {
+  return (await window.coscribeDesktop.browserPanelDefaultBrowserName?.(id)) ?? "";
+}
+
 export interface BrowserPageCapture {
   dataUrl: string;
   title: string;
@@ -269,6 +279,8 @@ declare global {
   interface Window {
     coscribeDesktop: {
       platform?: string;
+      changeInterfaceZoom?(request: "sync" | "in" | "out" | number): void;
+      onInterfaceZoom?(callback: (state: { percent: number; notify: boolean }) => void): () => void;
       readUiPreference?: (key: string) => string | null | undefined;
       writeUiPreference?: (key: string, value: string) => boolean;
       setUiArtifactPin?: (id: string, pinned: boolean) => string | undefined;
@@ -306,6 +318,8 @@ declare global {
       browserPanelNewTab(): Promise<void>;
       browserPanelSelectTab(id: number): Promise<void>;
       browserPanelCloseTab(id: number): Promise<void>;
+      browserPanelTabAction(id: number, action: BrowserTabAction): Promise<void>;
+      browserPanelDefaultBrowserName?(id: number): Promise<string>;
       browserPanelOpenExternal(): Promise<void>;
       browserPanelShowMenu?(x: number, y: number): void;
       browserPanelCapture?(): Promise<unknown>;

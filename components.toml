@@ -287,6 +287,12 @@ layer = "ui"
 owner = ["@OICWS"]
 
 [[component]]
+name = "frontend.browser"
+path = "office-agent/frontend/src/components/browser"
+layer = "ui"
+owner = ["@OICWS"]
+
+[[component]]
 name = "frontend.chatlog"
 path = "office-agent/frontend/src/components/chatlog"
 layer = "ui"

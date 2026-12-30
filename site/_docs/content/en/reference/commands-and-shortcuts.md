@@ -59,6 +59,7 @@ Press <kbd>?</kbd> anywhere outside a text box, or click the keyboard icon at th
 | Keys | What they do |
 |---|---|
 | <kbd>Ctrl</kbd> + <kbd>N</kbd> | New conversation. |
+| Ctrl + mouse wheel or Ctrl + plus/minus | Zoom the desktop interface. Press Ctrl + 0 to reset it. |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> | Choose a workspace. |
 | <kbd>Ctrl</kbd> + <kbd>,</kbd> | Open settings. |
 | <kbd>Ctrl</kbd> + <kbd>W</kbd> | Leave the conversation and start a new one. |

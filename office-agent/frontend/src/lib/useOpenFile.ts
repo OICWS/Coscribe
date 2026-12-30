@@ -55,10 +55,15 @@ export function useOpenFile(threadId: string, viewer: string | undefined, filesO
   const adopt: Adopt = useCallback((id, path, fileRevision) => {
     if (id === panel.threadId && path === panel.path) setAdopted({ ...panel, panel, fileRevision });
   }, [panel]);
-  const [tab, setTab] = useState<Selection & { panel: Selection }>();
+  const [tab, setTab] = useState<Selection & { panel?: Selection }>();
   const preview = useCallback((id: string, path: string | null) => {
     if (id === threadId) setTab(path ? { threadId: id, path, panel } : undefined);
   }, [threadId, panel]);
+  // Selecting a retained tool tab changes precedence, not which revision it adopted.
+  const selectPanel = (id: "files" | "viewer") => {
+    const priority = id === "files" ? panel : undefined;
+    setTab((shown) => shown?.threadId === threadId && shown.panel !== priority ? { ...shown, panel: priority } : shown);
+  };
   // A refreshed Files tab must not take focus back from a more recently opened viewer.
   const renewPreview = useCallback((id: string, path: string, fileRevision?: string) => {
     setTab((shown) => shown?.threadId === id && shown.path === path ? { ...shown, fileRevision } : shown);
@@ -73,7 +78,7 @@ export function useOpenFile(threadId: string, viewer: string | undefined, filesO
   const viewerFile = useSnapshot(adopted?.panel === panel ? adopted : panel);
   const inlineFile = useSnapshot(inline ?? CLOSED);
   const active = inline && (inline.panel === panel || !viewer) ? inlineFile : viewerFile;
-  return { onPanelAction, preview, renewPreview, adopt, opening, reopen: () => setOpening((n) => n + 1), ...active };
+  return { onPanelAction, preview, renewPreview, adopt, selectPanel, opening, reopen: () => setOpening((n) => n + 1), ...active };
 }
 
 const CLOSED: Selection = { threadId: "" };

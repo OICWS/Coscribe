@@ -170,7 +170,7 @@ function SessionLinks({ artifactsOpen }: { artifactsOpen: boolean }) {
     <>
       <button
         type="button"
-        className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium hover:bg-[var(--card-bg)]"
+        className="flex min-h-[35px] items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm font-medium hover:bg-[var(--card-bg)]"
         onClick={startNewThread}
       >
         {/* Solid black "add" treatment (see index.css's palette
@@ -185,7 +185,7 @@ function SessionLinks({ artifactsOpen }: { artifactsOpen: boolean }) {
       <button
         type="button"
         aria-current={artifactsOpen ? "page" : undefined}
-        className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-[var(--card-bg)] ${artifactsOpen ? "bg-[var(--card-bg)] font-medium" : ""}`}
+        className={`flex min-h-[35px] items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-[var(--card-bg)] ${artifactsOpen ? "bg-[var(--card-bg)] font-medium" : ""}`}
         onClick={showArtifacts}
       >
         <span className="flex h-5 w-5 shrink-0 items-center justify-center">
@@ -389,7 +389,7 @@ export function NavRail({
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <button
                   type="button"
-                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium hover:bg-[var(--card-bg)]"
+                  className="flex min-h-[35px] items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm font-medium hover:bg-[var(--card-bg)]"
                   onClick={onNewScheduledTask}
                 >
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--primary-fg)]">
