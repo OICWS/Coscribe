@@ -593,7 +593,7 @@ async def test_approval_mode_auto_is_restored_after_the_run(
         assert (tmp_path / "workspace" / "note.txt").read_text(encoding="utf-8") == "hi"
 
         assert session._title_task is not None
-        async with asyncio.timeout(10):
+        async with asyncio.timeout(30):
             await session._title_task
             if session._suggestion_task is not None:
                 await session._suggestion_task
@@ -776,17 +776,17 @@ async def test_finishing_a_parked_auto_run_keeps_its_tier(
             return session
 
         run = await fire_trigger_now(settings.state_dir, "trig-resume", get_watched_session)
-        for _ in range(100):
-            if any(e["type"] == "approval_required" for e in tab.events):
-                break
-            await asyncio.sleep(0.02)
+        # Both limits only stop a hang: a loaded Windows runner once took over 10 s here.
+        async with asyncio.timeout(30):
+            while not any(e["type"] == "approval_required" for e in tab.events):
+                await asyncio.sleep(0.02)
         approval = next(e for e in tab.events if e["type"] == "approval_required")
         saved = store.load("trig-resume")
         assert saved is not None
         saved.approval_mode = "auto"
         store.save(saved)
         sessions[0].resolve_approval(approval["id"], True)
-        await asyncio.wait_for(sessions[0]._offer_task, timeout=10)
+        await asyncio.wait_for(sessions[0]._offer_task, timeout=30)
 
     assert run is not None and run.status == "needs_approval"
     assert approval["tool_name"] == "RunPython"
