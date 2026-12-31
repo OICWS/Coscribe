@@ -43,6 +43,7 @@ from .messages import (
     pictures_as_user_message,
     starts_a_turn,
     steer_message,
+    summary_text,
 )
 from .model_call import model_tail
 from .token_limit import TokenLimitMiddleware
@@ -459,7 +460,7 @@ class _CompactMiddleware(SummarizationMiddleware):
             return self._format_summary_prompt(messages)
 
         def text(reply: AIMessage) -> str:
-            if not (summary := reply.text.strip()):
+            if not (summary := summary_text(reply.text.strip())):
                 raise ValueError("The model returned an empty summary. Nothing was compacted.")
             return summary
 

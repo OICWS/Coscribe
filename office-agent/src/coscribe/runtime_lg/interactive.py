@@ -37,7 +37,7 @@ from .connector_results import identity, visible_result
 from .conversation_source import CheckpointConversations, Transcript
 from .effects import ToolResultUncertain as ToolResultUncertain
 from .messages import extract_images as extract_images
-from .messages import extract_text, tool_result_value
+from .messages import extract_text, summary_text, tool_result_value
 from .messages import viewer_note as viewer_note
 from .model_recovery import ModelAttempt
 from .model_recovery import ModelReplyIncomplete as ModelReplyIncomplete
@@ -190,7 +190,7 @@ async def summarize(model: Any, instructions: str, transcript: str) -> str:
     reply = await model.ainvoke(
         [SystemMessage(content=instructions), HumanMessage(content=transcript)]
     )
-    return extract_text(reply.content)
+    return summary_text(extract_text(reply.content))
 
 
 async def compact_history(

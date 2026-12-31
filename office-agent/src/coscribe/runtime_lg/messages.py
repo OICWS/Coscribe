@@ -411,6 +411,13 @@ def starts_a_turn(message: Any) -> bool:
     )
 
 
+def summary_text(text: str) -> str:
+    """Zero-width separators and joiners alone cannot stand in for a conversation."""
+    if any(not c.isspace() and c not in "\u200b\u200c\u200d\u2060\ufeff" for c in text):
+        return text
+    return ""
+
+
 def extract_text(content: Any) -> str:
     """A message's .content is a plain string for most providers, but a
     list of content blocks for Gemini's thinking models -- pull the text
