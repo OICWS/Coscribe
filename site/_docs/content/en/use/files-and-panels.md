@@ -3,7 +3,7 @@ title: Find and preview files
 description: Locate a report from the current conversation, preview it or open the original to keep editing.
 ---
 
-Can’t find the report you just made? Open **Files** in the conversation toolbar. Choose **This conversation** and type part of the file name in **Filter files...**. Click the file for a preview or use **Show in folder** to see where it’s saved.
+Can’t find the report you just made? In **Tabbed**, choose **Show side panel** and select **Files**. If another tool is open, choose **+** first. In **Flexible**, open **Files** from the conversation toolbar. Choose **This conversation** and type part of the file name in **Filter files...**. Click the file for a preview or use **Show in folder** to see where it’s saved.
 
 ## Open a new or changed file {#what-a-conversation-made}
 
