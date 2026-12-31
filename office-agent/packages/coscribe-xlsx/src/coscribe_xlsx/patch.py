@@ -169,6 +169,7 @@ class CellPatch:
         before: Fields,
         *,
         preserve_shared: Collection[str] = (),
+        ordinary_members: dict[str, set[str]] | None = None,
     ) -> None:
         self.path = path
         self.before = before
@@ -192,6 +193,7 @@ class CellPatch:
         for name in self.added:
             self.infos.append(zipfile.ZipInfo(add_sheet(self.entries, name)))
         self.parts = sheet_parts(self.entries)
+        self._ordinary_members = ordinary_members or {}
         self._shared_sources = {name: self.entries[self.parts[name]] for name in preserve_shared}
 
     def bind(self) -> None:
@@ -286,7 +288,9 @@ class CellPatch:
             put_result(sheets[cell[0]].node(cell), results[cell[0]][_address(cell)])
         for name, root in roots.items():
             if original := self._shared_sources.get(name):
-                self.entries[self.parts[name]] = shared_sheet_xml(root, original)
+                self.entries[self.parts[name]] = shared_sheet_xml(
+                    root, original, self._ordinary_members.get(name)
+                )
             else:
                 self._keep(name, root)
         self._charts({name: sheet.nodes for name, sheet in sheets.items()})

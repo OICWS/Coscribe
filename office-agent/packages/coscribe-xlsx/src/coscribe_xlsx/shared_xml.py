@@ -15,25 +15,31 @@ def _encoding(data: bytes) -> str:
     return "UTF-8"
 
 
-def _spans(data: bytes) -> list[tuple[int, int]]:
+def _spans(data: bytes, ordinary: set[str] | None) -> list[tuple[int, int]]:
     # The copy reader already checked the worksheet and rejected DTDs. Use XML
     # events so a prefix, a quoted '>' or a tag inside a comment cannot fool us.
     from xml.parsers.expat import ParserCreate
 
     parser = ParserCreate(namespace_separator="}")
     tag = NAMESPACE[1:] + "f"
+    cell = NAMESPACE[1:] + "c"
+    in_ordinary = False
     encoding = _encoding(data)
     empty, close = "/>".encode(encoding), ">".encode(encoding)
     start: int | None = None
     spans: list[tuple[int, int]] = []
 
     def opened(name: str, attrs: dict[str, str]) -> None:
-        nonlocal start
-        if name == tag and attrs.get("t") == "shared":
+        nonlocal start, in_ordinary
+        if name == cell and ordinary:
+            in_ordinary = attrs.get("r", "") in ordinary
+        if name == tag and (attrs.get("t") == "shared" or in_ordinary):
             start = parser.CurrentByteIndex
 
     def closed(name: str) -> None:
-        nonlocal start
+        nonlocal start, in_ordinary
+        if name == cell:
+            in_ordinary = False
         if name == tag and start is not None:
             # Expat points just past an empty element, or at the closing tag.
             stop = parser.CurrentByteIndex
@@ -52,11 +58,11 @@ def _spans(data: bytes) -> list[tuple[int, int]]:
     return spans
 
 
-def shared_elements(data: bytes) -> tuple[bytes, ...]:
-    return tuple(data[i:j] for i, j in _spans(data))
+def shared_elements(data: bytes, ordinary: set[str] | None) -> tuple[bytes, ...]:
+    return tuple(data[i:j] for i, j in _spans(data, ordinary))
 
 
-def shared_sheet_xml(root: Any, original: bytes) -> bytes:
+def shared_sheet_xml(root: Any, original: bytes, ordinary: set[str] | None) -> bytes:
     """Reinsert literal elements that XML serialization would otherwise normalize."""
     from lxml import etree
 
@@ -65,7 +71,9 @@ def shared_sheet_xml(root: Any, original: bytes) -> bytes:
     )
     parts: list[bytes] = []
     offset = 0
-    for (i, j), element in zip(_spans(data), shared_elements(original), strict=True):
+    for (i, j), element in zip(
+        _spans(data, ordinary), shared_elements(original, ordinary), strict=True
+    ):
         if data[i:j] != element:
             parts.extend((data[offset:i], element))
             offset = j
