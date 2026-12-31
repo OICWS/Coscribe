@@ -4,6 +4,43 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { SkillDetailView } from "./SkillDetailView";
 
+it("links a standalone overview to its own SKILL.md and keeps the row expanded on return", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const skill = {
+    name: "brief", identity: "local:brief", conflict: true, source: "custom" as const, source_id: "user///weekly",
+    description: "Draft notes", enabled: true, updated: "2026-10-10", plugin: null, plugin_info: null,
+  };
+  const files = ["/api/skills/local%3Abrief/files", "/api/skills/local%3Abrief/files/SKILL.md"];
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url === "/api/tools") return Response.json({ tools: [] });
+    requests.push(url);
+    if (url.startsWith(files[0] + "?")) return Response.json({ files: ["README.md", "SKILL.md"] });
+    return Response.json({ content: "# Local weekly brief" });
+  });
+  const box = document.createElement("div");
+  const root = createRoot(box);
+  const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent?.startsWith(name));
+  const click = (name: string) => act(async () => button(name)!.click());
+  try {
+    await act(async () => root.render(<SkillDetailView skill={skill} backLabel="Plugins"
+      onBack={vi.fn()} onToggle={vi.fn()} onRemove={vi.fn()} />));
+    expect(box.querySelector("header")?.textContent).toContain("Oct 10");
+    expect(button("local:brief")?.getAttribute("aria-expanded")).toBe("false");
+    await click("local:brief");
+    await click("SKILL.md");
+    await act(() => vi.dynamicImportSettled());
+    expect(requests.at(-1)).toBe(files[1] + "?source_id=user%2F%2F%2Fweekly");
+    expect(box.querySelector("h1")?.textContent).toBe("Local weekly brief");
+    await click("Overview");
+    expect(button("local:brief")?.getAttribute("aria-expanded")).toBe("true");
+    expect(button("SKILL.md")).toBeDefined();
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it("retries a standalone folder and reads and exports the chosen skill by its qualified identity", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const skill = {

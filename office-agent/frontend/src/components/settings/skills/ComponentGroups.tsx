@@ -3,6 +3,8 @@ import { sk } from "../../../lib/skillsCopy";
 import { cx } from "../../../lib/connectionsCopy";
 import type { PluginComponent, SkillInfo } from "../../../types/plugins";
 import { ChevronDownIcon, CodeIcon, LinkIcon, SkillIcon, SubAgentsIcon, TerminalIcon } from "../../icons";
+import { CopyButton } from "../../CopyButton";
+import { ConnectorIcon } from "../ConnectorIcon";
 import { StatusCell } from "../connectors/StatusCell";
 import type { ConnectorRow } from "../connectors/types";
 import { skillTitle } from "./helpers";
@@ -82,7 +84,6 @@ function ComponentRow({ item, paths, onSkill, connectors, onConnector, onDeclara
       <div className="flex items-center rounded-lg hover:bg-[var(--card-bg)]">
         <button type="button" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-3 @sm:px-4 @max-[14rem]:flex-wrap @max-[14rem]:gap-1 @max-[14rem]:p-2"
           aria-expanded={manage ? undefined : open} onClick={manage ?? toggle}>
-          <Icon className="size-4 shrink-0 self-start text-[var(--muted)] @max-[14rem]:hidden" />
           <span className={columns + (manage ? " @max-[14rem]:basis-full" : "")}>
             <span className={`font-medium ${open ? "" : "truncate @max-[14rem]:whitespace-normal"}`}>{name}</span>
             {item.description && <span className={`text-[var(--muted)] ${open ? "" : "truncate"}`}>{item.description}</span>}
@@ -91,6 +92,9 @@ function ComponentRow({ item, paths, onSkill, connectors, onConnector, onDeclara
           {manage && !row && <span className="max-w-[40%] text-left text-xs text-[var(--muted)] @max-[14rem]:max-w-full">{sk("notConfigured")}</span>}
           {row && <StatusCell row={row} pending={false} />}
           {!manage && arrow}
+          <span aria-hidden="true" className="order-first shrink-0 self-start text-[var(--muted)] @max-[14rem]:hidden">
+            {catalog ? <ConnectorIcon name={catalog.name} title={catalog.title ?? catalog.name} /> : <Icon className="size-4" />}
+          </span>
         </button>
         {manage && <button type="button" className="rounded-lg p-3 hover:bg-[var(--border)]" aria-expanded={open}
           aria-label={sk("detailsFor", { name })} onClick={toggle}>{arrow}</button>}
@@ -122,7 +126,14 @@ function ServiceSummary({ row, catalog, columns }: {
   const host = live?.server_url ? URL.parse(live.server_url) : null;
   const address = catalog?.server_url ?? (host && /^https?:$/.test(host.protocol) ? host.origin : undefined);
   return <>
-    {address && <div className={columns}><span className="text-[var(--muted)]">{catalog ? cx("address") : sk("serviceOrigin")}</span>{address}</div>}
+    {address && <div className={columns}>
+      <span className="text-[var(--muted)]">{catalog ? cx("address") : sk("serviceOrigin")}</span>
+      <span className="flex min-w-0 items-start gap-1.5">
+        <span className="min-w-0 select-text">{address}</span>
+        <CopyButton key={address} title={sk("copyAddress")} getText={() => address}
+          className="shrink-0 rounded p-1 text-[var(--muted)] hover:bg-[var(--border)] hover:text-[var(--fg)]" />
+      </span>
+    </div>}
     {!!tools?.length && <div className={columns}>
       <span className="text-[var(--muted)]">{cx("tools")}</span>
       <div>

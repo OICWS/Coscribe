@@ -12,6 +12,7 @@ import { skillSource, skillTitle, PREVIEWABLE, extension, shortDate } from "./he
 import { SkillBadge } from "./badges";
 import { SkillMenu } from "./SkillMenu";
 import { ContentBrowser, FileTabs } from "./PackageContents";
+import { ComponentGroups } from "./ComponentGroups";
 
 export function SkillDetailView({
   skill,
@@ -52,21 +53,28 @@ export function SkillDetailView({
   }, [showFiles, files, identity, skill.source_id]);
 
   const removable = skill.source !== "builtin" && !skill.plugin;
+  const title = skillTitle(skill);
+  const source = [skillSource(skill), skill.updated && `${sk("updated")} ${shortDate(skill.updated)}`].filter(Boolean).join(" ");
+  const author = skill.plugin_info?.author || (skill.source === "anthropic" && !skill.plugin ? "Anthropic" : null);
 
   return (
     <div className="@container flex min-w-0 flex-col gap-6 max-sm:gap-4">
-      <PluginHeader name={skillTitle(skill)} onBack={onBack} backLabel={backLabel} icon={<SkillBadge large />}
-        source={skillSource(skill)}>
+      <PluginHeader name={title} onBack={onBack} backLabel={backLabel} icon={<SkillBadge large />} source={source}>
         <ToggleSwitch on={skill.enabled} onClick={onToggle} label={skill.enabled ? sk("disable") : sk("enable")} />
-        {removable && <SkillMenu creationKey={uploadCreationKey(skill)} label={skillTitle(skill)} identity={identity} sourceId={skill.source_id} enabled={skill.enabled} removable onToggle={onToggle} onRemove={onRemove} />}
+        {removable && <SkillMenu creationKey={uploadCreationKey(skill)} label={title} identity={identity} sourceId={skill.source_id} enabled={skill.enabled} removable onToggle={onToggle} onRemove={onRemove} />}
       </PluginHeader>
       <FileTabs files={showFiles} onChange={setShowFiles} count={files?.length} />
-      {!showFiles ? (
-        <div className="flex flex-col gap-4">
+      <div hidden={showFiles}>
+        <div className="flex flex-col gap-7 [overflow-wrap:anywhere]">
           <p className="text-[15px] leading-relaxed">{skill.description}</p>
-          <p className="text-sm text-[var(--muted)]">
-            {skill.plugin ? sk("part", { name: skill.plugin }) : sk("kind_skill")} {sk("updated")} {shortDate(skill.updated)}
-          </p>
+          {files?.includes("SKILL.md") && <ComponentGroups
+            items={[{ kind: "skill", name: title, description: skill.description, path: "SKILL.md" }]}
+            onFile={(path) => { setSelected(path); setShowFiles(true); }} />}
+          {skill.plugin && <p className="text-sm text-[var(--muted)]">{sk("part", { name: skill.plugin })}</p>}
+          {author && <dl className="space-y-1">
+            <dt className="text-sm text-[var(--muted)]">{sk("developer")}</dt>
+            <dd>{author}</dd>
+          </dl>}
           {skill.source === "anthropic" && (
             <p className="text-sm text-[var(--muted)]">
               {sk("licenseInfo")}
@@ -85,13 +93,14 @@ export function SkillDetailView({
             </div>
           )}
         </div>
-      ) : files === null ? (
+      </div>
+      {showFiles && (files === null ? (
         <FetchRetry status={folder.status} error={folder.error} onRetry={folder.retry} />
       ) : (
         <ContentBrowser files={files} source={skill.source_id ?? ""} selected={selected ?? (files.includes("SKILL.md") ? "SKILL.md" : null)} onSelect={setSelected}
-          name={skillTitle(skill)} updated={skill.updated} download={{ identity, plugin: false }}
+          name={title} updated={skill.updated} download={{ identity, plugin: false }}
           load={(path) => getSkillFileContent(identity, path, skill.source_id)} />
-      )}
+      ))}
     </div>
   );
 }

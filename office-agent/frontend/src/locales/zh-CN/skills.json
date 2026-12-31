@@ -157,6 +157,7 @@
   "installedCopy": "已安装的副本",
   "catalogCopy": "市场版本",
   "serviceOrigin": "服务站点",
+  "copyAddress": "复制显示的地址",
   "noComponentFile": "无法确定此组件对应的文件。",
   "detailsFor": "查看 {name} 的详情",
   "missingFile": "文件列表中没有这个文件。请从目录中选择其他文件。",

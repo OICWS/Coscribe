@@ -234,6 +234,8 @@ it("keeps the two same-named skills tied to their own file and exports only the 
 
 it("shows catalog information without inheriting a different saved connection's tools", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const writeText = vi.fn();
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
   const tools = Array.from({ length: 7 }, (_, n) => "document-" + n);
   const catalogEntry = { name: "desk", server_url: "https://desk.example/mcp", description: "", auth: "oauth" as const, tools };
   const serverInfo = { server_url: "https://other.example/private", connected: true,
@@ -248,6 +250,9 @@ it("shows catalog information without inheriting a different saved connection's 
       onDeclaration={open} connectors={[{ name: "desk", title: "Desk", catalogEntry, serverInfo }]} />));
     await click("Details for Connect");
     expect(box.textContent).toContain("https://desk.example/mcp");
+    const copyAddress = () => act(async () => box.querySelector<HTMLButtonElement>('button[title="Copy displayed address"]')!.click());
+    await copyAddress();
+    expect(writeText).toHaveBeenLastCalledWith("https://desk.example/mcp");
     expect(box.textContent).toContain("Sign-in");
     expect(box.textContent).not.toContain("document-6");
     await click("Show all 7");
@@ -259,6 +264,9 @@ it("shows catalog information without inheriting a different saved connection's 
     await act(async () => root.render(<ComponentGroups items={[{ kind: "connector", name: "Connect", server: "desk", description: "" }]}
       onConnector={open} connectors={[{ name: "desk", title: "Desk", catalogEntry, serverInfo }]} />));
     expect(box.textContent).toContain("https://other.example");
+    await copyAddress();
+    expect(writeText).toHaveBeenLastCalledWith("https://other.example");
+    expect(writeText).toHaveBeenCalledTimes(2);
     expect(box.textContent).not.toContain("/private");
     expect(box.textContent).toContain("unrelated");
     expect(box.textContent).not.toContain("document-0");
