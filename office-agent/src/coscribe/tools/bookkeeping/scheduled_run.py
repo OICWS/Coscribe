@@ -8,6 +8,8 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from ...browser_viewport import BrowserViewport
+
 if TYPE_CHECKING:
     from .scheduled_tasks import ScheduledTrigger
 
@@ -76,6 +78,8 @@ class ScheduledRun:
     # The tokens a person let this run's models use, past its own cap (decision 0043).
     token_cap: int | None = None
     workspace_id: str | None = None
+    # A retry or approval can outlive both the app and edits to its task.
+    browser_viewport: BrowserViewport | None = None
     file_inputs: list[str] | None = None
     pdf_insert: dict[str, Any] | None = None
     write_grant: str | None = None
@@ -212,6 +216,10 @@ class ScheduledRun:
             "event": self.event,
             "token_cap": self.token_cap,
             "workspace_id": self.workspace_id,
+            **(
+                {"browser_viewport": self.browser_viewport.model_dump()}
+                if self.browser_viewport else {}
+            ),
             "file_inputs": self.file_inputs,
             **({"write_grant": self.write_grant} if private and self.write_grant else {}),
             **({"pdf_insert": self.pdf_insert} if private and self.pdf_insert else {}),
@@ -242,6 +250,7 @@ class ScheduledRun:
             event=data.get("event"),
             token_cap=data.get("token_cap"),
             workspace_id=data.get("workspace_id"),
+            browser_viewport=BrowserViewport.read(data.get("browser_viewport")),
             file_inputs=data.get("file_inputs"),
             pdf_insert=data.get("pdf_insert"),
             write_grant=data.get("write_grant"),

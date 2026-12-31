@@ -1,3 +1,4 @@
+import { taskText } from "../lib/scheduleCopy";
 import { triggersText } from "../lib/triggersCopy";
 import { describeSchedule } from "../lib/scheduleLabels";
 import type { LogItem } from "../state/reducer";
@@ -27,6 +28,7 @@ const FIELD_LABELS: Record<string, string> = {
   get day_of_month() { return triggersText("fieldDay"); },
   get start_date() { return triggersText("startDate"); },
   get model() { return triggersText("fieldModel"); },
+  get browser_viewport() { return taskText("runViewport"); },
   get approval_mode() { return triggersText("approvalSetting"); },
 };
 

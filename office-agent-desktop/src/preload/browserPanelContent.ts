@@ -27,12 +27,29 @@
  * cursor."
  */
 
-import { ipcRenderer } from "electron";
+import { ipcRenderer, webFrame } from "electron";
 
 const SET_PICK_MODE_CHANNEL = "browser-panel-content:set-pick-mode";
 const PICKED_CHANNEL = "browser-panel-content:picked";
 const WHEEL_ZOOM_CHANNEL = "browser-panel-content:wheel-zoom";
+const TASK_ZOOM_CHANNEL = "browser-panel-content:task-zoom";
 const SIGNED_IN_CHANNEL = "browser-panel-content:signed-in";
+
+// A zoomed site can skip entire CSS pixel widths. webFrame changes only this
+// frame's temporary zoom, leaving the site's preference and other tabs alone.
+// Apply it before the page's first script chooses a responsive layout.
+if (process.isMainFrame) {
+  let fixed = ipcRenderer.sendSync(TASK_ZOOM_CHANNEL) === true;
+  if (fixed) webFrame.setZoomFactor(1);
+  ipcRenderer.on(TASK_ZOOM_CHANNEL, (_event, restore: number | null) => {
+    fixed = restore === null;
+    webFrame.setZoomFactor(restore ?? 1);
+  });
+  // Chromium can apply the site's stored zoom between preload and parsing.
+  process.once("document-start", () => {
+    if (fixed && webFrame.getZoomFactor() !== 1) webFrame.setZoomFactor(1);
+  });
+}
 
 const HIGHLIGHT_ID = "__coscribe_browser_panel_highlight__";
 const LABEL_ID = "__coscribe_browser_panel_label__";
@@ -152,7 +169,7 @@ function onClick(e: MouseEvent): void {
  * page that itself listens for wheel never sees a ctrl-held one),
  * preventDefault (stops the page's own scroll/pinch-zoom handling from
  * also firing), and hand `deltaY` to the main process, which owns the
- * actual `setZoomFactor` call (this preload has no zoom API of its own). */
+ * actual `setZoomFactor` call so the user's choice applies across the site. */
 function onWheel(e: WheelEvent): void {
   if (!e.ctrlKey) return;
   e.preventDefault();
