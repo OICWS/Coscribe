@@ -23,7 +23,7 @@ let saved: Blob[];
 let broken: boolean;
 
 /** Non-ASCII, a trailing newline and spaces: what a copy of the text could change. */
-const fileFor = (words: string) => `{\n  "words": "${words} é 窗口 "\n}\n`;
+const fileFor = (words: string) => `{\n  "format": "coscribe-problem-report/1",\n  "words": "${words} é 窗口 "\n}\n`;
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
@@ -92,6 +92,37 @@ it("saves the very bytes the preview shows, for the latest words", async () => {
   expect(urls).toEqual(["/api/problem-report", "/api/problem-report"]);
 });
 
+it.each([
+  ["a different file", "{}"],
+  ["a truncated report", fileFor("").slice(0, -2)],
+  ["a hidden byte order mark", "\uFEFF" + fileFor("")],
+  ["invalid UTF-8", new TextEncoder().encode(fileFor("X")).map((b) => b === 88 ? 255 : b)],
+] as const)("does not offer to save %s", async (_, body) => {
+  vi.stubGlobal("fetch", async () => new Response(body));
+  await show(<ProblemReportDialog check onClose={() => {}} />);
+  expect(preview()).toBeNull();
+  expect(document.querySelector('[role="alert"]')).toBeTruthy();
+  expect(button(/Save report/).disabled).toBe(true);
+  await press(/Save report/);
+  expect(saved).toEqual([]);
+});
+
+it("cancelling during an edit neither refreshes nor downloads a report", async () => {
+  const error = Object.assign(new Error("synthetic details"), { name: "Unrecognized", stack: "unrelated text" });
+  const Broken = () => { throw error; };
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await show(<ErrorBoundary><Broken /></ErrorBoundary>);
+  await press(/Save a problem report/);
+  await settle();
+  expect(preview()).toBe(fileFor(""));
+  await type("new details");
+  await press(/Cancel/);
+  await settle();
+  expect(asked).toEqual([{ words: "", check: true, crash: { name: "other", stack: "" } }]);
+  expect(urls).toEqual(["/api/problem-report"]);
+  expect(saved).toEqual([]);
+});
+
 it("keeps the words and offers another try when the server does not answer", async () => {
   broken = true;
   await show(<ProblemReportDialog check onClose={() => {}} />);
@@ -108,9 +139,14 @@ it("keeps the words and offers another try when the server does not answer", asy
   expect(asked).toEqual([{ words: "It froze", check: true }]);
 });
 
-it("the crash screen offers a report with the error's type and stack, and looks at the computer once", async () => {
+it("the crash screen gives the server only the error type, React number and shipped code locations", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const error = new RangeError("bad date");
+  const error = new RangeError("synthetic details");
+  error.stack = [
+    "RangeError: Minified React error #185; synthetic details",
+    `    at render (${location.origin}/static/app.js:42:7)`,
+    "    at other (file:///sample/notes.js:2:3)",
+  ].join("\n");
   const Broken = () => {
     throw error;
   };
@@ -119,14 +155,27 @@ it("the crash screen offers a report with the error's type and stack, and looks 
   await settle();
   await type("It froze");
   await settle();
-  const crash = { name: "RangeError", stack: error.stack };
+  const crash = { name: "RangeError", stack: "Minified React error #185;\napp.js:42:7" };
   expect(asked).toEqual([
     { words: "", check: true, crash },
     { words: "It froze", check: false, crash },
   ]);
   await press(/Cancel/);
   expect(document.querySelector("dialog")).toBeNull();
+  expect(saved).toEqual([]);
   expect(button(/Reload/)).toBeTruthy();
+});
+
+it("keeps the first frame in an on-demand script before the entry script", async () => {
+  const stack = [
+    `    at preview (${location.origin}/static/app-WordPreview.js:3:812)`,
+    `    at render (${location.origin}/static/app.js:42:7)`,
+    "    at other (https://example.invalid/static/app-WordPreview.js:5:6)",
+    `    at other (${location.origin}/files/app-WordPreview.js:7:8)`,
+    `    at other (${location.origin}/static/other.js:9:10)`,
+  ].join("\n");
+  await show(<ProblemReportDialog check crash={{ name: "TypeError", stack }} onClose={() => {}} />);
+  expect(asked[0].crash).toEqual({ name: "TypeError", stack: "app-WordPreview.js:3:812\napp.js:42:7" });
 });
 
 it("the check card offers a report of what it found, and Escape closes only the report", async () => {
