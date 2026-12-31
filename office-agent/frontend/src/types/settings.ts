@@ -406,8 +406,12 @@ export type ConnectorCheckResult =
 /** "waiting": a wait step paused the run until a time or a file (decision 0033). */
 export type RunStatus = "running" | "completed" | "failed" | "needs_approval" | "waiting" | "stopped";
 
+/** The task's layout in CSS pixels, copied when a run starts. */
+export type BrowserViewport = { width: number; height: number };
+
 /** One execution of a task, in its own conversation (thread_id). */
 export interface ScheduledRun {
+  browser_viewport?: BrowserViewport;
   pdf_approval?: { pause_id: string; approved: boolean | null };
   workspace_id?: string | null;
   run_id: string;
@@ -445,6 +449,7 @@ export interface ScheduledRun {
 }
 
 export interface ScheduledTask {
+  browser_viewport?: BrowserViewport;
   trigger_id: string;
   name: string;
   schedule: ScheduleRule;
@@ -501,6 +506,7 @@ export interface TaskVersion {
 }
 
 export interface CreateScheduledTaskPayload {
+  browser_viewport?: BrowserViewport | null;
   name: string;
   kind: ScheduleKind;
   at: string;

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from ...browser_viewport import BrowserViewport
 from ...runtime import DEFAULT_ENVIRONMENT
 from ...workflow_spec import current_shape
 from .schedule_rule import ScheduleRule
@@ -49,6 +50,8 @@ class ScheduledTrigger:
 
     # Private to this installation. Copied workflows and model-authored drafts carry no consent.
     step_write: dict[str, Any] | None = None
+    # Missing in legacy tasks. Never upgrade those by merely reading or saving them.
+    browser_viewport: BrowserViewport | None = None
 
     @staticmethod
     def tier(approval_mode: str, allow_bypass: bool) -> str:
@@ -73,6 +76,10 @@ class ScheduledTrigger:
             "runs": [run.to_dict(private=private) for run in self.runs],
             "workflow": self.workflow,
             "environment": self.environment,
+            **(
+                {"browser_viewport": self.browser_viewport.model_dump()}
+                if self.browser_viewport else {}
+            ),
             **({"workspace": self.legacy_workspace} if self.legacy_workspace else {}),
             "drafts": self.drafts,
             "source_thread": self.source_thread,
@@ -114,6 +121,7 @@ class ScheduledTrigger:
             runs=runs,
             workflow=current_shape(data.get("workflow")),
             environment=data.get("environment") or DEFAULT_ENVIRONMENT,
+            browser_viewport=BrowserViewport.read(data.get("browser_viewport")),
             legacy_workspace=data.get("workspace"),
             drafts=list(data.get("drafts") or []),
             source_thread=data.get("source_thread"),

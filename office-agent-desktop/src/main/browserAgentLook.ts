@@ -10,7 +10,9 @@ import { waitLimit } from "./browserAgentSteps";
 import type { TabCdp } from "./browserCdp";
 
 // What a vision model reads at full detail; wider pages are scaled down.
-const LOOK_WIDTH = 1280;
+export function pictureWidth(width: number): number {
+  return Math.min(width, 1280);
+}
 const TEXT_CHARS = 2_000;
 const PAGE_CHARS = 20_000;
 
@@ -54,7 +56,7 @@ export async function look(page: PageActions, wc: WebContents, cdp: TabCdp): Pro
   await page.settle(wc);
   const { width, height } = await cdp.agent<{ width: number; height: number }>(cdp.main, "viewport", {}, pageText);
   let image = await wc.capturePage();
-  const wide = Math.min(width, LOOK_WIDTH);
+  const wide = pictureWidth(width);
   if (image.getSize().width !== wide) image = image.resize({ width: wide });
   cdp.lookScale = width / image.getSize().width;
   return { png: image.toPNG().toString("base64"), width: image.getSize().width, height: image.getSize().height };

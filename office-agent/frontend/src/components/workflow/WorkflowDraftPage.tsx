@@ -26,7 +26,7 @@ interface WorkflowDraftPageProps {
   onSaveRevision?: (triggerId: string, workflow: Workflow) => Promise<string | null>;
   onBack: () => void;
   onDiscard: () => void;
-  onSave: (name: string, workflow: Workflow) => void;
+  onSave: (name: string, workflow: Workflow, viewport?: WorkflowDraftResult["browser_viewport"]) => void;
 }
 
 const serif = { fontFamily: "Georgia, 'Times New Roman', serif" };
@@ -189,7 +189,7 @@ export function WorkflowDraftPage({
                     type="button"
                     className={primaryButton}
                     disabled={draft.workflow.steps.length === 0}
-                    onClick={() => onSave(draft.name, draft.workflow)}
+                    onClick={() => onSave(draft.name, draft.workflow, draft.browser_viewport)}
                   >
                     {runText("saveAsTask")}
                   </button>

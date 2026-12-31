@@ -13,6 +13,8 @@
 import type { WebContents } from "electron";
 import { browserOperation, running } from "./browserAgentSteps";
 import { pageAgent } from "./browserAgentPage";
+import { pageText, pictureWidth } from "./browserAgentLook";
+import { t } from "./uiLanguage";
 
 const WORLD_NAME = "coscribe-agent";
 const EVAL_TIMEOUT_MS = 20_000;
@@ -28,6 +30,8 @@ const LONG_LIVED = new Set(["EventSource", "WebSocket", "Ping"]);
 const DESKTOP_LAYOUT_WIDTH = 1280;
 // Past this a page that still clips is beyond any screen it was made for.
 const MAX_LAYOUT_WIDTH = 2560;
+
+export type BrowserViewport = Readonly<{ width: number; height: number }>;
 
 export interface PageDialog {
   type: string;
@@ -126,41 +130,67 @@ export class TabCdp {
   /** Whether an AI turn or run is using the tab, until it ends
    * (browserPanel's releaseTabs). */
   driving = false;
+  private turn = 0;
+
+  /** A stop can arrive while the debugger is still attaching. That pending
+   * drive must not lock the page after its turn has ended. */
+  release(panel: BrowserViewport): void {
+    this.turn++;
+    if (!this.driving) return;
+    this.driving = false;
+    // Background pages remain attached off-window. A second override at the
+    // panel size would leave Chromium's old native size behind on reveal.
+    void this.fit(false, panel).catch(() => undefined);
+  }
   /** Whether a saved workflow's run is using the tab (drive). */
   private run = false;
   /** Whether this step's page gets the desktop layout: a run's always does. */
   private desktop = false;
   /** How wide widenTo made the page for this turn or run. */
   private widened = 0;
+  private viewport?: BrowserViewport;
+  get lockedViewport(): BrowserViewport | undefined {
+    return this.driving ? this.viewport : undefined;
+  }
+
+  /** A fractional display scale can round a requested size to a different
+   * CSS pixel. Never guess a target in another layout. */
+  async verifyViewport(): Promise<void> {
+    const expected = this.lockedViewport;
+    if (!expected || this.dialog) return;
+    const actual = await this.agent<BrowserViewport>(this.main, "viewport", {}, pageText);
+    if (actual.width !== expected.width || actual.height !== expected.height) {
+      const size = (v: BrowserViewport) => `${v.width} × ${v.height}`;
+      throw new Error(t("viewportMismatch").replace("{expected}", size(expected)).replace("{actual}", size(actual)));
+    }
+  }
+
   private layoutKey = "";
   private lastFit: { hidden: boolean; panel: { width: number; height: number } } | null = null;
 
-  /** Lays the page out for the panel. Off the panel a page has no
-   * viewport of its own (see browserPanel's layout), so it gets the
-   * panel's size. While the AI uses a page that has the desktop layout (a
-   * saved workflow's run, or a site switched to it), the page is at least
-   * DESKTOP_LAYOUT_WIDTH wide whatever the panel's width: sites change
-   * their layout with the width -- a menu folds away, SAP's WebGUI clips a
-   * toolbar -- and a workflow's steps must find what they found when they
-   * were made. Any other page keeps the panel's width, so the person sees
-   * all of it, until a click target lies beyond its edge (widenTo).
-   * Unscaled: the panel shows the left part at the usual size, and the
-   * page takes clicks beyond the panel's edge all the same. The height
-   * stays the panel's, which rarely changes a page's layout. */
-  async fit(hidden: boolean, panel: { width: number; height: number }): Promise<void> {
-    if (!this.wc.debugger.isAttached() || panel.width <= 0 || panel.height <= 0) return;
+  /** A run keeps its CSS viewport even if the panel happens to match it.
+   * During takeover Chromium scales both the picture and pointer input so
+   * the person can reach controls outside the panel without reflowing it. */
+  async fit(hidden: boolean, panel: BrowserViewport, takeover = false): Promise<void> {
+    if (!this.driving) {
+      this.widened = 0;
+      if (this.viewport) this.lookScale = 1;
+      this.viewport = undefined;
+    }
+    const fixed = this.lockedViewport;
+    if (!this.wc.debugger.isAttached() || (!fixed && (panel.width <= 0 || panel.height <= 0))) return;
     this.lastFit = { hidden, panel };
-    if (!this.driving) this.widened = 0;
-    const width = Math.max(panel.width, this.floor());
-    const natural = !hidden && width === panel.width;
-    const key = natural ? "natural" : `${width}x${panel.height}`;
+    const { width, height } = fixed ?? { width: Math.max(panel.width, this.floor()), height: panel.height };
+    const natural = !fixed && !hidden && width === panel.width;
+    const scale = fixed && takeover ? Math.min(1, panel.width / width, panel.height / height) : 1;
+    const key = natural ? "natural" : `${width}x${height}@${scale}`;
     if (key === this.layoutKey) return;
     this.layoutKey = key;
     try {
       if (natural) {
         await this.send("Emulation.clearDeviceMetricsOverride");
       } else {
-        await this.send("Emulation.setDeviceMetricsOverride", { width, height: panel.height, deviceScaleFactor: 0, mobile: false });
+        await this.send("Emulation.setDeviceMetricsOverride", { width, height, scale, deviceScaleFactor: 0, mobile: false });
       }
     } catch (error) {
       if (this.layoutKey === key) this.layoutKey = "";
@@ -178,7 +208,7 @@ export class TabCdp {
    * left edge, up to MAX_LAYOUT_WIDTH; false if it can't grow. */
   async widenTo(right: number): Promise<boolean> {
     const width = Math.min(Math.ceil(right) + 40, MAX_LAYOUT_WIDTH);
-    if (!this.driving || !this.lastFit || width <= Math.max(this.floor(), this.lastFit.panel.width)) return false;
+    if (this.lockedViewport || !this.driving || !this.lastFit || width <= Math.max(this.floor(), this.lastFit.panel.width)) return false;
     this.widened = width;
     await this.fit(this.lastFit.hidden, this.lastFit.panel);
     return true;
@@ -188,24 +218,36 @@ export class TabCdp {
    * maybe while the AI uses it. */
   async setSiteDesktop(on: boolean): Promise<void> {
     this.desktop = this.run || on;
-    if (this.lastFit) await this.fit(this.lastFit.hidden, this.lastFit.panel);
+    if (this.lastFit && !this.lockedViewport) await this.fit(this.lastFit.hidden, this.lastFit.panel);
   }
 
   /** An AI step of conversation or run `threadId` is about to act on the
    * tab: `run` when it is a saved workflow's, `siteDesktop` when the page's
    * site is switched to the desktop layout (fit). */
-  async drive(threadId: string, downloadDir: unknown, hidden: boolean, panel: { width: number; height: number }, run = false, siteDesktop = false): Promise<void> {
+  async drive(threadId: string, downloadDir: unknown, hidden: boolean, panel: BrowserViewport, run = false, siteDesktop = false, viewport?: BrowserViewport): Promise<void> {
+    if (viewport && (!Number.isInteger(viewport.width) || !Number.isInteger(viewport.height)
+      || viewport.width < 320 || viewport.width > 3840 || viewport.height < 240 || viewport.height > 2160)) {
+      throw new Error("Invalid browser viewport for this run.");
+    }
     this.stepStarted = Date.now();
     this.threadId = threadId;
     if (typeof downloadDir === "string") this.downloadDir = downloadDir;
     // With the window in the tray the page would count as hidden, and a
     // hidden page takes no clicks: a scheduled run would fail at its first.
     this.wc.setBackgroundThrottling(false);
+    const turn = this.turn;
     await this.ensure();
+    if (turn !== this.turn || running.stop) throw new Error("Stopped by the user.");
+    if (viewport && !this.lockedViewport) {
+      this.viewport = { ...viewport };
+      // A replay can click before taking a new picture. Never use the previous run's scale.
+      this.lookScale = viewport.width / pictureWidth(viewport.width);
+    }
     this.driving = true;
     this.run = run;
     this.desktop = run || siteDesktop;
     await this.fit(hidden, panel);
+    if (turn !== this.turn || running.stop) throw new Error("Stopped by the user.");
   }
 
   send<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}, session?: string): Promise<T> {

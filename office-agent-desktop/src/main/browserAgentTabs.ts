@@ -1,8 +1,7 @@
 import type { DownloadItem, WebContents } from "electron";
 import type { Command } from "./browserAgent";
-import { cdpFor } from "./browserCdp";
 import { tabHasWork } from "./browserAgentSteps";
-import { activeTab, allTabs, ensureActiveTab, createTab, closeTab, MAX_TABS, tabInfo, tabLimitReached, hiddenTabSize, tabShown, type Tab } from "./browserPanel";
+import { activeTab, allTabs, ensureActiveTab, createTab, closeTab, MAX_TABS, tabInfo, tabLimitReached, driveTab, type Tab } from "./browserPanel";
 
 export const popupDownloads = new Map<number, { pending: number; failed: boolean }>();
 export function trackPopupDownload(tab: Tab, item: DownloadItem): void {
@@ -115,8 +114,7 @@ export async function runTabCommand(command: Command, load: (wc: WebContents, ur
     if (name) tab.name = name;
     selectedTabs.set(command.thread_id, tab.id);
     if (args.url) {
-      const cdp = cdpFor(tab.view.webContents);
-      await cdp.drive(command.thread_id, args.download_dir, !tabShown(tab), hiddenTabSize());
+      const cdp = await driveTab(tab, args.download_dir, command.browser_viewport);
       await load(tab.view.webContents, String(args.url));
       cdp.stepEnded = Date.now();
     }

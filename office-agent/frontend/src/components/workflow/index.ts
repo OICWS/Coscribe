@@ -7,6 +7,7 @@ export { InputQuickPanel, QuickEditPanel } from "./QuickEditPanel";
 export { RunInputsDialog } from "./RunInputsDialog";
 export { ScheduledTaskSimple } from "./ScheduledTaskSimple";
 export { ArgControl } from "./StepEditors";
+export { useTaskViewport } from "./TaskBrowserViewport";
 export { TaskMemorySection } from "./TaskMemorySection";
 export { TaskOverviewLine } from "./TaskOverviewLine";
 export { TaskSettingsTab } from "./TaskSettingsTab";

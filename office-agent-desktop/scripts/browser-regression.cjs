@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const Module = require('node:module');
-const { mkdtempSync, rmSync } = require('node:fs');
+const { existsSync, mkdtempSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const scratch = mkdtempSync(join(tmpdir(), 'coscribe-browser-'));
@@ -66,7 +66,8 @@ const cdpMock = {
     if (!cdps.has(wc)) cdps.set(wc, {
       threadId: '', main: {}, dialog: null, driving: false, downloads: [],
       async drive(threadId, dir) { this.threadId = threadId; this.downloadDir = dir; this.driving = true; },
-      async fit() {}, async idle() {},
+      release() { this.driving = false; },
+      async fit() {}, async idle() {}, async verifyViewport() {},
       async evaluateInPage(expression) { return { value: await onEvaluate(wc, expression) }; },
     });
     return cdps.get(wc);
@@ -143,6 +144,37 @@ function download(wc, name, state = 'completed') {
   if (state !== 'progressing') item.emit('done', {}, state);
   assert.ok(item.path, 'download must bypass the system save dialog');
   return item;
+}
+
+function checkZoomAfterRelease() {
+  const zoom = require('../dist/main/browserPageZoom');
+  const profile = { storagePath: scratch };
+  const file = join(scratch, 'pending-page-zoom.json');
+  const page = url => ({
+    getURL: () => url, session: profile, isDestroyed: () => false,
+    getZoomFactor: () => 0.9, setZoomFactor(value) { this.zoom = value; }, send() {},
+  });
+  const wc = page('https://reports.test/private?report=1');
+  zoom.loadPendingZoom(profile);
+  zoom.rememberPageZoom(wc);
+  zoom.restorePageZoom(wc);
+  zoom.savePendingZoom();
+  assert.equal(existsSync(file), false, 'running a task saves no zoom preference');
+
+  // The user changes zoom on the released document and exits without
+  // opening a regular tab where Chromium can remember that choice.
+  zoom.setUserZoom(wc, 1.1, [{ view: { webContents: wc } }]);
+  zoom.savePendingZoom();
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { 'reports.test': 1.1 });
+  zoom.loadPendingZoom(profile);
+  const different = page('https://mail.reports.test/');
+  zoom.onPageNavigation(different);
+  assert.equal(different.zoom, undefined);
+  const next = page('https://reports.test/');
+  zoom.onPageNavigation(next);
+  assert.equal(next.zoom, 1.1);
+  zoom.savePendingZoom();
+  assert.equal(existsSync(file), false, 'Chromium now owns the preference');
 }
 
 async function tabActions() {
@@ -557,6 +589,7 @@ async function tabActions() {
   assert.equal(permissions.isAllowed('mail.example.com', 'c'), true);
   console.log('Browser regressions passed: reuse, popup feedback/select/close, closing several pages, download ownership/cleanup/isolation, cancellation, protocol timeout, redirects within a step, site levels and chat grants.');
   await tabActions();
+  checkZoomAfterRelease();
   console.log('Browser regressions passed: reuse, popup feedback/select/close, closing several pages, desktop tab actions, download ownership/cleanup/isolation, cancellation, protocol timeout and site levels.');
 })().then(() => { rmSync(scratch, { recursive: true, force: true }); process.exit(0); }, error => {
   console.error(error); rmSync(scratch, { recursive: true, force: true }); process.exit(1);

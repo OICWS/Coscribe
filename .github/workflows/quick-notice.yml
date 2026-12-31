@@ -1,0 +1,36 @@
+name: Quick check notice
+
+"on":
+  workflow_run:
+    workflows: [Coscribe CI, PR text, PR tests]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      github.repository == 'OICWS/Coscribe' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.pull_requests[0].base.ref == 'main' &&
+      !github.event.workflow_run.pull_requests[1]
+    concurrency:
+      group: quick-notice-${{ github.event.workflow_run.pull_requests[0].number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: office-agent/scripts/quick_notice.py
+          sparse-checkout-cone-mode: false
+      - run: python3 -I office-agent/scripts/quick_notice.py
+        env:
+          GH_TOKEN: ${{ github.token }}

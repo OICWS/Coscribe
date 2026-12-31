@@ -78,6 +78,12 @@ def snapshot_tool(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[...
         total = int(result.get("total_chars") or len(text))
         end = max(0, start) + len(text)
         header = with_tab("", result).strip()
+        # A draft can reuse the layout that worked, even if its screenshot was scaled.
+        viewport = result.get("viewport")
+        if isinstance(viewport, dict):
+            width, height = viewport.get("width"), viewport.get("height")
+            if isinstance(width, int) and isinstance(height, int):
+                header = f"Page viewport {width} × {height} CSS pixels\n{header}".strip()
         if end < total:
             more = f"tab_id={tab_id!r}, start={end}" if tab_id else f"start={end}"
             text += (

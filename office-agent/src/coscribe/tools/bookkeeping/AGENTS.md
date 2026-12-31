@@ -33,7 +33,7 @@ Also exported: `FINISHED_STATUSES`, `ConversationSource`, `ConversationTranscrip
 `tools` reach all of these through `coscribe.tools`.
 
 ## Depends on
-`coscribe.runtime`, `coscribe.state_files`, `coscribe.thread_paths`, `coscribe.tools._file_locks`, `coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.exec`, `coscribe.workflow_spec`.
+`coscribe.browser_viewport`, `coscribe.runtime`, `coscribe.state_files`, `coscribe.thread_paths`, `coscribe.tools._file_locks`, `coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.exec`, `coscribe.workflow_spec`.
 
 ## Invariants
 - A store reads and writes its files through `coscribe.state_files`; what changes a record reads it
@@ -43,7 +43,7 @@ Also exported: `FINISHED_STATUSES`, `ConversationSource`, `ConversationTranscrip
 - `scheduled_tasks` validates a workflow against `coscribe.workflow_spec`, a package below `tools`,
   so nothing in `tools` imports `workflows`; a fixed workflow run never reaches an agent.
 - The PDF insertion receipt stays in private run storage (0074). A task settings save must
-  preserve the latest run, including any intent saved while the settings were being edited.
+  preserve the latest run, including its browser viewport and any intent saved during the edit.
 - Tool schemas are fixed and snapshotted (`tests/tool_schemas/`, one file per tool).
 
 ## Tests

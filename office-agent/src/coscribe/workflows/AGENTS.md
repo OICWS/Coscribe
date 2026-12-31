@@ -17,7 +17,7 @@ that fires a run or its stored history (`runtime_lg/scheduled_tasks.py`), the ro
 `draft_workflow` and `revise_workflow` take serialized history to avoid importing `runtime_lg`.
 
 ## Depends on
-`coscribe.config`, `coscribe.needs_permission`, `coscribe.runtime`, `coscribe.tool_titles`, `coscribe.tools`, `coscribe.workflow_spec`.
+`coscribe.browser_viewport`, `coscribe.config`, `coscribe.needs_permission`, `coscribe.runtime`, `coscribe.tool_titles`, `coscribe.tools`, `coscribe.workflow_spec`.
 
 ## Invariants
 - Before retrying a document write, check the [recovery rules](../../../../docs/document-lifecycle.md).
