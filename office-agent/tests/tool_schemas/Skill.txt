@@ -1,6 +1,6 @@
 Skill
-found through ToolSearch
+bound to the model
 READ | skills
 parameters: name:string
-parameter schema: 148 chars, sha256 3216a56cec
-description: 55 chars, sha256 7b0c5ee61e
+parameter schema: 84 chars, sha256 b092fc73e0
+description: 116 chars, sha256 9f32dcfec9

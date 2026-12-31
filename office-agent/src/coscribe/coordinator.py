@@ -97,6 +97,8 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
         "ReviseWorkflow",
         "TestWorkflow",
         "DelegateToCode",
+        "RunPython",
+        "Skill",
     }
 )
 

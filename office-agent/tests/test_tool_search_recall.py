@@ -51,8 +51,6 @@ _FOUND = [
     ("create pdf", "WritePdf"),
     ("convert to pdf", "ConvertFile"),
     ("export pdf", "ConvertFile"),
-    ("run python", "RunPython"),
-    ("execute code", "RunPython"),
     ("javascript", "RunNode"),
     ("shell command", "RunCommandInBackground"),
     ("delete file", "DeleteFile"),
@@ -94,7 +92,6 @@ _FOUND = [
     ("docx chart", "AddDocumentChart"),
     ("pdf report", "WritePdf"),
     ("node", "RunNode"),
-    ("data analysis script", "RunPython"),
     ("long running command", "RunCommandInBackground"),
     ("copy a file", "CopyFile"),
     ("move files into folder", "MoveFile"),
@@ -114,12 +111,20 @@ _FOUND = [
     ("把Word转换成PDF", "ConvertFile"),
     ("每天定时运行", "CreateScheduledTask"),
     ("写Excel公式", "WriteCells"),
-    ("运行Python脚本", "RunPython"),
     # Missed by the second list when it was first run; the table has their words since.
     ("wake me later", "Wait"),
     ("call REST endpoint", "HttpRequest"),
     ("credentials", "ListSecrets"),
 ]
+
+# Tasks these queries used to require ToolSearch for now have the tool up front.
+_ALREADY_BOUND = [
+    ("run python", "RunPython"),
+    ("execute code", "RunPython"),
+    ("data analysis script", "RunPython"),
+    ("运行Python脚本", "RunPython"),
+]
+
 
 # Still not found: "to" is dropped as a filler word, and nothing else says a conversion.
 _NOT_FOUND = [("word to pdf", "ConvertFile")]
@@ -145,6 +150,16 @@ def test_a_tool_is_found_by_the_words_a_model_would_ask_with(
     search: Callable[[str], list[str]], query: str, tool: str
 ) -> None:
     assert tool in search(query)
+
+
+@pytest.mark.parametrize(
+    ("query", "tool"), _ALREADY_BOUND, ids=[query for query, _ in _ALREADY_BOUND]
+)
+def test_a_fixed_tool_needs_no_search(
+    search: Callable[[str], list[str]], query: str, tool: str
+) -> None:
+    assert tool in CORE_TOOL_NAMES
+    assert tool not in search(query)
 
 
 def test_every_hidden_tool_comes_back_first_and_in_full_by_its_name(

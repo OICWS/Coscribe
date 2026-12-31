@@ -318,7 +318,9 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
 - The tool list is fixed for the whole conversation: most tools start
   hidden, `ToolSearch` returns the ones the model asks for with their
   parameters, and it runs them through `UseTool`, so finding a tool never
-  changes the cached prefix. The first read of a Word, Excel or PowerPoint file
+  changes the cached prefix. `RunPython` and `Skill` are in the fixed core
+  list when available, without changing their approval or execution rules
+  (0001). The first read of a Word, Excel or PowerPoint file
   also brings the parameters of that format's usual edit tools. A stopped
   Chat Completions reply with strongly unexplained output accounting may
   temporarily declare just the latest fully searched tools on its one
