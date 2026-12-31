@@ -20,12 +20,12 @@ const WINDOW_ERRORS = new Set([
 ]);
 
 // The message and paths in a stack can be private even on the way to the local server.
-// Vite gives the entry script a fixed name. Never infer a shipped name from a stack.
+// Match Vite's entry and chunk names here. The server checks which scripts this build ships.
 function crashDetails({ name, stack }: WindowCrash): WindowCrash {
   const lines = stack.slice(0, 20_000);
   const react = lines.match(/Minified React error #\d{1,3};/)?.[0];
   const places: string[] = [];
-  for (const [, origin, place] of lines.matchAll(/(https?:\/\/[^/\s]+)\/static\/(app\.js:\d{1,7}:\d{1,7})\b/g)) {
+  for (const [, origin, place] of lines.matchAll(/(https?:\/\/[^/\s]+)\/static\/(app(?:-[\w-]+)?\.js:\d{1,7}:\d{1,7})\b/g)) {
     if (origin === location.origin) places.push(place);
     if (places.length === 12) break;
   }

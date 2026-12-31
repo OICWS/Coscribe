@@ -10,8 +10,9 @@ something other than a report.
   Save. It keeps the original file for the download. An unreadable response
   offers the existing retry action.
 - The crash screen sends the local report route only a known error type or
-  `other`, the React error number and locations in the same origin's fixed
-  `app.js`. Other scripts and the message stay out of the request.
+  `other`, the React error number and locations in `app.js` and on-demand
+  `app-<name>.js` scripts under the same origin's `/static/`. The server keeps
+  only locations in scripts this build ships. The message stays out of the request.
 - The report keeps known check identifiers, states, reason codes or exception
   types, and valid HTTP status numbers from the model check. The checks
   themselves and the optional description are unchanged.

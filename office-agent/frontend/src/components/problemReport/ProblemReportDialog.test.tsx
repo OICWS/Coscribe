@@ -166,6 +166,18 @@ it("the crash screen gives the server only the error type, React number and ship
   expect(button(/Reload/)).toBeTruthy();
 });
 
+it("keeps the first frame in an on-demand script before the entry script", async () => {
+  const stack = [
+    `    at preview (${location.origin}/static/app-WordPreview.js:3:812)`,
+    `    at render (${location.origin}/static/app.js:42:7)`,
+    "    at other (https://example.invalid/static/app-WordPreview.js:5:6)",
+    `    at other (${location.origin}/files/app-WordPreview.js:7:8)`,
+    `    at other (${location.origin}/static/other.js:9:10)`,
+  ].join("\n");
+  await show(<ProblemReportDialog check crash={{ name: "TypeError", stack }} onClose={() => {}} />);
+  expect(asked[0].crash).toEqual({ name: "TypeError", stack: "app-WordPreview.js:3:812\napp.js:42:7" });
+});
+
 it("the check card offers a report of what it found, and Escape closes only the report", async () => {
   let run = () => {};
   const Card = () => {
