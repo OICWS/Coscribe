@@ -70,6 +70,7 @@
   "neverRuns": "Never runs",
   "variablesForScripts": "Variables for scripts",
   "skills83": "Skills: {v1}",
+  "skillsLeftOut": "Not used: {v1}. This folder has more than 500 skill files, and Coscribe checks only the first 500. Remove files the skills don’t need to use them.",
   "usesFromCoscribe": "Uses {v1} from .coscribe",
   "thisFolderBringsItsOwn": "This folder brings its own {v1}",
   "whoeverCanChangeTheFolderWrote": "Whoever can change the folder wrote them, so they apply only once you say so. The ask-first and blocking rules you accepted earlier still apply.",

@@ -13,6 +13,9 @@ yes is for what the card showed (0108), so the fingerprint names each file and i
   be read. A file that is missing isn't counted, and an empty one is.
 - **The whole SHA-256 is kept.**
 - Which files count stays the same.
+- **A skill is used only when all of its files count.** A folder's first 500 skill files do. A skill in a
+  folder under `skills/` that has a file after them is not used, also in an accepted folder. The card in
+  Task details names it and says why, and the conversation's context tells the model.
 - **An earlier record accepts nothing by itself.** The folder asks once more, and its notes, skills,
   connectors, `allow` rules and `env` wait for that answer.
 - **Its `deny` and `ask` rules hold meanwhile.** They are in the record since 0108. A record without

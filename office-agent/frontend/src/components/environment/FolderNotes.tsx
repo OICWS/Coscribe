@@ -8,10 +8,12 @@ function listed(names: string[]): string {
   return names.join(panelsText("separator"));
 }
 
+/** A waiting folder brings its unused skills too; one in use names only what it gives. */
 function notesParts(notes: WorkspaceNotes): string[] {
+  const skills = notes.skills.length + (notes.trusted ? 0 : notes.skills_left_out.length);
   return [
     notes.notes && panelsText("notes"),
-    notes.skills.length > 0 && panelsText("skill", { count: notes.skills.length }),
+    skills > 0 && panelsText("skill", { count: skills }),
     notes.settings && panelsText("settings"),
     notes.connectors.length > 0 && panelsText("connector", { count: notes.connectors.length }),
   ].filter((part): part is string => Boolean(part));
@@ -82,12 +84,20 @@ function NotesDetail({ notes }: { notes: WorkspaceNotes }) {
  * revision on screen and answers false when the folder holds something else by now. */
 export function FolderNotes({ notes, onAccept }: { notes: WorkspaceNotes; onAccept: (revision: string) => Promise<boolean> }) {
   const [state, setState] = useState<"idle" | "busy" | "failed" | "changed">("idle");
+  const leftOut = notes.skills_left_out.length > 0 && (
+    <p className="mt-1 text-xs text-[var(--muted)]">{panelsText("skillsLeftOut", { v1: listed(notes.skills_left_out) })}</p>
+  );
   const title = notes.skills.length ? panelsText("skills83", { v1: listed(notes.skills) }) : undefined;
   if (notes.trusted) {
     return (
-      <p className="mt-1 text-xs text-[var(--muted)]" title={title}>
-        {panelsText("usesFromCoscribe", { v1: notesSummary(notes) })}
-      </p>
+      <>
+        {(!leftOut || notesParts(notes).length > 0) && (
+          <p className="mt-1 text-xs text-[var(--muted)]" title={title}>
+            {panelsText("usesFromCoscribe", { v1: notesSummary(notes) })}
+          </p>
+        )}
+        {leftOut}
+      </>
     );
   }
   const removed = notes.rules_changed && notesParts(notes).length === 0;
@@ -107,6 +117,7 @@ export function FolderNotes({ notes, onAccept }: { notes: WorkspaceNotes; onAcce
       </p>
       {state === "changed" && <p role="alert" className="mt-2 text-[var(--danger)]">{panelsText("folderChangedSinceShown")}</p>}
       <NotesDetail notes={notes} />
+      {leftOut}
       <div className="mt-3 flex items-center gap-2">
         <button type="button" disabled={state === "busy"} className={primaryButton} onClick={accept}>
           {panelsText(notes.rules_changed ? "confirmRules" : "useThem")}

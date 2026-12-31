@@ -20,7 +20,7 @@ description: 把报告格式、文件命名等约定写一次。打开共享文�
 | 文件 | 作用 |
 |---|---|
 | `.coscribe/memory.md` | 每次对话开始时读取的笔记，可以写文件夹的用途、惯例和名称。 |
-| `.coscribe/skills/<name>/SKILL.md` | 只在这个文件夹里生效的[技能](../customize/skills.md)。 |
+| `.coscribe/skills/<name>/SKILL.md` | 只在这个文件夹里生效的[技能](../customize/skills.md)。Coscribe 核对 `skills` 里的前 500 个文件。有文件排在这之后的技能不会启用，**任务详情** 会列出是哪些。 |
 | `.coscribe/settings.json` | 权限规则（`allow`、`ask`、`deny`）和传给脚本的设置值。 |
 | `.coscribe/mcp.json` | 这个文件夹使用的[连接器](../customize/connectors.md)。 |
 

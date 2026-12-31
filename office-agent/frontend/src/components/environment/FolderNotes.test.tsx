@@ -7,7 +7,7 @@ import type { WorkspaceNotes } from "../../types/session";
 import { FolderNotes } from "./FolderNotes";
 
 const waiting: WorkspaceNotes = {
-  notes: false, skills: [], settings: true, connectors: [], variables: {}, trusted: false,
+  notes: false, skills: [], skills_left_out: [], settings: true, connectors: [], variables: {}, trusted: false,
   rules: { deny: [], ask: [], allow: [] }, rules_changed: false, rules_ending: { deny: [], ask: [] },
   revision: "r1",
 };
@@ -36,6 +36,24 @@ const button = () => host.querySelector("button")!.textContent;
 const groups = () => Object.fromEntries([...host.querySelectorAll("dl > div")].map((group) => [
   group.querySelector("dt")!.textContent, [...group.querySelectorAll("dd span")].map((item) => item.textContent),
 ]));
+
+it.each([
+  ["en", { skills: ["Report"], trusted: true }, "Uses 1 skill and settings from .coscribe", "Not used: Minutes, Brief. This folder has more than 500 skill files"],
+  ["en", { settings: false, trusted: true }, null, "Not used: Minutes, Brief."],
+  ["en", { settings: false }, "This folder brings its own 2 skills", "Not used: Minutes, Brief."],
+  ["zh-CN", { skills: ["Report"], trusted: true }, "使用 .coscribe 中的1 项技能和设置", "未启用：Minutes、Brief。这个文件夹的技能文件超过 500 个"],
+  ["zh-CN", { settings: false }, "这个文件夹自带2 项技能", "未启用：Minutes、Brief。"],
+] as const)("says which skills aren't used and why (%s, %j)", (locale, notes, first, reason) => {
+  show(locale, { ...(notes as Partial<WorkspaceNotes>), skills_left_out: ["Minutes", "Brief"] });
+  if (first) expect(line()).toBe(first);
+  else expect(line()).toContain(reason);
+  expect(host.textContent).toContain(reason);
+});
+
+it("says nothing about unused skills when there are none", () => {
+  show("en", { trusted: true });
+  expect(host.querySelectorAll("p")).toHaveLength(1);
+});
 
 const several = { notes: true, skills: ["Report", "Minutes"], connectors: ["crm"] };
 it.each([

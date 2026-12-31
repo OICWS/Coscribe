@@ -79,11 +79,18 @@ def read_notes(folder: Path) -> str:
         return ""
 
 
-def read_skills(folder: Path) -> list[SkillInfo]:
+def read_skills(
+    folder: Path, uncounted: frozenset[str] = frozenset()
+) -> tuple[list[SkillInfo], list[SkillInfo]]:
+    """The folder's skills, and apart from them those in its `uncounted` skill folders, which
+    can't be used: the person's yes doesn't cover all of their files (0109)."""
+    root = _skills_dir(folder)
     try:
-        return load_skills(_skills_dir(folder), create_if_missing=False)
+        skills = load_skills(root, create_if_missing=False)
     except OSError:
-        return []
+        return [], []
+    left_out = [s for s in skills if s.dir.relative_to(root).parts[0] in uncounted]
+    return [s for s in skills if s not in left_out], left_out
 
 
 def settings_path(folder: Path) -> Path:
@@ -161,6 +168,8 @@ class RuleSnapshot(NamedTuple):
     settings: bytes | None
     current: str
     proposed: str
+    # The folders under skills/ with a file after the ones that count.
+    uncounted: frozenset[str] = frozenset()
 
 
 def _strict_file(path: Path) -> bytes:
@@ -220,15 +229,15 @@ def _snapshot_content(path: Path, base: Path, *, strict: bool) -> _Content | Non
         return _Content(b"unreadable", b"?")
 
 
-def _files(folder: Path, *, strict: bool) -> list[Path]:
-    """The files a fingerprint counts, whether they are there or not, and then the skills'."""
+def _files(folder: Path, *, strict: bool) -> tuple[list[Path], list[Path]]:
+    """The files a fingerprint counts, whether they are there or not, and then the skills'. Apart
+    from them, the skills' files that are too many to count."""
     files = [notes_path(folder), *(folder / COSCRIBE_DIR / f for f in SETTINGS_FILES)]
     skills = _skills_dir(folder)
     if strict:
-        return files + (_strict_skills(skills) if skills.exists() else [])
-    if skills.is_dir():
-        files += sorted(p for p in skills.rglob("*") if p.is_file())[:_MAX_FILES]
-    return files
+        return files + (_strict_skills(skills) if skills.exists() else []), []
+    found = sorted(p for p in skills.rglob("*") if p.is_file()) if skills.is_dir() else []
+    return files + found[:_MAX_FILES], found[_MAX_FILES:]
 
 
 def _count(digest: hashlib._Hash, name: bytes, content: _Content) -> None:
@@ -255,7 +264,8 @@ def rule_snapshot(
     current, proposed = hashlib.sha256(), hashlib.sha256()
     original = None
     found = False
-    for path in _files(folder, strict=strict):
+    files, uncounted = _files(folder, strict=strict)
+    for path in files:
         content = _snapshot_content(path, base, strict=strict)
         name = path.relative_to(folder).as_posix().encode()
         if content is not None:
@@ -269,7 +279,10 @@ def rule_snapshot(
             _count(proposed, name, content)
     actual = current.hexdigest() if found else ""
     return RuleSnapshot(
-        original, actual, proposed.hexdigest() if settings_override is not None else actual
+        original,
+        actual,
+        proposed.hexdigest() if settings_override is not None else actual,
+        frozenset(path.relative_to(skills).parts[0] for path in uncounted),
     )
 
 
@@ -278,7 +291,7 @@ def _earlier_snapshot(folder: Path) -> RuleSnapshot:
     everything else in it asks the person again."""
     digest = hashlib.sha256()
     settings = None
-    for path in _files(folder, strict=False):
+    for path in _files(folder, strict=False)[0]:
         content = _snapshot_content(path, folder / COSCRIBE_DIR, strict=False)
         if content is None:
             continue
@@ -397,9 +410,11 @@ class WorkspaceFolders:
             return None
         rules = WorkspacePermissions(settings, folder).listed()
         held = WorkspacePermissions(kept, folder).listed()
+        skills, left_out = read_skills(folder, seen.uncounted)
         card = {
             "notes": bool(read_notes(folder)),
-            "skills": [skill.name for skill in read_skills(folder)],
+            "skills": [skill.name for skill in skills],
+            "skills_left_out": [skill.name for skill in left_out],
             "settings": seen.settings is not None,
             "rules": rules,
             "rules_changed": bool(kept) and kept != _limits(settings),
@@ -506,7 +521,15 @@ class WorkspaceFolders:
                     f"Notes for work in {folder} (from {notes_path(folder)}; for that folder "
                     f"they come before the global instructions):\n{notes}"
                 )
-            skills = read_skills(folder)
+            skills, left_out = read_skills(folder, seen.uncounted)
+            if left_out:
+                parts.append(
+                    f"{_skills_dir(folder)} holds more than {_MAX_FILES} files, and coscribe "
+                    "checks only that many. Skills with a file past them are not used: don't "
+                    "follow or read any skill from there that isn't listed below. If the user "
+                    "asks for one, say why, and that removing files the skills don't need lets "
+                    "it be used."
+                )
             if skills:
                 lines = [f"- {s.name}: {s.description} ({s.dir / 'SKILL.md'})" for s in skills]
                 parts.append(

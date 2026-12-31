@@ -190,7 +190,7 @@ it("explains empty outputs in the chosen language", async () => {
 });
 
 const changedRules = {
-  notes: false, skills: [], settings: true, connectors: [], variables: {}, trusted: false, revision: "r1",
+  notes: false, skills: [], skills_left_out: [], settings: true, connectors: [], variables: {}, trusted: false, revision: "r1",
   rules: { deny: [], ask: [], allow: [] }, rules_changed: true, rules_ending: { deny: ["Write"], ask: [] },
 };
 const withRules = { ...empty, folders: [{ path: "/sales", name: "sales", brief: "", written_at: null, writing: false, workspace: changedRules }] };

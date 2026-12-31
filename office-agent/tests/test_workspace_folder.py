@@ -54,6 +54,7 @@ def test_notes_and_skills_reach_the_context_only_once_accepted(tmp_path: Path) -
     assert shown == {
         "notes": True,
         "skills": ["Weekly report"],
+        "skills_left_out": [],
         "settings": False,
         "rules": {"deny": [], "ask": [], "allow": []},
         "rules_changed": False,
@@ -587,6 +588,60 @@ def test_a_file_that_cannot_be_read_has_a_fingerprint_of_its_own(
     monkeypatch.setattr(Path, "read_bytes", refuse)
 
     assert workspace_folder.fingerprint(tmp_path) not in ("", readable)
+
+
+@pytest.mark.parametrize("accepted", ["before", "after"])
+def test_a_skill_with_files_past_the_limit_is_not_used_and_the_person_is_told_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, accepted: str
+) -> None:
+    """Decision 0109. The rules the person accepted hold all the same."""
+    monkeypatch.setattr(workspace_folder, "_MAX_FILES", 3)
+    folder, folders = _with_settings(tmp_path)
+    _change(folder, "skills/a/SKILL.md", _SKILL.replace("Weekly", "Daily"))
+    _change(folder, "skills/weekly-report/a.txt", "a")
+    folders.accept(folder)
+    assert "more than" not in folders.context("", [folder])
+    assert _shown(folders, folder)["skills_left_out"] == []
+
+    # The third skill is past the limit whole, the second with one of its files.
+    _change(folder, "skills/yearly/SKILL.md", _SKILL.replace("Weekly", "Yearly"))
+    _change(folder, "skills/weekly-report/z.txt", "z")
+    if accepted == "after":
+        folders.accept(folder)
+
+    card = _shown(folders, folder)
+    assert card["trusted"] and card["skills"] == ["Daily report"]
+    assert card["skills_left_out"] == ["Weekly report", "Yearly report"]
+    context = folders.context("", [folder])
+    assert "Daily report:" in context
+    assert "Weekly report" not in context and "Yearly report" not in context
+    assert "more than 3 files" in context and "say why" in context
+    assert folders.accepted_settings(folder) == _SETTINGS
+    _change(folder, "settings.json", None)
+    assert folders.accepted_settings(folder) == _LIMITS
+
+    # With fewer files every skill is checked, once the person accepts what is there now.
+    _change(folder, "settings.json", json.dumps(_SETTINGS))
+    _change(folder, "skills/weekly-report/a.txt", None)
+    _change(folder, "skills/weekly-report/z.txt", None)
+    assert not _shown(folders, folder)["trusted"]
+    folders.accept(folder)
+    card = _shown(folders, folder)
+    assert card["skills"] == ["Daily report", "Weekly report", "Yearly report"]
+    assert card["skills_left_out"] == []
+
+
+def test_files_past_the_limit_that_are_no_skill_change_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workspace_folder, "_MAX_FILES", 1)
+    folder, folders = _with_settings(tmp_path)
+    _change(folder, "skills/z/notes.txt", "z")
+    _change(folder, "skills/zz.txt", "z")
+
+    assert _shown(folders, folder)["skills"] == ["Weekly report"]
+    assert _shown(folders, folder)["skills_left_out"] == []
+    assert "more than" not in folders.context("", [folder])
 
 
 def test_settings_nobody_accepted_give_no_rule(tmp_path: Path) -> None:

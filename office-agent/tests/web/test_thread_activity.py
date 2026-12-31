@@ -657,6 +657,7 @@ def test_a_folders_own_notes_wait_in_activity_until_the_person_uses_them_lg(
     assert before[0]["workspace"] == {
         "notes": True,
         "skills": [],
+        "skills_left_out": [],
         "settings": False,
         "rules": {"deny": [], "ask": [], "allow": []},
         "rules_changed": False,
