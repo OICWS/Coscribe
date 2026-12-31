@@ -134,6 +134,44 @@ it.each([
   expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
 
+it.each([
+  { server_url: "https://other.example/mcp", connected: true },
+  { server_url: "https://example.org/other", connected: false, signin: { url: "https://other.example/login" } },
+  { command: "local-service", connected: false },
+])("keeps the catalog read-only when a different service has its name (%j)", async (server) => {
+  withPluginData({ "/api/mcp/servers": { provider: server } });
+  await render();
+  await press("Find and add more plugins");
+  const card = box.querySelector<HTMLElement>('[data-plugin-key="catalog:provider"]')!;
+  expect(card.textContent).toContain("Name in use");
+  expect(card.querySelector('[aria-label="Added"], [data-plugin-secondary]')).toBeNull();
+  await act(async () => card.querySelector("button")!.click());
+  expect(box.textContent).toContain("Example");
+  expect(box.textContent).toContain("A different connector already uses the name");
+  expect(box.querySelector('a[href="https://other.example/login"]')).toBeNull();
+  for (const action of ["Manage", "Connect", "Reconnect", "Remove connector"]) expect(buttons(action)).toHaveLength(0);
+  await press("Plugin marketplace");
+  await press("Your plugins");
+  await press("Open Service");
+  expect(buttons("Remove connector")).toHaveLength(1);
+  expect(box.textContent).not.toContain("Official");
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
+it("checks the command and arguments before showing a local catalog entry as added", async () => {
+  const command = { command: "example", args: ["--folder", "My Files"] };
+  const entries = ["same", "other"].map((name) => ({ name, ...command, description: "Local" }));
+  withPluginData({
+    "/api/mcp/catalog": entries,
+    "/api/mcp/servers": { same: { ...command, connected: true }, other: { ...command, args: ["--folder", "My", "Files"], connected: true } },
+  });
+  await render();
+  await press("Find and add more plugins");
+  expect(box.querySelector('[data-plugin-key="catalog:same"] [aria-label="Added"]')).not.toBeNull();
+  expect(box.querySelector('[data-plugin-key="catalog:other"]')?.textContent).toContain("Name in use");
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
 it("returns to quick add after previewing required setup without starting the service", async () => {
   const setup = { group: "example", provider: "Example", needs_secret: false, steps: [] };
   withPluginData({ "/api/mcp/catalog": [{ ...services[0], setup }] });
@@ -166,7 +204,7 @@ it("starts a new search or filter at the first result and preserves the position
 
 it("keeps the marketplace width when managing an added service or opening a package, including a failed preview", async () => {
   const plugin = { id: "catalog", title: "Handbook", description: "Reference", skills: ["sample"], source: null, added: 0 };
-  withPluginData({ "/api/skills/plugins": [plugin], "/api/mcp/servers": { provider: { connected: true, tools: [] } } });
+  withPluginData({ "/api/skills/plugins": [plugin], "/api/mcp/servers": { provider: { server_url: "https://example.org", connected: true, tools: [] } } });
   await render();
   await press("Find and add more plugins");
   const catalog = [...box.querySelectorAll("section")].find((s) => s.textContent?.includes("Popular plugins"))!;

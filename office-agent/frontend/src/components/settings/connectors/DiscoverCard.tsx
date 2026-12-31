@@ -1,20 +1,23 @@
 import { sk } from "../../../lib/skillsCopy";
 import { cx } from "../../../lib/connectionsCopy";
-import type { McpCatalogEntry } from "../../../types/settings";
+import type { McpCatalogEntry, McpServerInfo } from "../../../types/settings";
 import { CheckIcon, PlusIcon } from "../../icons";
 import { ConnectorIcon } from "../ConnectorIcon";
 import { addIconClass, MarketCard } from "../skills/MarketCard";
+import { catalogNameConflict } from "./helpers";
 
-export function DiscoverCard({ entry, added, needsSetup, pending, onOpen, onAdd }: {
+export function DiscoverCard({ entry, info, needsSetup, pending, onOpen, onAdd }: {
   entry: McpCatalogEntry;
-  added: boolean;
+  info: McpServerInfo | null;
   needsSetup: boolean;
   pending: boolean;
   onOpen: () => void;
   onAdd: () => void;
 }) {
   const title = entry.title ?? entry.name;
-  const action = added ? (
+  const conflict = catalogNameConflict(entry, info);
+  const setupBadge = needsSetup ? cx("needsSetup") : undefined;
+  const action = info ? (
     <CheckIcon aria-label={cx("added")} className="pointer-events-none absolute right-3 top-6 size-4 text-[var(--muted)]" />
   ) : (
     <button type="button" data-plugin-secondary="" aria-label={cx("addNamed", { name: title })} disabled={pending} onClick={onAdd}
@@ -26,7 +29,7 @@ export function DiscoverCard({ entry, added, needsSetup, pending, onOpen, onAdd 
     <MarketCard cardKey={`catalog:${entry.name}`} name={cx("open", { name: title })} title={title}
       icon={<ConnectorIcon name={entry.name} title={title} />} description={entry.description}
       metadata={[sk("connector"), entry.made_by && `${cx("by")} ${entry.made_by}`].filter(Boolean).join(" · ")}
-      badge={needsSetup ? cx("needsSetup") : undefined}
-      action={action} onOpen={onOpen} />
+      badge={conflict ? cx("nameInUse") : setupBadge}
+      action={conflict ? null : action} onOpen={onOpen} />
   );
 }

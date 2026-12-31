@@ -301,7 +301,7 @@ export function useConnectors(
   };
   const cards = discover.flatMap(({ name, title, catalogEntry: entry, serverInfo }) => entry ? [{
     checkedAddress: checkedCatalogAddress(entry, serverInfo),
-    title, element: <DiscoverCard key={`server:${name}`} entry={entry} added={serverInfo !== null} needsSetup={needsSetup(entry)}
+    title, element: <DiscoverCard key={`server:${name}`} entry={entry} info={serverInfo} needsSetup={needsSetup(entry)}
       pending={pendingConnectorAdds.has(name)} onOpen={() => openRow(name, true)}
       onAdd={() => {
         if (needsSetup(entry)) return openRow(name, true);

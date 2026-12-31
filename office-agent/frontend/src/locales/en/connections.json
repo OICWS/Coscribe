@@ -71,6 +71,8 @@
   "command": "Command",
   "display": "Shown in the connectors list.",
   "duplicate": "A connector already has this name.",
+  "nameInUse": "Name in use",
+  "nameInUseHint": "A different connector already uses the name “{name}”. You can view this listing. To manage the saved connector, open Your plugins.",
   "name": "Name",
   "intro": "Connect Coscribe to your data and tools.",
   "close": "Close",

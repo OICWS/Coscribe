@@ -8,7 +8,7 @@ import { friendlySignInError } from "../../../lib/connectorSetup";
 import { ConnectorIcon } from "../ConnectorIcon";
 import { ConnectorSetup } from "../ConnectorSetup";
 import { primaryButtonClass, secondaryButtonClass } from "../SettingRow";
-import { findPinnedNpmPackage } from "./helpers";
+import { catalogNameConflict, findPinnedNpmPackage } from "./helpers";
 import { NoticeText } from "./NoticeText";
 import type { Notice } from "./types";
 
@@ -37,7 +37,7 @@ function ExternalLink({ href, children }: { href: string; children: string }) {
 /** A connector in the marketplace, before and after setup. */
 export function CatalogConnectorPage({
   entry,
-  info,
+  info: saved,
   pending,
   notice,
   appSaved,
@@ -51,7 +51,7 @@ export function CatalogConnectorPage({
   onRemove,
 }: {
   entry: McpCatalogEntry;
-  /** Set once the connector was added. */
+  /** The saved connection with this key can point to another service. */
   info: McpServerInfo | null;
   pending: boolean;
   notice: Notice | null;
@@ -70,6 +70,8 @@ export function CatalogConnectorPage({
   const pkg = findPinnedNpmPackage(entry.args ?? []);
   const tools = entry.tools ?? [];
   const [allTools, setAllTools] = useState(false);
+  const conflict = catalogNameConflict(entry, saved);
+  const info = conflict ? null : saved;
   const shown = allTools ? tools : tools.slice(0, TOOLS_SHOWN);
   const needsSetup = entry.setup !== undefined && !appSaved;
   const offline = info && !info.signin && !info.connected && !pending;
@@ -83,7 +85,9 @@ export function CatalogConnectorPage({
       <PluginHeader onBack={onBack} backLabel={backLabel} name={title}
         source={[sk("origin_official"), sk("connector"), entry.made_by].filter(Boolean).join(" · ")}
         icon={<ConnectorIcon name={entry.name} title={title} size="md" />}>
-        {info?.connected && !pending ? (
+        {conflict ? (
+          <span className="text-sm text-[var(--muted)]">{cx("nameInUse")}</span>
+        ) : info?.connected && !pending ? (
           <>
             <span className="flex items-center gap-1.5 px-2 text-sm text-[var(--muted)]">
               <CheckIcon className="h-4 w-4" /> {cx("connected")}
@@ -133,8 +137,13 @@ export function CatalogConnectorPage({
           </a>
         </p>
       )}
-      {feedback && <NoticeText notice={feedback} />}
-      {entry.setup && (
+      {conflict && (
+        <p role="status" className="rounded-lg bg-[var(--card-bg)] p-3 text-sm leading-relaxed [overflow-wrap:anywhere]">
+          {cx("nameInUseHint", { name: entry.name })}
+        </p>
+      )}
+      {!conflict && feedback && <NoticeText notice={feedback} />}
+      {!conflict && entry.setup && (
         <ConnectorSetup entry={entry} setup={entry.setup} saved={appSaved} redirectUri={redirectUri} onChanged={onSetupChanged} />
       )}
       {entry.about && <p className="max-w-[46rem] text-[15px] leading-relaxed">{entry.about}</p>}

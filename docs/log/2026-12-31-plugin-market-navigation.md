@@ -8,6 +8,7 @@ The marketplace used to lose the current list and scroll position when someone o
 - The wide marketplace previews up to four installed items and twelve catalog entries. **Show all** opens a full list with its own search, filters and sort order. Details keep the marketplace width. Back restores the scroll offset and focuses the original item by its identifier.
 - The **Add** menu leads to upload, custom connectors, creation, adding a source and managing sources. Removing a source leaves installed items in place. A successful repository check refreshes the cached listing.
 - The installed list, connector details and **Verified** filter use the same address check. An installed service sharing a name with another endpoint does not inherit that endpoint’s official label or description.
+- The marketplace marks a different connector with the same name as **Name in use**. The listing stays readable and cannot start, sign in to or remove the saved service. This also holds when a package still points to a catalog entry after the connector list refreshes. Local entries must match the command and each argument.
 - The changes are in the settings UI. The existing server, tool list, prompts, connection setup and approval rules are unchanged.
 
 ## Screenshots

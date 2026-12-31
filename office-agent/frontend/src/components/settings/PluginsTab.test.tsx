@@ -294,7 +294,11 @@ it.each([
   { connected: false },
   { connected: false, signin: { url: "https://example.com/login" } },
 ])("confirms removal on the marketplace page, including during sign-in (%j)", async (info) => {
-  withPluginData({ "/api/mcp/servers": { provider: { ...info, server_url: "https://example.com/private" } } });
+  const server_url = "https://example.com/private";
+  withPluginData({
+    "/api/mcp/catalog": [{ name: "provider", title: "Service", description: "Hosted service", server_url }],
+    "/api/mcp/servers": { provider: { ...info, server_url } },
+  });
   await render("connectors", "provider");
   expect(buttons("Cancel")).toHaveLength(0);
   await press("Remove connector");
@@ -590,6 +594,22 @@ it("uses all live connections for mixed packages even when the connector row is 
   expect(buttons("Finish setup for toolkit")).toHaveLength(0);
   await press("Connectors");
   expect(buttons("Open declarations")[0].textContent).not.toContain("Declared only");
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
+it("keeps a catalog declaration separate when the connector list has a newer namesake", async () => {
+  withPluginData({
+    "/api/skills/packages": [{ ...kit, components: [{ kind: "connector", name: "crm", catalog: "provider" }] }],
+    "/api/mcp/servers": { provider: { connected: true, server_url: "https://other.example" } },
+  });
+  await render("connectors");
+  await press("Finish setup for toolkit");
+  expect(box.textContent).toContain("Name in use");
+  expect(buttons("Remove connector")).toHaveLength(0);
+  await press("toolkit");
+  await pressComponent("crm");
+  expect(box.textContent).toContain("Name in use");
+  expect(buttons("Remove connector")).toHaveLength(0);
   expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
 

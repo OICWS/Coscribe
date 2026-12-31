@@ -21,7 +21,7 @@ export function InstalledPluginView({ entry, backLabel, onBack, connectors, onCo
   entry: PluginEntry;
   connectors: ConnectorRow[];
   onCustom: (draft: ConnectorDraft) => void;
-  onConnector: (name: string) => void;
+  onConnector: (name: string, catalog?: boolean) => void;
   backLabel: string;
   onBack: () => void;
   onOpenSkill: (skill: SkillInfo) => void;
@@ -39,7 +39,7 @@ export function InstalledPluginView({ entry, backLabel, onBack, connectors, onCo
   const openDeclaration = async (part: PluginComponent) => {
     request.current?.abort();
     setSetupError(false);
-    if (part.catalog) return onConnector(part.catalog);
+    if (part.catalog) return onConnector(part.catalog, true);
     if (!part.setup || !info.source_id) return setDeclaration(part);
     const controller = new AbortController();
     request.current = controller;

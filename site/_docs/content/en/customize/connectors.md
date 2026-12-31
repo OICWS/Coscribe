@@ -11,6 +11,8 @@ To find a free slot tomorrow, connect your calendar. You can let Coscribe check 
 2. If your browser opens a sign-in page, sign in on the service’s own site. Coscribe never sees your password.
 3. Back in **Settings › Plugins**, choose **Connectors** and open the service to check its status. Saved services that are offline or waiting for sign-in appear under **Needs attention**. Select **Retry** if it failed or **Sign in** if your sign-in expired.
 
+**Name in use** means a saved connector uses the same name for a different service. You can read the listing. To manage the existing connection, open **Your plugins** and check the service address.
+
 If Coscribe offers a connection in a conversation, select **Connect** on the card. Coscribe continues your task once connected. Choose **Not now** to set it up later in Settings.
 
 If you see **Needs setup**, follow the prompts to register an app with the service once. If your team has already done this, choose **Copy a message for your admin** and send the message to your administrator to request the setup file.

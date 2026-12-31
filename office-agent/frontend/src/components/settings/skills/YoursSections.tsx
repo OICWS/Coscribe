@@ -28,7 +28,7 @@ export function YoursSections({ entries, builtins, connectors, allConnectors, on
   builtins: BuiltinPlugin[];
   connectors: ConnectorRow[];
   allConnectors: ConnectorRow[];
-  onConnector: (name: string) => void;
+  onConnector: (name: string, catalog?: boolean) => void;
   onBuiltin: (id: BuiltinPlugin["id"]) => void;
   onOpen: (entry: ListEntry) => void;
   onToggle: (entry: ListEntry) => void;
@@ -78,7 +78,7 @@ export function YoursSections({ entries, builtins, connectors, allConnectors, on
       // A package with several services needs the user's choice. For just one
       // known service, keep the parent for Back but go straight to its page.
       const target = pending.length === 1 && (pending[0].server || pending[0].catalog);
-      if (target && allConnectors.some((row) => row.name === target)) onConnector(target);
+      if (target && allConnectors.some((row) => row.name === target)) onConnector(target, !!pending[0].catalog);
     };
     rows.push({ title: plugin ? entry.info.name : skillTitle(entry.skill), group: active ? "active" : "inactive", included: isBuiltin(entry), element:
       <SkillRow key={entryKey(entry)} entry={entry} hasConnection={hasConnection} onOpen={() => onOpen(entry)}

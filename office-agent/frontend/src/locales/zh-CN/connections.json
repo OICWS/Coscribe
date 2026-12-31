@@ -71,6 +71,8 @@
   "command": "命令",
   "display": "显示在插件列表中。",
   "duplicate": "已有同名插件，请换个名称。",
+  "nameInUse": "名称已占用",
+  "nameInUseHint": "另一个连接器已使用名称“{name}”。此处仅供查看。请前往“我的插件”管理已保存的连接器。",
   "name": "名称",
   "intro": "让 Coscribe 连接你的数据和工具。",
   "close": "关闭",
