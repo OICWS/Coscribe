@@ -141,6 +141,13 @@ def test_snapshot_shows_the_tab_and_where_a_long_page_continues() -> None:
     assert host.calls[0] == ("snapshot", {"start": 100, "max_chars": 12_000}, "t1")
 
 
+def test_page_read_reports_actual_css_size_without_changing_page_offsets() -> None:
+    result = {"viewport": {"width": 1440, "height": 900}, "text": "Export", "total_chars": 24}
+    output = _tools(_FakeHost({"snapshot": result}))["ReadPage"](start=2)
+    assert output.startswith("Page viewport 1440 × 900 CSS pixels\n\nExport")
+    assert "ReadPage(start=8)" in output
+
+
 def test_click_names_the_element_it_clicked() -> None:
     host = _FakeHost({"click": {"element": 'button "Search"', "tab": {"id": 1, "url": "u"}}})
     assert _tools(host)["Click"]("e4").startswith('Clicked button "Search".')

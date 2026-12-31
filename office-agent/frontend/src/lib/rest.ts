@@ -13,6 +13,7 @@ import type {
   CommandSandbox,
   CommandSandboxMode,
   BrowserLevel,
+  BrowserViewport,
   Environment,
   EnvironmentFields,
   BrowseDirsResponse,
@@ -415,6 +416,7 @@ export const investigateWorkflowRun = (triggerId: string, runId: string, model: 
   sendForResult<{ thread_id: string }>(runUrl(triggerId, runId, "investigate"), "POST", { model });
 
 export interface WorkflowDraftResult {
+  browser_viewport?: BrowserViewport;
   name: string;
   workflow: Workflow;
   notes: string[];

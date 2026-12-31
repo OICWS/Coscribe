@@ -27,6 +27,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
+from ...browser_viewport import TEST_VIEWPORT
 from ...needs_permission import SIGN_IN_MARK, SITE_MARK, STOPPED_AT_SITE_MARK, NeedsPermission
 from ...runtime import NetworkGuard, SecretError, placeholders_in, tool_metadata
 from .._document_commit import publish_new
@@ -146,6 +147,13 @@ class BrowserHost:
                 {"id": "", "thread_id": thread_id, "action": "activity", "args": {"active": active}}
             )
 
+    def release_viewport(self, thread_id: str) -> None:
+        """Restore the panel without ending the conversation's turn or download tracking."""
+        if self._outbox is not None:
+            self._outbox.put_nowait(
+                {"id": "", "thread_id": thread_id, "action": "release_viewport", "args": {}}
+            )
+
     def cancel(self, thread_id: str) -> None:
         """Stop the conversation's browser step: the desktop app drops it
         (a wait there can run for an hour) and whatever it queued, and the
@@ -169,9 +177,14 @@ class BrowserHost:
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = future
         self._threads[request_id] = thread_id
-        await self._outbox.put(
-            {"id": request_id, "thread_id": thread_id, "action": action, "args": args}
-        )
+        command: dict[str, Any] = {
+            "id": request_id, "thread_id": thread_id, "action": action, "args": args,
+        }
+        viewport = TEST_VIEWPORT.get()
+        if viewport is not None and viewport.thread_id == thread_id:
+            command["browser_viewport"] = viewport.size.model_dump()
+            viewport.used = True
+        await self._outbox.put(command)
         try:
             async with asyncio.timeout(timeout) as deadline:
                 self._deadlines[request_id] = deadline
@@ -761,29 +774,12 @@ def build_browser_tools(
         **_page_tools(call, scope),
     }
     read = (
-        "OpenPage",
-        "GoBack",
-        "ReadPage",
-        "Hover",
-        "Scroll",
-        "WaitForPage",
-        "Tabs",
-        "Copy",
-        "Screenshot",
-        "ReadPageText",
+        "OpenPage", "GoBack", "ReadPage", "Hover", "Scroll", "WaitForPage", "Tabs", "Copy",
+        "Screenshot", "ReadPageText",
     )
     act = (
-        "Click",
-        "Type",
-        "FillForm",
-        "PageSteps",
-        "Drag",
-        "ClickAt",
-        "Paste",
-        "PressKey",
-        "SelectOption",
-        "AnswerDialog",
-        "UploadFile",
+        "Click", "Type", "FillForm", "PageSteps", "Drag", "ClickAt", "Paste", "PressKey",
+        "SelectOption", "AnswerDialog", "UploadFile",
     )
     risks: dict[str, Literal["READ", "EXTERNAL", "WRITE_LOCAL", "EXEC"]] = {
         **dict.fromkeys(read, "READ"),

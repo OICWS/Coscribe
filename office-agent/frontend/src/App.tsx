@@ -1,6 +1,6 @@
 import { editableMessageId, type UserRow } from "./lib/messageActions";
 import { navCopy } from "./lib/navigationCopy";
-import { useCallback, useEffectEvent, useEffect, useReducer, useRef, useState } from "react";
+import { type ComponentProps, useCallback, useEffectEvent, useEffect, useReducer, useRef, useState } from "react";
 import { ThreadIdContext } from "./components/threadContext";
 import { HomeGreeting, InvestigationHandoff } from "./components/EmptyState";
 import { ChatLog } from "./components/ChatLog";
@@ -103,6 +103,9 @@ import type { ScheduledRun, ScheduledTask } from "./types/settings";
 import type { StepRecord, Workflow } from "./types/workflow";
 
 type TaskDraftItem = Extract<LogItem, { kind: "task_draft" }>;
+type TaskModalState = Omit<ComponentProps<typeof ScheduledTaskModal>, "draft" | "onClose" | "onSaved"> & {
+  draft?: TaskDraftItem;
+};
 
 function App() {
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
@@ -165,15 +168,7 @@ function App() {
   // null = closed. { task: null } = create. { task } = editing that task.
   // `draftId` marks a create prefilled from a model's draft in chat,
   // whose outcome goes back to the model as the tool's answer.
-  const [scheduledTaskModal, setScheduledTaskModal] = useState<{
-    task: ScheduledTask | null;
-    draft?: TaskDraftItem;
-    newWorkflow?: Workflow;
-    initialName?: string;
-    initialEnvironment?: string | null;
-    fromDraft?: string;
-    fromThread?: string;
-  } | null>(null);
+  const [scheduledTaskModal, setScheduledTaskModal] = useState<TaskModalState | null>(null);
   // A workflow being drafted from a conversation, shown in place of the
   // Scheduled page until it's saved, discarded or navigated away from.
   const [workflowDraft, setWorkflowDraft] = useState<{
@@ -439,7 +434,7 @@ function App() {
       threadId,
       threadTitle: sessionLabel,
       nameHint: entry.name,
-      initial: { name: entry.name, workflow: entry.workflow, notes: entry.notes },
+      initial: { name: entry.name, workflow: entry.workflow, notes: entry.notes, browser_viewport: entry.browser_viewport },
       environment: entry.environment ?? threadEnvironment,
       revision: entry.triggerId ? { triggerId: entry.triggerId, changes: entry.changes } : undefined,
       draftId: entry.draftId ?? undefined,
@@ -522,7 +517,7 @@ function App() {
 
   const saveWorkflowDraft = async (entry: WorkflowDraftEntry) => {
     if (entry.triggerId) return saveWorkflowRevision(entry.triggerId, entry.workflow, entry.draftId ?? undefined);
-    setScheduledTaskModal({ task: null, newWorkflow: entry.workflow, initialName: entry.name, initialEnvironment: entry.environment ?? threadEnvironment, fromDraft: entry.draftId ?? undefined, fromThread: threadId });
+    setScheduledTaskModal({ task: null, newWorkflow: entry.workflow, suggestedViewport: entry.browser_viewport, initialName: entry.name, initialEnvironment: entry.environment ?? threadEnvironment, fromDraft: entry.draftId ?? undefined, fromThread: threadId });
     return null;
   };
 
@@ -965,10 +960,11 @@ function App() {
                   onSaveRevision={saveWorkflowRevision}
                   onBack={leaveWorkflowDraft}
                   onDiscard={leaveWorkflowDraft}
-                  onSave={(name, workflow) =>
+                  onSave={(name, workflow, suggestedViewport) =>
                     setScheduledTaskModal({
                       task: null,
                       newWorkflow: workflow,
+                      suggestedViewport,
                       initialName: name,
                       initialEnvironment: workflowDraft.environment,
                       fromDraft: workflowDraft.draftId,
@@ -992,13 +988,8 @@ function App() {
               )}
               {scheduledTaskModal && (
                 <ScheduledTaskModal
-                  task={scheduledTaskModal.task}
+                  {...scheduledTaskModal}
                   draft={scheduledTaskModal.draft?.draft}
-                  newWorkflow={scheduledTaskModal.newWorkflow}
-                  initialName={scheduledTaskModal.initialName}
-                  initialEnvironment={scheduledTaskModal.initialEnvironment}
-                  fromDraft={scheduledTaskModal.fromDraft}
-                  fromThread={scheduledTaskModal.fromThread}
                   onClose={() => setScheduledTaskModal(null)}
                   onSaved={onTaskSaved}
                 />

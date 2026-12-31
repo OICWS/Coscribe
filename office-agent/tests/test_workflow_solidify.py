@@ -439,3 +439,36 @@ async def test_a_revision_never_unmarks_a_step_that_cant_be_taken_back() -> None
     assert draft.changes is not None and draft.changes[-1] == (
         'Kept "Send the report" marked as a step that can\'t be taken back; only you can unmark it.'
     )
+
+
+async def test_browser_viewport_is_reviewable_draft_metadata() -> None:
+    def open_page(url: str) -> str:
+        return "opened"
+
+    url = "https://reports.example.com/"
+    proposed = {"width": 1440, "height": 900}
+    workflow = {"steps": [{
+        "id": "open", "kind": "tool", "title": "Open",
+        "tool": "OpenPage", "args": {"url": url},
+    }]}
+    history = serialize_history_for_ws_lg([
+        HumanMessage("Keep the export button visible."),
+        _call("c1", "OpenPage", {"url": url}),
+        ToolMessage("Loaded.", tool_call_id="c1"),
+        _call("c2", "ReadPage", {}),
+        ToolMessage('Page viewport 1440 × 900 CSS pixels\n\n- button "Export"', tool_call_id="c2"),
+    ])
+    model = ScriptedModel(replies=[
+        _reply(workflow, browser_viewport={"width": 1440}),
+        _reply(workflow, browser_viewport=proposed),
+    ])
+    draft = await draft_workflow(model, history, {"OpenPage": open_page})
+    assert model.i == 2
+    assert "Page viewport 1440 × 900 CSS pixels" in str(model.received[0][1].content)
+    assert "browser_viewport" in str(model.received[0][1].content)
+    assert "browser_viewport" not in str(model.received[0][0].content)
+    assert draft.to_dict()["browser_viewport"] == proposed
+    assert "browser_viewport" not in draft.workflow
+    nonbrowser = ScriptedModel(replies=[_reply(GOOD_WORKFLOW, browser_viewport=proposed)])
+    assert "browser_viewport" not in (await draft_workflow(nonbrowser, HISTORY, TOOLS)).to_dict()
+    assert "browser_viewport" not in str(nonbrowser.received[0][1].content)
