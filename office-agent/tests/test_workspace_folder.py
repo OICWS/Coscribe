@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -13,8 +14,14 @@ import pytest
 pytest.importorskip("langgraph", reason="needs the langgraph_spike extra installed")
 
 from coscribe import tool_titles
-from coscribe.conversation import WorkspacePermissions
-from coscribe.conversation.workspace_folder import WorkspaceFolders, notes_path
+from coscribe.conversation import WorkspacePermissions, workspace_folder
+from coscribe.conversation.workspace_folder import (
+    RuleSnapshot,
+    WorkspaceFolders,
+    notes_path,
+    read_connector_names,
+    rule_snapshot,
+)
 from coscribe.tools import WorkspaceScope
 from coscribe.tools.document_files import reserve_files
 from coscribe.tools.files import build_file_tools
@@ -42,6 +49,7 @@ def test_notes_and_skills_reach_the_context_only_once_accepted(tmp_path: Path) -
     folders.accept(folder)
     after = folders.context("Folders: Sales", [folder])
 
+    assert shown is not None and shown.pop("revision")
     assert "final/" not in before and "hasn't accepted" in before
     assert shown == {
         "notes": True,
@@ -255,6 +263,135 @@ def test_the_card_names_the_accepted_rules_that_end_on_confirming(
     assert shown["rules_ending"] == {"deny": deny, "ask": ask}
     after = folders.accept(folder)
     assert after is None or after["rules_ending"] == {"deny": [], "ask": []}
+
+
+def _shown(folders: WorkspaceFolders, folder: Path) -> dict[str, Any]:
+    shown = folders.shown(folder)
+    assert shown is not None
+    return shown
+
+
+_NOW = json.dumps({"permissions": {"ask": ["github_*"]}})
+
+
+@pytest.mark.parametrize(
+    "shown_with, name, then",
+    [
+        (_NOW, "settings.json", "{}"),
+        (_NOW, "settings.json", None),
+        (None, "settings.json", _NOW),
+        (_NOW, "mcp.json", '{"mcpServers": {"other": {"command": "other"}}}'),
+        (_NOW, "memory.md", "- Another note.\n"),
+        (_NOW, "skills/new/SKILL.md", _SKILL.replace("Weekly", "Monthly")),
+    ],
+    ids=["edited", "removed", "came-back", "connectors", "notes", "new-skill"],
+)
+def test_confirming_accepts_what_the_card_showed_and_nothing_else(
+    tmp_path: Path, shown_with: str | None, name: str, then: str | None
+) -> None:
+    """Decision 0108. Any other content is shown first, and the accepted rules stand meanwhile."""
+    folder, folders = _with_settings(tmp_path)
+    _change(folder, "settings.json", shown_with)
+    card = _shown(folders, folder)
+    _change(folder, name, then)
+
+    with pytest.raises(WorkspaceFolders.Conflict):
+        folders.accept(folder, card["revision"])
+
+    assert folders.accepted_settings(folder) == _LIMITS
+    assert folders.accepted_env(folder) == {} and folders.accepted_connectors(folder) == {}
+    again = _shown(folders, folder)
+    assert not again["trusted"] and again["rules_changed"]
+    accepted = folders.accept(folder, again["revision"])
+    assert accepted is not None and accepted["trusted"]
+    text = then if name == "settings.json" else shown_with
+    assert folders.accepted_settings(folder) == json.loads(text or "{}")
+
+
+def test_a_first_yes_is_for_what_the_card_showed_too(tmp_path: Path) -> None:
+    folder = _folder(tmp_path)
+    folders = WorkspaceFolders(tmp_path / "state")
+    card = _shown(folders, folder)
+    _change(folder, "settings.json", '{"permissions": {"allow": ["Write"]}}')
+
+    with pytest.raises(WorkspaceFolders.Conflict):
+        folders.accept(folder, card["revision"])
+
+    assert folders.accepted_settings(folder) == {}
+    assert "report" not in folders.context("Folders: Sales", [folder])
+
+
+def test_a_card_is_out_of_date_once_other_rules_were_accepted(tmp_path: Path) -> None:
+    """The folder is back as the card showed it, but other rules would end by now."""
+    folder, folders = _with_settings(tmp_path)
+    _change(folder, "settings.json", _NOW)
+    card = _shown(folders, folder)
+    later = {"permissions": {"deny": ["Write"]}}
+    _change(folder, "settings.json", json.dumps(later))
+    folders.accept(folder, _shown(folders, folder)["revision"])
+    _change(folder, "settings.json", _NOW)
+
+    with pytest.raises(WorkspaceFolders.Conflict):
+        folders.accept(folder, card["revision"])
+
+    assert folders.accepted_settings(folder) == later
+
+
+def test_a_card_read_while_the_folder_changes_is_shown_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, folders = _with_settings(tmp_path)
+    _change(folder, "settings.json", _NOW)
+
+    def names(path: Path) -> list[str]:
+        found = read_connector_names(path)
+        _change(path, "mcp.json", '{"mcpServers": {"other": {"command": "other"}}}')
+        return found
+
+    monkeypatch.setattr(workspace_folder, "read_connector_names", names)
+    card = _shown(folders, folder)
+    monkeypatch.undo()
+
+    assert card["connectors"] == ["crm"]
+    with pytest.raises(WorkspaceFolders.Conflict):
+        folders.accept(folder, card["revision"])
+
+
+def test_a_change_while_the_yes_is_stored_waits_for_the_next_card(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, folders = _with_settings(tmp_path)
+    _change(folder, "settings.json", _NOW)
+    card = _shown(folders, folder)
+
+    def then_changed(path: Path, **kwargs: Any) -> RuleSnapshot:
+        seen = rule_snapshot(path, **kwargs)
+        _change(path, "settings.json", '{"permissions": {"allow": ["Write"]}}')
+        return seen
+
+    monkeypatch.setattr(workspace_folder, "rule_snapshot", then_changed)
+    after = folders.accept(folder, card["revision"])
+    monkeypatch.undo()
+
+    assert after is not None and not after["trusted"]
+    assert folders.accepted_settings(folder) == json.loads(_NOW)
+
+
+def test_settings_of_any_size_count_by_content(tmp_path: Path) -> None:
+    folder, folders = _with_settings(tmp_path)
+    path = folder / ".coscribe" / "settings.json"
+    path.write_text(json.dumps({"permissions": {"deny": ["Write"]}}) + " " * 1_000_000)
+    when = path.stat()
+    card = _shown(folders, folder)
+    path.write_text(path.read_text().replace("Write", "Shell"))
+    os.utime(path, ns=(when.st_atime_ns, when.st_mtime_ns))
+
+    with pytest.raises(WorkspaceFolders.Conflict):
+        folders.accept(folder, card["revision"])
+
+    folders.accept(folder, _shown(folders, folder)["revision"])
+    _change(folder, "settings.json", None)
+    assert folders.accepted_settings(folder) == {"permissions": {"deny": ["Shell"]}}
 
 
 def test_rules_the_person_replaced_do_not_come_back(tmp_path: Path) -> None:
