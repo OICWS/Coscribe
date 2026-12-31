@@ -74,6 +74,7 @@
   "thisFolderBringsItsOwn": "这个文件夹自带{v1}",
   "whoeverCanChangeTheFolderWrote": "这些内容由有权修改文件夹的人编写。你同意后才会生效。你之前接受的询问和禁止规则仍然有效。",
   "folderRulesChanged": "这个文件夹的规则已被改动或移除，请重新确认。在你确认之前，之前接受的询问和禁止规则仍然有效。",
+  "folderChangedSinceShown": "文件夹的内容在显示后又有改动，刚才的确认没有生效。请核对现在的内容，再确认一次。",
   "folderSettingsRemoved": "这个文件夹的设置已被移除",
   "anyAction": "所有 {v1} 操作",
   "runCommandsStarting": "运行以“{v1}”开头的命令",

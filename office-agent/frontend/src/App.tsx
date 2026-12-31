@@ -352,15 +352,16 @@ function App() {
     !handingOff &&
     !isScheduledTaskThread &&
     threadWorkflow === null &&
-    !viewerFile; // the start page has no panels, so a file opened into a new conversation would not show
+    !viewerFile; // Opening a viewer leaves the greeting screen.
   const taskPanelShown =
     navMode === "create" &&
     taskPanelWanted &&
-    (threadWorkflow !== null || (state.historyReceived && (state.items.length > 0 || state.olderItems.length > 0)));
+    ((tabbed && onHome && openPanels.includes("task")) || threadWorkflow !== null || (state.historyReceived && (state.items.length > 0 || state.olderItems.length > 0)));
   const finishedToolCalls = state.items.filter((item) => item.kind === "tool" && item.result !== undefined).length;
   const selectedTask = scheduledTasks.find((t) => t.trigger_id === selectedTaskId) ?? null;
   // Browser and Background tasks belong to a conversation, not the Scheduled pages.
-  const inConversation = navMode === "create" && !onHome && !artifactsOpen && pageView !== "sessions";
+  const chatPage = navMode === "create" && !artifactsOpen && pageView !== "sessions";
+  const inConversation = chatPage && !onHome;
   const subAgents = useRunningBackgroundTasks(threadId, subAgentsTick, inConversation, state.turnInFlight);
 
   findAvailable.current = inConversation;
@@ -845,14 +846,14 @@ function App() {
     if (tabbed && (panel === "files" || panel === "viewer")) opened.selectPanel(panel);
     setPanelOpen(panel, true);
   };
-  const tabs = tabbed && inConversation ? { ...sidePanel(visiblePanels, togglePanelOrWindow, subAgents.running, subAgents.waiting, toolbar), memoryAvailable: memory.canOpen } : undefined;
-  const panelToggles = (
+  const tabs = tabbed && chatPage ? { ...sidePanel(visiblePanels, togglePanelOrWindow, subAgents.running, subAgents.waiting, toolbar.showShortcuts), memoryAvailable: memory.canOpen } : undefined;
+  const panelToggles = tabbed && !tabs ? null : (
     <PanelToggles
       tabs={tabs}
       open={(panel) => poppedOut.includes(panel) || (tabs ? tabs.expanded && panel === tabs.active : panelOpen(panel))}
       onToggle={togglePanelOrWindow}
       inConversation={inConversation} inWorkspace={memory.canOpen}
-      onStartScreen={navMode === "create" && onHome && !artifactsOpen && pageView !== "sessions"}
+      onStartScreen={chatPage && onHome}
       toolbar={toolbar}
       sidebar={{ open: navPinned, toggle: () => setNavPinned(!navPinned) }}
       artifactsOpen={artifactsOpen}
@@ -869,7 +870,7 @@ function App() {
       <div className="relative flex min-h-0 flex-1">
         <PanelDock
           tabs={tabs}
-          visible={inConversation ? visiblePanels : visiblePanels.filter(panel => panel === "memory")}
+          visible={tabs || inConversation ? visiblePanels : visiblePanels.filter(panel => panel === "memory")}
           titles={PANEL_TITLES}
           render={renderPanel}
           onClose={closePanel}
@@ -907,7 +908,7 @@ function App() {
                 <InvestigationHandoff error={state.error} />
               ) : navMode === "create" && onHome ? (
                 // A new conversation: greeting and message box centered in the page.
-                <div className="flex min-h-0 flex-1 flex-col items-center justify-center pb-[6vh]">
+                <div data-start-page="" className="flex min-h-0 flex-1 flex-col items-center justify-center pb-[6vh]">
                   <HomeGreeting />
                   {state.error && (
                     <div className="mx-auto w-full max-w-[880px] px-4 py-1 text-sm text-red-500">{state.error}</div>

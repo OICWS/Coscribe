@@ -9,7 +9,9 @@ import { FolderNotes } from "./FolderNotes";
 const waiting: WorkspaceNotes = {
   notes: false, skills: [], settings: true, connectors: [], variables: {}, trusted: false,
   rules: { deny: [], ask: [], allow: [] }, rules_changed: false, rules_ending: { deny: [], ask: [] },
+  revision: "r1",
 };
+const onAccept = vi.fn(async (_revision: string) => true);
 let host: HTMLDivElement;
 let root: Root;
 
@@ -27,7 +29,7 @@ afterEach(() => {
 
 function show(locale: UiLanguage, notes: Partial<WorkspaceNotes>) {
   setLocale(locale);
-  act(() => root.render(<FolderNotes notes={{ ...waiting, ...notes }} onAccept={async () => {}} />));
+  act(() => root.render(<FolderNotes notes={{ ...waiting, ...notes }} onAccept={onAccept} />));
 }
 const line = () => host.querySelector("p")!.textContent;
 const button = () => host.querySelector("button")!.textContent;
@@ -83,4 +85,20 @@ it.each([
   expect(button()).toBe(action);
   expect(host.textContent).toContain(text);
   expect(groups()).toEqual(expected);
+});
+
+it.each([
+  ["en", {}, "Check what it holds now and answer again."],
+  ["en", { rules_changed: true }, "Check what it holds now and answer again."],
+  ["zh-CN", { rules_changed: true }, "请核对现在的内容，再确认一次。"],
+] as const)("answers for what is on screen and asks again when the folder holds something else (%s, %j)", async (locale, notes, text) => {
+  onAccept.mockResolvedValueOnce(false);
+  show(locale, notes);
+  await act(async () => host.querySelector("button")!.click());
+  expect(onAccept).toHaveBeenLastCalledWith("r1");
+  show(locale, { ...notes, revision: "r2" });
+  expect(host.querySelector("[role=alert]")!.textContent).toContain(text);
+  await act(async () => host.querySelector("button")!.click());
+  expect(onAccept).toHaveBeenLastCalledWith("r2");
+  expect(host.querySelector("[role=alert]")).toBeNull();
 });

@@ -40,6 +40,12 @@ class FolderBriefRequest(BaseModel):
     path: str
 
 
+class WorkspaceNotesAccept(BaseModel):
+    path: str
+    # Of the card the person answered.
+    revision: str
+
+
 class DocRestore(BaseModel):
     path: str
     # The version the editor holds, and the kept version to put back over it.

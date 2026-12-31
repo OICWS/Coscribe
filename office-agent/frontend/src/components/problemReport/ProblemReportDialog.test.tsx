@@ -26,6 +26,7 @@ let broken: boolean;
 const fileFor = (words: string) => `{\n  "words": "${words} é 窗口 "\n}\n`;
 
 beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host = document.body.appendChild(document.createElement("div"));

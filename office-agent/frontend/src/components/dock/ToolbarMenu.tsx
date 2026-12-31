@@ -25,23 +25,16 @@ export interface ToolbarEntry {
 
 const toolbarMenuRow = `${itemClass} min-h-[35px]`;
 
-export function ToolbarOptions({ toolbar, dismiss }: { toolbar: Toolbar; dismiss: () => void }) {
+export function ShortcutsItem({ onSelect }: { onSelect: () => void }) {
+  if (DRAWS_TITLE_BAR) return null;
   return (
-    <>
-      <button type="button" role="menuitem" className={toolbarMenuRow} onClick={() => { dismiss(); toolbar.setEditing(true); }}>
-        <PencilIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
-        {panelsCopy("edit")}
-      </button>
-      {!DRAWS_TITLE_BAR && (
-        <button type="button" role="menuitem" className={toolbarMenuRow} onClick={() => { dismiss(); toolbar.showShortcuts(); }}>
-          <svg aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-            <rect x="2" y="5" width="20" height="14" rx="3" />
-            <path d="M6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15.5h8" />
-          </svg>
-          {panelsCopy("tabKeyboardShortcuts")}
-        </button>
-      )}
-    </>
+    <button type="button" role="menuitem" className={toolbarMenuRow} onClick={onSelect}>
+      <svg aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+        <rect x="2" y="5" width="20" height="14" rx="3" />
+        <path d="M6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15.5h8" />
+      </svg>
+      {panelsCopy("tabKeyboardShortcuts")}
+    </button>
   );
 }
 
@@ -84,7 +77,11 @@ export function ToolbarMenu({ entries, toolbar }: { entries: ToolbarEntry[]; too
             </button>
           ))}
           {entries.length > 0 && <div className="mx-2 my-1 border-t border-[var(--border)]" />}
-          <ToolbarOptions toolbar={toolbar} dismiss={() => setOpen(false)} />
+          <button type="button" role="menuitem" className={toolbarMenuRow} onClick={() => { setOpen(false); toolbar.setEditing(true); }}>
+            <PencilIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
+            {panelsCopy("edit")}
+          </button>
+          <ShortcutsItem onSelect={() => { setOpen(false); toolbar.showShortcuts(); }} />
         </div>
       )}
     </div>
