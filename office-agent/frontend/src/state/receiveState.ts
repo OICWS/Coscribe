@@ -2,7 +2,10 @@ import type { StateEvent } from "../types/wire";
 import type { ChatState, LogItem } from "./reducer";
 
 export function receiveState(state: ChatState, action: StateEvent, genId: () => string): ChatState {
-  const moved = state.historyReceived && state.workspaceRoot && action.workspace_root !== state.workspaceRoot;
+  // A new chat gets a fallback root before the person chooses their first folder.
+  const firstChoice = !state.workspaceExplicit && action.workspace_explicit &&
+    state.items.length === 0 && state.olderItems.length === 0;
+  const moved = state.historyReceived && !firstChoice && state.workspaceRoot && action.workspace_root !== state.workspaceRoot;
   const items: LogItem[] = moved
     ? [...state.items, { kind: "system", id: genId(), text: `Working folder changed to ${action.workspace_root}` }]
     : state.items;
