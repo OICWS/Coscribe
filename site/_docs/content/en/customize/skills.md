@@ -34,9 +34,13 @@ Choose **Filter plugins › Verified** for catalog entries whose repository or s
 
 ## Inspect the files {#inspect-plugin-files}
 
+On a plugin’s **Overview**, expand a skill, command or agent to read its description. You can keep several items open. Choose a linked path to open that file. **Show all** reveals the rest of a long list.
+
+For a connector in an installed package, use its arrow to check the available details. Choose its name to open setup or manage an existing connection. Connecting a service needs separate approval. Viewing a command or agent does not run it.
+
 Open **Files** to browse the version shown in the marketplace or the copy in **Your plugins**. A package opens its top-level `README.md` when available. A skill opens `SKILL.md`. Choose a file in the tree, then switch between **Preview** and **Source** for Markdown. The preview leaves out the header with the skill name and description. The source shows the whole file.
 
-Use **Export as .zip** in **Files** to save the installed folder, including files you haven’t opened. The marketplace preview only reads the listed version.
+Use **Export as .zip** in **Files** to save the installed folder, including files you haven’t opened. The archive skips symbolic links, Python caches and Coscribe’s own source note. The marketplace preview only reads the listed version.
 
 ## Turn off or remove a skill {#turn-skills-on-or-off}
 

@@ -11,9 +11,3 @@ export function SkillBadge({ large }: { large?: boolean }) {
     </div>
   );
 }
-
-export function CountBadge({ count }: { count: number }) {
-  return (
-    <span className="rounded-full bg-[var(--card-bg)] px-2 py-0.5 text-xs tabular-nums text-[var(--muted)]">{count}</span>
-  );
-}

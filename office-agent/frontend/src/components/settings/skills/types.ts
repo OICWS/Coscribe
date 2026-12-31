@@ -6,4 +6,3 @@ export type View =
   | { kind: "detail"; key: string }
   | { kind: "installed"; key: string }
   | { kind: "plugin"; id: string };
-export type PluginTab = "overview" | "contents" | "skills";

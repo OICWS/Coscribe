@@ -39,8 +39,8 @@ test("Discover lists plugins; a plugin can be previewed file by file before Add 
   await expect(page.getByRole("heading", { name: "Legal Productivity Plugin" })).toBeVisible({ timeout: 20_000 });
 
   await page.getByRole("button", { name: "Overview", exact: true }).click();
-  await page.getByRole("button", { name: /^Skills ·/ }).click();
-  await page.getByRole("button", { name: /^review-contract / }).click();
+  await page.getByRole("button", { name: /^review-contract/ }).click();
+  await page.getByRole("button", { name: "skills/review-contract/SKILL.md", exact: true }).click();
   await expect(page.getByText("/skills/review-contract/SKILL.md", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: /Contract Review Against Playbook/i })).toBeVisible();
 

@@ -6,13 +6,14 @@ import { primaryButtonClass } from "../SettingRow";
 import { ConnectorIcon } from "../ConnectorIcon";
 import { useFetchOnActive } from "../../../lib/useFetchOnActive";
 import { FetchRetry } from "../FetchRetry";
-import { getConnectorDraft, getSkillFileContent, getSkillFiles } from "../../../lib/pluginRest";
+import { getConnectorDraft, getSkillFiles, getSkillFileContent } from "../../../lib/pluginRest";
 import type { ConnectorDraft, PluginComponent, SkillInfo } from "../../../types/plugins";
 import { ToggleSwitch } from "../../ToggleSwitch";
-import { skillSource, canToggle, hasConnector, isBuiltin, shortDate, type ListEntry } from "./helpers";
+import { skillSource, canToggle, hasConnector, isBuiltin, type ListEntry } from "./helpers";
 import { SkillBadge } from "./badges";
 import { SkillMenu } from "./SkillMenu";
-import { PluginHeader, Requirements } from "./PluginHeader";
+import { PluginOverview } from "./PluginOrigin";
+import { PluginHeader } from "./PluginHeader";
 import type { ConnectorRow } from "../connectors/types";
 import { ComponentGroups } from "./ComponentGroups";
 import { ContentBrowser, FileTabs } from "./PackageContents";
@@ -79,32 +80,13 @@ export function InstalledPluginView({ entry, backLabel, onBack, connectors, onCo
       <FileTabs files={files} onChange={setFiles} available={!!info.source_id}
         count={folder.status === "success" ? folder.data.files.length : undefined} />
       <div hidden={files}>
-        <div className="grid grid-cols-1 gap-6 @2xl:grid-cols-[minmax(0,1fr)_12rem]">
-          <div className="flex min-w-0 flex-col gap-5 text-sm leading-relaxed [overflow-wrap:anywhere]">
-            {info.description && <p className="text-[15px]">{info.description}</p>}
-            {setupError && <p role="alert" className="text-[var(--danger)]">{sk("connectionError")}</p>}
-            <ComponentGroups onDeclaration={openDeclaration} onFile={openFile} items={info.components} connectors={connectors} onConnector={onConnector} skills={skills} onSkill={onOpenSkill} />
-            {info.tools.length > 0 && <p>{sk("builtInTools", { count: info.tools.length, tools: info.tools.join(", ") })}</p>}
-            {info.unused.includes("LSP servers") && <p className="text-[var(--muted)]">LSP · {sk("notSupported")}</p>}
-          </div>
-          <aside className="flex min-w-0 flex-col gap-4 text-sm [overflow-wrap:anywhere]">
-            <div>
-              <h3 className="mb-1 font-semibold">{sk("about")}</h3>
-              {info.author && <p>{sk("author", { name: info.author })}</p>}
-              {info.version && <p>{sk("version", { name: info.version })}</p>}
-              {info.license && <p>{sk("licenseName", { name: info.license })}</p>}
-              {entry.updated && <p>{shortDate(entry.updated)}</p>}
-              {info.source_repo && <p className="text-[var(--muted)]">{info.source_repo}</p>}
-            </div>
-            <div>
-              <h3 className="mb-1 font-semibold">{sk("permissions")}</h3>
-              <p className="leading-relaxed text-[var(--muted)]">
-                {sk(skills.length ? "skillAccess" : componentAccess)}
-              </p>
-            </div>
-            <Requirements items={info.requirements} />
-          </aside>
-        </div>
+        <PluginOverview plugin={{ ...info, updated: entry.updated }} access={sk(skills.length ? "skillAccess" : componentAccess)}>
+          {setupError && <p role="alert" className="text-[var(--danger)]">{sk("connectionError")}</p>}
+          <ComponentGroups onDeclaration={openDeclaration} onFile={info.source_id ? openFile : undefined}
+            items={info.components} connectors={connectors} onConnector={onConnector} skills={skills} onSkill={onOpenSkill} />
+          {info.tools.length > 0 && <p>{sk("builtInTools", { count: info.tools.length, tools: info.tools.join(", ") })}</p>}
+          {info.unused.includes("LSP servers") && <p className="text-[var(--muted)]">LSP · {sk("notSupported")}</p>}
+        </PluginOverview>
       </div>
       {files && info.source_id && (folder.status === "success"
         ? <ContentBrowser files={folder.data.files} selected={selected} onSelect={setSelected} source={info.source_id}
