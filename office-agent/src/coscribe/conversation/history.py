@@ -386,9 +386,9 @@ class ConversationHistory:
     async def _take_older_messages(self) -> list[Any]:
         """Reveal the preceding compacted epoch from versioned checkpoints.
 
-        Within an epoch, earlier message IDs are a subset of the current ones. The
-        first checkpoint containing unseen IDs therefore holds the preceding epoch's
-        complete messages. Retain its cursor and IDs to avoid returning that epoch twice.
+        Track every ID seen within an epoch, including messages carried through
+        compaction and later removed by edits or rewinds. Only unseen messages
+        from the preceding epoch belong on the next page.
 
         Initialize from the current state only when paging starts: messages may have
         arrived since connection. send_history resets this cursor when replay replaces
@@ -419,6 +419,8 @@ class ConversationHistory:
             return None
         if cursor is None or known is None:
             cursor, known = current_state.cursor, {m.id for m in epoch}
+        else:
+            known = known.copy()
         boundary = cursor
         while True:
             snapshot = await chat_turn.previous_page(
@@ -433,7 +435,8 @@ class ConversationHistory:
             # checkpoint boundary may reveal archived conversation messages.
             if epoch[0].id not in snapshot_ids and not snapshot_ids <= known:
                 older = [m for m in snapshot_messages if m.id not in known]
-                return _Epoch(older, snapshot.cursor, known | {m.id for m in older})
+                return _Epoch(older, snapshot.cursor, known | snapshot_ids)
+            known.update(snapshot_ids)
 
     async def _handle_compact(self, websocket: EventSink) -> None:
         """Keep archived checkpoints. Check for pending approvals even after a restart."""

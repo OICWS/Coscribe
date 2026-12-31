@@ -1433,3 +1433,28 @@ def test_receipt_checks_live_tab_after_sending(
         )
 
     asyncio.run(exercise())
+
+
+async def test_reopened_chat_shows_the_surviving_turns_in_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.runtime_lg.chat_store import open_chat_store
+
+    from ..test_chat_search import Chats, reply, summary, user
+
+    first = [user("first", "1"), reply("answer", "2")]
+    draft, note = user("draft", "3"), summary("overview", "s")
+    async with open_chat_store(tmp_path / "state") as saver:
+        await Chats(saver, tmp_path / "workspace").save(
+            "revised",
+            [*first, draft],
+            [note, draft, reply("reply", "4")],
+            [note],
+            [note, user("current", "5")],
+        )
+
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        with client.websocket_connect("/ws/revised") as ws:
+            history = _receive_until(ws, "history")[-1]
+    assert [e["text"] for e in history["older_entries"]] == ["first", "answer"]
+    assert [e["text"] for e in history["entries"] if e["kind"] == "user"] == ["current"]
