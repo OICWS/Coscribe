@@ -443,6 +443,27 @@ class EditScope:
         self.consequences: set[str] = set()
         self.link_targets: dict[str, str] = {}
 
+    def on_current_slide(self, presentation: Any, source: int, target: int) -> EditScope:
+        """Keep the approved field addresses, keyed by the live slide member.
+
+        Only a single-slide projection uses this scope. Never let the slide
+        occupying the former position inherit the original permissions.
+        """
+        current = EditScope(presentation)
+        old, saved = self._parts[source], current._parts[target]
+        if (
+            old[0] != saved[0]
+            or _unique_parts(self._parts).get(old[0]) != old[1]
+            or _unique_parts(current._parts).get(saved[0]) != saved[1]
+        ):
+            raise VerificationError("PowerPoint save refused, different slide identity.")
+        current.slides = {saved[1]: source + 1}
+        current.requested = self.requested.copy()
+        current.whole = self.whole.copy()
+        current.consequences = self.consequences.copy()
+        current.link_targets = self.link_targets.copy()
+        return current
+
     def slide_list(self) -> None:
         self.whole.add("slide list")
         self.requested.add("slide list")

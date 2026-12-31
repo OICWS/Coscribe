@@ -18,7 +18,7 @@ from coscribe_pptx.inspection import MAX_DECK_BYTES, inspect_deck
 from coscribe_pptx.manifest import MANIFEST, read_manifest, source_hash, write_manifest
 from coscribe_pptx.section_format import SectionError
 
-from . import local_edit
+from . import file_order, local_edit
 from .build import DeckChangedError, _refuse_if_changed, page_files
 from .history import (
     COMMENTS,
@@ -88,34 +88,49 @@ class CurrentFile:
     root: Path
     original: dict[str, Any]
     epoch: str
+    order: file_order.Order | None = None
+
+    def _verified(self, data: bytes, record: dict[str, Any]) -> str:
+        if self.order is None:
+            return _file(data, record)
+        if file_order.verified_order(data) != self.order:
+            raise DeckChangedError("The PowerPoint slide list changed")
+        return _digest(data)
 
     @classmethod
-    def open(cls, deck: Path, folder: Path, root: Path) -> CurrentFile:
+    def open(
+        cls, deck: Path, folder: Path, root: Path, *, source_edit: bool = False
+    ) -> CurrentFile:
         if deck.stat().st_size > MAX_DECK_BYTES:
             raise DeckChangedError("The file is too large for a native edit")
         record = read_manifest(folder / MANIFEST)
         _sources(folder, record)
         data = deck.read_bytes()
-        digest = _file(data, record)
+        # A source edit proves the complete live list instead of assuming that
+        # every file slide still occupies its original position in the pages.
+        order = file_order.verified_order(data) if source_edit else None
+        digest = _digest(data) if order is not None else _file(data, record)
         prior = record.get("file", {})
         epoch = uuid4().hex
         if prior.get("sha256") == digest:
             if prior["pages"] != _digest(_proof(record)):
                 raise DeckChangedError("The page proof changed")
             epoch = prior["epoch"]
-        return cls(data, root, record, epoch)
+        return cls(data, root, record, epoch, order)
 
     @classmethod
     def for_history(
         cls, deck: Path, folder: Path, root: Path, log: dict[str, Any], target: int
     ) -> CurrentFile:
-        current = cls.open(deck, folder, root)
+        state = log["states"][target]
+        current = cls.open(
+            deck, folder, root, source_edit="file" in state and "file" in log["states"][log["at"]]
+        )
         if current.original.get("file"):
             return current
         _refuse_if_changed(deck, current.original, folder)
         # A generated copy has no file owner. Only the exact replacement can
         # undo into an external edit. A later local edit can undo to that copy.
-        state = log["states"][target]
         marker = state.get("replacement")
         if marker is None:
             marker = log["states"][log["at"]].get("replacement", {})
@@ -133,7 +148,11 @@ class CurrentFile:
     def save(self, work: Path, data: bytes, record: dict[str, Any], *, by: str) -> None:
         pages = _sources(work, record)
         proof = _proof(record)
-        marker = {"epoch": self.epoch, "pages": _digest(proof), "sha256": _file(data, record)}
+        marker = {
+            "epoch": self.epoch,
+            "pages": _digest(proof),
+            "sha256": self._verified(data, record),
+        }
         # A panel comment changes the discussion, never the PowerPoint revision.
         if by == "powerpoint" and marker == self.original.get("file"):
             self._verify_snapshot(work, work.parent.parent, data)
@@ -203,7 +222,7 @@ class CurrentFile:
         if (
             marker["epoch"] != self.epoch
             or _digest(_proof(record)) != marker["pages"]
-            or _file(data, record) != marker["sha256"]
+            or self._verified(data, record) != marker["sha256"]
             or state.get("file") != record.get("file")
             or snapshot.is_symlink()
             or any(f.is_symlink() for f in snapshot.iterdir())
