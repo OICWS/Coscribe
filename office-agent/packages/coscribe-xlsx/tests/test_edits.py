@@ -257,17 +257,25 @@ def test_shared_formula_spelling_survives_a_cache_update(
 
 
 @pytest.mark.parametrize(
-    ("old", "new"),
+    ("mixed", "old", "new"),
     [
-        (b"B2*C2", b"B2&#42;C2"),
-        (b' si="0"', b' si="7"'),
-        (b' ref="D2:D3"', b' ref="D2:D4"'),
-        (b'<f t="shared" si="0"/>', b'<f t="shared" si="0">B3*C3</f>'),
+        (False, b"B2*C2", b"B2&#42;C2"),
+        (True, b"B3*C3", b"B3&#42;C3"),
+        (False, b' si="0"', b' si="7"'),
+        (False, b' ref="D2:D3"', b' ref="D2:D4"'),
+        (False, b'<f t="shared" si="0"/>', b'<f t="shared" si="0">B3*C3</f>'),
     ],
 )
 def test_modified_shared_formula_blocks_publication(
-    shared_sales: bytes, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, old: bytes, new: bytes
+    shared_sales: bytes,
+    mixed_sales: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    mixed: bool,
+    old: bytes,
+    new: bytes,
 ) -> None:
+    original = mixed_sales if mixed else shared_sales
     write = CellPatch.save
 
     def inject(self: CellPatch, target: Path) -> Any:
@@ -278,10 +286,10 @@ def test_modified_shared_formula_blocks_publication(
 
     monkeypatch.setattr(CellPatch, "save", inject)
     source = tmp_path / "source.xlsx"
-    source.write_bytes(shared_sales)
+    source.write_bytes(original)
     with pytest.raises(EditRefused, match="Collateral"):
-        edit_copy(source, tmp_path / "copy.xlsx", sha256(shared_sales).hexdigest(), [CHANGE])
-    assert source.read_bytes() == shared_sales and list(tmp_path.iterdir()) == [source]
+        edit_copy(source, tmp_path / "copy.xlsx", sha256(original).hexdigest(), [CHANGE])
+    assert source.read_bytes() == original and list(tmp_path.iterdir()) == [source]
 
 
 @pytest.mark.parametrize(
@@ -291,8 +299,9 @@ def test_modified_shared_formula_blocks_publication(
         (CellReplacement(SHEET, "B3", 20, 21), [120, 525, 645], [69, 287, 647, 104, 716]),
     ],
 )
+@pytest.mark.parametrize("mixed", [False, True])
 def test_shared_formulas_move_both_axes_and_keep_their_xml(
-    shared_sales: bytes, edit: CellReplacement, sales: list[int], board: list[int]
+    shared_sales: bytes, edit: CellReplacement, sales: list[int], board: list[int], mixed: bool
 ) -> None:
     def fill_rectangle(sheet: Any) -> None:
         sheet.find(S + "dimension").set("ref", "A1:C2")
@@ -303,6 +312,12 @@ def test_shared_formulas_move_both_axes_and_keep_their_xml(
             if at == "B1":
                 formula.set("ref", "B1:C2")
                 formula.text = "SUM('Q1 Sales'!B2:C2)+'Q1 Sales'!$B2+'Q1 Sales'!C$2+'Q1 Sales'!$C$3"
+            elif mixed and at in {"C1", "B2"}:
+                formula.clear()
+                formula.text = {
+                    "C1": "SUM('Q1 Sales'!C2:D2)+'Q1 Sales'!$B2+'Q1 Sales'!D$2+'Q1 Sales'!$C$3",
+                    "B2": "SUM('Q1 Sales'!B3:C3)+'Q1 Sales'!$B3+'Q1 Sales'!C$2+'Q1 Sales'!$C$3",
+                }[at]
             etree.SubElement(cell, S + "v").text = str(value)
 
     data = _change(shared_sales, SECOND, fill_rectangle)
@@ -357,6 +372,107 @@ def test_unverified_shared_formulas_refuse_the_copy_by_cell(
     data = _change(shared_sales, GRID, damage)
     source.write_bytes(data)
     with pytest.raises(EditRefused, match=f"Formula unverified at Q1 Sales!{at}"):
+        edit_copy(source, output, sha256(data).hexdigest(), [CHANGE])
+    assert source.read_bytes() == data and not output.exists()
+
+
+@pytest.fixture(scope="module")
+def mixed_sales(shared_sales: bytes) -> bytes:
+    def ordinary(sheet: Any) -> None:
+        formula = _cell(sheet, "D3").find(S + "f")
+        formula.clear()
+        formula.text = "B3*C3"
+
+    return _change(shared_sales, GRID, ordinary)
+
+
+def test_exact_ordinary_formula_inside_shared_range_keeps_its_markup(mixed_sales: bytes) -> None:
+    literal = b"<f t='normal'>B3&#42;C3</f>"
+    data = _change_bytes(mixed_sales, GRID, lambda b: b.replace(b"<f>B3*C3</f>", literal))
+    result = _edit(data, CellReplacement(SHEET, "B3", 20, 21))
+    with ZipFile(BytesIO(result.data)) as saved:
+        grid = etree.fromstring(saved.read(GRID))
+        assert _cell(grid, "D2").find(S + "f").get("ref") == "D2:D3"
+        ordinary = _cell(grid, "D3")
+        assert literal in saved.read(GRID)
+        assert ordinary.findtext(S + "f") == "B3*C3"
+        assert ordinary.findtext(S + "v") == "525"
+        assert _cell(grid, "D4").findtext(S + "v") == "645"
+        chart = etree.fromstring(saved.read(CHART))
+        assert [int(v.text) for v in chart.findall(f".//{C}pt/{C}v")] == [120, 525]
+
+
+def test_translator_cannot_normalize_a_mismatch(mixed_sales: bytes) -> None:
+    # The translator collapses adjacent spaces before moving the references.
+    data = _change(mixed_sales, GRID, _formula("D2", "B2  *C2"))
+    data = _change(data, GRID, _formula("D3", "B3 *C3"))
+    with pytest.raises(EditRefused, match="Formula unverified at Q1 Sales!D2"):
+        _edit(data)
+
+
+def test_mixed_range_cannot_replace_stale_chart_point(mixed_sales: bytes) -> None:
+    def stale(chart: Any) -> None:
+        chart.findall(f".//{C}pt/{C}v")[1].text = "501"
+
+    data = _change(mixed_sales, CHART, stale)
+    with pytest.raises(EditRefused, match="Chart value unverified at Q1 Sales!D3"):
+        _edit(data, CellReplacement(SHEET, "B3", 20, 21))
+
+
+def test_crossing_groups_cannot_claim_the_same_ordinary_cell(mixed_sales: bytes) -> None:
+    def cross(sheet: Any) -> None:
+        # C3:D3 and D2:D3 both predict B3*C3 at D3.
+        node = _cell(sheet, "C3")
+        formula = etree.Element(S + "f", t="shared", si="1", ref="C3:D3")
+        formula.text = "A3*B3"
+        node.insert(0, formula)
+
+    with pytest.raises(EditRefused, match="Cannot verify shared formula range at Q1 Sales!D3"):
+        _edit(_change(mixed_sales, GRID, cross))
+
+
+def test_ordinary_member_counts_towards_translation_limit(
+    mixed_sales: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("coscribe_xlsx.package._MAX_SHARED_BYTES", len(b"B2*C2"))
+    with pytest.raises(EditRefused, match="Formula unverified at Q1 Sales!D3.*limit"):
+        _edit(mixed_sales)
+
+
+def test_mixed_range_cannot_replace_a_stale_result(mixed_sales: bytes) -> None:
+    data = _change(mixed_sales, GRID, _cache("D3", "501"))
+    with pytest.raises(EditRefused, match="formula cache at Q1 Sales!D3"):
+        _edit(data, CellReplacement(SHEET, "B3", 20, 21))
+
+
+@pytest.mark.parametrize(
+    "replacement",
+    [
+        b"",
+        b"<v>500</v>",
+        b"<f>C3*B3</f><v>500</v>",
+        b"<f>B3 *C3</f><v>500</v>",
+        b"<f>B3*C3<!-- split --></f><v>500</v>",
+        b'<f t="shared" si="1" ref="D3:D3">B3*C3</f><v>500</v>',
+        b'<f t="array" ref="D3">B3*C3</f><v>500</v>',
+    ],
+)
+def test_unproved_shared_range_member_blocks_publication(
+    shared_sales: bytes, tmp_path: Path, replacement: bytes
+) -> None:
+    def replace_follower(sheet: Any) -> None:
+        cell = _cell(sheet, "D3")
+        if not replacement:
+            cell.getparent().remove(cell)
+            return
+        cell[:] = etree.fromstring(
+            b"<c xmlns='" + S[1:-1].encode() + b"'>" + replacement + b"</c>"
+        )[:]
+
+    source, output = tmp_path / "source.xlsx", tmp_path / "copy.xlsx"
+    data = _change(shared_sales, GRID, replace_follower)
+    source.write_bytes(data)
+    with pytest.raises(EditRefused, match=r"Cannot verify shared formula range at Q1 Sales!D3"):
         edit_copy(source, output, sha256(data).hexdigest(), [CHANGE])
     assert source.read_bytes() == data and not output.exists()
 

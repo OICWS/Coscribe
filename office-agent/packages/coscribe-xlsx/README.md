@@ -67,10 +67,13 @@ assert saved.revision == result.revision and saved.cells[0].value == 16
   The copy API accepts the same numeric operations in a complete rectangular
   group with one master at the top left. Relative references move on each
   axis, including on other sheets. A `$` keeps its row or column fixed.
-  Calculation and verification use the translated formulas. The copy keeps
-  the master and follower XML byte for byte, including the shared range,
-  and updates only affected caches.
-  Missing or duplicate masters, gaps, invalid ranges and more than 100 MiB
+  Excel may write an ordinary formula inside the shared range. Its text must
+  match the translated master exactly, including spaces. The translation
+  must also reproduce the master at its own address. For these workbooks
+  the editor checks the original formula and chart caches before editing.
+  The copy keeps each formula element in the range byte for byte and updates
+  only affected caches. Blanks, constants, different formulas, overlapping
+  groups, missing or duplicate masters, invalid ranges and more than 100 MiB
   of expanded shared formula text stop the copy at the named cell.
 - Chart values must have a single row or column of direct references, with
   verifiable saved points. The check preserves the point layout. It compares the
