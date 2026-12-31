@@ -14,3 +14,7 @@ class BrowserViewport(BaseModel, frozen=True, extra="forbid", strict=True):
     @classmethod
     def read(cls, value: object) -> BrowserViewport | None:
         return None if value is None else cls.model_validate(value)
+
+
+# Match the desktop width floor and a cold-start panel's height for new tasks.
+DEFAULT_VIEWPORT = BrowserViewport(width=1280, height=768)

@@ -152,3 +152,75 @@ def test_browser_runs_lock_per_thread() -> None:
 
     assert browser_run("a") is browser_run("a")
     assert browser_run("a") is not browser_run("b")
+
+
+async def test_workflow_test_uses_the_task_or_draft_viewport_until_the_last_picture(
+    tmp_path: Path, monkeypatch: Any,
+) -> None:
+    import asyncio
+    import json
+    from types import SimpleNamespace
+
+    from langchain_core.messages import ToolMessage
+
+    from coscribe.conversation.workflow_drafting import WorkflowDrafting
+    from coscribe.tools import BROWSER_HOST, ScheduledTriggerStore, create_trigger
+
+    thread = "chat"
+    host = SimpleNamespace(
+        thread_id=thread, settings=SimpleNamespace(state_dir=tmp_path),
+        _live_websocket=None, _turn_websocket=None,
+    )
+    drafting = WorkflowDrafting(host)
+
+    def read_page() -> str:
+        BROWSER_HOST.call("snapshot", {}, thread, 3)
+        return "Report"
+
+    ctx = _ctx(tmp_path, {"ReadPage": read_page})
+    monkeypatch.setattr(drafting, "workflow_context", lambda model: ctx)
+    tool = drafting._build_test_workflow_tool()
+    workflow = {"steps": [{"id": "read", "title": "Report", "kind": "tool",
+                           "tool": "ReadPage", "args": {}}]}
+    saved = {"width": 1440, "height": 900}
+    proposed = {"width": 1280, "height": 720}
+    task = create_trigger(
+        ScheduledTriggerStore(tmp_path), name="Report", kind="daily", at="09:00",
+        prompt="", workflow=workflow, browser_viewport=saved,
+    )
+    draft = {"draft_id": "d1", "workflow": workflow, "browser_viewport": proposed}
+    revision = {**draft, "trigger_id": task.trigger_id}
+    no_proposal = {"draft_id": "d1", "workflow": workflow}
+    cases = [
+        ({"task_id": task.trigger_id}, draft, saved),
+        ({"draft_id": "d1"}, draft, proposed),
+        ({"draft_id": "d1"}, revision, saved),
+        ({"draft_id": "d1"}, no_proposal, {"width": 1280, "height": 768}),
+    ]
+    queue = BROWSER_HOST.attach()
+    commands = []
+
+    async def desktop() -> None:
+        while True:
+            command = await queue.get()
+            commands.append(command)
+            if command["id"]:
+                BROWSER_HOST.resolve(command["id"], {"ok": True, "result": {}})
+
+    responder = asyncio.create_task(desktop())
+    try:
+        for source, data, size in cases:
+            message = ToolMessage(content=json.dumps(data), name="DraftWorkflow", tool_call_id="d")
+            commands.clear()
+            result = await tool.coroutine(state={"messages": [message]}, tool_call_id="t", **source)
+            assert json.loads(result)["status"] == "passed", result
+            await BROWSER_HOST.request("snapshot", {}, thread, 3)
+            steps = [c for c in commands if c["id"]]
+            assert [c["action"] for c in steps] == ["snapshot", "screenshot", "snapshot"]
+            assert [c.get("browser_viewport") for c in steps] == [size, size, None]
+            assert commands[-2]["action"] == "release_viewport"
+            assert all("saved_workflow" not in c["args"] for c in commands)
+    finally:
+        responder.cancel()
+        await asyncio.gather(responder, return_exceptions=True)
+        BROWSER_HOST.detach(queue)

@@ -438,7 +438,12 @@ if (!process.versions.electron) {
       electron.dialog.showMessageBox = showMessageBox;
     }
     window.webContents.send = originalSend;
+    const release = () => {
+      const control = { id: '', thread_id: group, action: 'release_viewport', args: {} };
+      stream.enqueue(Buffer.from('data: ' + JSON.stringify(control) + '\n\n'));
+    };
     await require('./browser-viewport.cjs')({
+      release,
       panel, invoke, command: (action, args, size) => command(action, args, group, size), window, source, group,
     });
     await require('./browser-site-levels.cjs')(window, permissions, command);

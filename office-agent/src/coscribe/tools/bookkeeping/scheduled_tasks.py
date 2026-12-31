@@ -16,7 +16,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import ValidationError
 
-from ...browser_viewport import BrowserViewport
+from ...browser_viewport import DEFAULT_VIEWPORT, BrowserViewport
 from ...runtime import DEFAULT_ENVIRONMENT, Environments, tool_metadata
 from ...state_files import write_state_text
 from ...workflow_spec import parse_workflow, workflow_error
@@ -72,8 +72,6 @@ _EVIDENCE = frozenset(
 
 # Older run records are dropped from the trigger, and their conversations deleted with them.
 MAX_RUNS_KEPT = 50
-# Match the original desktop width floor and a cold-start panel's height.
-_DEFAULT_VIEWPORT = BrowserViewport(width=1280, height=768)
 _KEEP_VIEWPORT = object()
 # The notes a run carries forward are part of every future run's prompt,
 # so they're kept deliberately small.
@@ -416,7 +414,7 @@ def create_trigger(
     workflow: dict[str, Any] | None = None,
     environment: str | None = None,
     watch: dict[str, Any] | None = None,
-    browser_viewport: object = _DEFAULT_VIEWPORT,
+    browser_viewport: object = DEFAULT_VIEWPORT,
     how: str = "created",
 ) -> ScheduledTrigger:
     """Validate and persist a new ScheduledTrigger. Shared by the model's CreateScheduledTask
@@ -672,7 +670,7 @@ def build_scheduled_task_tools(
             start_date=start_date,
             model=model,
             approval_mode=approval_mode,
-            browser_viewport=_DEFAULT_VIEWPORT if browser_viewport is None else browser_viewport,
+            browser_viewport=DEFAULT_VIEWPORT if browser_viewport is None else browser_viewport,
         )
         return trigger.to_dict()
 

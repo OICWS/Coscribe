@@ -16,7 +16,7 @@ const html = `<!doctype html><title>Responsive report</title>
     document.onclick = e => hits.push([e.target.id, e.clientX, e.clientY, e.isTrusted]);
   </script>`;
 
-module.exports = async ({ panel, invoke, command, window, source, group }) => {
+module.exports = async ({ panel, invoke, command, window, source, group, release }) => {
   const server = require('node:http').createServer((_, res) => {
     res.setHeader('content-type', 'text/html; charset=utf-8');
     res.end(html);
@@ -29,13 +29,13 @@ module.exports = async ({ panel, invoke, command, window, source, group }) => {
     const rect = { x: 10, y: 50, width: 700, height: 400 };
     await invoke(panel.BROWSER_PANEL_OPEN_CHANNEL, rect);
     const chat = { tab_id: source.id, browser_sites: { '127.0.0.1': 'allow' } };
-    await checkLayout({ panel, invoke, command, window, source, group, page, chat, rect });
+    await checkLayout({ panel, invoke, command, window, source, group, release, page, chat, rect });
   } finally {
     server.close();
   }
 };
 
-async function checkLayout({ panel, invoke, command, window, source, group, page, chat, rect }) {
+async function checkLayout({ panel, invoke, command, window, source, group, release, page, chat, rect }) {
   const wc = source.view.webContents;
   const size = (width, height) => invoke(panel.BROWSER_PANEL_REPOSITION_CHANNEL, { ...rect, width, height });
   const hide = hidden => invoke(panel.BROWSER_PANEL_SET_VIEW_HIDDEN_CHANNEL, hidden);
@@ -101,7 +101,9 @@ async function checkLayout({ panel, invoke, command, window, source, group, page
       assert.deepEqual(await read('hits.at(-1)'), ['more', 1167, 656, true]);
     }
     assert.equal(await read('hits.length'), 4);
-    panel.releaseTabs(group);
+    // TestWorkflow releases the layout while the same conversation is still active.
+    release();
+    assert.deepEqual((await run(undefined, 'snapshot')).viewport, { width: 510, height: 320 });
   }
   await size(710, 400);
   await run(undefined, 'navigate', { url: page });

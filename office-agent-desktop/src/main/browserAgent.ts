@@ -906,7 +906,7 @@ export function startBrowserAgent(port: number, token: string, getWindow: () => 
                 continue;
               }
               if (handleBrowserControl(command, stoppedAt, cancelledRequests,
-                (thread, active) => active ? startActivity(thread) : endActivity(thread))) continue;
+                (thread, active) => active ? startActivity(thread) : endActivity(thread), releaseTabs)) continue;
               command.receivedAt = Date.now();
               // Two clicks racing on one page would land unpredictably.
               try {

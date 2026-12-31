@@ -210,7 +210,7 @@ async def run_test(
     ctx: StepContext,
     inputs: dict[str, Any] | None = None,
     on_step: Callable[[StepRecord], Awaitable[None]] | None = None,
-    thread_id: str = "",
+    thread_id: str | None = "",
     *,
     send_for_real: bool = False,
     memory: dict[str, Any] | None = None,
@@ -248,7 +248,11 @@ async def run_test(
     started = time.monotonic()
     # Whole seconds: some file systems keep coarse modification times.
     started_at = int(time.time())
-    lock = browser_run(thread_id) if uses_browser(workflow) else contextlib.nullcontext()
+    # The conversation passes None when it holds the lock through the final screenshot.
+    lock = (
+        browser_run(thread_id) if thread_id is not None and uses_browser(workflow)
+        else contextlib.nullcontext()
+    )
     async with lock:
         try:
             outcome = await run.start(inputs or {}, memory)
