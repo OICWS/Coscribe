@@ -19,7 +19,9 @@ For the same steps each time, choose **Build a workflow** to create a [workflow]
 
 ## Keep a web page the same size {#browser-viewport}
 
-A site can move **Export** into a menu when the window gets smaller. Open **Browser viewport** in the task editor to review the AI suggestion or set the width and height in CSS pixels. Try the size where the steps worked. New tasks start at 1280 × 768 if no size was suggested.
+A site can move **Export** into a menu when the window gets smaller. Open **Browser viewport** in the task editor to keep the AI suggestion or choose a page size in CSS pixels. New tasks start at 1280 × 768 if no size was suggested.
+
+The list includes five common sizes and any other size saved for the task or suggested by the AI. Keep the size that worked during testing to avoid moving buttons.
 
 With **Keep the page size fixed** on, a smaller panel shows part of the page. The task can still click beyond that edge. Changes apply to the next run. Older tasks keep their previous layout until you turn this on. The setting leaves ordinary chats and site permissions unchanged.
 

@@ -5,8 +5,9 @@ the window height. A minimum width alone could not keep the recorded layout.
 
 ## Shipped
 
-- The task editor shows the proposed CSS width and height and lets the person
-  change them. New browser tasks default to 1280 × 768 without a suggestion.
+- The task editor offers five preset page sizes. It also keeps any other saved
+  or suggested size in the list so editing a task won't round its dimensions.
+  New browser tasks default to 1280 × 768 without a suggestion.
   Older workflows keep their 1280-pixel minimum and variable height until enabled.
 - The scheduler copies the chosen size into each run. Electron clips the visible
   page to the panel and keeps the layout and picture coordinates independent of
