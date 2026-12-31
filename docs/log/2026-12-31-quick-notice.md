@@ -1,0 +1,33 @@
+# Quick check notices (partly shipped)
+
+Why: A PR can wait unnoticed after its quick checks finish.
+
+## Shipped
+
+- The separate [notice workflow](../../.github/workflows/quick-notice.yml) listens for
+  [completed runs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
+  of Coscribe CI, PR text and PR tests. Only default-branch code runs. Actions read
+  covers run and job metadata, contents read covers checkout, and pull-requests
+  write permits a public PR comment. GitHub grants broader PR rights than the one
+  comment operation the script uses. No saved token or external destination.
+- The [script](../../office-agent/scripts/quick_notice.py) checks the main ruleset
+  and the latest associated runs for test, signature-lines, loosened, independent-review
+  and fails-before. It announces the first pass per head and subsequent failures
+  and recoveries. It ignores initial failures, including pending review. Only the
+  shared account's same-repository open non-draft PRs targeting main qualify.
+  Declared humans, holds, parked and needs-maintainer labels are excluded.
+- The comment reports a snapshot of quick jobs only. It cannot establish acceptance,
+  candidate validity or permission to merge. The sixth requirement, full-checks,
+  comes from a separate dispatch. Neither that dispatch nor main pushes provide the
+  same open-PR association. Keep the existing monitor for these and missed events.
+  A late edit after the last read, a deleted marker, delayed API updates, 100 or more
+  comments or runs, ambiguous metadata or changing rules can cause missed, stale
+  or duplicate notices. Always recheck live evidence.
+
+## Not verified
+
+- external account — after approval and normal merge, observe the next ordinary
+  eligible pass. Compare run and job IDs, head, single bot marker and connector
+  receipt for that PR and comment ID. Verify no duplicate on the next unchanged
+  completion. No manual dispatch. If delivery fails, retain the existing monitor
+  and disable only Quick check notice through the coordinator.
