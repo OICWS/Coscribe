@@ -166,6 +166,7 @@ def test_oversized_switch_keeps_the_previous_model_and_history(
     tmp_path, monkeypatch, window, profile
 ):
     big = _Script(responses=[])
+    fits = _Script(responses=[], limit=32000)
     small = _Script(
         responses=[],
         limit=profile or window,
@@ -174,13 +175,15 @@ def test_oversized_switch_keeps_the_previous_model_and_history(
     monkeypatch.setattr(
         _FakeContextWindowClient,
         "get_context_window",
-        lambda self, name: window if name == "fake:small" else 128000,
+        lambda self, name: {"fake:small": window, "fake:fits": 32000}.get(name, 128000),
     )
     with _client_lg(tmp_path, monkeypatch, big) as client:
         monkeypatch.setattr(
             chat,
             "resolve_chat_model",
-            lambda name, custom_providers=None: small if name == "fake:small" else big,
+            lambda name, custom_providers=None: {"fake:small": small, "fake:fits": fits}.get(
+                name, big
+            ),
         )
         with client.websocket_connect("/ws/memo") as ws:
             _open(ws)
@@ -199,9 +202,13 @@ def test_oversized_switch_keeps_the_previous_model_and_history(
             _send(ws, "/compact")
             assert _turn_event(ws)["type"] == "compacted"
             ws.send_json({"type": "switch_model", "model": "fake:small"})
-            assert _turn_event(ws)["model"] == "fake:small"
+            # Even a short summary cannot make the fixed prompt and tools fit 3k or 8k.
+            assert ws.receive_json()["type"] == "error"
+            assert not small.received
+            ws.send_json({"type": "switch_model", "model": "fake:fits"})
+            assert _turn_event(ws)["model"] == "fake:fits"
             _turn(ws, "Continue on the smaller model.")
-            assert len(small.received) == 1 and _BRIEF in str(small.received[0])
+            assert len(fits.received) == 1 and _BRIEF in str(fits.received[0])
             ws.send_json({"type": "load_older_messages"})
             older = _turn_event(ws)
             assert older["entries"][0]["text"] == _LONG

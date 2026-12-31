@@ -593,42 +593,42 @@ class ChatSessionLG(PermissionModes):
         """The sink a turn started by this tab writes to (see `TurnSocket`)."""
         return TurnSocket(self, websocket)
 
+    _fallback_model = False
+
     async def switch_model(
-        self, model: str, websocket: EventSink, effort: str | None = None
+        self, model: str, websocket: EventSink, effort: str | None = None, *, opening: bool = False
     ) -> None:
         """Rebuild the graph for the new model, keeping the thread and pending approvals."""
         async with self._search_account.switching():
-            await self._switch_model(model, websocket, effort)
-
-    async def _switch_model(self, model: str, websocket: EventSink, effort: str | None) -> None:
-        if ":" not in model:
-            message = f'model must be a "provider:model" string, got {model!r}'
-            await websocket.send_json({"type": "error", "message": message})
-            return
-        previous = (self.model, self.lg_agent, self._model_string, self._effort, self._effort_fit)
-        self._context_window = None
-        try:
-            if self.settings.providers_config_path is not None:
-                self._custom_providers = load_custom_providers(self.settings.providers_config_path)
-            effort = effort or self._effort
-            new_model, fit = self._conversation_model(model, effort)
-            new_lg_agent = self._build_lg_agent(new_model, model, self._build_lg_tools(new_model))
-            await self._assembly.check_switch_window(new_lg_agent, new_model)
-            self.model, self.lg_agent, self._model_string = new_model, new_lg_agent, model
-            self._effort, self._effort_fit = effort, fit
-            await self.send_state(websocket)
-            ThreadModelStore(self.settings.state_dir).set(self.thread_id, model, effort)
-            if previous[2] != model:
-                self.reset_context_usage()
-            self._search_account.confirm(new_model)
-        except Exception as exc:  # noqa: BLE001 -- a bad/misconfigured provider must not corrupt session state
-            (self.model, self.lg_agent, self._model_string, self._effort, self._effort_fit) = (
-                previous
-            )
+            prior = (self.model, self.lg_agent, self._model_string, self._effort, self._effort_fit)
             self._context_window = None
-            await websocket.send_json(
-                {"type": "error", "message": f"Could not switch to {model!r}: {exc}"}
-            )
+            try:
+                if ":" not in model:
+                    raise ValueError('Expected a "provider:model" string.')
+                if (path := self.settings.providers_config_path) is not None:
+                    self._custom_providers = load_custom_providers(path)
+                effort = effort or self._effort
+                new_model, fit = self._conversation_model(model, effort)
+                tools = self._build_lg_tools(new_model)
+                new_lg_agent = self._build_lg_agent(new_model, model, tools)
+                if not opening:
+                    await self._assembly.check_switch_window(new_lg_agent, new_model)
+                self.model, self.lg_agent, self._model_string = new_model, new_lg_agent, model
+                self._effort, self._effort_fit = effort, fit
+                await self.send_state(websocket)
+                if not opening:
+                    ThreadModelStore(self.settings.state_dir).set(self.thread_id, model, effort)
+                self._fallback_model = opening or (self._fallback_model and prior[2] == model)
+                if prior[2] != model:
+                    self.reset_context_usage()
+                self._search_account.confirm(new_model)
+            except Exception as exc:  # noqa: BLE001 -- a bad/misconfigured provider must not corrupt session state
+                self.model, self.lg_agent, self._model_string = prior[:3]
+                self._effort, self._effort_fit = prior[3:]
+                self._context_window = None
+                await websocket.send_json(
+                    {"type": "error", "message": f"Could not switch to {model!r}: {exc}"}
+                )
 
     async def refresh_extra_tools(self, extra_tools: list[Any]) -> None:
         """Take a connector's tools added, removed or changed after this conversation opened. Its

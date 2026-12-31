@@ -304,6 +304,7 @@ export interface ErrorEvent {
   type: "error";
   message: string;
   stale_open_file?: boolean;
+  unsent_request_id?: string;
 }
 
 export interface AgentMessageEvent {

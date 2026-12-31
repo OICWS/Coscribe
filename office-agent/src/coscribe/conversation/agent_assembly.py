@@ -5,6 +5,7 @@ measures. The session keeps the live state; this reads it and builds from it."""
 from __future__ import annotations
 
 import asyncio
+import unicodedata
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
@@ -121,6 +122,7 @@ class AssemblyHost(Protocol):
     hooks_config: dict[str, list[str]]
     model: Any
     _model_string: str
+    turn_running: bool
     _instructions: str
     _checkpointer: Any
     _custom_providers: dict[str, dict[str, str]]
@@ -185,6 +187,26 @@ def risks_of_gated_tools(lg_tools: list[Any]) -> dict[str, str]:
         if tool_name(t) == CODE_TASK_TOOL:
             risks.update(CODE_APPROVAL_RISKS)
     return risks
+
+
+def _input_limit(plan: ContextSnapshot, model: Any) -> int:
+    profile = getattr(model, "profile", None)
+    limit = profile.get("max_input_tokens") if isinstance(profile, Mapping) else None
+    return min(plan.window, limit) if type(limit) is int and limit > 0 else plan.window
+
+
+def _input_size(plan: ContextSnapshot, messages: list[Any]) -> int:
+    # The generic estimate assumes about four characters per token. Count
+    # wide text conservatively even without a provider tokenizer.
+    prefix = plan.breakdown["total_tokens"]
+    if not messages:
+        return int(prefix)
+    wide = sum(
+        unicodedata.east_asian_width(char) in ("F", "W")
+        for message in messages
+        for char in str(message.content)
+    )
+    return int(prefix) + count_tokens_approximately(messages) + wide
 
 
 class AgentAssembly:
@@ -530,20 +552,37 @@ class AgentAssembly:
     def _current_plan(self) -> ContextSnapshot:
         return self._plans[type(self._host).lg_agent.peek(self._host)]
 
-    async def check_switch_window(self, graph: Any, model: Any) -> None:
-        """A switch can overlap a turn. Leave any rewrite to the locked /compact command."""
-
-        def window(plan: ContextSnapshot, model: Any) -> int:
-            profile = getattr(model, "profile", None)
-            limit = profile.get("max_input_tokens") if isinstance(profile, Mapping) else None
-            return min(plan.window, limit) if type(limit) is int and limit > 0 else plan.window
-
-        target = window(self._plans[graph], model)
-        if target >= window(self._current_plan(), self._host.model):
+    async def check_switch_window(self, graph: Any, model: Any, *, opening: bool = False) -> None:
+        plan = self._plans[graph]
+        if not opening and plan.model == self._host._model_string:
             return
-        transcript = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
-        size = await asyncio.to_thread(count_tokens_approximately, transcript.messages)
-        if size >= target:
+        target = _input_limit(plan, model)
+        smaller = target < _input_limit(self._current_plan(), self._host.model)
+        page = await chat_turn.history_page(self._host.lg_agent, self._host.config)
+        if not opening and (self._host.turn_running or page.paused):
+            if smaller:
+                raise ValueError("Wait for this reply to finish or stop it before switching.")
+            return
+        messages = self.model_messages(page.transcript.messages)
+        if opening and not messages:
+            return
+        reported = self._host._last_usage_metadata
+        if reported is None:
+            reported = next(
+                (
+                    m.usage_metadata
+                    for m in reversed(messages)
+                    if getattr(m, "usage_metadata", None)
+                ),
+                None,
+            )
+        last = reported["input_tokens"] if reported else 0
+        estimate = await asyncio.to_thread(_input_size, plan, messages)
+        if smaller and self._host.turn_running and not opening:
+            raise ValueError("Wait for this reply to finish or stop it before switching.")
+        if max(last, estimate) >= self.compact_limits(target)[0]:
+            if opening:
+                raise ValueError("Message not sent. Choose a model with a larger context window.")
             raise ValueError(
                 "The conversation is too large for this model. Your model and history are "
                 "unchanged. Run /compact on the current model first or choose a larger window."

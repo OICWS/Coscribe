@@ -31,7 +31,7 @@ async def _model_ready(session: ChatSessionLG, websocket: WebSocket, default_mod
     if session.model_string:
         return True
     if default_model:
-        await session.switch_model(default_model, websocket)
+        await session.switch_model(default_model, websocket, opening=True)
         return bool(session.model_string)
     await websocket.send_json({"type": "error", "message": NO_MODEL_MESSAGE})
     return False
@@ -81,6 +81,18 @@ async def _message(
         if data["type"] != "rewind_message":
             if not await _model_ready(session, websocket, state.settings.default_model):
                 return
+            if fresh and session._fallback_model and data["text"].strip().lower() != "/clear":
+                try:
+                    await session._assembly.check_switch_window(
+                        session.lg_agent, session.model, opening=True
+                    )
+                    session._fallback_model = False
+                except ValueError as exc:
+                    error = {"type": "error", "message": str(exc)}
+                    if request_id:
+                        error["unsent_request_id"] = request_id
+                    await websocket.send_json(error)
+                    return
             await state.wait_for_session_start(session.thread_id)
             await state.prepare_workspace_connectors(session)
         if not fresh:
