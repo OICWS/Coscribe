@@ -4,6 +4,7 @@ import { chatReducer, initialChatState } from "./reducer";
 
 const fallback: StateEvent = {
   type: "state", model: "m", context_window: 1000, enabled_skills: [],
+  connector_tools: [],
   effort: "medium", effort_runs_as: null, effort_levels: null,
   plan_mode: false, accept_edits: false, auto_mode: false,
   bypass_mode: false, allow_bypass_mode: false,
