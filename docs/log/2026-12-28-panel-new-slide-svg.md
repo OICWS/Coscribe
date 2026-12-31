@@ -8,8 +8,9 @@ deck. Following edits could turn the other pages into HTML too (#2083).
 - Write the fixed New slide layouts in page units. Keep real PowerPoint text
   boxes, list markers and tables. Show the same wrapping and bullets in the
   slide picture and thumbnail.
-- Move wrapping text with its containing groups. Include its actual frame in
-  group bounds and keep the list structure in the editor and preview.
+- Combine a wrapping text box's own translations with its containing groups.
+  Include its frame in group bounds and keep list structure in the editor
+  and preview. Refuse a panel save if the box would lose its rotation.
 - Compare the new drawing and its dependencies to the submitted section
   before accepting the SVG. Keep the existing path for templates, automatic
   layout and sections that cannot be represented exactly.

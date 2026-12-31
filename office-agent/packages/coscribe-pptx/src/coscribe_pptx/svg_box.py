@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
 from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
-from .section_format import Section, Style, parse_section, text_element
+from ._native_svg.svg_to_pptx.drawingml.utils import parse_transform_operations
+from .section_format import Section, SectionError, Style, parse_section, text_element
 from .text_box import EMU_PER_PX, TextBox, text_box_xml
 
 if TYPE_CHECKING:
@@ -102,14 +103,22 @@ def paragraph(node: ET.Element, scale: float, ctx: ConvertContext, *, native: bo
         anchor
     ]
 
+    # A text transform acts in local SVG units, before the parent scales each axis.
+    x = float(node.attrib["x"]) - float(width) * offset
+    y = float(node.attrib["y"]) - float(node.attrib["font-size"])
+    for name, args in parse_transform_operations(node.get("transform", "")):
+        if name != "translate":
+            raise SectionError("a wrapping text box accepts only translate() transforms")
+        x += args[0]
+        if len(args) == 2:
+            y += args[1]
+
     def px(value: str | float, factor: float, offset: float = 0.0) -> str:
         return f"{(float(value) * factor + offset) * scale:.12g}px"
 
     style = {
-        "left": px(float(node.attrib["x"]) - float(width) * offset, ctx.scale_x, ctx.translate_x),
-        "top": px(
-            float(node.attrib["y"]) - float(node.attrib["font-size"]), ctx.scale_y, ctx.translate_y
-        ),
+        "left": px(x, ctx.scale_x, ctx.translate_x),
+        "top": px(y, ctx.scale_y, ctx.translate_y),
         "width": px(width, ctx.scale_x),
         "height": px(height, ctx.scale_y),
         "font-size": px(node.attrib["font-size"], ctx.scale_y),

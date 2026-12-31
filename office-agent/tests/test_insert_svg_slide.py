@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from coscribe_pptx.section_format import UnsafeRebuild
 from lxml import etree
 from pptx import Presentation
 
@@ -150,7 +151,16 @@ def test_inserted_title_can_be_edited_without_converting_again(tmp_path: Path) -
     assert Presentation(deck).slides[1].shapes.title.text == "Revised"
 
 
-def test_inserted_source_cannot_replace_another_heading(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("old", "new", "refusal"),
+    [
+        (">New<", ">Wrong<", UnexpectedChange),
+        ("data-text-box=", 'transform="rotate(15 640 360)" data-text-box=', UnsafeRebuild),
+    ],
+)
+def test_insert_cannot_publish_a_wrong_heading_or_drop_a_rotation(
+    tmp_path: Path, old: str, new: str, refusal: type[Exception]
+) -> None:
     deck = _deck(tmp_path)
     before = _snapshot(tmp_path)
     build = view_arrange.build_deck
@@ -158,14 +168,12 @@ def test_inserted_source_cannot_replace_another_heading(tmp_path: Path) -> None:
     def changed(folder, *args, **kwargs):
         page = folder / "02-slide.svg"
         if page.exists():
-            page.write_text(
-                page.read_text(encoding="utf-8").replace(">New<", ">Wrong<"), encoding="utf-8"
-            )
+            page.write_text(page.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
         return build(folder, *args, **kwargs)
 
     with (
         patch.object(view_arrange, "build_deck", side_effect=changed),
-        pytest.raises(UnexpectedChange),
+        pytest.raises(refusal),
     ):
         insert_slide(deck, 0, NEW, resource_root=tmp_path)
     assert _snapshot(tmp_path) == before
@@ -232,7 +240,32 @@ def test_grouped_list_keeps_its_bullets_in_the_picture_and_editor(tmp_path: Path
     assert "width:1600px" in source and "height:520px" in source
 
 
-def test_box_converter_uses_each_axis_of_its_context(tmp_path: Path) -> None:
+def test_box_translation_inside_a_group_moves_frame_editor_and_picture(tmp_path: Path) -> None:
+    deck = _group_inserted_page(tmp_path, _QUOTE.replace('id="title"', 'id="quote"'))
+    page = tmp_path / "pages/02-slide.svg"
+
+    def anchor() -> tuple[float, float]:
+        svg = etree.fromstring(slide_svg(deck, 1, resource_root=tmp_path).encode())
+        text = svg.find(".//*[@id='quote']/{*}text")
+        return float(text.get("x")), float(text.get("y"))
+
+    x, y = anchor()
+    tree = etree.parse(page)
+    tree.find(".//{*}text").set("transform", "translate(40,20) translate(-10)")
+    tree.write(page, encoding="utf-8")
+    assert build_deck(page.parent, deck, resource_root=tmp_path).ok
+    group = Presentation(deck).slides[1].shapes[0]
+    for shape in (group, group.shapes[0]):
+        assert (shape.left, shape.top) == (395 * 6350, 460 * 6350)
+    source = slide_parts(deck, 1, tmp_path)["source"]
+    assert "left:395px" in source and "top:460px" in source
+    assert anchor() == (x + 45, y + 30)
+
+
+@pytest.mark.parametrize(("transform", "x", "y"), [("", 270, 230), ("translate(40,20)", 315, 245)])
+def test_box_converter_uses_each_axis_of_its_context(
+    tmp_path: Path, transform: str, x: int, y: int
+) -> None:
     from xml.etree import ElementTree as ET
 
     from coscribe_pptx._native_svg.svg_to_pptx.drawingml.context import ConvertContext
@@ -241,10 +274,12 @@ def test_box_converter_uses_each_axis_of_its_context(tmp_path: Path) -> None:
     deck = _deck(tmp_path)
     insert_slide(deck, 0, _layout(_QUOTE), resource_root=tmp_path)
     node = ET.parse(tmp_path / "pages/02-slide.svg").find("./{*}text")
+    if transform:
+        node.set("transform", transform)
     # The converter can receive scale even though page preflight rejects scaled text groups.
     ctx = ConvertContext(defs={}).child(dx=50, dy=40, sx=0.75, sy=0.5)
     result = convert_element(node, ctx, PageReport("box"))
     shape = etree.fromstring(f"<w {NSDECL}>{result.xml}</w>")
-    assert shape.find(".//{*}off").attrib == {"x": str(270 * 6350), "y": str(230 * 6350)}
+    assert shape.find(".//{*}off").attrib == {"x": str(x * 6350), "y": str(y * 6350)}
     assert shape.find(".//{*}ext").get("cx") == str(1050 * 6350)
     assert shape.find(".//{*}rPr").get("sz") == "1800"
