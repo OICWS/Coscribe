@@ -13,10 +13,11 @@ What does not travel: approvals (the receiver acts under its own mode), secrets
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -83,9 +84,25 @@ class MessagingStore:
             raw = json.loads(
                 thread_file(self.state_dir, thread_id, ".meta.json").read_text("utf-8")
             )
-        except (OSError, ValueError):
+        except FileNotFoundError:
             return False
-        return isinstance(raw, dict) and bool(raw.get("archived"))
+        except (OSError, ValueError):
+            return True
+        # A missing sidecar is normal for a new chat. Unreadable archive state
+        # cannot establish that a previously archived conversation is available.
+        return not isinstance(raw, dict) or raw.get("archived", False) is not False
+
+    async def searchable_ids(
+        self, actor: str, source: ConversationSource, only: Collection[str] | None = None
+    ) -> list[str]:
+        """The current chat is eligible only for the reader's folded-history view."""
+        if not _SAFE_ID.fullmatch(actor) or not is_thread_id(actor):
+            return []
+        return await _Reach(actor, self, source).ids(include_self=True, only=only)
+
+    @staticmethod
+    def incoming(text: str) -> bool:
+        return text.startswith(MESSAGE_PREFIX)
 
     def title(self, thread_id: str) -> str:
         try:
@@ -168,17 +185,26 @@ class _Reach:
         self.store = store
         self.source = source
 
-    async def ids(self) -> list[str]:
+    async def ids(
+        self, *, include_self: bool = False, only: Collection[str] | None = None
+    ) -> list[str]:
         if self.source is None:
             return []
-        return [
-            other
-            for other in await self.source.thread_ids()
-            if other != self.thread_id
-            and _SAFE_ID.fullmatch(other)
-            and is_thread_id(other)
-            and not self.store.archived(other)
-        ]
+        ids = await self.source.thread_ids()
+
+        def eligible() -> list[str]:
+            return [
+                other
+                for other in ids
+                if (only is None or other in only)
+                and (include_self or other != self.thread_id)
+                and _SAFE_ID.fullmatch(other)
+                and is_thread_id(other)
+                and not self.store.archived(other)
+            ]
+
+        # Reading an archive sidecar for every chat must not stall a running turn.
+        return await asyncio.to_thread(eligible)
 
     async def require(self, conversation_id: str) -> ConversationSource:
         if (
