@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { getTools } from "../../../lib/rest";
 import { getSkillFileContent, getSkillFiles } from "../../../lib/pluginRest";
 import type { SkillInfo } from "../../../types/plugins";
-import { ListSkeleton } from "../../Skeleton";
+import { useFetchOnActive } from "../../../lib/useFetchOnActive";
+import { FetchRetry } from "../FetchRetry";
 import { PluginHeader } from "./PluginHeader";
 import { ToggleSwitch } from "../../ToggleSwitch";
-import { skillSource, skillTitle, PREVIEWABLE, extension, shortDate, tabClass } from "./helpers";
+import { skillSource, skillTitle, PREVIEWABLE, extension, shortDate } from "./helpers";
 import { SkillBadge } from "./badges";
 import { SkillMenu } from "./SkillMenu";
-import { ContentBrowser } from "./PackageContents";
+import { ContentBrowser, FileTabs } from "./PackageContents";
 
 export function SkillDetailView({
   skill,
@@ -25,29 +26,17 @@ export function SkillDetailView({
   onToggle: () => void;
   onRemove: () => void;
 }) {
-  const [tab, setTab] = useState<"overview" | "contents">("overview");
-  const [files, setFiles] = useState<string[] | null>(null);
+  const [showFiles, setShowFiles] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [mentionedTools, setMentionedTools] = useState<string[]>([]);
 
   const identity = skill.identity ?? skill.name;
-  useEffect(() => {
-    let cancelled = false;
-    getSkillFiles(identity, skill.source_id)
-      .then((result) => {
-        if (cancelled) return;
-        setFiles(result.files);
-        setSelected(result.files.includes("SKILL.md") ? "SKILL.md" : (result.files[0] ?? null));
-      })
-      .catch(() => !cancelled && setFiles([]));
-    return () => {
-      cancelled = true;
-    };
-  }, [identity, skill.source_id]);
+  const folder = useFetchOnActive(true, () => getSkillFiles(identity, skill.source_id), { files: [] });
+  const files = folder.status === "success" ? folder.data.files : null;
 
   // Which of coscribe's tools the skill names, from its text files only.
   useEffect(() => {
-    if (tab !== "overview" || !files) return;
+    if (showFiles || !files) return;
     let cancelled = false;
     const textFiles = files.filter((path) => PREVIEWABLE.has(extension(path))).slice(0, 40);
     Promise.all([getTools(), ...textFiles.map((path) => getSkillFileContent(identity, path, skill.source_id))])
@@ -60,27 +49,19 @@ export function SkillDetailView({
     return () => {
       cancelled = true;
     };
-  }, [tab, files, identity, skill.source_id]);
+  }, [showFiles, files, identity, skill.source_id]);
 
   const removable = skill.source !== "builtin" && !skill.plugin;
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col gap-5">
+    <div className="@container flex min-w-0 flex-col gap-6 max-sm:gap-4">
       <PluginHeader name={skillTitle(skill)} onBack={onBack} backLabel={backLabel} icon={<SkillBadge large />}
         source={skillSource(skill)}>
         <ToggleSwitch on={skill.enabled} onClick={onToggle} label={skill.enabled ? sk("disable") : sk("enable")} />
         {removable && <SkillMenu creationKey={uploadCreationKey(skill)} label={skillTitle(skill)} identity={identity} sourceId={skill.source_id} enabled={skill.enabled} removable onToggle={onToggle} onRemove={onRemove} />}
       </PluginHeader>
-      <div className="flex flex-wrap border-b border-[var(--border)]">
-        <button type="button" className={tabClass(tab === "overview")} onClick={() => setTab("overview")}>
-          {sk("overview")}
-        </button>
-        <button type="button" className={tabClass(tab === "contents")} onClick={() => setTab("contents")}>
-          {sk("contents")}{files ? <span className="text-[var(--muted)]"> &middot; {files.length}</span> : null}
-        </button>
-      </div>
-
-      {tab === "overview" ? (
+      <FileTabs files={showFiles} onChange={setShowFiles} count={files?.length} />
+      {!showFiles ? (
         <div className="flex flex-col gap-4">
           <p className="text-[15px] leading-relaxed">{skill.description}</p>
           <p className="text-sm text-[var(--muted)]">
@@ -105,9 +86,10 @@ export function SkillDetailView({
           )}
         </div>
       ) : files === null ? (
-        <ListSkeleton label={sk("loading")} />
+        <FetchRetry status={folder.status} error={folder.error} onRetry={folder.retry} />
       ) : (
-        <ContentBrowser files={files} source={skill.source_id ?? skill.name} selected={selected} onSelect={setSelected}
+        <ContentBrowser files={files} source={skill.source_id ?? ""} selected={selected ?? (files.includes("SKILL.md") ? "SKILL.md" : null)} onSelect={setSelected}
+          name={skillTitle(skill)} updated={skill.updated} download={{ identity, plugin: false }}
           load={(path) => getSkillFileContent(identity, path, skill.source_id)} />
       )}
     </div>

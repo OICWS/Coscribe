@@ -53,8 +53,7 @@ export function PluginDetailView({
       .then((detail) => {
         if (controller.signal.aborted) return;
         setPlugin(detail);
-        setSelected((prev) => prev && detail.files.includes(prev)
-          ? prev : (detail.files.find((f) => f.endsWith("/SKILL.md")) ?? detail.files[0] ?? null));
+        if (!detail.files.length) setTab("overview");
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) setLoadError(err instanceof Error ? err.message : sk("packageError"));
@@ -141,6 +140,7 @@ export function PluginDetailView({
 
       {tab === "contents" && (
         <ContentBrowser key={pin ?? plugin.commit} files={plugin.files} source={plugin.id} selected={selected} onSelect={setSelected}
+          name={plugin.title} version={plugin.version} updated={plugin.updated} commit={plugin.commit}
           load={(path) => getSkillPluginFile(plugin.id, path, pin)} />
       )}
 

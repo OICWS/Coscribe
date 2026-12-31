@@ -4,16 +4,18 @@ import { sk } from "../../../lib/skillsCopy";
 import { cx } from "../../../lib/connectionsCopy";
 import { primaryButtonClass } from "../SettingRow";
 import { ConnectorIcon } from "../ConnectorIcon";
-import { getConnectorDraft } from "../../../lib/pluginRest";
+import { useFetchOnActive } from "../../../lib/useFetchOnActive";
+import { FetchRetry } from "../FetchRetry";
+import { getConnectorDraft, getSkillFileContent, getSkillFiles } from "../../../lib/pluginRest";
 import type { ConnectorDraft, PluginComponent, SkillInfo } from "../../../types/plugins";
 import { ToggleSwitch } from "../../ToggleSwitch";
-import { skillSource, canToggle, hasConnector, isBuiltin, shortDate, tabClass, type ListEntry } from "./helpers";
+import { skillSource, canToggle, hasConnector, isBuiltin, shortDate, type ListEntry } from "./helpers";
 import { SkillBadge } from "./badges";
 import { SkillMenu } from "./SkillMenu";
 import { PluginHeader, Requirements } from "./PluginHeader";
 import type { ConnectorRow } from "../connectors/types";
 import { ComponentGroups } from "./ComponentGroups";
-import { PackageContents } from "./PackageContents";
+import { ContentBrowser, FileTabs } from "./PackageContents";
 
 type PluginEntry = Extract<ListEntry, { kind: "plugin" }>;
 
@@ -51,9 +53,10 @@ export function InstalledPluginView({ entry, backLabel, onBack, connectors, onCo
     }
   };
 
-  const [initial, setInitial] = useState<string>();
+  const [selected, setSelected] = useState<string>();
   const [files, setFiles] = useState(false);
-  const openFile = (path: string) => { setDeclaration(undefined); setInitial(path); setFiles(true); };
+  const folder = useFetchOnActive(files && !!info.source_id, () => getSkillFiles(info.name, info.source_id, true), { files: [] });
+  const openFile = (path: string) => { setDeclaration(undefined); setSelected(path); setFiles(true); };
   if (declaration) return (
     <div className="flex flex-col gap-5">
       <PluginHeader name={declaration.name} source={sk(`kind_${declaration.kind}`)}
@@ -61,23 +64,21 @@ export function InstalledPluginView({ entry, backLabel, onBack, connectors, onCo
         icon={<ConnectorIcon name={declaration.name} title={declaration.name} size="md" />} />
       {declaration.description && <p className="break-words text-sm">{declaration.description}</p>}
       <p className="text-sm text-[var(--muted)]">{sk("connectorSetup")}</p>
-      {declaration.path && <button type="button" onClick={() => openFile(declaration.path!)}
+      {info.source_id && declaration.path && <button type="button" onClick={() => openFile(declaration.path!)}
         className="w-fit break-all text-left text-sm text-[var(--accent)] underline">{declaration.path}</button>}
       <button type="button" className={`${primaryButtonClass} w-fit`} onClick={() => onCustom({ name: declaration.name })}>{cx("customAdd")}</button>
     </div>
   );
   return (
-    <div className="@container flex flex-col gap-5">
+    <div className="@container flex min-w-0 flex-col gap-6 max-sm:gap-4">
       <PluginHeader name={info.name} source={skillSource(info)} onBack={onBack} backLabel={backLabel} icon={<SkillBadge large />}>
         {editable && <ToggleSwitch on={entry.enabled} onClick={onToggle} label={entry.enabled ? sk("disable") : sk("enable")} />}
         <SkillMenu creationKey={uploadCreationKey(info)} label={info.name} enabled={entry.enabled} removable={!isBuiltin(entry)} plugin sourceId={info.source_id}
           onToggle={editable ? onToggle : undefined} onRemove={onRemove} />
       </PluginHeader>
-      <div className="flex flex-wrap border-b border-[var(--border)]">
-        <button type="button" className={tabClass(!files)} aria-pressed={!files} onClick={() => setFiles(false)}>{sk("overview")}</button>
-        {info.source_id && <button type="button" className={tabClass(files)} aria-pressed={files} onClick={() => setFiles(true)}>{sk("contents")}</button>}
-      </div>
-      {files && info.source_id ? <PackageContents initial={initial} name={info.name} sourceId={info.source_id} /> : (
+      <FileTabs files={files} onChange={setFiles} available={!!info.source_id}
+        count={folder.status === "success" ? folder.data.files.length : undefined} />
+      <div hidden={files}>
         <div className="grid grid-cols-1 gap-6 @2xl:grid-cols-[minmax(0,1fr)_12rem]">
           <div className="flex min-w-0 flex-col gap-5 text-sm leading-relaxed [overflow-wrap:anywhere]">
             {info.description && <p className="text-[15px]">{info.description}</p>}
@@ -104,7 +105,12 @@ export function InstalledPluginView({ entry, backLabel, onBack, connectors, onCo
             <Requirements items={info.requirements} />
           </aside>
         </div>
-      )}
+      </div>
+      {files && info.source_id && (folder.status === "success"
+        ? <ContentBrowser files={folder.data.files} selected={selected} onSelect={setSelected} source={info.source_id}
+          name={info.name} version={info.version} updated={entry.updated} download={{ identity: info.name, plugin: true }}
+          load={(path) => getSkillFileContent(info.name, path, info.source_id, true)} />
+        : <FetchRetry status={folder.status} error={folder.error} onRetry={folder.retry} />)}
     </div>
   );
 }

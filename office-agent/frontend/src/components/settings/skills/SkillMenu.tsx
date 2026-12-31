@@ -1,8 +1,7 @@
 import { markCreated, useCreatedPlugins } from "./createdPlugins";
 import { itemClass, menuClass } from "../../menuStyle";
 import { sk } from "../../../lib/skillsCopy";
-import { exportSkill } from "../../../lib/pluginRest";
-import { saveBlob } from "../../../lib/slides";
+import { downloadSkill } from "./downloadSkill";
 import { usePluginMenu } from "../usePluginMenu";
 import { MoreIcon } from "../../icons";
 
@@ -63,8 +62,7 @@ export function SkillMenu({
             className={itemClass}
             onClick={() => {
               close();
-              exportSkill(identity ?? label, plugin, sourceId)
-                .then(({ blob, name }) => saveBlob(blob, name))
+              downloadSkill(identity ?? label, plugin, sourceId)
                 .catch((error: unknown) => console.error(sk("exportError"), error));
             }}
           >

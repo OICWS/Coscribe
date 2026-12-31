@@ -34,9 +34,11 @@ test("Discover lists plugins; a plugin can be previewed file by file before Add 
   // Nothing is added yet, but SKILL.md and the other files can be read.
   await expect(page.getByRole("button", { name: "Add", exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^Files ·/ }).click();
-  await expect(page.getByText(/^\/skills\/.+\/SKILL\.md$/)).toBeVisible();
-  await expect(page.getByText("Loading...")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByText("/README.md", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Source", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Legal Productivity Plugin" })).toBeVisible({ timeout: 20_000 });
 
+  await page.getByRole("button", { name: "Overview", exact: true }).click();
   await page.getByRole("button", { name: /^Skills ·/ }).click();
   await page.getByRole("button", { name: /^review-contract / }).click();
   await expect(page.getByText("/skills/review-contract/SKILL.md", { exact: true })).toBeVisible();

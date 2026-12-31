@@ -32,6 +32,12 @@ Choose **Filter plugins › Verified** for catalog entries whose repository or s
 > [!WARNING]
 > Coscribe follows the instructions in a skill. Only add skills you trust. Open a plugin’s **Files** tab to read its instructions.
 
+## Inspect the files {#inspect-plugin-files}
+
+Open **Files** to browse the version shown in the marketplace or the copy in **Your plugins**. A package opens its top-level `README.md` when available. A skill opens `SKILL.md`. Choose a file in the tree, then switch between **Preview** and **Source** for Markdown. The preview leaves out the header with the skill name and description. The source shows the whole file.
+
+Use **Export as .zip** in **Files** to save the installed folder, including files you haven’t opened. The marketplace preview only reads the listed version.
+
 ## Turn off or remove a skill {#turn-skills-on-or-off}
 
 In **Settings › Plugins**, choose **Skills**. Expand **Included** to see built-in skills, or search by name. Choose **… › Turn off** beside a standalone skill to move it from **Active** to **Inactive**. Its command disappears from the slash menu and stops working until you turn it back on. If two plugins have the same command, type the first few letters after `/` and choose the one with the right plugin name.
