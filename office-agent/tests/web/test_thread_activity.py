@@ -654,6 +654,7 @@ def test_a_folders_own_notes_wait_in_activity_until_the_person_uses_them_lg(
         "settings": False,
         "rules": {"deny": [], "ask": [], "allow": []},
         "rules_changed": False,
+        "rules_ending": {"deny": [], "ask": []},
         "variables": {},
         "connectors": [],
         "trusted": False,

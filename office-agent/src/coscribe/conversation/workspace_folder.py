@@ -339,12 +339,19 @@ class WorkspaceFolders:
         # With nothing left there, rules that still hold are the person's to confirm away.
         if not current and not kept:
             return None
+        rules = WorkspacePermissions(settings, folder).listed()
+        held = WorkspacePermissions(kept, folder).listed()
         return {
             "notes": bool(read_notes(folder)),
             "skills": [skill.name for skill in read_skills(folder)],
             "settings": settings_path(folder).is_file(),
-            "rules": WorkspacePermissions(settings, folder).listed(),
+            "rules": rules,
             "rules_changed": bool(kept) and kept != _limits(settings),
+            "rules_ending": {
+                "deny": [rule for rule in held["deny"] if rule not in rules["deny"]],
+                # A question that becomes a denial still holds the call back.
+                "ask": [rule for rule in held["ask"] if rule not in rules["ask"] + rules["deny"]],
+            },
             "variables": settings_env(settings),
             "connectors": read_connector_names(folder),
             "trusted": trusted,
