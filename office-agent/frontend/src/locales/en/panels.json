@@ -1,4 +1,7 @@
 {
+  "moveTo": "Move to",
+  "expand": "Expand",
+  "moveWindow": "Move to new window",
   "left": "Move to the left",
   "right": "Move to the right",
   "top": "Move to the top",
@@ -112,7 +115,6 @@
   "tabOpenPanel": "Open panel",
   "tabSidePanel": "Side panel",
   "tabReviewOldestRequest": "Review oldest request",
-  "tabCollapseSidePanel": "Collapse side panel",
   "tabKeyboardShortcuts": "Keyboard shortcuts",
   "tabExitSplitView": "Exit split view",
   "tabCompareFiles": "Compare files",

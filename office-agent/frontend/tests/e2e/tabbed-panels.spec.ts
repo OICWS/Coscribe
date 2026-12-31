@@ -32,6 +32,11 @@ const tabs = (page: Page) => page.getByRole("tablist", { name: "Side panel" });
 const panel = (page: Page, id: string) => page.locator(`[data-panel="${id}"]`);
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
+async function firstPanel(page: Page, name: string) {
+  await button(page, "Show side panel").click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
 async function addPanel(page: Page, name: string) {
   await button(page, "Open panel").click();
   await page.getByRole("menuitem", { name, exact: true }).click();
@@ -63,19 +68,22 @@ async function resizePanel(page: Page, delta: number) {
   await page.mouse.up();
 }
 
-test("the panel picker replaces the toolbar arrow and keeps toolbar settings and shortcuts reachable", async ({ page }) => {
+test("the tabbed header keeps tools in the panel picker and preserves keyboard shortcuts", async ({ page }) => {
   await setLayout(page, "tabbed");
   await page.goto(freshThreadPath("panel-toolbar"));
+  await waitForConnected(page);
+  await expect(button(page, "Show side panel")).toBeVisible();
+  await expect(button(page, "More")).toHaveCount(0);
   await sendMessage(page);
   await expect(page.getByTitle("Keyboard shortcuts (?)")).toHaveCount(0);
   await expect(button(page, "More")).toHaveCount(0);
   await button(page, "Show side panel").click();
   const menu = page.getByRole("menu", { name: "Panels" });
   const choose = (name: string) => menu.getByRole("menuitem", { name, exact: true }).click();
-  await choose("Edit toolbar");
-  await page.getByRole("checkbox", { name: "Browser" }).click();
-  await button(page, "Done").click();
-  await expect(button(page, "Browser")).toHaveCount(0);
+  for (const name of ["Edit toolbar", "Artifacts"]) await expect(menu.getByRole("menuitem", { name })).toHaveCount(0);
+  for (const name of ["Files", "Browser", "Plan", "Side chat", "Background tasks", "Task details"]) {
+    await expect(button(page, name)).toHaveCount(0);
+  }
   await choose("Side chat");
   await expect(button(page, "More")).toHaveCount(0);
   await button(page, "Open panel").click();
@@ -88,9 +96,6 @@ test("the panel picker replaces the toolbar arrow and keeps toolbar settings and
   await expect(menu).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(help).toBeHidden();
-  await button(page, "Open panel").click();
-  await choose("Artifacts");
-  await expect(page.getByRole("heading", { name: "Artifacts" }).first()).toBeVisible();
 });
 
 test("the side panel switches tools in place, keeps a draft and restores the flexible layout", async ({ page }) => {
@@ -158,7 +163,7 @@ test("mixed Chinese and English messages keep one line between list items in nar
   await page.route("**/api/threads/*/side-chat", (route) => route.fulfill({ json: { text } }));
   await page.goto(freshThreadPath("panel-typography"));
   await sendMessage(page);
-  await button(page, "Side chat").click();
+  await firstPanel(page, "Side chat");
   await resizePanel(page, -520);
   const question = page.getByLabel("Side question");
   await question.fill("还有哪些步骤？");
@@ -187,7 +192,7 @@ test("an unread side reply is marked until opened, even with the toolbar shortcu
   });
   await page.goto(freshThreadPath("panel-reply"));
   await sendMessage(page);
-  await button(page, "Files").click();
+  await firstPanel(page, "Files");
   await expect(button(page, "Files")).toHaveCount(0);
   await addPanel(page, "Side chat");
   const question = page.getByLabel("Side question");
@@ -201,15 +206,16 @@ test("an unread side reply is marked until opened, even with the toolbar shortcu
   await expect(side).toHaveAccessibleDescription("Unread reply");
   await expect(files).toHaveAttribute("aria-selected", "true");
   await button(page, "Hide side panel").click();
-  await expect(button(page, "Side chat")).toHaveAccessibleDescription("Unread reply");
-  await button(page, "Side chat").click();
+  await expect(button(page, "Show side panel")).toHaveAccessibleDescription("Unread reply");
+  await button(page, "Show side panel").click();
+  await side.click();
   await expect(panel(page, "side")).toContainText("Check the map.");
   await expect(question).toHaveValue("Keep this draft");
   await files.click();
   await expect(side).not.toHaveAttribute("aria-description", "Unread reply");
   await button(page, "Hide side panel").click();
   await expect(button(page, "Side chat")).toHaveCount(0);
-  await expect(button(page, "Files")).toBeVisible();
+  await expect(button(page, "Files")).toHaveCount(0);
 });
 
 test("an approval leaves the active tab alone until the user jumps to the oldest request", async ({ page }) => {
@@ -232,19 +238,19 @@ test("an approval leaves the active tab alone until the user jumps to the oldest
   await page.route("**/api/subagents/first/transcript", (route) => route.fulfill({ json: { task: tasks[2], entries: [] } }));
   await page.goto(freshThreadPath("panel-approval"));
   await sendMessage(page);
-  const alert = button(page, "Background tasks");
+  const alert = page.getByRole("button", { name: /^(Show|Hide) side panel$/ });
   await expect(alert).toHaveAccessibleDescription("1 running");
-  await button(page, "Side chat").click();
-  await expect(alert).toHaveCount(0);
+  await firstPanel(page, "Side chat");
+  await expect(button(page, "Background tasks")).toHaveCount(0);
   tasks.push(task("new", "needs_approval", 2), task("first", "needs_approval", 1));
   notify();
   await expect(alert).toHaveAccessibleDescription("2 waiting for approval");
   await expect(alert).toHaveText("2");
   await expect(panel(page, "side")).toBeVisible();
-  await alert.click();
+  await addPanel(page, "Background tasks");
   const card = page.locator('[data-waiting="approval-first"]');
   await expect(card).toBeInViewport();
-  await expect(alert).toHaveCount(0);
+  await expect(button(page, "Background tasks")).toHaveCount(0);
   await button(page, "All background tasks").click();
   const status = page.getByLabel("Task status");
   await expect(status).toContainText("2 waiting for approval");
@@ -269,7 +275,7 @@ test("the web browser reflows in Tabbed and maps picks to the page through layou
   });
   await page.goto(freshThreadPath("panel-browser"));
   await sendMessage(page);
-  await button(page, "Browser").click();
+  await firstPanel(page, "Browser");
   const canvas = panel(page, "browser").locator("canvas");
   // The last pointer move can precede ResizeObserver by one frame. Compare
   // all three live sizes instead of freezing an intermediate canvas width.
@@ -306,7 +312,7 @@ test("a narrow tab strip keeps icons and controls visible, then restores whole l
   await setLayout(page, "tabbed");
   await page.goto(freshThreadPath("panel-labels"));
   await sendMessage(page);
-  await button(page, "Side chat").click();
+  await firstPanel(page, "Side chat");
   await addPanel(page, "Background tasks");
   await addPanel(page, "Task details");
   const strip = tabs(page);
@@ -329,7 +335,7 @@ test("the tab menu targets the clicked tool, preserves drafts and respects the v
   await setLayout(page, "tabbed");
   await page.goto(freshThreadPath("panel-tab-menu"));
   await sendMessage(page);
-  await button(page, "Side chat").click();
+  await firstPanel(page, "Side chat");
   const draft = page.getByLabel("Side question");
   await draft.fill("Remember this draft");
   await addPanel(page, "Plan");
@@ -376,7 +382,7 @@ test("the resized side panel keeps its tabs and collapsed state per conversation
   await page.goto(freshThreadPath("panel-threads"));
   await sendMessage(page);
   await page.getByTitle("Pin navigation open").click();
-  await button(page, "Side chat").click();
+  await firstPanel(page, "Side chat");
   await addPanel(page, "Background tasks");
   const width = () => panel(page, "background").evaluate((node) => node.clientWidth);
   const before = await width();
@@ -388,7 +394,7 @@ test("the resized side panel keeps its tabs and collapsed state per conversation
 
   await button(page, "New session").click();
   await sendMessage(page);
-  await button(page, "Files").click();
+  await firstPanel(page, "Files");
   await expect(tabs(page).getByRole("tab")).toHaveCount(1);
   await expect(panel(page, "files")).toBeVisible();
   await resizePanel(page, -40);
@@ -425,9 +431,14 @@ test("a narrow side panel can be expanded, emptied and reopened without trapping
   await expect(tabs(page)).toHaveCount(0);
   await expect(page.getByTestId("chat-log")).toBeVisible();
   await button(page, "Show side panel").click();
+  await expect(button(page, "Collapse side panel")).toHaveCount(0);
+  await button(page, "Hide side panel").click();
+  await expect(page.getByRole("menu", { name: "Panels" })).toBeHidden();
+  await button(page, "Show side panel").click();
   await page.getByRole("menuitem", { name: "Files", exact: true }).click();
   await expect(panel(page, "files")).toBeVisible();
-  await button(page, "Collapse side panel").click();
+  await expect(button(page, "Collapse side panel")).toHaveCount(0);
+  await button(page, "Hide side panel").click();
   await expect(panel(page, "files")).toBeHidden();
 });
 
@@ -435,12 +446,17 @@ test("dragging the panel to its limit reflows the draft and keeps composer contr
   await setLayout(page, "tabbed");
   await page.goto(freshThreadPath("panel-composer"));
   await sendMessage(page);
-  await button(page, "Files").click();
+  await firstPanel(page, "Files");
   const composer = page.getByTestId("composer");
   const input = composer.locator("textarea");
   const tools = composer.getByTestId("composer-tools");
   const folder = tools.getByTitle("Choose this conversation's workspace");
   const mode = tools.getByTitle(/^Permission mode · /);
+  await folder.click();
+  const workspaceMenu = tools.locator("[data-native-overlay]");
+  await expect(workspaceMenu).toBeVisible();
+  expect((await workspaceMenu.boundingBox())!.width).toBeGreaterThanOrEqual(260);
+  await page.keyboard.press("Escape");
   const draft = "Review the notes and the print deadline, then check the handoff date with the team.";
   await input.fill(draft);
   const height = () => input.evaluate((el) => el.clientHeight);
@@ -483,7 +499,7 @@ test("clicking inside either HTML preview selects the file for toolbar actions",
     await setLayout(page, "tabbed");
     await page.goto(freshThreadPath("panel-frames"));
     await sendMessage(page);
-    await button(page, "Files").click();
+    await firstPanel(page, "Files");
     for (const label of ["First", "Second"]) {
       writeFileSync(join(folder, name(label)), `<h1>${label}</h1>`);
       await files.getByLabel("Filter files").fill(name(label));
@@ -532,7 +548,7 @@ test("Files compares two previews, adapts to the panel width and keeps pinned ta
     await setLayout(page, "tabbed");
     await page.goto(freshThreadPath("panel-compare"));
     await sendMessage(page);
-    await button(page, "Files").click();
+    await firstPanel(page, "Files");
     await open("Alpha");
     await fileTab("Alpha").getByTitle("Keep this tab open").click();
     await button(page, "Compare files").click();
@@ -597,5 +613,47 @@ test("Files compares two previews, adapts to the panel width and keeps pinned ta
     await expect(files).toBeVisible();
   } finally {
     rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("the picker follows plus and the whole tab group moves, resizes and restores", async ({ page }) => {
+  await setLayout(page, "tabbed");
+  await page.goto(freshThreadPath("placement"));
+  await waitForConnected(page);
+  await firstPanel(page, "Files");
+  const plus = button(page, "Open panel");
+  await plus.click();
+  const picker = page.getByRole("menu", { name: "Panels" });
+  await expect(picker).toBeVisible();
+  const trigger = (await plus.boundingBox())!;
+  const menu = (await picker.boundingBox())!;
+  expect(Math.abs(trigger.x - menu.x)).toBeLessThan(2);
+  expect(menu.y).toBeGreaterThanOrEqual(trigger.y + trigger.height);
+  await picker.getByRole("menuitem", { name: "Side chat" }).click();
+  const draft = page.getByLabel("Side question");
+  await draft.fill("Keep this draft");
+  const expand = button(page, "Expand Side chat");
+  const divider = page.getByRole("separator", { name: /Resize/ });
+  for (const edge of ["bottom", "left", "top", "right"]) {
+    await expand.hover();
+    await page.getByRole("menuitem", { name: "Move to the " + edge }).click();
+    const stacked = edge === "top" || edge === "bottom";
+    await expect(divider).toHaveAttribute("aria-orientation", stacked ? "horizontal" : "vertical");
+    const before = edge === "top" || edge === "left";
+    const axis = stacked ? "y" : "x";
+    const pos = (await divider.boundingBox())![axis];
+    expect((await panel(page, "side").boundingBox())![axis] < pos).toBe(before);
+    await divider.press(stacked ? "ArrowDown" : "ArrowRight");
+    await expect.poll(async () => (await divider.boundingBox())![axis]).toBe(pos + 24);
+    await expect(draft).toHaveValue("Keep this draft");
+    await expect(tabs(page).getByRole("tab")).toHaveCount(2);
+    if (edge === "bottom") {
+      await expand.hover();
+      await page.getByRole("menuitem", { name: "Expand", exact: true }).click();
+      await expect(divider).toBeHidden();
+      await button(page, "Restore Side chat").click();
+      await expect(divider).toHaveAttribute("aria-orientation", "horizontal");
+      expect((await divider.boundingBox())!.y).toBe(pos + 24);
+    }
   }
 });
