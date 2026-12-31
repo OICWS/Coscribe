@@ -503,7 +503,6 @@ class ErrorEvent(_receipts.ModelFailure):
     type: Literal["error"]
     message: str
     stale_open_file: NotRequired[bool]
-    unsent_request_id: NotRequired[str]
 
 
 class AgentMessageEvent(TypedDict):

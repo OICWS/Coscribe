@@ -9,8 +9,16 @@ from dotenv import dotenv_values
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from ...conversation import ChatSessionLG, question_answer
+from ...conversation.wire import ErrorEvent
 from ..browser_panel import BrowserPanelError, BrowserPanelSession
 from ..state import AppState
+
+
+def _unsent(message: str, unsent_request_id: str | None) -> ErrorEvent:
+    error = ErrorEvent(type="error", message=message)
+    if unsent_request_id:
+        error["unsent_request_id"] = unsent_request_id
+    return error
 
 
 async def _stop(session: ChatSessionLG, websocket: WebSocket) -> None:
@@ -88,10 +96,7 @@ async def _message(
                     )
                     session._fallback_model = False
                 except ValueError as exc:
-                    error = {"type": "error", "message": str(exc)}
-                    if request_id:
-                        error["unsent_request_id"] = request_id
-                    await websocket.send_json(error)
+                    await websocket.send_json(_unsent(str(exc), request_id))
                     return
             await state.wait_for_session_start(session.thread_id)
             await state.prepare_workspace_connectors(session)
