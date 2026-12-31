@@ -288,6 +288,7 @@ def router(state: AppState) -> APIRouter:
             state_dir=state.settings.state_dir,
             checked=checked,
             checks=last,
+            local_names=frozenset(check.__name__ for check in LOCAL_CHECKS),
             crash=crash,
             words=body.words,
         )
