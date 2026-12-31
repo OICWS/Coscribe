@@ -134,12 +134,13 @@ def _saved_texts(message: dict[str, Any]) -> Iterator[str]:
 
 
 def may_match(
-    saver: ChatSaver, thread_id: str, query: str, redact: Callable[[str], str] | None = None
+    saver: ChatSaver,
+    thread_id: str,
+    wanted: re.Pattern[str],
+    stored: re.Pattern[str],
+    redact: Callable[[str], str] | None,
 ) -> bool:
     """False only when nothing the chat ever saved matches."""
-    wanted = words(query)
-    # As the words stand inside a JSON string.
-    stored = words(json.dumps(query, ensure_ascii=False)[1:-1])
     try:
         return any(
             wanted.search(redact(text) if redact else text)
@@ -263,11 +264,15 @@ class MessageRetrieval(NamedTuple):
         self, ids: list[str], query: str, redact: Callable[[str], str] | None = None
     ) -> AsyncIterator[tuple[str, bool]]:
         chats = await self.source._ordered(ids)
+        # Both spellings are constant across the scan, including JSON escapes on disk.
+        wanted = words(query)
+        escaped = json.dumps(query, ensure_ascii=False)[1:-1]
+        stored = wanted if escaped == query else words(escaped)
         # Cross the worker boundary per candidate rather than per saved chat.
         matches = (
             (thread, number < len(chats))
             for number, thread in enumerate(chats, 1)
-            if may_match(self.source._checkpointer, thread, query, redact)
+            if may_match(self.source._checkpointer, thread, wanted, stored, redact)
         )
         while candidate := await asyncio.to_thread(next, matches, None):
             yield candidate
