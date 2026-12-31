@@ -542,9 +542,12 @@ def _reply_text(message: Any) -> str:
     )
 
 
-def _browser_steps(workflow: Workflow) -> bool:
+def may_use_browser(workflow: Workflow) -> bool:
+    """Include agents and calls whose exact steps are known only at run time."""
     for placed in walk(workflow.every_step()):
         step = placed.step
+        if isinstance(step, RunTaskStep):
+            return True
         if isinstance(step, ToolStep) and is_browser_tool(step.tool):
             return True
         if isinstance(step, AgentStep) and (
@@ -579,7 +582,7 @@ def _parse_reply(
         notes=[str(n) for n in notes if str(n).strip()],
         browser_viewport=(
             BrowserViewport.read(data["browser_viewport"])
-            if "browser_viewport" in data and _browser_steps(workflow)
+            if "browser_viewport" in data and may_use_browser(workflow)
             else None
         ),
     )

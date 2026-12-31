@@ -23,12 +23,11 @@ import re
 import shutil
 import uuid
 from collections.abc import Callable
-from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
-from ...browser_viewport import BrowserViewport
+from ...browser_viewport import TEST_VIEWPORT
 from ...needs_permission import SIGN_IN_MARK, SITE_MARK, STOPPED_AT_SITE_MARK, NeedsPermission
 from ...runtime import NetworkGuard, SecretError, placeholders_in, tool_metadata
 from .._document_commit import publish_new
@@ -102,9 +101,6 @@ class BrowserHost:
         self._threads: dict[str, str] = {}
         self._deadlines: dict[str, asyncio.Timeout] = {}
         self._ids = itertools.count(1)
-        self.test_viewport: ContextVar[tuple[str, BrowserViewport] | None] = ContextVar(
-            "test_viewport", default=None
-        )
 
     @property
     def connected(self) -> bool:
@@ -184,9 +180,10 @@ class BrowserHost:
         command: dict[str, Any] = {
             "id": request_id, "thread_id": thread_id, "action": action, "args": args,
         }
-        test = self.test_viewport.get()
-        if test and test[0] == thread_id:
-            command["browser_viewport"] = test[1].model_dump()
+        viewport = TEST_VIEWPORT.get()
+        if viewport is not None and viewport.thread_id == thread_id:
+            command["browser_viewport"] = viewport.size.model_dump()
+            viewport.used = True
         await self._outbox.put(command)
         try:
             async with asyncio.timeout(timeout) as deadline:

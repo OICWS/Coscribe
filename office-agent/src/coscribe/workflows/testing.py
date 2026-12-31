@@ -42,6 +42,7 @@ from ..workflow_spec import (
 )
 from . import graph_runner as runner
 from .engine import StepContext, StepRecord, WorkflowNotRunnable, WorkflowRun
+from .solidify import may_use_browser
 from .step_work import preview
 
 _OUTPUT_CHARS = 400
@@ -50,7 +51,9 @@ _MAX_FILES = 10
 _FILE_KEYS = frozenset({"path", "file", "files", "destination"})
 
 
-def uses_browser(workflow: Workflow) -> bool:
+def uses_browser(workflow: Workflow, *, include_indirect: bool = False) -> bool:
+    if include_indirect:
+        return may_use_browser(workflow)
     return any(
         isinstance(placed.step, ToolStep) and is_browser_tool(placed.step.tool)
         for placed in walk(workflow.every_step())

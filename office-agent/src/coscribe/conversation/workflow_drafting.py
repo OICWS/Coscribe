@@ -11,13 +11,18 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Protocol, cast
 
 from langchain_core.tools import BaseTool, InjectedToolCallId, StructuredTool
 
-from ..browser_viewport import DEFAULT_VIEWPORT, BrowserViewport
+from ..browser_viewport import (
+    DEFAULT_VIEWPORT,
+    TEST_VIEWPORT,
+    BrowserViewport,
+    WorkflowTestViewport,
+)
 from ..config import Settings
 from ..coordinator import CORE_TOOL_NAMES
 from ..runtime import get_tool_metadata, tool_metadata
@@ -44,6 +49,7 @@ from ..workflows import (
     StepContext,
     StepRecord,
     TaskSource,
+    Workflow,
     WorkflowDraft,
     brings_outside_content,
     callable_tasks,
@@ -86,16 +92,26 @@ def _draft_from(messages: list[Any], draft_id: str) -> dict[str, Any]:
 
 
 @asynccontextmanager
-async def _test_page(thread: str, size: BrowserViewport | None) -> AsyncIterator[None]:
+async def _test_page(
+    thread: str, workflow: Workflow, size: BrowserViewport | None
+) -> AsyncIterator[bool]:
+    # A possible agent call needs the layout, but does not justify taking a screenshot.
+    direct = uses_browser(workflow)
+    if not direct and (size is None or not uses_browser(workflow, include_indirect=True)):
+        yield False
+        return
     # Hold the same tabs through the last picture, even if another test is queued.
     async with browser_run(thread):
-        BROWSER_HOST.set_active(thread, True)
-        token = BROWSER_HOST.test_viewport.set((thread, size) if size else None)
+        if direct:
+            BROWSER_HOST.set_active(thread, True)
+        viewport = WorkflowTestViewport(thread, size) if size else None
+        token = TEST_VIEWPORT.set(viewport)
         try:
-            yield
+            yield direct
         finally:
-            BROWSER_HOST.test_viewport.reset(token)
-            if size:
+            TEST_VIEWPORT.reset(token)
+            # An agent may finish without using the page. Leave the chat alone then.
+            if viewport is not None and viewport.used:
                 BROWSER_HOST.release_viewport(thread)
 
 
@@ -319,15 +335,14 @@ class WorkflowDrafting:
                     }
                 )
 
-            browser = uses_browser(workflow)
             store = ScheduledTriggerStore(self._host.settings.state_dir)
             memory = store.memory.values(trigger.trigger_id) if trigger is not None else None
             thread = self._host.thread_id
-            async with _test_page(thread, size) if browser else nullcontext():
+            async with _test_page(thread, workflow, size) as capture_page:
                 result = await run_test(
                     workflow, ctx, inputs, report, None, send_for_real=send_for_real, memory=memory,
                 )
-                if browser:
+                if capture_page:
                     result["screenshot"] = await asyncio.to_thread(
                         page_screenshot, thread, Path(self._host.settings.state_dir)
                     )

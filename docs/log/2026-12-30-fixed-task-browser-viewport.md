@@ -12,8 +12,9 @@ the window height. A minimum width alone could not keep the recorded layout.
   page to the panel and keeps the layout and picture coordinates independent of
   panel size. Closing the run releases the lock. Ordinary chat still adapts.
 - TestWorkflow uses the saved size or the new draft’s suggestion through the final
-  screenshot. It releases the fixed layout before chat continues and grants no
-  additional site permissions.
+  screenshot. Agent steps and their delegates use the same dimensions as direct
+  browser steps. The layout is released before chat continues. Site permissions
+  stay the same.
 - A mismatched layout stops the step and reports both dimensions before a click.
   For example, at 125% display scale Chromium rendered 1365 × 769 as 1366 × 770.
   The latter size replayed exactly in the same test.
