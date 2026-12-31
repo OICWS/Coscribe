@@ -16,7 +16,8 @@ so a change of the file made elsewhere is a proposal like any other.
   then, or ends them when there is none. The card shows for that even when `.coscribe/` is empty.
 - **The changed file waits whole**: its own rules, stricter ones too, `allow` and `env`.
 - **The card in Task details says that the rules changed** and asks to confirm again, when the file's
-  `deny` and `ask` lists differ from the accepted ones.
+  `deny` and `ask` lists differ from the accepted ones. It names the accepted rules that end on
+  confirming. An `ask` rule the file now denies is not one of them, as the call is still held back.
 - A rule saved in Edit workspace › Rules is the person's own change and applies at once, as before.
   While accepted rules outlive their file, Rules is read-only until the person confirms.
 - A record made under 0107 holds for the file it was made of, and is replaced the next time the folder

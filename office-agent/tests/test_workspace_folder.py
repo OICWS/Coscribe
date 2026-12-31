@@ -49,6 +49,7 @@ def test_notes_and_skills_reach_the_context_only_once_accepted(tmp_path: Path) -
         "settings": False,
         "rules": {"deny": [], "ask": [], "allow": []},
         "rules_changed": False,
+        "rules_ending": {"deny": [], "ask": []},
         "variables": {},
         "connectors": [],
         "trusted": False,
@@ -224,6 +225,36 @@ def test_accepted_rules_outlive_a_changed_settings_file(
     accepted = folders.shown(folder)
     assert accepted is not None and accepted["trusted"] and not accepted["rules_changed"]
     assert folders.accepted_settings(folder) == (json.loads(text) if text.startswith("{") else {})
+
+
+@pytest.mark.parametrize(
+    "now, deny, ask",
+    [
+        ({"deny": ["Write"], "ask": ["DeleteFile"]}, [], []),
+        ({"deny": ["Write", "Edit"], "ask": ["DeleteFile"]}, [], []),
+        ({"ask": ["DeleteFile", "Write"]}, ["Write"], []),
+        ({"deny": ["DeleteFile"]}, ["Write"], []),
+        ({"deny": ["Write"]}, [], ["DeleteFile"]),
+        ({"deny": "Write", "allow": ["DeleteFile"]}, ["Write"], ["DeleteFile"]),
+        (None, ["Write"], ["DeleteFile"]),
+    ],
+    ids=["same", "added", "asks-now", "blocks-now", "ask-gone", "unreadable-list", "file-gone"],
+)
+def test_the_card_names_the_accepted_rules_that_end_on_confirming(
+    tmp_path: Path, now: dict[str, Any] | None, deny: list[str], ask: list[str]
+) -> None:
+    folder, folders = _with_settings(tmp_path)
+    accepted = {"deny": ["Write"], "ask": ["DeleteFile"]}
+    _change(folder, "settings.json", json.dumps({"permissions": accepted}))
+    folders.accept(folder)
+
+    _change(folder, "settings.json", now and json.dumps({"permissions": now, "env": {"A": "b"}}))
+
+    shown = folders.shown(folder)
+    assert shown is not None and not shown["trusted"]
+    assert shown["rules_ending"] == {"deny": deny, "ask": ask}
+    after = folders.accept(folder)
+    assert after is None or after["rules_ending"] == {"deny": [], "ask": []}
 
 
 def test_rules_the_person_replaced_do_not_come_back(tmp_path: Path) -> None:

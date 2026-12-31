@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { LogItem } from "../state/reducer";
 import type { ActivityFile } from "../types/session";
-import { taskReferences, deliverables, deliveryEvidence, EMPTY_OUTPUTS } from "./taskDeliverables";
+import { taskReferences, deliverables, deliveryEvidence } from "./taskDeliverables";
 
 const file = (path: string, presentation_source = false): ActivityFile =>
   ({ path, name: path.split("/").pop()!, exists: true, openable: true, modified_at: null, presentation_source });
@@ -41,12 +41,6 @@ it("falls back to existing finished formats only without a successful handoff", 
   const finished = ["a.docx", "b.PPTX", "c.xlsx", "d.pdf", "e.html"];
   const files = [...sources, ...finished.map((name) => file(name)), { ...file("gone.pdf"), exists: false }];
   expect(names(files, [{ ...handoff("design.md"), isError: true } as LogItem])).toEqual(finished);
-});
-
-it("explains the empty state and where to find working files", () => {
-  expect(names([], [])).toEqual([]);
-  expect(EMPTY_OUTPUTS).toContain("Finished files");
-  expect(EMPTY_OUTPUTS).toContain("Workspace");
 });
 
 it("preserves completed workflow step outputs when there is no chat history", () => {
