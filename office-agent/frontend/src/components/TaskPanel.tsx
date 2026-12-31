@@ -108,11 +108,12 @@ function useThreadActivity(threadId: string, refreshSignal: string, busy: boolea
     [threadId],
   );
   const acceptNotes = useCallback(
-    async (path: string) => {
-      const { workspace } = await acceptWorkspaceNotes(threadId, path);
+    async (path: string, revision: string) => {
+      const { workspace, changed } = await acceptWorkspaceNotes(threadId, path, revision);
       setActivity((prev) =>
         prev && { ...prev, folders: prev.folders?.map((folder) => (folder.path === path ? { ...folder, workspace } : folder)) },
       );
+      return !changed || workspace?.trusted === true;
     },
     [threadId],
   );
@@ -479,7 +480,7 @@ function FolderBriefs({
 }: {
   folders: FolderBrief[];
   onReread: (path: string) => Promise<void>;
-  onAcceptNotes: (path: string) => Promise<void>;
+  onAcceptNotes: (path: string, revision: string) => Promise<boolean>;
 }) {
   const [rereading, setRereading] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -523,7 +524,7 @@ function FolderBriefs({
               ) : (
                 folder.brief && <p>{folder.brief}</p>
               ))}
-            {folder.workspace && <FolderNotes notes={folder.workspace} onAccept={() => onAcceptNotes(folder.path)} />}
+            {folder.workspace && <FolderNotes notes={folder.workspace} onAccept={(revision) => onAcceptNotes(folder.path, revision)} />}
             {open && (
               <div className="mt-1 flex items-center gap-2 text-xs text-[var(--muted)]">
                 <button
@@ -556,7 +557,7 @@ function ContextView({
   threadId: string;
   onOpen: (file: ActivityFile, reveal: boolean) => void;
   onReread: (path: string) => Promise<void>;
-  onAcceptNotes: (path: string) => Promise<void>;
+  onAcceptNotes: (path: string, revision: string) => Promise<boolean>;
 }) {
   const tools: ActivityToolUse[] = [...activity.tools].sort((a, b) => b.count - a.count);
   const briefs = shownBriefs(activity);

@@ -32,7 +32,7 @@ NOTES_FILE = "memory.md"
 # Claude Code's meanings (decision 0048): settings for work in the folder, and its connectors.
 SETTINGS_FILES = ("settings.json", "mcp.json")
 _MAX_NOTES_CHARS = 12_000
-# Beyond this a file counts by size and time, not content: the fingerprint is taken every turn.
+# Beyond this a skill's file counts by size and time: the fingerprint is taken every turn.
 _HASHED_BYTES = 1_000_000
 _MAX_FILES = 500
 # The limits Edit workspace puts on its own variables (`runtime.secret_store`).
@@ -205,7 +205,8 @@ def _snapshot_content(path: Path, base: Path, *, strict: bool) -> bytes | None:
         return None
     try:
         info = path.stat()
-        if info.st_size > _HASHED_BYTES:
+        # The files the card is made of always count by content.
+        if info.st_size > _HASHED_BYTES and path.parent != base:
             return f"{info.st_size}:{info.st_mtime_ns}".encode()
         return path.read_bytes()
     except OSError:
@@ -265,6 +266,14 @@ def fingerprint(folder: Path) -> str:
     return rule_snapshot(folder, strict=False).current
 
 
+class Standing(NamedTuple):
+    """How a folder's content stands with the person, and one name for all their card shows."""
+
+    trusted: bool
+    limits: dict[str, Any]
+    revision: str
+
+
 class WorkspaceTrust:
     """The fingerprint of what the person last accepted, per folder, and the `deny` and `ask`
     rules its `settings.json` held then, under that file's own path."""
@@ -278,12 +287,23 @@ class WorkspaceTrust:
     def trusted(self, folder: Path, current: str) -> bool:
         return bool(current) and self._all().get(str(folder)) == current
 
-    def accept(self, folder: Path, *, expected: str | None = None) -> None:
+    def standing(self, folder: Path, seen: RuleSnapshot) -> Standing:
+        trusted = self.trusted(folder, seen.current)
+        limits = {} if trusted else self.limits(folder)
+        named = json.dumps([str(folder), seen.current, trusted, limits], sort_keys=True)
+        return Standing(trusted, limits, hashlib.sha256(named.encode()).hexdigest())
+
+    def accept(
+        self, folder: Path, *, expected: str | None = None, revision: str | None = None
+    ) -> None:
+        """`revision` is of the card the person answered: only what it showed is accepted."""
         with tools.document_files.reserve_files(self.path):
             data = self._all(changing=True)
             accepted = rule_snapshot(folder, strict=expected is not None)
             if expected is not None and accepted.current != expected:
                 raise ValueError("Workspace settings changed during the edit.")
+            if revision is not None and self.standing(folder, accepted).revision != revision:
+                raise MemoryConflict("The workspace folder changed. Review it again.")
             data[str(folder)] = accepted.current
             self._write(data, folder, accepted.settings)
 
@@ -333,18 +353,18 @@ class WorkspaceFolders:
         self.trust = WorkspaceTrust(state_dir)
 
     def shown(self, folder: Path) -> dict[str, Any] | None:
-        current = fingerprint(folder)
-        settings, trusted = read_settings(folder), self.trust.trusted(folder, current)
-        kept = {} if trusted else self.trust.limits(folder)
+        seen = rule_snapshot(folder, strict=False)
+        settings = _parsed_settings(seen.settings or b"")
+        trusted, kept, revision = self.trust.standing(folder, seen)
         # With nothing left there, rules that still hold are the person's to confirm away.
-        if not current and not kept:
+        if not seen.current and not kept:
             return None
         rules = WorkspacePermissions(settings, folder).listed()
         held = WorkspacePermissions(kept, folder).listed()
-        return {
+        card = {
             "notes": bool(read_notes(folder)),
             "skills": [skill.name for skill in read_skills(folder)],
-            "settings": settings_path(folder).is_file(),
+            "settings": seen.settings is not None,
             "rules": rules,
             "rules_changed": bool(kept) and kept != _limits(settings),
             "rules_ending": {
@@ -356,6 +376,8 @@ class WorkspaceFolders:
             "connectors": read_connector_names(folder),
             "trusted": trusted,
         }
+        # Read between two fingerprints: a mixed card gets a revision that nothing can match.
+        return {**card, "revision": revision if fingerprint(folder) == seen.current else ""}
 
     def _accepted(self, folder: Path, read: Callable[[Path], dict[str, Any]]) -> dict[str, Any]:
         before = rule_snapshot(folder, strict=False)
@@ -400,8 +422,10 @@ class WorkspaceFolders:
         """The variables the folder's accepted `settings.json` gives scripts and commands."""
         return settings_env(self.accepted_settings(folder))
 
-    def accept(self, folder: Path) -> dict[str, Any] | None:
-        self.trust.accept(folder)
+    def accept(self, folder: Path, revision: str | None = None) -> dict[str, Any] | None:
+        """The person's yes to the card with `revision`; `Conflict` when it shows something else
+        by now, and then what they accepted before stands."""
+        self.trust.accept(folder, revision=revision)
         return self.shown(folder)
 
     def add_note(self, folder: Path, line: str) -> None:

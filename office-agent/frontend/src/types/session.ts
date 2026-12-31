@@ -242,4 +242,6 @@ export interface WorkspaceNotes {
   connectors: string[];
   /** False while what is there now (new, or changed outside coscribe) wasn't accepted. */
   trusted: boolean;
+  /** Names all of the above. Accepting sends it back, so only what was shown is accepted. */
+  revision: string;
 }

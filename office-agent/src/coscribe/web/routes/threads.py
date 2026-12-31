@@ -55,6 +55,7 @@ from ..schemas import (
     ThreadRename,
     ThreadSearch,
     WorkflowDraftRequest,
+    WorkspaceNotesAccept,
 )
 from ..state import AppState
 
@@ -397,15 +398,20 @@ def _task_and_draft_routes(router: APIRouter, state: AppState) -> None:
     )
 
     async def accept_workspace_notes(
-        thread_id: str, body: FolderBriefRequest
+        thread_id: str, body: WorkspaceNotesAccept
     ) -> dict[str, Any] | JSONResponse:
         """The person accepts the notes and skills one of the conversation's folders keeps in
-        `.coscribe/`, as they are now (decision 0044)."""
+        `.coscribe/`, as their card shows them (decisions 0044 and 0108)."""
         session = await _get_session(thread_id)
         folder = next((f for f in session._assembly.folders() if str(f) == body.path), None)
         if folder is None:
             return JSONResponse({"error": "Not a folder of this conversation"}, status_code=404)
-        accepted = session._assembly.workspace_folders.accept(folder)
+        folders = session._assembly.workspace_folders
+        try:
+            accepted = folders.accept(folder, body.revision)
+        except folders.Conflict as exc:
+            now = {"error": str(exc), "workspace": folders.shown(folder)}
+            return JSONResponse(now, status_code=409)
         await state.prepare_workspace_connectors(session)
         return {"workspace": accepted}
 

@@ -78,9 +78,10 @@ function NotesDetail({ notes }: { notes: WorkspaceNotes }) {
 }
 
 /** A folder's `.coscribe` notes and skills are instructions from whoever can write the folder, so
- * they wait for the person's "Use them" before a conversation reads them. */
-export function FolderNotes({ notes, onAccept }: { notes: WorkspaceNotes; onAccept: () => Promise<void> }) {
-  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+ * they wait for the person's "Use them" before a conversation reads them. `onAccept` gets the
+ * revision on screen and answers false when the folder holds something else by now. */
+export function FolderNotes({ notes, onAccept }: { notes: WorkspaceNotes; onAccept: (revision: string) => Promise<boolean> }) {
+  const [state, setState] = useState<"idle" | "busy" | "failed" | "changed">("idle");
   const title = notes.skills.length ? panelsText("skills83", { v1: listed(notes.skills) }) : undefined;
   if (notes.trusted) {
     return (
@@ -92,8 +93,8 @@ export function FolderNotes({ notes, onAccept }: { notes: WorkspaceNotes; onAcce
   const removed = notes.rules_changed && notesParts(notes).length === 0;
   const accept = () => {
     setState("busy");
-    onAccept()
-      .then(() => setState("idle"))
+    onAccept(notes.revision)
+      .then((accepted) => setState(accepted ? "idle" : "changed"))
       .catch(() => setState("failed"));
   };
   return (
@@ -104,6 +105,7 @@ export function FolderNotes({ notes, onAccept }: { notes: WorkspaceNotes; onAcce
       <p className="mt-0.5 text-[var(--muted)]">
         {panelsText(notes.rules_changed ? "folderRulesChanged" : "whoeverCanChangeTheFolderWrote")}
       </p>
+      {state === "changed" && <p role="alert" className="mt-2 text-[var(--danger)]">{panelsText("folderChangedSinceShown")}</p>}
       <NotesDetail notes={notes} />
       <div className="mt-3 flex items-center gap-2">
         <button type="button" disabled={state === "busy"} className={primaryButton} onClick={accept}>

@@ -74,6 +74,7 @@
   "thisFolderBringsItsOwn": "This folder brings its own {v1}",
   "whoeverCanChangeTheFolderWrote": "Whoever can change the folder wrote them, so they apply only once you say so. The ask-first and blocking rules you accepted earlier still apply.",
   "folderRulesChanged": "The rules in this folder’s settings changed or were removed. Check them and confirm again. Until then, the ask-first and blocking rules you accepted earlier still apply.",
+  "folderChangedSinceShown": "This folder changed after it was shown here, so nothing was accepted. Check what it holds now and answer again.",
   "folderSettingsRemoved": "This folder’s settings were removed",
   "anyAction": "Any {v1} action",
   "runCommandsStarting": "Run commands starting “{v1}”",

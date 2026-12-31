@@ -642,11 +642,17 @@ def test_a_folders_own_notes_wait_in_activity_until_the_person_uses_them_lg(
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="A folder.")])
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
         before = client.get("/api/threads/t_notes/activity").json()["folders"]
-        used = client.post("/api/threads/t_notes/workspace-notes", json={"path": workspace})
+        shown = before[0]["workspace"].pop("revision")
+        notes.write_text("- Sent versions live in sent/.\n", encoding="utf-8")
+        answer = {"path": workspace, "revision": shown}
+        stale = client.post("/api/threads/t_notes/workspace-notes", json=answer)
+        answer["revision"] = stale.json()["workspace"]["revision"]
+        used = client.post("/api/threads/t_notes/workspace-notes", json=answer)
         after = client.get("/api/threads/t_notes/activity").json()["folders"]
         elsewhere = client.post(
-            "/api/threads/t_notes/workspace-notes", json={"path": str(tmp_path)}
+            "/api/threads/t_notes/workspace-notes", json={**answer, "path": str(tmp_path)}
         )
+        unnamed = client.post("/api/threads/t_notes/workspace-notes", json={"path": workspace})
 
     assert before[0]["workspace"] == {
         "notes": True,
@@ -659,9 +665,11 @@ def test_a_folders_own_notes_wait_in_activity_until_the_person_uses_them_lg(
         "connectors": [],
         "trusted": False,
     }
+    assert stale.status_code == 409 and stale.json()["workspace"]["trusted"] is False
     assert used.json()["workspace"]["trusted"] is True
     assert after[0]["workspace"]["trusted"] is True
     assert elsewhere.status_code == 404
+    assert unnamed.status_code == 422
 
 
 def test_thread_activity_counts_the_approvals_of_that_conversation_only_lg(
