@@ -1,7 +1,8 @@
 # 0107: Accepted deny and ask rules hold while something else in the folder waits
 
 Status: proposed (2026-12-30; Collins decided that rules the person accepted stay in force while the
-settings file is as they accepted it, and that new skills still wait for them). Extends 0044 and 0048.
+settings file is as they accepted it, and that new skills still wait for them). Extends 0044 and 0048. The need for
+an unchanged settings file is changed by 0108.
 
 ## Context
 The person accepts what a folder keeps in `.coscribe/` as a whole (0044), its `settings.json`
