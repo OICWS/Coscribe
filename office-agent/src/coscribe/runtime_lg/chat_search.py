@@ -6,15 +6,29 @@ match only after finding it in what the chat still shows."""
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import re
-from collections.abc import Iterator
-from typing import Any, NamedTuple
+from collections.abc import AsyncIterator, Callable, Iterator
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, NamedTuple
 
+from ..runtime import redactor
 from ..state_files import UnreadableChat
 from ..tool_titles import TOOL_TITLES, current_tool_name
+from ..tools import MessagingStore
 from .chat_store import ChatSaver
-from .messages import extract_text, split_attached_files, strip_mode_note, tool_result_value
+from .messages import (
+    extract_text,
+    serialize_history_for_ws_lg,
+    split_attached_files,
+    strip_mode_note,
+    tool_result_value,
+)
+
+if TYPE_CHECKING:
+    from .conversation_source import CheckpointConversations
 
 # Few enough before it that the match is on the first line in the narrow sidebar.
 _BEFORE, _AFTER = 16, 100
@@ -37,7 +51,7 @@ class ChatMatches(NamedTuple):
 
 
 def words(query: str) -> re.Pattern[str]:
-    return re.compile(re.escape(query), re.IGNORECASE)
+    return re.compile(re.escape(query), re.IGNORECASE if query.lower() != query.upper() else 0)
 
 
 def _name(path: str) -> str:
@@ -83,16 +97,21 @@ def _shown(entry: dict[str, Any]) -> Iterator[str]:
         yield from _made(entry["tool_name"], entry["arguments"], entry["result"])
 
 
+def _excerpt(hit: re.Match[str]) -> tuple[str, str, str]:
+    text = hit.string
+    start, stop = max(0, hit.start() - _BEFORE), hit.end() + _AFTER
+    before = "…" * (start > 0) + text[start : hit.start()].lstrip()
+    after = text[hit.end() : stop].rstrip() + "…" * (stop < len(text))
+    return before, hit.group(), after
+
+
 def newest_match(
     entries: list[dict[str, Any]], wanted: re.Pattern[str]
 ) -> tuple[str, str, str] | None:
     for entry in reversed(entries):
         for text in _shown(entry):
             if hit := wanted.search(text):
-                start, stop = max(0, hit.start() - _BEFORE), hit.end() + _AFTER
-                before = "…" * (start > 0) + text[start : hit.start()].lstrip()
-                after = text[hit.end() : stop].rstrip() + "…" * (stop < len(text))
-                return before, hit.group(), after
+                return _excerpt(hit)
     return None
 
 
@@ -114,17 +133,268 @@ def _saved_texts(message: dict[str, Any]) -> Iterator[str]:
         yield from _made(call["name"], call["args"], None)
 
 
-def may_match(saver: ChatSaver, thread_id: str, query: str) -> bool:
+def may_match(
+    saver: ChatSaver, thread_id: str, query: str, redact: Callable[[str], str] | None = None
+) -> bool:
     """False only when nothing the chat ever saved matches."""
     wanted = words(query)
     # As the words stand inside a JSON string.
     stored = words(json.dumps(query, ensure_ascii=False)[1:-1])
     try:
         return any(
-            wanted.search(text)
+            wanted.search(redact(text) if redact else text)
             for message in saver.saved_with(thread_id, stored)
             for text in _saved_texts(message)
         )
     except UnreadableChat:
         # The damage may be in a line the chat no longer uses: reading the chat decides.
         return True
+
+
+class HistoricalMessage(NamedTuple):
+    reference: dict[str, str]
+    role: str
+    timestamp: datetime | None
+    text: str
+    files: tuple[str, ...]
+
+    def match(
+        self, wanted: re.Pattern[str], since: datetime | None, until: datetime | None
+    ) -> dict[str, Any] | None:
+        if since and (not self.timestamp or self.timestamp < since):
+            return None
+        if until and (not self.timestamp or self.timestamp >= until):
+            return None
+        if hit := wanted.search(self.text):
+            return {
+                **self.metadata(),
+                "snippet": "".join(_excerpt(hit)),
+                "match_start": hit.start(),
+            }
+        for name in self.files:
+            if wanted.search(name):
+                return {"file_name": name, "reference": self.reference}
+        return None
+
+    def metadata(self) -> dict[str, Any]:
+        return {
+            "kind": "historical_data",
+            "role": self.role,
+            "timestamp": self.timestamp.isoformat() if self.timestamp else None,
+            "reference": self.reference,
+        }
+
+    def slice(self, start: int = 0) -> dict[str, Any]:
+        total = len(self.text)
+        stop = min(total, start + 2000)
+        return {
+            **self.metadata(),
+            "text": self.text[start:stop],
+            "start": start,
+            "total": total,
+            "truncated": start > 0 or stop < total,
+            "next_start": stop if stop < total else None,
+        }
+
+
+def _timestamp(stamp: Any) -> datetime | None:
+    # Checkpoint time belongs to a save, possibly long after this message.
+    if isinstance(stamp, str):
+        try:
+            parsed = datetime.fromisoformat(stamp)
+            if parsed.tzinfo is not None:
+                return parsed.astimezone(UTC)
+        except (ValueError, OverflowError):
+            pass
+    return None
+
+
+def original_messages(
+    turn: list[Any],
+    thread_id: str,
+    generation: str,
+    unique: set[str],
+    redact: Callable[[str], str],
+) -> Iterator[HistoricalMessage | None]:
+    """A made file points to the request in its own turn, never the tool's payload."""
+    made = []
+    if any(m.type == "tool" for m in turn):
+        made = [
+            name
+            for entry in serialize_history_for_ws_lg(turn)
+            if entry["kind"] == "tool"
+            for name in _shown(entry)
+        ]
+    for message in turn:
+        if message.type not in ("human", "ai"):
+            continue
+        entries = serialize_history_for_ws_lg([message])
+        if not entries or entries[0]["kind"] == "system":
+            continue
+        entry = entries[0]
+        text = redact(entry["text"])
+        filenames = list(map(_name, entry.get("files", [])))
+        if message is turn[0] and message.type == "human" and entry["kind"] == "user":
+            filenames.extend(made)
+        files = tuple(dict.fromkeys(redact(n) for n in filenames))
+        if not text and not files:
+            continue
+        if message.id not in unique:
+            yield None
+            continue
+        role = "assistant" if message.type == "ai" else "user"
+        extra = message.additional_kwargs
+        if extra.get("notice") or extra.get("lc_source") or MessagingStore.incoming(text):
+            role = "other"
+        content = json.dumps([role, text, files], ensure_ascii=False).encode()
+        ref = {
+            "thread_id": thread_id,
+            "chat_generation": generation,
+            "message_id": message.id,
+            "digest": hashlib.sha256(content).hexdigest(),
+        }
+        yield HistoricalMessage(ref, role, _timestamp(entry.get("sent_at")), text, files)
+
+
+class MessageRetrieval(NamedTuple):
+    source: CheckpointConversations
+
+    async def candidates(
+        self, ids: list[str], query: str, redact: Callable[[str], str] | None = None
+    ) -> AsyncIterator[tuple[str, bool]]:
+        chats = await self.source._ordered(ids)
+        # Cross the worker boundary per candidate rather than per saved chat.
+        matches = (
+            (thread, number < len(chats))
+            for number, thread in enumerate(chats, 1)
+            if may_match(self.source._checkpointer, thread, query, redact)
+        )
+        while candidate := await asyncio.to_thread(next, matches, None):
+            yield candidate
+
+    async def search(
+        self,
+        actor: str,
+        query: str,
+        *,
+        thread_id: str | None = None,
+        offset: int = 0,
+        limit: int = 5,
+        since: datetime | None = None,
+        until: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Latest chats first, then newest original messages first within each chat."""
+        if not 2 <= len(query.strip()) <= len(query) <= 200:
+            raise ValueError("Search for 2 to 200 characters.")
+        if type(limit) is not int or not 1 <= limit <= 10 or type(offset) is not int or offset < 0:
+            raise ValueError("Use a limit of 1 to 10 and a nonnegative offset.")
+        if any(d is not None and d.tzinfo is None for d in (since, until)):
+            raise ValueError("Include the time zone in the date range.")
+        store = self.source._message_store(actor)
+        if not store:
+            return {"results": [], "more": False, "next_offset": None, "unreadable": 0}
+        ids = await store.searchable_ids(
+            actor, self.source, [thread_id] if thread_id is not None else None
+        )
+        wanted, redact = words(query), redactor(store.state_dir)
+        pending: dict[str, list[dict[str, str]]] = {}
+        damaged: set[str] = set()
+        skip, left = offset, limit + 1
+        async for thread, _ in self.candidates(ids, query, redact):
+            try:
+                rows = await self.source._originals(store, actor, thread)
+            except UnreadableChat:
+                damaged.add(thread)
+                continue
+            for row in reversed(rows):
+                if row and row.match(wanted, since, until):
+                    if skip:
+                        skip -= 1
+                        continue
+                    pending.setdefault(thread, []).append(row.reference)
+                    left -= 1
+                    if not left:
+                        break
+            if not left:
+                break
+
+        # Earlier candidates can go stale while the rest of the page is scanned.
+        # Keep only their references and derive all returned text from a fresh view.
+        results = await self._verify(store, actor, pending, damaged, wanted, since, until)
+        more = len(results) > limit
+        return {
+            "results": results[:limit],
+            "more": more,
+            "next_offset": offset + limit if more else None,
+            "unreadable": len(damaged),
+        }
+
+    async def _verify(
+        self,
+        store: MessagingStore,
+        actor: str,
+        pending: dict[str, list[dict[str, str]]],
+        damaged: set[str],
+        wanted: re.Pattern[str],
+        since: datetime | None,
+        until: datetime | None,
+    ) -> list[dict[str, Any]]:
+        results = []
+        if pending:
+            current = set(await store.searchable_ids(actor, self.source, pending))
+            for thread, references in pending.items():
+                if thread not in current:
+                    continue
+                try:
+                    rows = await self.source._originals(store, actor, thread)
+                except UnreadableChat:
+                    damaged.add(thread)
+                    continue
+                for row in reversed(rows):
+                    if (
+                        row
+                        and row.reference in references
+                        and (hit := row.match(wanted, since, until))
+                    ):
+                        results.append(hit)
+        return results
+
+    async def read(
+        self,
+        actor: str,
+        reference: dict[str, str],
+        *,
+        start: int = 0,
+        before: int = 0,
+        after: int = 0,
+    ) -> dict[str, Any]:
+        """Only an exact, currently visible original can anchor a bounded window."""
+        if (
+            type(start) is not int
+            or start < 0
+            or any(type(n) is not int or not 0 <= n <= 2 for n in (before, after))
+        ):
+            raise ValueError("Use a nonnegative start and at most two neighbors on each side.")
+        stale = {"error": "该引用已失效"}
+        thread = reference.get("thread_id")
+        store = self.source._message_store(actor)
+        if not thread or not store or not await store.searchable_ids(actor, self.source, [thread]):
+            return stale
+        try:
+            rows = await self.source._originals(store, actor, thread)
+        except UnreadableChat:
+            return stale
+        for i, row in enumerate(rows):
+            if row and row.reference == reference:
+                if start and start >= len(row.text):
+                    return stale
+
+                def context(window: list[HistoricalMessage | None]) -> list[dict[str, Any]]:
+                    return [item.slice() if item else {"hidden": True} for item in window]
+
+                return {
+                    **row.slice(start),
+                    "before": context(rows[max(0, i - before) : i]),
+                    "after": context(rows[i + 1 : i + 1 + after]),
+                }
+        return stale
