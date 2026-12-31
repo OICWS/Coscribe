@@ -197,10 +197,16 @@ test("a /doctor card taller than the room above the box scrolls with the wheel",
   await page.route("**/api/doctor", (route) => route.fulfill({ json: { checks } }));
   await page.goto(freshThreadPath("doctor"));
   await waitForConnected(page);
+  const inputY = () => page.locator("textarea").evaluate(el => el.getBoundingClientRect().top);
+  const before = await inputY();
   await page.locator("textarea").fill("/doctor");
   await page.locator("textarea").press("Enter");
   const list = page.getByRole("region", { name: "Coscribe check" }).getByRole("list");
   await expect(list.getByRole("listitem")).toHaveCount(9);
+  const card = page.getByRole("region", { name: "Coscribe check" });
+  const top = await page.locator("[data-start-page]").evaluate(el => el.getBoundingClientRect().top);
+  expect((await card.boundingBox())!.y).toBeGreaterThan(top);
+  expect(await inputY()).toBeCloseTo(before, 0);
   await list.hover();
   await page.mouse.wheel(0, 400);
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);

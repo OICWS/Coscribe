@@ -30,6 +30,7 @@ from coscribe.code_runtime.thread import (
     ApprovalRequest,
     CodexEvent,
     CodexThread,
+    _Turn,
     changed_files,
     reads_only,
     shell_script,
@@ -552,14 +553,35 @@ async def test_failed_command_variants_interrupt_code_and_report_the_first_error
 
 
 async def test_a_long_quiet_command_is_not_taken_for_a_stall(
-    host: CodexHost, workdir: Path
+    host: CodexHost, workdir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     thread = CodexThread(host, MODEL, workdir, stall_seconds=0.5)
+    release = tmp_path / "slowcmd-release"
+    observed: bool | None = None
+    original_stalled = _Turn.stalled
 
-    result = await asyncio.wait_for(thread.run_turn("slowcmd", _Approvals(True)), 20)
+    def observe_stalled(turn: _Turn, seconds: float) -> bool:
+        nonlocal observed
+        stalled = original_stalled(turn, seconds)
+        # Keep the fake quiet until the real idle check observes the full command duration.
+        if (
+            observed is None
+            and "call-slow" in turn._running
+            and turn._loop.time() - turn._last_heard >= 1.5
+        ):
+            observed = stalled
+            release.touch()
+        return stalled
+
+    monkeypatch.setattr(_Turn, "stalled", observe_stalled)
+    try:
+        result = await asyncio.wait_for(thread.run_turn("slowcmd", _Approvals(True)), 20)
+    finally:
+        release.touch()
 
     assert result.status == "completed"
     assert result.text == "slept"
+    assert observed is False
 
 
 def _alive(pid: int) -> bool:

@@ -9,7 +9,7 @@ a real 0.160.0 session. The prompt's first word picks what the turn does:
     readout    the same, for `cat ../x.txt`
     file       asks to apply a file change
     hang       runs until turn/interrupt, sending nothing
-    slowcmd    runs a command that takes 1.5 s and prints nothing
+    slowcmd    starts a quiet command before replying; the test signals its completion
     child      starts a long-lived child process (pid in child.pid), then hangs;
                as in Codex, an interrupt leaves it running and
                thread/backgroundTerminals/clean ends it
@@ -263,8 +263,11 @@ def run_turn(thread_id: str, turn_id: str, prompt: str, cwd: str) -> None:
         return
     elif scenario == "slowcmd":
         item = {"type": "commandExecution", "id": "call-slow", "command": "sleep 1.5"}
-        notify("item/started", {**base, "item": {**item, "status": "inProgress"}})
-        time.sleep(1.5)
+        release = Path(cwd).parent / "slowcmd-release"
+        while not release.exists():
+            if _interrupted[turn_id].wait(0.05):
+                complete(thread_id, turn_id, "interrupted")
+                return
         notify("item/completed", {**base, "item": {**item, "status": "completed", "exitCode": 0}})
         message(thread_id, turn_id, "slept")
     elif scenario == "crash":
@@ -328,6 +331,17 @@ def handle(request: dict[str, Any]) -> None:
             time.sleep(0.05)
             send({"id": request_id, "result": {"turn": {"id": turn_id, "status": "inProgress"}}})
             return
+        if prompt == "slowcmd":
+            # Start before the reply so scheduling the worker cannot turn this into an idle turn.
+            item = {"type": "commandExecution", "id": "call-slow", "command": "sleep 1.5"}
+            notify(
+                "item/started",
+                {
+                    "threadId": thread_id,
+                    "turnId": turn_id,
+                    "item": {**item, "status": "inProgress"},
+                },
+            )
         send({"id": request_id, "result": {"turn": {"id": turn_id, "status": "inProgress"}}})
         worker.start()
     elif method == "thread/backgroundTerminals/clean":

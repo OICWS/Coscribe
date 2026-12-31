@@ -55,13 +55,15 @@ function toolbar(): Toolbar {
 }
 
 it("shares popup and row appearance in the Tabbed panel picker and keeps tool selection", async () => {
-  const tabs: SidePanel = { toolbar: toolbar(), threadId: "test", ids: ["task"], active: "task", expanded: true, toggle: vi.fn(), select: vi.fn(), move: vi.fn(), running: 0, waiting: 0, sideUnread: false };
+  const tabs: SidePanel = { showShortcuts: vi.fn(), threadId: "test", ids: ["task"], active: "task", expanded: true, toggle: vi.fn(), select: vi.fn(), move: vi.fn(), running: 0, waiting: 0, sideUnread: false };
   const actions: DockActions = { filled: null, panelCount: 1, edgeOf: () => null, move: vi.fn(), fill: vi.fn(), arrange: vi.fn(), close: vi.fn(), setMenuOpen: vi.fn() };
   await render(<SidePanelTabs tabs={tabs} actions={actions} />);
   const trigger = host.querySelector<HTMLButtonElement>('[aria-label="Open panel"]')!;
   await click(trigger);
   const popup = menu('[role="menu"][aria-label="Panels"]');
   shared(popup.closest<HTMLElement>('[data-native-overlay]')!, popup);
+  expect(popup.textContent).not.toMatch(/Edit toolbar|Artifacts/);
+  expect(popup.textContent).toContain("Keyboard shortcuts");
   await click(rows(popup).find((row) => row.textContent === "Browser")!);
   expect(tabs.select).toHaveBeenCalledWith("browser");
   expect(trigger.getAttribute("aria-expanded")).toBe("false");

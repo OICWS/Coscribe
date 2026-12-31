@@ -1,5 +1,5 @@
 import { chat } from "../lib/chatCopy";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { runDoctor } from "../lib/rest";
 import type { DoctorCheck } from "../types/session";
 import { CheckIcon, CloseIcon } from "./icons";
@@ -53,14 +53,19 @@ function DoctorCard({
   // On an empty conversation the box sits mid-window, so the card may only use the room above it.
   const ref = useRef<HTMLElement>(null);
   const [room, setRoom] = useState<number | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const anchor = ref.current?.parentElement;
+    if (!anchor) return;
+    const start = anchor.closest("[data-start-page]");
     const measure = () => {
-      const box = ref.current?.parentElement?.getBoundingClientRect();
-      if (box) setRoom(Math.max(160, box.top - 24));
+      const top = start?.getBoundingClientRect().top ?? 0;
+      setRoom(Math.max(0, anchor.getBoundingClientRect().top - top - 20));
     };
     measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    const observer = new ResizeObserver(measure);
+    observer.observe(anchor);
+    if (start) observer.observe(start);
+    return () => observer.disconnect();
   }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -82,9 +87,9 @@ function DoctorCard({
       ref={ref}
       style={room === null ? undefined : { maxHeight: `min(60vh, ${room}px)` }}
       aria-label={chat("check")}
-      className="absolute bottom-full left-0 right-0 z-20 mb-2 flex max-h-[60vh] flex-col overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--bg)] shadow-[var(--shadow)]"
+      className="absolute bottom-full left-0 right-0 z-20 mb-2 flex max-h-[60vh] flex-col overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--bg)] shadow-[var(--shadow)]"
     >
-      <header className="flex items-center gap-2 border-b border-[var(--border)] px-4 py-2.5">
+      <header className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-4 py-2.5">
         <h2 className="text-sm font-medium">{chat("check")}</h2>
         <span
           className={`text-xs ${report.status === "done" ? (problems ? "text-[var(--danger)]" : "text-[var(--success)]") : "text-[var(--muted)]"}`}
@@ -108,14 +113,14 @@ function DoctorCard({
       )}
       {report.status === "failed" && <p className="px-4 py-4 text-sm text-[var(--danger)]">{report.message}</p>}
       {checks.length > 0 && (
-        <ul className="min-h-0 overflow-y-auto p-1.5">
+        <ul className="min-h-12 overflow-y-auto p-1.5">
           {checks.map((check) => (
             <CheckRow key={check.id} check={check} onOpenSettings={onOpenSettings} />
           ))}
         </ul>
       )}
       {report.status !== "running" && (
-        <footer className="border-t border-[var(--border)] px-4 py-2 text-xs"><ProblemReportButton check={report.status === "failed"} className="text-[var(--accent)] hover:underline" /></footer>
+        <footer className="shrink-0 border-t border-[var(--border)] px-4 py-2 text-xs"><ProblemReportButton check={report.status === "failed"} className="text-[var(--accent)] hover:underline" /></footer>
       )}
     </section>
   );
