@@ -13,6 +13,7 @@ from fastapi import (
     Request,
 )
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from ...tools import BROWSER_HOST, ScheduledTriggerStore, parse_run_thread_id
 from ..schemas import (
@@ -45,7 +46,9 @@ async def _with_viewport(
     if not command["id"] or parse_run_thread_id(thread) is None:
         return command
     if thread not in active:
-        active[thread] = await asyncio.to_thread(_run_viewport, store, thread)
+        # Browser steps can occupy every asyncio worker waiting for this stream.
+        # Read the run on Starlette's separate pool so the command can reach the desktop.
+        active[thread] = await run_in_threadpool(_run_viewport, store, thread)
     viewport = active[thread]
     return {**command, "browser_viewport": viewport} if viewport else command
 

@@ -288,3 +288,38 @@ async def test_run_viewport_does_not_grant_site_access(tmp_path: Path) -> None:
     assert run.thread_id not in active
     store.finish_run(task.trigger_id, run.run_id, "completed")
     assert await _with_viewport(cmd, store, active) == cmd
+
+
+def test_viewport_reaches_desktop_when_all_step_workers_are_waiting(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from coscribe.tools import ScheduledTriggerStore, create_trigger
+    from coscribe.tools.web.browser import BrowserHost
+    from coscribe.web.routes.internal import _with_viewport
+
+    store = ScheduledTriggerStore(tmp_path)
+    size = {"width": 1440, "height": 900}
+    task = create_trigger(
+        store, name="Daily", kind="daily", at="09:00", prompt="Read the report",
+        browser_viewport=size,
+    )
+    _, run, _ = store.start_run(task.trigger_id, "scheduled")
+
+    async def exercise() -> None:
+        # One real browser step fills this loop's executor until the desktop replies.
+        asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=1))
+        host = BrowserHost()
+        outbox = host.attach()
+        step = asyncio.create_task(asyncio.to_thread(host.call, "snapshot", {}, run.thread_id))
+        try:
+            async with asyncio.timeout(3):
+                request = await outbox.get()
+                command = await _with_viewport(request, store, {})
+                assert command["browser_viewport"] == size
+                host.resolve(command["id"], {"ok": True, "result": {"title": "Report"}})
+                assert await step == {"title": "Report"}
+        finally:
+            host.detach(outbox)
+            await asyncio.gather(step, return_exceptions=True)
+
+    asyncio.run(exercise())

@@ -13,6 +13,9 @@ the window height. A minimum width alone could not keep the recorded layout.
   page to the panel and keeps the layout and picture coordinates independent of
   panel size. A person taking over can reach the whole page. The tab restores
   the site zoom and releases the lock even when the panel is hidden.
+- When several tasks start in the same minute, the command stream reads each
+  run's size on a separate pool. It can still reach the desktop when every
+  workflow worker is waiting for a browser reply.
 - A later manual zoom change still applies to the site. Ordinary chat
   follows the panel dimensions again after a run or a workflow test ends.
 - The command line shows the proposed dimensions when confirming a task
