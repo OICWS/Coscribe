@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,12 @@ def _mixed_pulls() -> list[dict[str, Any]]:
     ]
 
 
+@pytest.fixture
+def default_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gate, "_utc_now", lambda: datetime(2027, 1, 2, tzinfo=UTC))
+
+
+@pytest.mark.usefixtures("default_window")
 def test_the_ninth_ai_pull_waits_and_the_first_eight_do_not(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -56,6 +63,7 @@ def test_the_ninth_ai_pull_waits_and_the_first_eight_do_not(
     assert gate.main(["pr", "9"]) == 0
 
 
+@pytest.mark.usefixtures("default_window")
 def test_people_and_bots_never_occupy_ai_room(monkeypatch: pytest.MonkeyPatch) -> None:
     human = "## Area\r\n\r\nContributor: human\r\n"
     pulls = [_pull(n, "codex", body=human) for n in range(1, 9)]
@@ -72,6 +80,7 @@ def test_people_and_bots_never_occupy_ai_room(monkeypatch: pytest.MonkeyPatch) -
     assert gate.main(["pr", "26"]) == gate.main(["pr", "27"]) == 0
 
 
+@pytest.mark.usefixtures("default_window")
 def test_open_pull_limit_reads_all_pages(monkeypatch: pytest.MonkeyPatch) -> None:
     pulls = _mixed_pulls()[:8] + [_pull(n, body="Contributor: human") for n in range(9, 101)]
     pulls.append(_pull(101))
@@ -104,6 +113,7 @@ def test_a_full_queue_stops_a_push(
     assert gate.main(["queue"]) == code
 
 
+@pytest.mark.usefixtures("default_window")
 def test_the_job_fails_for_the_limit_when_the_queue_is_empty(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -131,6 +141,7 @@ def test_a_second_attempt_passes_the_brake_so_merging_goes_on(
 
 
 @pytest.mark.parametrize(("waiting", "started"), [(0, [101, 102]), (99, [101]), (100, [])])
+@pytest.mark.usefixtures("default_window")
 def test_turned_away_runs_start_again_while_there_is_room(
     waiting: int, started: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -167,3 +178,84 @@ def test_the_step_the_rerun_looks_for_is_the_one_in_the_workflow() -> None:
     root = Path(__file__).parents[2]
     text = (root / ".github/workflows/office-agent-ci.yml").read_text(encoding="utf-8")
     assert f"- name: {gate.STEP}\n" in text
+
+_START = datetime(2026, 12, 31, 7, tzinfo=UTC)
+_END = datetime(2027, 1, 1, 7, tzinfo=UTC)
+_TICK = timedelta(microseconds=1)
+
+
+@pytest.mark.parametrize(
+    ("instant", "limit"),
+    [
+        (_START - _TICK, 8),
+        (_START, 12),
+        (_END - _TICK, 12),
+        (_END, 8),
+        (_END + _TICK, 8),
+        (_START.replace(tzinfo=None), 8),
+        (_START.astimezone(timezone(timedelta(hours=-7))), 8),
+        ("2026-12-31T12:00:00Z", 8),
+        (None, 8),
+    ],
+)
+def test_one_day_admission(monkeypatch: pytest.MonkeyPatch, instant: object, limit: int) -> None:
+    pulls = [_pull(1, user={"type": "Bot"}), _pull(2, body="Contributor: human")]
+    pulls += [_pull(n, draft=n % 2 == 0) for n in range(3, 16)]
+    monkeypatch.setattr(gate, "_utc_now", lambda: instant)
+    monkeypatch.setattr(gate, "open_pulls", lambda: list(reversed(pulls)))
+    monkeypatch.setattr(gate, "waiting", lambda: 0)
+    assert gate.policy()["max_open"] == 8
+    assert gate._max_open() == limit
+    for n in range(3, 16):
+        assert gate.main(["pr", str(n)]) == int(n > 2 + limit)
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    assert gate.main(["pr", str(3 + limit)]) == 1
+
+
+def test_clock_failure_keeps_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unavailable() -> datetime:
+        raise OSError("clock unavailable")
+
+    monkeypatch.setattr(gate, "_utc_now", unavailable)
+    assert gate._max_open() == 8
+
+
+def test_expiry_keeps_older_drafts_and_drains_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = _END - _TICK
+    monkeypatch.setattr(gate, "_utc_now", lambda: now)
+    pulls = [_pull(n, draft=n == 1, head={"sha": str(n)}) for n in range(1, 13)]
+    monkeypatch.setattr(gate, "open_pulls", lambda: pulls.copy())
+    monkeypatch.setattr(gate, "waiting", lambda: 0)
+    assert gate.main(["pr", "12"]) == 0
+    now = _END
+    assert gate.main(["pr", "12"]) == 1
+    assert gate.main(["pr", "1"]) == 0
+
+    # Model ordinary merges of older ready PRs. The oldest draft stays open.
+    started: list[int] = []
+
+    def api(path: str) -> Any:
+        if path.startswith("actions/workflows/"):
+            n = int(path.split("head_sha=")[1])
+            if n < 9 or n in started:
+                return {"workflow_runs": []}
+            return {"workflow_runs": [{"id": n, "conclusion": "failure", "run_attempt": 1}]}
+        assert "/jobs?" in path
+        return {"jobs": [{"steps": [{"name": gate.STEP, "conclusion": "failure"}]}]}
+
+    def record(args: list[str], check: bool) -> None:
+        assert check and args[-1].endswith("/rerun-failed-jobs")
+        started.append(int(args[-1].split("/")[-2]))
+
+    monkeypatch.setattr(gate, "_api", api)
+    monkeypatch.setattr(gate.subprocess, "run", record)
+    for freed in range(5):
+        assert [p["number"] for p in pulls if not gate.ahead(p["number"], pulls)] == [
+            1, *range(2 + freed, 9 + freed)
+        ]
+        assert gate.ahead(13, [*pulls, _pull(13)])
+        assert gate.main(["rerun"]) == 0
+        assert started == list(range(9, 9 + freed))
+        assert pulls[0]["draft"] and len(pulls) == 12 - freed
+        pulls.pop(1)
+    assert not gate.ahead(13, [*pulls, _pull(13)])
