@@ -103,17 +103,6 @@ export function PlusIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** The nav rail's collapse/expand toggle -- a panel split into two
- * columns, feather-icons' "sidebar" glyph. */
-export function SidebarIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <Icon {...props}>
-      <rect x="3" y="3" width="18" height="18" rx="2" />
-      <path d="M9 3v18" />
-    </Icon>
-  );
-}
-
 /** The nav rail's chat-view toggle icon. */
 export function MessageCircleIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -809,3 +798,5 @@ export const LayoutRowsIcon = (props: SVGProps<SVGSVGElement>) => (
     {...props}
   />
 );
+
+export { LayoutLeftIcon as SidebarIcon };

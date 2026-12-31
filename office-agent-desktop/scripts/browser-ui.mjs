@@ -195,7 +195,7 @@ export async function checkBrowserOverlay(app, window, until) {
   await until("the inactive native page to stay hidden", 5000, async () => (await bounds())?.x < 0);
   await window.getByRole("tab", { name: "Browser", exact: true }).click();
   await until("the same page to return inside the panel", 5000, matchesArea);
-  await button("Collapse side panel").click();
+  await button("Hide side panel").click();
   await until("the collapsed panel to hide the native page", 5000, async () => (await bounds())?.x < 0);
   await button("Show side panel").click();
   await until("the reopened native page to fit the panel", 5000, matchesArea);

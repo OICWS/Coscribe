@@ -8,7 +8,6 @@ import { FilesPanel } from "./FilesPanel";
 import { useConversationPanels } from "../dock/conversationPanels";
 import type { DockActions } from "../dock/DockControls";
 import type { PanelId } from "../../lib/dockLayout";
-import { useToolbar } from "../../lib/toolbarItems";
 
 vi.mock("../dock", async () => ({ ...await import("../dock/TabContextMenu"), PinIcon: () => null, useDockPanel: () => ({ tabbed: true, hidden: false }) }));
 const revisions: Record<string, string> = { "a.pdf": "aabb", "b.docx": "bbb" };
@@ -119,12 +118,11 @@ it("restores the adopted file context when revisiting retained Files and Viewer 
     const [path, setPath] = useState<string>();
     const viewer = openPanels.includes("viewer") ? path : undefined;
     opened = useOpenFile("thread", viewer, openPanels.includes("files"));
-    const toolbar = useToolbar(() => {});
     const select = (id: PanelId) => {
       if (id === "viewer" || id === "files") opened.selectPanel(id);
       setPanelOpen(id, true);
     };
-    const tabs = sidePanel(openPanels, select, 0, 0, toolbar);
+    const tabs = sidePanel(openPanels, select, 0, 0, vi.fn());
     const actions: DockActions = { filled: null, panelCount: openPanels.length, edgeOf: () => null, move: () => {}, fill: () => {}, arrange: () => {}, close: id => setPanelOpen(id, false), setMenuOpen: () => {} };
     const view = (file: string) => { setPath(file); setPanelOpen("viewer", true); return true; };
     return <>
