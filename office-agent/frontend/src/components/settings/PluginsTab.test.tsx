@@ -687,3 +687,33 @@ it("remembers only an accepted manual connector, clearing the mark on removal", 
   expect(added).toBe(false);
   expect(localStorage.getItem("coscribe.createdPlugins")).not.toContain("manual");
 });
+
+it("groups a saved connector awaiting sign-in before Active without treating a disabled skill as a login failure", async () => {
+  withPluginData({ "/api/mcp/servers": { personal: { connected: false, tools: [], signin: { url: "https://example.org/" } } } });
+  await render();
+  const sections = [...box.querySelectorAll("section")];
+  expect(sections.map((s) => s.querySelector("h3")?.textContent)).toEqual(["Needs attention", "Active", "Inactive"]);
+  expect(sections[0].textContent).toContain("Waiting for sign-in");
+  expect(sections[1].contains(buttons("Open Browser")[0])).toBe(true);
+  expect(sections[2].contains(buttons("Open a:shared")[0])).toBe(true);
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
+it("keeps Included open after a visit and lets the user fold it even when it is the only group", async () => {
+  withPluginData({
+    "/api/skills": [{ ...sameName("builtin/sample"), name: "Sample", source: "builtin", enabled: true, conflict: false }],
+    "/api/skills/packages": [],
+  });
+  await render("skills");
+  expect(buttons("Open Sample")).toHaveLength(1);
+  const fold = () => box.querySelector<HTMLButtonElement>("section button[aria-expanded]")!;
+  expect(fold()?.getAttribute("aria-expanded")).toBe("true");
+  await act(async () => fold().click());
+  expect(buttons("Open Sample")).toHaveLength(0);
+  await act(async () => fold().click());
+  await press("All");
+  await press("Open Sample");
+  await press("Your plugins");
+  expect(buttons("Open Sample")).toHaveLength(1);
+  expect(document.activeElement).toBe(buttons("Open Sample")[0]);
+});

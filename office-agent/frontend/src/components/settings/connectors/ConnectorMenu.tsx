@@ -23,9 +23,9 @@ export function ConnectorMenu({
         type="button"
         aria-label={label ? sk("options", { name: label }) : cx("more")}
         {...trigger}
-        className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
+        className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] aria-expanded:bg-[var(--card-bg)]"
       >
-        <MoreIcon className="h-4 w-4" />
+        <MoreIcon className="h-[18px] w-[18px] rotate-90" />
       </button>
       {open && (
         <div

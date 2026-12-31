@@ -17,11 +17,12 @@ import { PackageContents } from "./PackageContents";
 
 type PluginEntry = Extract<ListEntry, { kind: "plugin" }>;
 
-export function InstalledPluginView({ entry, onBack, connectors, onConnector, onCustom, onOpenSkill, onToggle, onRemove }: {
+export function InstalledPluginView({ entry, backLabel, onBack, connectors, onConnector, onCustom, onOpenSkill, onToggle, onRemove }: {
   entry: PluginEntry;
   connectors: ConnectorRow[];
   onCustom: (draft: ConnectorDraft) => void;
   onConnector: (name: string) => void;
+  backLabel: string;
   onBack: () => void;
   onOpenSkill: (skill: SkillInfo) => void;
   onToggle: () => void;
@@ -67,7 +68,7 @@ export function InstalledPluginView({ entry, onBack, connectors, onConnector, on
   );
   return (
     <div className="@container flex flex-col gap-5">
-      <PluginHeader name={info.name} source={skillSource(info)} onBack={onBack} icon={<SkillBadge large />}>
+      <PluginHeader name={info.name} source={skillSource(info)} onBack={onBack} backLabel={backLabel} icon={<SkillBadge large />}>
         {editable && <ToggleSwitch on={entry.enabled} onClick={onToggle} label={entry.enabled ? sk("disable") : sk("enable")} />}
         <SkillMenu creationKey={uploadCreationKey(info)} label={info.name} enabled={entry.enabled} removable={!isBuiltin(entry)} plugin sourceId={info.source_id}
           onToggle={editable ? onToggle : undefined} onRemove={onRemove} />

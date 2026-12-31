@@ -14,8 +14,9 @@ export function BuiltinIcon({ large }: { id: BuiltinPlugin["id"]; large?: boolea
   );
 }
 
-export function BuiltinView({ item, onBack, onOpenBrowser, onOpenWorkspaces }: {
+export function BuiltinView({ item, backLabel, onBack, onOpenBrowser, onOpenWorkspaces }: {
   item: BuiltinPlugin;
+  backLabel: string;
   onBack: () => void;
   onOpenBrowser: () => void;
   onOpenWorkspaces: () => void;
@@ -23,7 +24,7 @@ export function BuiltinView({ item, onBack, onOpenBrowser, onOpenWorkspaces }: {
   const [permissions, setPermissions] = useState(false);
   return (
     <div className="flex flex-col gap-5">
-      <PluginHeader name={sk(item.id)} source={sk("builtins")} onBack={onBack} icon={<BuiltinIcon id={item.id} large />}>
+      <PluginHeader name={sk(item.id)} source={sk("builtins")} onBack={onBack} backLabel={backLabel} icon={<BuiltinIcon id={item.id} large />}>
       </PluginHeader>
       <div className="flex flex-wrap border-b border-[var(--border)]">
         <button type="button" className={tabClass(!permissions)} aria-pressed={!permissions} onClick={() => setPermissions(false)}>{sk("overview")}</button>

@@ -7,7 +7,7 @@ import { tabClass } from "../skills/helpers";
 import { ConnectorIcon } from "../ConnectorIcon";
 import { primaryButtonClass, secondaryButtonClass } from "../SettingRow";
 import { ConnectorMenu } from "./ConnectorMenu";
-import { findPinnedNpmPackage } from "./helpers";
+import { checkedCatalogAddress, findPinnedNpmPackage } from "./helpers";
 import { NoticeText } from "./NoticeText";
 import { ToolPolicies } from "./ToolPolicies";
 import type { ConnectorRow, Notice } from "./types";
@@ -26,7 +26,7 @@ function ConnectorOverview({ row }: { row: ConnectorRow }) {
   const tools = info.tools ?? [];
   return (
     <div className="flex flex-col gap-2">
-      {row.catalogEntry && <p className="text-[15px] leading-relaxed">{row.catalogEntry.description}</p>}
+      {row.catalogEntry && checkedCatalogAddress(row.catalogEntry, info) && <p className="text-[15px] leading-relaxed">{row.catalogEntry.description}</p>}
       <p className="text-sm text-[var(--muted)]">{info.server_url ? cx("web") : cx("local")} · {row.name}</p>
       {info.connected && <p className="text-sm">{cx("connected")} · {cx("tools")} ({tools.length})</p>}
       {tools.length > 0 && (
@@ -67,7 +67,8 @@ export function ConnectorDetail({
   const info = row.serverInfo!;
   const pinned = findPinnedNpmPackage(info.args ?? []);
   const [permissions, setPermissions] = useState(false);
-  const source = row.catalogEntry ? sk("origin_official") : sk(info.server_url ? "origin_custom" : "origin_local");
+  const hosted = checkedCatalogAddress(row.catalogEntry, info) ? "origin_official" : "origin_custom";
+  const source = sk(info.server_url ? hosted : "origin_local");
   const address = info.server_url ? URL.parse(info.server_url)?.host : pinned?.name || info.command;
   const tools = info.tools ?? [];
   return (

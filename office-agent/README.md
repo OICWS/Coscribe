@@ -923,7 +923,10 @@ Reference files and scripts can sit beside `SKILL.md`, as in [Claude Code
 skills](https://code.claude.com/docs/en/skills). A plugin can contain skills,
 connectors or both (decision 0058). **Settings → Plugins**
 lists installed plugins and includes filters for **All**, **Connectors** and **Skills**.
-**Find and add more plugins** opens the marketplace. Skills can come from these sources.
+**Find and add more plugins** opens the wide marketplace. **Show all** opens
+the full list for **Your plugins** or **Popular plugins**. The back arrow
+returns to the list with its search, filters and scroll position intact.
+Skills can come from these sources.
 
 - **Built into Coscribe**: *PPTX Pages*, *PPTX Slides*, *PPTX Editing*, *Excel
   Spreadsheets*, *Word Documents*, *Docs*, *Design*, *Dashboard*, *markdown*, *Skill
@@ -958,11 +961,16 @@ lists installed plugins and includes filters for **All**, **Connectors** and **S
   unreadable plugin stays listed with a reason. Command sources never run.
   Sources live in `<COSCRIBE_STATE_DIR>/plugin_sources.json`. Add a source again to refresh
   its saved list, including lists saved before external repositories were supported.
-- **Created by you**: folders in `COSCRIBE_SKILLS_DIR` (default
+  **Add → Manage sources** lets you remove a source while keeping its installed plugins.
+- **Local folders** in `COSCRIBE_SKILLS_DIR` (default
   `./skills`), whether dropped in by hand, uploaded (Add → Upload a plugin or skill,
   `.zip`/`.skill`/`.plugin`/`.md`) or written with Add → Create with Coscribe. A folder there may also be a whole Claude or Codex plugin (a
   `plugin.json` in `.claude-plugin/`, `.codex-plugin/` or its root, and a
-  `skills/` folder): it has one row with its component types.
+  `skills/` folder). Its components appear together in one row.
+
+The **Created by you** filter includes locally authored standalone skills and
+manually added connectors. To include an uploaded plugin or skill, choose
+**Mark as mine**. Removing the upload clears that mark.
 
 Open a plugin to see its source, version, license when declared, skills and connectors.
 A configured connector opens its existing page when its name and endpoint or local
@@ -975,7 +983,7 @@ command. Switches and files belong to the selected skill. **Overview** shows its
 description and the tools it mentions. **Files** shows its file tree (Markdown
 renders with a preview/source toggle, other text files show with line
 numbers); a plugin's skill goes back to its plugin and is removed only with
-it. The ⋮ menu turns a skill off, exports it or removes it. **Export as .zip** gives the
+it. The **…** menu turns a skill off, exports it or removes it. **Export as .zip** gives the
 plugin's or skill's folder as it is (links and Coscribe's own source note left out), which
 Add → Upload takes back. PPTX Pages exports its skill only: its build tool is part of Coscribe.
 
@@ -1206,6 +1214,7 @@ conversation starts can be waited for with `WaitForMcpServers`; its tools come i
 since a turn's tool list is fixed.
 
 **Settings → Plugins → Connectors** filters your installed plugins.
+Saved services that are offline or waiting for sign-in appear under **Needs attention**.
 **Find and add more plugins** opens the marketplace. **Add → Add custom
 connector** takes a name and an MCP server URL, or -- "Run a local command
 instead" -- a command, arguments and environment variables (one
@@ -1218,7 +1227,7 @@ choose **Remove connector** on its page or in the row menu. Confirming
 **Remove** clears its saved configuration, tool permissions and local
 sign-in data. Installed plugins stay in place. **Cancel** keeps the connection.
 
-The page's ⋮ menu offers **Reconnect** and, when the arguments pin a
+The page’s **…** menu offers **Reconnect** and, when the arguments pin a
 `package@version`, **Check for updates**. Coscribe looks up the version
 on npm and updates that one argument in place.
 

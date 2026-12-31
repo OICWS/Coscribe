@@ -1,26 +1,26 @@
 import { connectorCreationKey, uploadCreationKey, markCreated, useCreatedPlugins } from "./skills/createdPlugins";
 import { sk } from "../../lib/skillsCopy";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { getBuiltinPlugins, getInstalledPlugins, getSkills, removeSkill, setSkillEnabled } from "../../lib/pluginRest";
 import { useFetchOnActive } from "../../lib/useFetchOnActive";
 import type { SkillInfo } from "../../types/plugins";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { ArrowRightIcon, ArrowLeftIcon, SearchIcon } from "../icons";
+import { ArrowRightIcon, ArrowLeftIcon } from "../icons";
 import { FetchRetry } from "./FetchRetry";
 import { entryKey, entryMatches, inFilter, isBuiltin, listEntries, matches, skillKey, type ListEntry, type PluginFilter } from "./skills/helpers";
-import { SegmentedControl } from "./SegmentedControl";
+import { usePluginPages, useListPosition, useMarketplace } from "./skills/usePluginPages";
+import { PluginToolbar } from "./skills/PluginToolbar";
 import { useConnectors } from "./useConnectors";
 import { BuiltinView } from "./skills/BuiltinView";
 import { YoursSections } from "./skills/YoursSections";
 import { AddSourceForm } from "./skills/AddSourceForm";
-import { ActiveFilter, PluginFilterMenu, type PluginScope } from "./skills/PluginFilterMenu";
-import { AddMenu } from "./skills/AddMenu";
+import { ActiveFilter } from "./skills/PluginFilterMenu";
 import { InstalledPluginView } from "./skills/InstalledPluginView";
 import { SkillDetailView } from "./skills/SkillDetailView";
-import { DiscoverPane } from "./skills/DiscoverPane";
+import { DiscoverPane, SourceManager } from "./skills/DiscoverPane";
 import { PluginDetailView } from "./skills/PluginDetailView";
 import { UploadSkillView } from "./skills/UploadSkillView";
-import type { View, Tab } from "./skills/types";
+import type { View } from "./skills/types";
 
 interface PluginsTabProps {
   initialFilter: PluginFilter;
@@ -38,19 +38,19 @@ function usePlugins(initialFilter: PluginFilter, start: string | null) {
   const { data: skills, status, error, retry } = useFetchOnActive(true, getSkills, []);
   const packages = useFetchOnActive(true, getInstalledPlugins, []);
   const builtins = useFetchOnActive(true, getBuiltinPlugins, []);
-  const [filter, setFilter] = useState<PluginFilter>(initialFilter);
   const [view, setView] = useState<View>({ kind: "list" });
-  const [tab, changeTab] = useState<Tab>(start ? "discover" : "yours");
-  const [scope, setScope] = useState<PluginScope | null>(null);
-  const setTab = (next: Tab) => { setScope(null); changeTab(next); };
-  const [sorted, setSorted] = useState(false);
-  const [search, setSearch] = useState("");
+  const navigation = usePluginPages(initialFilter, !!start);
+  const marketplace = useMarketplace(navigation.page !== "settings");
   const entries = listEntries(skills, packages.data);
   const installed = view.kind === "installed"
     ? entries.find((e): e is PluginEntry => e.kind === "plugin" && entryKey(e) === view.key)
     : undefined;
-  const connections = useConnectors(start, tab, setTab, search, packages.retry, installed?.info.name);
-  const refresh = () => { retry(); packages.retry(); };
+  const connections = useConnectors(start, installed?.info.name ?? navigation.returnLabel, navigation.search, packages.retry);
+  const refresh = () => {
+    retry();
+    packages.retry();
+    if (marketplace.catalog.status !== "idle") marketplace.catalog.retry();
+  };
   const [actionError, setActionError] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<SkillInfo | PluginEntry | null>(null);
 
@@ -93,38 +93,54 @@ function usePlugins(initialFilter: PluginFilter, start: string | null) {
   const back = () => { setView({ kind: "list" }); setActionError(null); };
   const alert = actionError && <p role="alert" className="mb-3 text-sm text-[var(--danger)]">{actionError}</p>;
   return {
-    skills, status, error, retry, packages, builtins, filter, setFilter, view, setView, tab, setTab, search, setSearch, sorted, setSorted, scope, setScope,
+    skills, status, error, retry, packages, builtins, view, setView, navigation, marketplace,
     connections, refresh, setActionError, setRemoveTarget, toggle, removeDialog, back, alert, entries, installed,
   };
 }
 
-export function PluginsTab({ initialFilter, start, onCreateSkill, onOpenBrowser, onOpenWorkspaces }: PluginsTabProps) {
-  const plugins = usePlugins(initialFilter, start);
-  const { skills, builtins, setFilter, view, setView, setTab, setSearch, connections, refresh,
+type Plugins = ReturnType<typeof usePlugins>;
+
+export function PluginsTab(props: PluginsTabProps) {
+  const plugins = usePlugins(props.initialFilter, props.start);
+  const market = plugins.navigation.page !== "settings";
+  return (
+    <div data-plugin-market={market || undefined} data-plugin-settings={!market || undefined}>
+      {plugins.connections.detail ?? <PluginPage plugins={plugins} {...props} />}
+    </div>
+  );
+}
+
+function PluginPage({ plugins, onCreateSkill, onOpenBrowser, onOpenWorkspaces }: PluginsTabProps & { plugins: Plugins }) {
+  const { skills, builtins, view, setView, navigation, marketplace, connections, refresh,
     setActionError, setRemoveTarget, toggle, removeDialog, back, alert, entries, installed } = plugins;
-  if (connections.detail) return connections.detail;
+  const { returnLabel, page, reveal } = navigation;
+  if (view.kind === "sources") return (
+    <SourceManager marketplace={marketplace} backLabel={returnLabel} onBack={back}
+      onAdd={() => setView({ kind: "source", fromManager: true })} />
+  );
   if (view.kind === "source") return (
     <div className="flex flex-col gap-4">
-      <button type="button" className="flex w-fit items-center gap-2 text-sm" onClick={back}>
-        <ArrowLeftIcon className="h-4 w-4" /> {sk("discover")}
+      <button type="button" className="flex w-fit items-center gap-2 text-sm"
+        onClick={() => view.fromManager ? setView({ kind: "sources" }) : back()}>
+        <ArrowLeftIcon className="h-4 w-4" /> {view.fromManager ? sk("manageSources") : returnLabel}
       </button>
-      <AddSourceForm onAdded={() => { plugins.setScope(null); setFilter("all"); setSearch(""); back(); }} />
+      <AddSourceForm onAdded={() => { marketplace.refresh(); reveal("market"); back(); }} />
     </div>
   );
   if (view.kind === "upload") {
-    return <UploadSkillView onBack={back} onUploaded={() => {
+    return <UploadSkillView backLabel={returnLabel} onBack={back} onUploaded={() => {
       back();
-      setTab("yours");
-      setFilter("all");
-      setSearch("");
+      reveal("settings");
       refresh();
     }} />;
   }
-  if (view.kind === "plugin") return <PluginDetailView id={view.id} onBack={back} onAdded={refresh} />;
+  if (view.kind === "plugin") return (
+    <PluginDetailView id={view.id} onBack={back} backLabel={returnLabel} onAdded={refresh} onResolved={marketplace.catalog.retry} />
+  );
 
   const builtin = view.kind === "builtin" ? builtins.data.find((item) => item.id === view.id) : null;
   if (builtin) {
-    return <BuiltinView item={builtin} onBack={back}
+    return <BuiltinView item={builtin} onBack={back} backLabel={returnLabel}
       onOpenBrowser={onOpenBrowser} onOpenWorkspaces={onOpenWorkspaces} />;
   }
 
@@ -133,7 +149,7 @@ export function PluginsTab({ initialFilter, start, onCreateSkill, onOpenBrowser,
       <>
         {alert}
         <InstalledPluginView
-          entry={installed} onBack={back} connectors={connections.rows} onConnector={connections.openRow} onCustom={connections.openDraft}
+          entry={installed} onBack={back} backLabel={returnLabel} connectors={connections.rows} onConnector={connections.openRow} onCustom={connections.openDraft}
           onOpenSkill={(skill) => setView({ kind: "detail", key: skillKey(skill) })}
           onToggle={() => toggle(installed)} onRemove={() => setRemoveTarget(installed)}
         />
@@ -151,7 +167,7 @@ export function PluginsTab({ initialFilter, start, onCreateSkill, onOpenBrowser,
         {alert}
         <SkillDetailView
           key={skillKey(skill)}
-          skill={skill} backLabel={skill.plugin ?? sk("yourSkills")}
+          skill={skill} backLabel={skill.plugin ?? returnLabel}
           onBack={() => { setActionError(null); setView(parent ? { kind: "installed", key: entryKey(parent) } : { kind: "list" }); }}
           onToggle={() => toggle(skill)} onRemove={() => setRemoveTarget(skill)}
         />
@@ -160,12 +176,14 @@ export function PluginsTab({ initialFilter, start, onCreateSkill, onOpenBrowser,
     );
   }
 
-  return <PluginList plugins={plugins} onCreateSkill={onCreateSkill} />;
+  return <PluginList key={page} plugins={plugins} onCreateSkill={onCreateSkill} />;
 }
 
-function PluginList({ plugins, onCreateSkill }: { plugins: ReturnType<typeof usePlugins>; onCreateSkill: () => void }) {
-  const { status, error, retry, packages, builtins, filter, setFilter, setView, tab, setTab, search, setSearch, sorted, setSorted,
-    scope, setScope, connections, setRemoveTarget, toggle, removeDialog, alert, entries } = plugins;
+function PluginList({ plugins, onCreateSkill }: { plugins: Plugins; onCreateSkill: () => void }) {
+  const { status, error, retry, packages, builtins, setView, navigation, marketplace,
+    connections, setRemoveTarget, toggle, removeDialog, alert, entries } = plugins;
+  const { filter, search, sorted, scope, page, change, browse, showAll } = navigation;
+  const position = useListPosition(navigation);
   const created = useCreatedPlugins();
   const mine = scope === "custom";
   // A partial row can show a connector-only package as disabled, or omit the
@@ -184,80 +202,54 @@ function PluginList({ plugins, onCreateSkill }: { plugins: ReturnType<typeof use
     !mine || (!row.catalogEntry && created.has(connectorCreationKey(row.name))));
   const loaded = packagesReady &&
     (filter === "skills" || (builtins.status === "success" && connections.status === "success"));
-  const market = tab === "discover";
-  const emptyLabel = mine ? "noCreated" : "empty";
-  const yours = () => { setTab("yours"); setSearch(""); };
-  const browse = () => { setTab("discover"); setSearch(""); setFilter("all"); };
-  const start = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { start.current?.scrollIntoView?.({ block: "start" }); }, [market]);
-  const placeholder = sk(market ? "marketSearch" : "search");
+  const preview = page === "market";
+  const popular = page === "popular";
+  const installed = page === "settings" || page === "yours";
+  const Root = popular ? "section" : "div";
   return (
-    <div ref={start} data-plugin-market={market || undefined} className="@container flex scroll-mt-8 flex-col gap-5">
-      {market && <header className="flex items-center gap-2">
-        <button type="button" aria-label={sk("yourSkills")} className="rounded-md p-1 hover:bg-[var(--card-bg)]" onClick={yours}>
-          <ArrowLeftIcon className="h-4 w-4" />
-        </button>
-        <h2 className="text-[28px] font-semibold">{sk("title")}</h2>
-      </header>}
-      <div className="flex flex-wrap items-center gap-2 @max-sm:gap-x-1">
-        <div className="group flex h-9 min-w-0 flex-1 basis-56 @max-[13rem]:basis-0 items-center gap-2 rounded-lg bg-[var(--card-bg)] pl-3 pr-1 focus-within:ring-1 focus-within:ring-[var(--focus)]">
-          <SearchIcon className="h-4 w-4 shrink-0 text-[var(--muted)] @max-[13rem]:hidden" />
-          <input type="search" aria-label={placeholder} placeholder={placeholder} value={search} onChange={(e) => setSearch(e.target.value)}
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted)]" />
-          <button type="button" title={sk("sort")} aria-label={sk("sort")} aria-pressed={sorted} onClick={() => setSorted(!sorted)}
-            className="rounded-md p-1.5 text-[var(--muted)] opacity-0 hover:bg-[var(--bg)] group-focus-within:opacity-100 group-hover:opacity-100 aria-pressed:text-[var(--accent)] aria-pressed:opacity-100 [@media(hover:none)]:opacity-100">
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M6 3v18m-4-4 4 4 4-4M13 10l3-7h1l3 7m-6-2h5m-6 6h7l-7 7h7" />
-            </svg>
+    <Root {...position} className="@container">
+      <PluginToolbar navigation={navigation} onCreate={onCreateSkill} onCustom={connections.onCustom}
+        onUpload={() => setView({ kind: "upload" })} onSource={() => setView({ kind: "source" })}
+        onManage={() => setView({ kind: "sources" })} />
+      <div className={`flex flex-col ${preview ? "gap-12 pt-7" : "gap-5 pt-2"} @max-sm:gap-5 @max-sm:pt-1`}>
+        {scope && <ActiveFilter value={scope} onClear={() => change({ scope: null })} />}
+        {alert}
+        {connections.notice}
+        <FetchRetry status={status} error={error} onRetry={retry} />
+        <FetchRetry status={packages.status} error={packages.error} onRetry={packages.retry} />
+        {filter !== "skills" && (
+          <>
+            <FetchRetry status={builtins.status} error={builtins.error} onRetry={builtins.retry} />
+            <FetchRetry status={connections.status} onRetry={connections.refresh} />
+          </>
+        )}
+        {(installed || (preview && !scope)) && <YoursSections sorted={sorted} allConnectors={connections.rows}
+          expandDefault={filter === "skills" && visible.every(isBuiltin)} expanded={navigation.included}
+          onExpand={search.trim() ? undefined : (section, show) => change({ included: { ...navigation.included, [section]: show } })}
+          onReconnect={connections.reconnect} onRemoveConnector={connections.requestRemoval}
+          onShowAll={preview ? () => showAll("yours") : undefined} entries={visible} builtins={tools} connectors={connectors}
+          onConnector={connections.openRow} onBuiltin={(id) => setView({ kind: "builtin", id })}
+          onOpen={(e) => setView({ kind: e.kind === "plugin" ? "installed" : "detail", key: entryKey(e) })}
+          onToggle={(e) => toggle(e.kind === "plugin" ? e : e.skill)}
+          onRemove={(e) => setRemoveTarget(e.kind === "plugin" ? e : e.skill)}
+        />}
+        {installed && loaded && !visible.length && !tools.length && !connectors.length && (
+          <p className="text-sm text-[var(--muted)]">{search.trim() ? sk("noMatch", { name: search.trim() }) : sk(mine ? "noCreated" : "empty")}</p>
+        )}
+        {!installed && (
+          <DiscoverPane navigation={navigation} marketplace={marketplace}
+            connectors={filter === "skills" ? [] : connections.cards.filter((card) => scope !== "verified" || card.checkedAddress)}
+            onOpen={(id) => setView({ kind: "plugin", id })} />
+        )}
+        {page === "settings" && (
+          <button type="button" data-plugin-key="browse" className="flex w-fit items-center gap-1.5 text-left text-[var(--accent)] hover:underline @max-sm:text-sm" onClick={browse}>
+            {sk("browse")} <ArrowRightIcon className="h-4 w-4" />
           </button>
-        </div>
-        <div className="flex items-center gap-2 @max-sm:gap-1 @max-sm:[&>div:first-child>button]:px-1.5
-          @max-[13rem]:contents @max-[13rem]:[&>div:first-child]:order-last @max-[13rem]:[&>div:first-child]:w-full
-          @max-[13rem]:[&>div:first-child]:justify-between @max-[13rem]:[&>div:first-child>button]:px-1 @max-[13rem]:[&>div:first-child>button]:text-xs">
-          <SegmentedControl<PluginFilter> value={filter} onChange={setFilter} options={[
-            { value: "all", label: sk("all") }, { value: "connectors", label: sk("connectors") }, { value: "skills", label: sk("skills") },
-          ]} />
-          <PluginFilterMenu market={market} value={scope} onChange={setScope} />
-        </div>
-        {market && <div className="ml-auto"><AddMenu onUpload={() => setView({ kind: "upload" })} onCreate={onCreateSkill}
-          onSource={() => setView({ kind: "source" })} onCustom={connections.onCustom} /></div>}
+        )}
       </div>
-
-      {scope && <ActiveFilter value={scope} onClear={() => setScope(null)} />}
-      {alert}
-      {connections.notice}
-      <FetchRetry status={status} error={error} onRetry={retry} />
-      <FetchRetry status={packages.status} error={packages.error} onRetry={packages.retry} />
-      {filter !== "skills" && (
-        <>
-          <FetchRetry status={builtins.status} error={builtins.error} onRetry={builtins.retry} />
-          <FetchRetry status={connections.status} onRetry={connections.refresh} />
-        </>
-      )}
-      {(!market || !scope) && <YoursSections sorted={sorted} allConnectors={connections.rows}
-        foldIncluded={!search.trim() && (filter !== "skills" || visible.some((entry) => !isBuiltin(entry)))}
-        onReconnect={connections.reconnect} onRemoveConnector={connections.requestRemoval}
-        onShowAll={market ? yours : undefined} entries={visible} builtins={tools} connectors={connectors}
-        onConnector={connections.openRow} onBuiltin={(id) => setView({ kind: "builtin", id })}
-        onOpen={(e) => setView({ kind: e.kind === "plugin" ? "installed" : "detail", key: entryKey(e) })}
-        onToggle={(e) => toggle(e.kind === "plugin" ? e : e.skill)}
-        onRemove={(e) => setRemoveTarget(e.kind === "plugin" ? e : e.skill)}
-      />}
-      {!market && loaded && !visible.length && !tools.length && !connectors.length && (
-        <p className="text-sm text-[var(--muted)]">{search.trim() ? sk("noMatch", { name: search.trim() }) : sk(emptyLabel)}</p>
-      )}
-      {market ? (
-        <DiscoverPane search={search} filter={filter} scope={scope} sorted={sorted}
-          connectors={filter === "skills" ? [] : connections.cards.filter((card) => scope !== "verified" || card.checkedAddress)}
-          onOpen={(id) => setView({ kind: "plugin", id })} />
-      ) : (
-        <button type="button" className="flex w-fit items-center gap-1 text-sm text-[var(--accent)] hover:underline" onClick={browse}>
-          {sk("browse")} <ArrowRightIcon className="h-4 w-4" />
-        </button>
-      )}
       {connections.dialog}
       {removeDialog}
-    </div>
+    </Root>
   );
 }
 

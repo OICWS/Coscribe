@@ -13,7 +13,7 @@ import { SkillBadge } from "./badges";
 import { ContentBrowser } from "./PackageContents";
 import type { PluginTab } from "./types";
 
-async function openPlugin(id: string, retry: boolean, signal: AbortSignal) {
+async function openPlugin(id: string, retry: boolean, signal: AbortSignal, onResolved?: () => void) {
   if (!retry) {
     const detail = await getSkillPlugin(id);
     signal.throwIfAborted();
@@ -22,17 +22,22 @@ async function openPlugin(id: string, retry: boolean, signal: AbortSignal) {
   // Persisting a pin needs a launch token. A GET must remain read-only.
   const resolved = await resolveSkillPlugin(id);
   if ("error" in resolved) throw new Error(resolved.error);
+  onResolved?.();
   return resolved;
 }
 
 export function PluginDetailView({
   id,
+  backLabel = sk("discover"),
   onBack,
   onAdded,
+  onResolved,
 }: {
   id: string;
+  backLabel?: string;
   onBack: () => void;
   onAdded: () => void;
+  onResolved?: () => void;
 }) {
   const [plugin, setPlugin] = useState<SkillPluginDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -44,7 +49,7 @@ export function PluginDetailView({
 
   const load = useCallback((retry = false) => {
     const controller = new AbortController();
-    openPlugin(id, retry, controller.signal)
+    openPlugin(id, retry, controller.signal, onResolved)
       .then((detail) => {
         if (controller.signal.aborted) return;
         setPlugin(detail);
@@ -55,7 +60,7 @@ export function PluginDetailView({
         if (!controller.signal.aborted) setLoadError(err instanceof Error ? err.message : sk("packageError"));
       });
     return () => controller.abort();
-  }, [id]);
+  }, [id, onResolved]);
   useEffect(() => load(), [load]);
 
   const tabButton = (value: PluginTab, label: string, count?: number) => (
@@ -83,7 +88,7 @@ export function PluginDetailView({
   if (!plugin) {
     return (
       <div className="flex flex-col gap-5">
-        <button type="button" className="w-fit text-sm" onClick={onBack}>{sk("discover")}</button>
+        <button type="button" className="w-fit text-sm" onClick={onBack}>{backLabel}</button>
         {loadError ? <p role="alert" className="text-sm text-[var(--danger)]">{loadError}</p> : <ListSkeleton label={sk("loading")} />}
       </div>
     );
@@ -94,7 +99,7 @@ export function PluginDetailView({
     plugin.updated && shortDate(plugin.updated)].filter(Boolean).join(" · ");
   return (
     <div className="@container flex h-full min-h-0 flex-col gap-5">
-      <PluginHeader name={plugin.title} onBack={onBack} backLabel={sk("discover")} source={source} icon={<SkillBadge large />}>
+      <PluginHeader name={plugin.title} onBack={onBack} backLabel={backLabel} source={source} icon={<SkillBadge large />}>
         {plugin.status || (!plugin.skills.length && !hasConnector(plugin)) ? <span className="text-sm text-[var(--muted)]">{sk("notSupported")}</span> : complete ? (
           <span className="flex shrink-0 items-center gap-1 px-3 text-sm text-[var(--muted)]">
             <CheckIcon className="h-4 w-4" /> {sk("added")}

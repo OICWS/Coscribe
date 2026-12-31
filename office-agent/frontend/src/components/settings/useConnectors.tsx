@@ -21,13 +21,12 @@ import { AddCustomConnectorDialog } from "./connectors/AddCustomConnectorDialog"
 import { CatalogConnectorPage } from "./connectors/CatalogConnectorPage";
 import { ConnectorDetail } from "./connectors/ConnectorDetail";
 import { DiscoverCard } from "./connectors/DiscoverCard";
-import { buildRows, findPinnedNpmPackage } from "./connectors/helpers";
+import { buildRows, checkedCatalogAddress, findPinnedNpmPackage } from "./connectors/helpers";
 import { NoticeText } from "./connectors/NoticeText";
 import { notifyPendingChanged, pendingConnectorAdds, pendingConnectorRemovals, subscribePendingChanged } from "./connectors/pending";
 import type { ConnectorRow, LocalServerArgs, Notice, RemoteServerArgs } from "./connectors/types";
 
 import type { ConnectorDraft } from "../../types/plugins";
-import type { Tab } from "./skills/types";
 import { matches } from "./skills/helpers";
 import { sk } from "../../lib/skillsCopy";
 
@@ -244,19 +243,18 @@ function useConnectorRemoval(
 }
 
 export function useConnectors(
-  start: string | null, tab: Tab, setTab: (tab: Tab) => void, search: string,
-  refreshPackages: () => void, parentPlugin?: string,
+  start: string | null, backLabel: string, search: string, refreshPackages: () => void,
 ) {
   const [adding, setAdding] = useState<{ initial?: ConnectorDraft } | null>(null);
   const data = useConnectorData(start);
   const removal = useConnectorRemoval(data, refreshPackages);
   const { rows, apps, notice, opened, status, refresh, setNotice, setOpenName, setPolicies, backToList } = data;
   const { performAdd, needsSetup, connectCatalog, signIn, reconnect, checkUpdate, applyUpdate } = connectorActions(data, refreshPackages);
-  const backLabel = parentPlugin ?? sk(tab === "discover" ? "discover" : "yourSkills");
+  const [catalogPage, setCatalogPage] = useState(!!start);
   let detail = null;
-  // Discover is the store: a connector opened there shows its store page
-  // whether or not it was added; Yours opens the page that manages it.
-  if (opened?.catalogEntry && (tab === "discover" || !opened.serverInfo)) {
+  // The same service can appear in both the installed preview and the catalog.
+  // Manage changes its detail page without leaving the marketplace.
+  if (opened?.catalogEntry && (catalogPage || !opened.serverInfo)) {
     detail = (
       <CatalogConnectorPage
         entry={opened.catalogEntry}
@@ -270,7 +268,7 @@ export function useConnectors(
         backLabel={backLabel}
         onConnect={() => connectCatalog(opened.catalogEntry!)}
         onSignIn={() => void signIn(opened.name)}
-        onManage={() => setTab("yours")}
+        onManage={() => setCatalogPage(false)}
         onRemove={() => removal.requestRemoval(opened)}
       />
     );
@@ -296,16 +294,20 @@ export function useConnectors(
   const visible = rows.filter((r: ConnectorRow) => matches(search, r.name, r.title, r.catalogEntry?.description ?? "", r.catalogEntry?.made_by ?? ""));
   const yours = visible.filter((r) => r.serverInfo !== null);
   const discover = visible.filter((r) => r.catalogEntry !== null);
-  const openRow = (name: string) => {
+  const openRow = (name: string, catalog = false) => {
+    setCatalogPage(catalog);
     setNotice(null);
     setOpenName(name);
   };
   const cards = discover.flatMap(({ name, title, catalogEntry: entry, serverInfo }) => entry ? [{
-    // A manually configured server can share a directory name but point elsewhere.
-    checkedAddress: !!entry.server_url?.startsWith("https://") && (!serverInfo || serverInfo.server_url === entry.server_url),
+    checkedAddress: checkedCatalogAddress(entry, serverInfo),
     title, element: <DiscoverCard key={`server:${name}`} entry={entry} added={serverInfo !== null} needsSetup={needsSetup(entry)}
-      pending={pendingConnectorAdds.has(name)} onOpen={() => openRow(name)}
-      onAdd={() => needsSetup(entry) ? openRow(name) : connectCatalog(entry)}
+      pending={pendingConnectorAdds.has(name)} onOpen={() => openRow(name, true)}
+      onAdd={() => {
+        if (needsSetup(entry)) return openRow(name, true);
+        setCatalogPage(true);
+        connectCatalog(entry);
+      }}
     />,
   }] : []);
   const dialog = adding && (
@@ -315,6 +317,7 @@ export function useConnectors(
       onClose={() => setAdding(null)}
       onAdd={(name, server) => {
         setAdding(null);
+        setCatalogPage(false);
         setOpenName(name);
         void performAdd(name, server, !adding.initial);
       }}

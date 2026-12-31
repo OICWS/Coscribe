@@ -60,6 +60,11 @@ export function insertAtCaret(field: HTMLTextAreaElement | null, text: string, i
   return text.slice(0, start) + insert + text.slice(end);
 }
 
+// Matching a catalog name alone says nothing about the configured service.
+export function checkedCatalogAddress(entry: McpCatalogEntry | null, server: ConnectorRow["serverInfo"]) {
+  return !!entry?.server_url?.startsWith("https://") && (!server || server.server_url === entry.server_url);
+}
+
 export function buildRows(catalog: McpCatalogEntry[], servers: McpServersResponse): ConnectorRow[] {
   const rows: ConnectorRow[] = catalog.map((entry) => ({
     name: entry.name,
