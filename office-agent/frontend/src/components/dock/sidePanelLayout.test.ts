@@ -50,3 +50,25 @@ describe("tabbed panels", () => {
     expect(sidePanelLayout({ ...area, w: 230 }, 440, false).panel.w).toBe(214);
   });
 });
+
+describe("tab group placement", () => {
+  const area = { x: 260, y: 0, w: 1000, h: 720 };
+
+  it.each(["left", "right", "top", "bottom"] as const)("reserves the chat and rail at %s", (edge) => {
+    const { strip, gutter, chat, panel } = sidePanelLayout(area, 360, false, edge);
+    expect(gutter).not.toBeNull();
+    expect(strip.x).toBeGreaterThanOrEqual(area.x);
+    expect(panel.y + panel.h).toBe(strip.y + strip.h);
+    if (edge === "left") expect(strip.x + strip.w + 8).toBe(chat.x);
+    if (edge === "right") expect(chat.x + chat.w + 8).toBe(strip.x);
+    if (edge === "top") expect(strip.y + strip.h + 8).toBe(chat.y);
+    if (edge === "bottom") expect(chat.y + chat.h + 8).toBe(strip.y);
+    expect(sidePanelLayout(area, 360, true, edge).panel).toEqual(sidePanelLayout(area, 440, true).panel);
+  });
+
+  it("keeps the composer usable at maximum height and overlays on short screens", () => {
+    expect(sidePanelLayout(area, 900, false, "bottom").chat.h).toBe(240);
+    const short = { ...area, h: 340 };
+    expect(sidePanelLayout(short, 360, false, "top")).toMatchObject({ chat: short, gutter: null });
+  });
+});
