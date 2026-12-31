@@ -58,7 +58,7 @@
   "name_code": "Code",
   "about_code": "Codex, and its records of coding tasks. The records stay when you remove it.",
   "name_chats": "Conversation details",
-  "about_chats": "Titles, task lists, drafts and the reports of background agents.",
+  "about_chats": "Titles, task lists, drafts, background reports and earlier file copies (5 GB total). Saving or checking storage clears eligible copies after 30 days or sooner for space. Active and unfinished work stays protected. If cleanup is interrupted, retry Delete from the conversation list. Unresolved file work can block deletion.",
   "name_scheduled": "Scheduled tasks",
   "about_scheduled": "The tasks, their runs, versions and memory.",
   "name_design_systems": "Design systems",

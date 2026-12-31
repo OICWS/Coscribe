@@ -3,14 +3,15 @@ each tool's start and result, and the running token count."""
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import functools
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any, Protocol, TypeVar, cast
 from uuid import uuid4
 
-from ..file_history import FileRequest, current_request
+from .. import file_history
 from ..runtime_lg import chat_turn
 from ..tool_titles import current_tool_name
 from ..tools import QUESTION_TOOL_NAMES, TASK_DRAFT_TOOL_NAMES, WorkspaceScope
@@ -193,6 +194,26 @@ class TurnStreamer:
             if call.tool not in host._gated_tool_risks:
                 await host._send_tool_started(call.tool, call.args, websocket)
 
+    @contextlib.asynccontextmanager
+    async def _request(self, owner: file_history.FileRequest) -> AsyncIterator[None]:
+        host = self._host
+        with owner.bind():
+            file_history.retain(owner)
+            try:
+                yield
+            finally:
+                # Release before reporting completion to the tab. A missing checkpoint
+                # must keep earlier bytes protected and leave the turn outcome intact.
+                if file_history.exists(owner.state):
+                    paused = True
+                    try:
+                        with contextlib.suppress(Exception):
+                            paused = bool(await chat_turn.chat_pauses(host.lg_agent, host.config))
+                    finally:
+                        await asyncio.to_thread(file_history.release, owner, paused)
+                else:
+                    file_history.release(owner)
+
     async def run_request(
         self,
         text: str,
@@ -204,7 +225,8 @@ class TurnStreamer:
         key = uuid4().hex
         turn.message.id = key
         host = self._host
-        owner = FileRequest(host.settings.state_dir, host.thread_id, key)
+        owner = file_history.FileRequest(host.settings.state_dir, host.thread_id, key)
+        await asyncio.to_thread(file_history.start_request, owner)
         with owner.bind():
             await self._host._run_model_turn(text, socket, turn, saved)
 
@@ -212,16 +234,16 @@ class TurnStreamer:
         self, turn_input: chat_turn.ChatInput | chat_turn.ChatAnswer, websocket: EventSink
     ) -> str:
         host = self._host
-        owner = current_request.get()
+        owner = file_history.current_request.get()
         if isinstance(turn_input, chat_turn.ChatAnswer) and owner is None:
             saved = (await host.lg_agent.aget_state(host.config)).values
             if saved.get("thread_id") == host.thread_id and saved.get("request_id"):
-                owner = FileRequest(
+                owner = file_history.FileRequest(
                     host.settings.state_dir, host.thread_id, saved["request_id"]
                 )
         if owner is None:
             return await self.stream_turn(turn_input, websocket)
-        with owner.bind():
+        async with self._request(owner):
             return await self.stream_turn(turn_input, websocket)
 
     async def stream_turn(

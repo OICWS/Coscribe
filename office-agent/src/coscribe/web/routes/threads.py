@@ -16,6 +16,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+from ... import file_history
 from ...conversation import (
     OPENABLE_EXTENSIONS,
     ChatFiles,
@@ -129,6 +130,10 @@ def _listing_routes(router: APIRouter, state: AppState) -> None:
             checkpointer_holder["checkpointer"], state.thread_files.query_scope
         )
         thread_ids = [tid for tid in await reader.thread_ids() if is_thread_id(tid)]
+        pending = await asyncio.to_thread(file_history.pending_deletions, settings.state_dir)
+        thread_ids.extend(
+            sorted(tid for tid in pending.difference(thread_ids) if is_thread_id(tid))
+        )
         waiting = await _threads_waiting_for_input(state)
         environment_of = Environments(settings.state_dir).assignments()
         summaries: list[dict[str, Any]] = []
@@ -139,6 +144,8 @@ def _listing_routes(router: APIRouter, state: AppState) -> None:
             title_sidecar = _title_sidecar_path(thread_id)
             if title_sidecar.is_file():
                 preview = title_sidecar.read_text(encoding="utf-8").strip()
+            if thread_id in pending:
+                preview = "Deletion incomplete. Retry Delete. " + (preview or thread_id)
             meta = meta_store.get(thread_id)
             summaries.append(
                 {
@@ -291,6 +298,10 @@ def _delete_and_rename_routes(router: APIRouter, state: AppState) -> None:
         session = state.sessions.get(thread_id)
         if session is not None:
             await session.stop_and_wait()
+        if reason := await asyncio.to_thread(
+            file_history.deletion_blocker, settings.state_dir, thread_id
+        ):
+            return JSONResponse({"error": reason}, 409)
         await adoption.adopt([thread_id])  # what it made stays, unless it goes below
         # Read again here rather than taken from the page: what the dialog listed may have
         # changed since, and a path from the page is never trusted with a delete.

@@ -71,7 +71,6 @@ from ..conversation import ArtifactRegistry, ChatSessionLG, ThreadMetaStore
 from ..runtime import (
     DEFAULT_ENVIRONMENT,
     LLMClient,
-    ToolMetadata,
     empty_hooks_config,
     env_resolve_secret_for_display,
     load_custom_providers,
@@ -119,6 +118,7 @@ from .scheduler import Scheduler
 from .session_start import SessionStartHooks
 from .startup_recovery import StartupConfigError, serve_with_recovery
 from .state import AppState
+from .storage import delete_chat_records, recover_intact_chats
 from .thread_files import ThreadFiles
 
 
@@ -287,6 +287,7 @@ def _make_lifespan(
             trim: asyncio.Task[int] | None = None
             try:
                 checkpointer_holder["checkpointer"] = checkpointer
+                await recover_intact_chats(checkpointer, settings.state_dir)
                 await migrate_to_environments(settings, checkpointer)
                 mcp_connect_task = await _start_mcp_connect(settings, mcp_oauth, connectors)
                 interrupted = reconcile_interrupted_runs(settings.state_dir)
@@ -573,16 +574,13 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
         retain = (
             ArtifactRegistry(settings.state_dir).before_deletion(thread_id) if existed else None
         )
-        await checkpointer.adelete_thread(thread_id)
-        await asyncio.to_thread(ToolMetadata.delete_effects, settings.state_dir, thread_id)
-        thread_files.delete(thread_id)
-        ThreadMetaStore(settings.state_dir).delete(thread_id)
-        sessions.pop(thread_id, None)
-        if retain is not None:
-            cursor = await checkpointer.conn.execute(lookup, (thread_id,))
-            if await cursor.fetchone() is None:
-                retain()
-        return existed
+        async with delete_chat_records(
+            checkpointer, settings.state_dir, thread_id, retain
+        ) as pending:
+            thread_files.delete(thread_id)
+            ThreadMetaStore(settings.state_dir).delete(thread_id)
+            sessions.pop(thread_id, None)
+        return existed or pending
 
     scheduler = Scheduler(
         settings,

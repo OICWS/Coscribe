@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from .. import file_history
 from ._file_locks import file_lock, publish_exclusive, replace_with_retry, write_atomically
 
 
@@ -150,15 +151,16 @@ def publish_copy(
     """Publish an already staged copy while the caller holds both path reservations."""
     with _protect_copy_source(source):
         _check_source(source, source_digest)
-        publish_exclusive(staged, target)
-        if sys.platform != "win32":
-            # Linux CI has no mandatory share modes. Detect a write across
-            # link(2) and withdraw only an unchanged link to our private stage.
-            try:
-                _check_source(source, source_digest)
-            except ValueError:
-                _withdraw_copy(staged, target, output_digest)
-                raise
+        with file_history.staged(target, staged, exclusive=True):
+            publish_exclusive(staged, target)
+            if sys.platform != "win32":
+                # Linux CI has no mandatory share modes. Detect a write across
+                # link(2) and withdraw only an unchanged link to our private stage.
+                try:
+                    _check_source(source, source_digest)
+                except ValueError:
+                    _withdraw_copy(staged, target, output_digest)
+                    raise
 
 
 def _withdraw_copy(staged: Path, target: Path, expected: str) -> None:
@@ -206,6 +208,8 @@ def publish_file(
         fill(draft)
         if not create_only and path.is_file():
             shutil.copymode(path, draft)
+
+    def check() -> None:
         # Another program does not take the reservation, so look again just before replacing.
         if expected is not None and (not path.is_file() or file_digest(path) != expected):
             raise ValueError(
@@ -213,7 +217,7 @@ def publish_file(
             )
 
     with reserve_files(path):
-        write_atomically(path, stage, create_only=create_only)
+        write_atomically(path, stage, create_only=create_only, check=check)
 
 
 def copy_whole(source: Path, target: Path, known: bytes | None) -> str:
@@ -479,9 +483,10 @@ class SingleFileCommit(ABC):
                 with ExitStack() as rollback:
                     for path, data in self.companions.items():
                         _install(path, data, rollback)
-                    if self._snapshot() != base or _digest(stage) != expected:
-                        raise ValueError(self.changed)
-                    replace_with_retry(stage, files.target)
+                    with file_history.staged(files.target, stage):
+                        if self._snapshot() != base or _digest(stage) != expected:
+                            raise ValueError(self.changed)
+                        replace_with_retry(stage, files.target)
                     rollback.pop_all()
                 return self._confirm(files)
             finally:

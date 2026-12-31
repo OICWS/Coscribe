@@ -24,9 +24,13 @@ from typing import Annotated, Any, cast
 from langchain.tools import InjectedState
 from langchain_core.tools import BaseTool
 
-from .. import tools
-from ..file_history import current_request
-from ..runtime import current_agent, get_tool_metadata, redactor, tool_metadata
+from .. import file_history, tools
+from ..runtime import (
+    current_agent,
+    get_tool_metadata,
+    redactor,
+    tool_metadata,
+)
 from ..tool_titles import current_tool_name
 from ..tools import (
     QUESTION_TOOL_NAMES,
@@ -271,7 +275,7 @@ def _child_context(task_id: str) -> contextvars.Context:
     # as the child (`current_agent`): they share the parent's callables.
     context = contextvars.Context()
     WorkspaceScope.inherit_extra_folders(context)
-    context.run(current_request.set, current_request.get())
+    context.run(file_history.current_request.set, file_history.current_request.get())
     context.run(current_agent.set, f"subagent-{task_id}")
     return context
 
@@ -356,9 +360,14 @@ def build_delegation_tools(
         adapter = GraphDelegate(
             run, plan, chat_model, selected, host.defer_tools and not requested, core_names
         )
+        owner = file_history.current_request.get()
+        if owner:
+            file_history.retain(owner)
         runner = asyncio.create_task(
             run.drive(plan, adapter.execute), context=_child_context(task.task_id)
         )
+        if owner:
+            runner.add_done_callback(lambda _: file_history.release(owner))
         register_subagent_run(task.task_id, runner, adapter.transcript)
         # Saved only once registered: a record with no live runner reads as
         # cut off by a restart.

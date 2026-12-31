@@ -7,17 +7,22 @@ are read, a link is never followed, and no file's content is shown."""
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import os
+import sqlite3
 import stat
-from collections.abc import Container, Iterable, Iterator
+from collections.abc import AsyncIterator, Callable, Container, Iterable, Iterator
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Literal
 
+from fastapi import HTTPException
+
+from .. import file_history
 from ..config import Settings
-from ..runtime import Environments, app_data_dir, dotenv_path
+from ..runtime import Environments, ToolMetadata, app_data_dir, dotenv_path
 from ..state_files import read_state
 from ..tools import doc_side_folder
 
@@ -74,6 +79,8 @@ PLACES: tuple[Place, ...] = (
             "doc-rename.json",
             "doc_edits",
             "effects.sqlite*",
+            "file-history.sqlite*",
+            "*.chat-cleanup",
             "folder-briefs.json",
             "script-commits",
             "selfwake_seq.json",
@@ -193,7 +200,14 @@ class Storage:
         total = Size()
         taken = self._taken(place_id)
         for path in self.paths(place_id):
-            _measure(path, taken, total)
+            if place_id == "chats" and path.name == "file-history.sqlite":
+                try:
+                    total.size += file_history.usage(self._state)
+                    total.files += 1
+                except (OSError, sqlite3.Error):
+                    total.unreadable = True
+            else:
+                _measure(path, taken, total)
         return total
 
     def _taken(self, place_id: str) -> set[Path]:
@@ -374,3 +388,81 @@ def _measure(path: Path, skip: set[Path], total: Size) -> None:
                 continue
             except OSError:
                 total.unreadable = True
+
+
+async def _latest_checkpoint(checkpointer: Any, chat: str) -> str | None:
+    cursor = await checkpointer.conn.execute(
+        "SELECT checkpoint_id FROM checkpoints WHERE thread_id=? "
+        "ORDER BY checkpoint_id DESC LIMIT 1",
+        (chat,),
+    )
+    row = await cursor.fetchone()
+    return row[0] if row else None
+
+
+async def recover_intact_chats(checkpointer: Any, root: Path) -> None:
+    # Checkpoints are discarded in one transaction. The same checkpoint proves
+    # that the interrupted deletion never committed, even after an app restart.
+    for chat in await asyncio.to_thread(file_history.pending_deletions, root):
+        if checkpoint := await _latest_checkpoint(checkpointer, chat):
+            await asyncio.to_thread(file_history.cancel_admission, root, chat, checkpoint)
+
+
+@contextlib.asynccontextmanager
+async def delete_chat_records(
+    checkpointer: Any, root: Path, chat: str, retain: Callable[[], None] | None
+) -> AsyncIterator[bool]:
+    if reason := await asyncio.to_thread(file_history.deletion_blocker, root, chat):
+        raise HTTPException(status_code=409, detail=reason)
+    checkpoint = await _latest_checkpoint(checkpointer, chat)
+    if bool(checkpoint) != (retain is not None):
+        raise HTTPException(status_code=409, detail="Conversation changed. Retry deletion.")
+    pending = await asyncio.to_thread(file_history.begin_delete, root, chat, checkpoint)
+    # A publication may have finished with unresolved evidence while admission waited.
+    if reason := await asyncio.to_thread(file_history.deletion_blocker, root, chat):
+        if not pending:
+            await asyncio.to_thread(file_history.cancel_admission, root, chat, checkpoint)
+        raise HTTPException(status_code=409, detail=reason)
+    # A retry with a missing checkpoint alone proves nothing about the original admission.
+    absent = pending and await asyncio.to_thread(
+        file_history.started_without_checkpoint, root, chat
+    )
+    if absent and retain is not None:
+        raise HTTPException(
+            status_code=409, detail="A different conversation exists. Cleanup stopped."
+        )
+    try:
+        await checkpointer.adelete_thread(chat)
+    except (OSError, sqlite3.Error) as exc:
+        if checkpoint and await _latest_checkpoint(checkpointer, chat) == checkpoint:
+            await asyncio.to_thread(file_history.cancel_admission, root, chat, checkpoint)
+        raise HTTPException(
+            status_code=503, detail="Chat deletion incomplete. Retry deletion."
+        ) from exc
+    try:
+        cursor = await checkpointer.conn.execute(
+            "SELECT 1 FROM checkpoints WHERE thread_id = ? LIMIT 1", (chat,)
+        )
+        if await cursor.fetchone() is not None:
+            raise OSError("Chat checkpoints remain")
+        if retain is not None:
+            # Transfer exactly the registrations captured before checkpoint removal.
+            # Retrying later must never adopt a different generation of this chat.
+            retain()
+            await asyncio.to_thread(file_history.record_retention, root, chat)
+        elif (
+            pending
+            and not absent
+            and not await asyncio.to_thread(file_history.retention_confirmed, root, chat)
+        ):
+            raise HTTPException(
+                status_code=409, detail="Artifact retention is unresolved. Cleanup stopped."
+            )
+        await asyncio.to_thread(ToolMetadata.delete_effects, root, chat)
+        yield pending and not absent
+        await asyncio.to_thread(file_history.delete, root, chat)
+    except (OSError, sqlite3.Error) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Chat deletion is incomplete. Retry deletion to finish cleanup.",
+        ) from exc

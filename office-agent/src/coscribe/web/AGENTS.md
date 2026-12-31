@@ -20,7 +20,7 @@ None re-exported: `__all__` is empty. Entry points: `create_app_lg` and `main` i
 `create_app_lg`; tests import them to patch (`tests/web/helpers.py` holds the shared fakes).
 
 ## Depends on
-`coscribe`, `coscribe.code_runtime`, `coscribe.config`, `coscribe.conversation`,
+`coscribe.file_history`, `coscribe`, `coscribe.code_runtime`, `coscribe.config`, `coscribe.conversation`,
 `coscribe.coordinator`, `coscribe.runtime`, `coscribe.state_files`, `coscribe.runtime_lg`, `coscribe.thread_paths`, `coscribe.tool_titles`, `coscribe.tools`,
 `coscribe.workflow_spec`, `coscribe.workflows`.
 
