@@ -20,7 +20,7 @@ PULL = "pulls/17"
 COMMENTS = "issues/17/comments?per_page=100"
 RUNS = f"actions/runs?event=pull_request&head_sha={SHA}&per_page=100"
 RULES = "rules/branches/main?per_page=100"
-BOT = {"login": "github-actions[bot]", "type": "Bot"}
+BOT = {"id": 42, "login": "github-actions[bot]", "type": "Bot"}
 
 
 def jobs(i):
@@ -40,7 +40,6 @@ def sample():
         user={"type": "User", "login": "OICWS"},
         labels=[],
         comments=0,
-        body="private text @codex review",
     )
     names = ["full-checks", *sum(JOBS.values(), [])]
     rules = [{"context": n, "integration_id": 15368} for n in names]
@@ -68,7 +67,9 @@ def sample():
         )
         data[jobs(i)] = {
             "total_count": len(checks),
-            "jobs": [dict(done, run_id=i, name=name) for name in checks],
+            "jobs": [
+                dict(done, id=i * 10 + j, run_id=i, name=name) for j, name in enumerate(checks)
+            ],
         }
     data[RUNS] = {"total_count": 3, "workflow_runs": runs}
     event = dict(action="completed", repository=repo, workflow_run=runs[0])
@@ -81,12 +82,11 @@ def invoke(tmp_path, sample, monkeypatch, capsys):
     source = tmp_path / "event"
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(source))
 
-    def run(**late):
+    def run(refresh=None, **late):
         writes = []
-        seen = False
+        seen = set()
 
         def gh(args, *, capture_output, timeout, check, input):
-            nonlocal seen
             assert capture_output and check and timeout > 0
             assert args[:4] == ["gh", "api", "--hostname", "github.com"]
             assert args[4].startswith(f"repos/{REPO}/")
@@ -98,10 +98,12 @@ def invoke(tmp_path, sample, monkeypatch, capsys):
                 return subprocess.CompletedProcess(args, 0)
             assert input is None
             result = data[path]
-            if path == PULL:
-                if seen:
+            if path in seen:
+                if path == PULL:
                     result = dict(result, **late)
-                seen = True
+                elif refresh:
+                    result = refresh.get(path, result)
+            seen.add(path)
             return subprocess.CompletedProcess(args, 0, stdout=json.dumps(result).encode())
 
         source.write_text(json.dumps(event), encoding="utf-8")
@@ -109,7 +111,7 @@ def invoke(tmp_path, sample, monkeypatch, capsys):
         runpy.run_path(str(ROOT / "office-agent/scripts/quick_notice.py"), run_name="__main__")
         assert capsys.readouterr() == ("", "")
         for record in writes:
-            data[COMMENTS].append({"user": BOT, **record})
+            data[COMMENTS].append({"id": len(data[COMMENTS]) + 1, "user": BOT, **record})
             data[PULL]["comments"] += 1
         return writes
 
@@ -119,7 +121,8 @@ def invoke(tmp_path, sample, monkeypatch, capsys):
 def expected(state):
     return [
         {
-            "body": f"[CI] Quick checks {state} on {SHA}. Candidate and acceptance are separate.\n"
+            "body": f"[CI] Quick checks changed to {state} on {SHA}. "
+            "No release readiness or owner acceptance implied.\n"
             f"<!-- quick-notice:v1:{SHA}:{state} -->"
         }
     ]
@@ -152,7 +155,7 @@ def test_transitions(sample, invoke):
         {"state": "closed"},
         {"labels": [{"name": "hold"}]},
         {"labels": [{"name": "needs-maintainer"}]},
-        {"body": "Contributor: human\r\n"},
+        {"labels": [{"name": "parked"}]},
         {"user": BOT},
         {"user": {"type": "User", "login": "external"}},
         {"head": {"repo": {"full_name": "fork/repo"}}},
@@ -199,6 +202,30 @@ def test_incomplete_or_changed(sample, invoke):
     assert invoke() == []
     runs[1]["pull_requests"].pop()
     data[RULES][0]["parameters"]["required_status_checks"].pop()
+    assert invoke() == []
+
+
+def test_refresh_rules_and_jobs(sample, invoke):
+    _, data = sample
+    assert invoke(refresh={RULES: []}) == []
+    assert invoke(refresh={RULES: [dict(data[RULES][0], ruleset_id=9)]}) == []
+    job = data[jobs(1)]["jobs"][0]
+    for change in ({"id": 55}, {"status": "queued"}, {"conclusion": "failure"}):
+        assert invoke(refresh={jobs(1): {"total_count": 1, "jobs": [dict(job, **change)]}}) == []
+
+
+def test_refresh_marker_and_hold(sample, invoke):
+    _, data = sample
+    previous = {"id": 7, "user": BOT, **expected("failed")[0]}
+    data[COMMENTS] = [previous]
+    data[PULL]["comments"] = 1
+    for change in (expected("passed")[0], {"user": dict(BOT, id=22)}, {"id": 8}, {"body": ""}):
+        assert invoke(refresh={COMMENTS: [dict(previous, **change)]}) == []
+    for label in ("HOLD", "parked", "needs-maintainer"):
+        assert invoke(labels=[{"name": label}]) == []
+    assert invoke(draft=True) == []
+    assert invoke(state="closed") == []
+    assert invoke() == expected("passed")
     assert invoke() == []
 
 

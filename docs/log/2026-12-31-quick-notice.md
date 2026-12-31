@@ -15,7 +15,15 @@ Why: A PR can wait unnoticed after its quick checks finish.
   and fails-before. It announces the first pass per head and subsequent failures
   and recoveries. It ignores initial failures, including pending review. Only the
   shared account's same-repository open non-draft PRs targeting main qualify.
-  Declared humans, holds, parked and needs-maintainer labels are excluded.
+  The script checks hold, parked and needs-maintainer labels at selection and
+  again just before posting. It reads no PR description for human declarations
+  and interprets no discussion as permission. A human using the shared account
+  or a verbal hold without a label can therefore still get a notice.
+- Before posting, the script repeats the rules, runs, job results and bot marker
+  reads and checks the live PR again. Changed evidence suppresses the notice.
+  The coordinator must reconcile all holds, Planner and Duet decisions, and
+  required gates independently. A quick-check change implies neither release
+  readiness nor owner acceptance.
 - The comment reports a snapshot of quick jobs only. It cannot establish acceptance,
   candidate validity or permission to merge. The sixth requirement, full-checks,
   comes from a separate dispatch. Neither that dispatch nor main pushes provide the

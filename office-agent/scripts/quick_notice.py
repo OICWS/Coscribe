@@ -59,7 +59,6 @@ def eligible(pr, number, sha, branch):
         and pr["head"]["sha"] == sha
         and pr["head"]["ref"] == branch
         and pr["base"]["ref"] == "main"
-        and not re.search(r"^\s*contributor:\s*human\s*$", pr["body"] or "", re.I | re.M)
         and not any(
             label["name"].lower() in {"hold", "needs-maintainer", "parked"}
             for label in pr["labels"]
@@ -67,8 +66,7 @@ def eligible(pr, number, sha, branch):
     )
 
 
-def known_rules():
-    rules = api("rules/branches/main?per_page=100")
+def known_rules(rules):
     checks = [
         check
         for rule in rules
@@ -106,8 +104,8 @@ def latest(number, sha, branch, repo_id):
 
 
 def outcome(selected, sha):
-    failed = False
-    for path, (run_id, attempt, _conclusion) in selected.items():
+    evidence = {}
+    for path, (run_id, attempt, conclusion) in selected.items():
         page = api(f"actions/runs/{run_id}/jobs?filter=latest&per_page=100")
         jobs = page["jobs"]
         if len(jobs) != page["total_count"] or len(jobs) >= 100:
@@ -125,17 +123,20 @@ def outcome(selected, sha):
                 or job["conclusion"] not in {"success", "failure"}
             ):
                 return None
-            failed |= job["conclusion"] == "failure"
-    if failed:
-        return "failed"
+            if job["conclusion"] == "failure" and conclusion != "failure":
+                return None
+            evidence[name] = (job["id"], job["conclusion"])
+    if any(result == "failure" for _, result in evidence.values()):
+        return "failed", evidence
     if all(run[2] == "success" for run in selected.values()):
-        return "passed"
+        return "passed", evidence
     return None
 
 
 def message(sha, state):
     return (
-        f"[CI] Quick checks {state} on {sha}. Candidate and acceptance are separate.\n"
+        f"[CI] Quick checks changed to {state} on {sha}. "
+        "No release readiness or owner acceptance implied.\n"
         f"<!-- quick-notice:v1:{sha}:{state} -->"
     )
 
@@ -164,40 +165,51 @@ def main(event):
         return
     pull = f"pulls/{number}"
     pr = api(pull)
-    if not eligible(pr, number, sha, branch) or not known_rules():
-        return
-    selected = latest(*key)
-    if not selected:
-        return
-    state = outcome(selected, sha)
-    if not state:
+    if not eligible(pr, number, sha, branch):
         return
     path = f"issues/{number}/comments"
-    comments = api(f"{path}?per_page=100")
-    if len(comments) >= 100 or len(comments) != pr["comments"]:
+    first = snapshot(key, path, pr["comments"])
+    if first is None:
         return
-    previous = next(
-        (
-            c["body"]
-            for c in reversed(comments)
-            if c["user"]["login"] == "github-actions[bot]"
-            and c["user"]["type"] == "Bot"
-            and c["body"] in (message(sha, "passed"), message(sha, "failed"))
-        ),
-        None,
-    )
-    # Independent review often fails before the reviewer has even arrived.
-    if previous == message(sha, state) or (not previous and state == "failed"):
+    state, markers = first[:2]
+    if (markers and markers[-1][1] == state) or (not markers and state == "failed"):
         return
-    if latest(*key) != selected:
+    # An edit can change the marker without changing the comment count.
+    if snapshot(key, path, pr["comments"]) != first:
         return
     current = api(pull)
     if (
         eligible(current, number, sha, branch)
-        and current["comments"] == len(comments)
+        and current["comments"] == pr["comments"]
         and current["base"]["sha"] == pr["base"]["sha"]
     ):
         api(path, message(sha, state))
+
+
+def snapshot(key, path, count):
+    sha = key[1]
+    rules = api("rules/branches/main?per_page=100")
+    if not known_rules(rules):
+        return None
+    selected = latest(*key)
+    result = outcome(selected, sha) if selected else None
+    if not result:
+        return None
+    comments = api(f"{path}?per_page=100")
+    if len(comments) >= 100 or len(comments) != count:
+        return None
+    markers = []
+    expected = {message(sha, state): state for state in ("passed", "failed")}
+    for comment in comments:
+        author = comment["user"]
+        if author["login"] != "github-actions[bot]" or author["type"] != "Bot":
+            continue
+        if comment["body"] in expected:
+            markers.append((comment["id"], expected[comment["body"]], author["id"]))
+        elif f"quick-notice:v1:{sha}:" in comment["body"]:
+            return None
+    state, evidence = result
+    return state, markers, rules, selected, evidence
 
 
 if __name__ == "__main__":
