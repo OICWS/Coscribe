@@ -9,13 +9,12 @@ from dotenv import dotenv_values
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from ...conversation import ChatSessionLG, question_answer
-from ...conversation.wire import ErrorEvent
 from ..browser_panel import BrowserPanelError, BrowserPanelSession
 from ..state import AppState
 
 
-def _unsent(message: str, unsent_request_id: str | None) -> ErrorEvent:
-    error = ErrorEvent(type="error", message=message)
+def _unsent(message: str, unsent_request_id: str | None) -> dict[str, str]:
+    error = {"type": "error", "message": message}
     if unsent_request_id:
         error["unsent_request_id"] = unsent_request_id
     return error
