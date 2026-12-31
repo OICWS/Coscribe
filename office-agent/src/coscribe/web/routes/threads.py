@@ -61,6 +61,7 @@ from ..state import AppState
 
 logger = logging.getLogger(__name__)
 
+FOLDER_CHANGED = "The folder changed after its card was shown. Review it again."
 SIDE_CHAT_FAILED = "The model could not answer. Try again, or check the model in Settings."
 # Results a person would read; past them, another word finds the chat sooner.
 SEARCH_LIMIT = 50
@@ -409,8 +410,8 @@ def _task_and_draft_routes(router: APIRouter, state: AppState) -> None:
         folders = session._assembly.workspace_folders
         try:
             accepted = folders.accept(folder, body.revision)
-        except folders.Conflict as exc:
-            now = {"error": str(exc), "workspace": folders.shown(folder)}
+        except folders.Conflict:
+            now = {"error": FOLDER_CHANGED, "workspace": folders.shown(folder)}
             return JSONResponse(now, status_code=409)
         await state.prepare_workspace_connectors(session)
         return {"workspace": accepted}
