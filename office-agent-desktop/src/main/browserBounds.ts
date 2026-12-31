@@ -1,4 +1,4 @@
-import type { Rectangle, WebContentsView } from "electron";
+import type { Rectangle, View } from "electron";
 
 // The host reports CSS pixels. Round the scaled edges independently so the
 // native page ends on the same pixel as the rest of the UI at fractional zoom.
@@ -10,8 +10,8 @@ export function nativeBounds(rect: Rectangle, zoom: number): Rectangle {
   return { x, y, width, height };
 }
 
-const appliedBounds = new WeakMap<WebContentsView, Rectangle>();
-export function setBoundsReliably(view: WebContentsView, rect: Rectangle): void {
+const appliedBounds = new WeakMap<View, Rectangle>();
+export function setBoundsReliably(view: View, rect: Rectangle): void {
   const previous = appliedBounds.get(view);
   if (previous && previous.x === rect.x && previous.y === rect.y && previous.width === rect.width && previous.height === rect.height) return;
   appliedBounds.set(view, { ...rect });
@@ -21,6 +21,6 @@ export function setBoundsReliably(view: WebContentsView, rect: Rectangle): void 
   view.setBounds(rect);
 }
 
-export function forgetBounds(view: WebContentsView): void {
+export function forgetBounds(view: View): void {
   appliedBounds.delete(view);
 }

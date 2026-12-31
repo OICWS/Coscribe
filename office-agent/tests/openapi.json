@@ -1635,6 +1635,18 @@
             "title": "At",
             "type": "string"
           },
+          "browser_viewport": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Viewport"
+          },
           "day_of_month": {
             "anyOf": [
               {
