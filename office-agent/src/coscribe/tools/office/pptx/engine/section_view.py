@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from coscribe_pptx import svg_box
 from coscribe_pptx.compiler import SVG_NS, PageReport
 from coscribe_pptx.rendering import (
     drawingml_text_baseline_offset,
@@ -120,6 +121,24 @@ def _outline(image: ET.Element, root: ET.Element) -> ET.Element:
         if path.get("id") == clip and (corner := path.find(f"{_S}rect")) is not None:
             outline.set("rx", corner.get("rx", "0"))
     return outline
+
+
+def draw_text_boxes(root: ET.Element) -> None:
+    """Use the section's existing wrapping and list markers in the slide picture."""
+    for index, node in enumerate(root):
+        if node.tag == _S + "g":
+            draw_text_boxes(node)
+        if node.tag != _S + "text" or svg_box.EXTENT not in node.attrib:
+            continue
+        try:
+            box = svg_box.plan_box(node, PageReport("view"))
+        except (KeyError, ValueError):
+            continue
+        group = _text_group(box)
+        group.set("transform", f"scale({1 / _PAGE_PX})")
+        if node.get("id"):
+            group.set("id", node.attrib["id"])
+        root[index] = group
 
 
 def _text_group(box: TextBox) -> ET.Element:
