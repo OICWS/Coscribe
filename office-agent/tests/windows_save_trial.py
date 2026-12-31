@@ -5,8 +5,12 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import json
+import mmap
 import os
+import struct
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 ORIGINAL = b"initial version\n"
@@ -35,6 +39,65 @@ def permissions(path: Path) -> bytes:
     return hashlib.sha256(data.raw[: size.value]).digest()
 
 
+def explicit_permissions(path: Path) -> None:
+    # Scope is one disposable file. Convert inherited entries to explicit
+    # entries without granting any new rights or changing the parent directory.
+    inherited = permissions(path)
+    subprocess.run(["icacls", str(path), "/inheritance:d"], check=True, capture_output=True)
+    assert permissions(path) != inherited
+
+
+def duration(folder: Path, label: str) -> float:
+    start, end = struct.unpack("<QQ", (folder / label).read_bytes())
+    assert end > start > 0
+    return (end - start) / 1e9
+
+
+def interval(folder: Path, label: str) -> str:
+    start, end = struct.unpack("<QQ", (folder / label).read_bytes())
+    return "after" if end else "bracketed" if start else "before"
+
+
+def measured_replace(target: Path, staged: Path, backup: Path, label: str) -> int:
+    # The file mapping retains markers across child termination. This brackets
+    # the call in user space; it cannot locate a kill inside the kernel.
+    with (target.parent / label).open("r+b") as stream, mmap.mmap(stream.fileno(), 16) as marks:
+        native = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
+        paths = str(target), str(staged), str(backup)
+        pause(label)
+        struct.pack_into("<Q", marks, 0, time.perf_counter_ns())
+        success = native(*paths, 0, None, None)
+        struct.pack_into("<Q", marks, 8, time.perf_counter_ns())
+        return 0 if success else ctypes.get_last_error()
+
+
+def two_steps(folder: Path) -> str:
+    target = folder / "file"
+    staged = folder / "edit"
+    backup = folder / "displaced"
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    # GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, OPEN_EXISTING.
+    handle = kernel.CreateFileW(str(target), 0x80000000, 5, None, 3, 0, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        pause("held")
+        target.rename(backup)
+        pause("aside")
+        if backup.read_bytes() != ORIGINAL:
+            restore_name(folder, backup)
+            return "conflict"
+        try:
+            staged.rename(target)  # On Windows this never replaces an occupied name.
+        except FileExistsError:
+            return "conflict"
+        pause("installed")
+        return "observed" if target.read_bytes() == EDIT else "conflict"
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
 def replace(target: Path, staged: Path, backup: Path) -> int:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     if kernel.ReplaceFileW(str(target), str(staged), str(backup), 0, None, None):
@@ -61,6 +124,7 @@ def restore_name(folder: Path, backup: Path) -> None:
         # Windows rename fails if someone has already filled the gap.
         temp = folder / "restart-copy"
         record(temp, backup.read_bytes())
+        explicit_permissions(temp)
         try:
             temp.rename(target)
         except FileExistsError:
@@ -78,12 +142,19 @@ def run(folder: Path, restart: bool) -> str:
         assert target.read_bytes() == ORIGINAL
         record(folder / "before", ORIGINAL)
         record(staged, EDIT)
+        if sys.argv[1] == "steps":
+            explicit_permissions(staged)
+            assert permissions(staged) == permissions(target)
+        else:
+            assert permissions(staged) != permissions(target)
         pause("copied")
         if target.read_bytes() != ORIGINAL:
             return "changed"
         record(prepared, json.dumps([backup.name, second.name]).encode())
         pause("prepared")
-        error = replace(target, staged, backup)
+        if sys.argv[1] == "steps":
+            return two_steps(folder)
+        error = measured_replace(target, staged, backup, "swap")
         if error:
             restore_name(folder, backup)
             raise OSError(error, "trial replacement failed")
@@ -104,11 +175,15 @@ def run(folder: Path, restart: bool) -> str:
                 record(repair, caught)
             assert repair.read_bytes() == caught
             pause("repair-ready")
-            error = replace(target, repair, second)
+            if target.read_bytes() != EDIT:
+                return "conflict"
+            error = measured_replace(target, repair, second, "repair-call")
             if error:
                 restore_name(folder, second)
                 raise OSError(error, "trial repair failed")
             pause("repaired")
+        if second.exists() and second.read_bytes() != EDIT:
+            return "conflict: later outside save in during-repair"
         return "conflict"
     if target.read_bytes() != EDIT:
         return "uncertain"
