@@ -560,11 +560,18 @@ export const getThreadActivity = (threadId: string) =>
 export const rereadFolderBrief = (threadId: string, path: string) =>
   postJson<FolderBrief>(`/api/threads/${encodeURIComponent(threadId)}/folder-brief`, { path });
 
-/** Accepts the notes and skills a conversation's folder keeps in `.coscribe/`, as they are now. */
-export const acceptWorkspaceNotes = (threadId: string, path: string) =>
-  postJson<{ workspace: WorkspaceNotes | null }>(`/api/threads/${encodeURIComponent(threadId)}/workspace-notes`, {
-    path,
+/** Accepts what a conversation's folder keeps in `.coscribe/`, as the card with `revision` showed it.
+ * `changed`: nothing was accepted, and `workspace` is what the folder holds now. */
+export async function acceptWorkspaceNotes(threadId: string, path: string, revision: string) {
+  const res = await fetch(`/api/threads/${encodeURIComponent(threadId)}/workspace-notes`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path, revision }),
   });
+  if (res.status !== 409) await checkOk(res);
+  const { workspace } = (await res.json()) as { workspace: WorkspaceNotes | null };
+  return { workspace, changed: res.status === 409 };
+}
 
 /** Resolves to an error message, or null once the file was handed to the OS.
  * `current` as in `currentFileDownloadUrl`. */

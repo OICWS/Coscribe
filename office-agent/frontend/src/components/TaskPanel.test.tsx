@@ -189,17 +189,35 @@ it("explains empty outputs in the chosen language", async () => {
   expect(host.textContent).not.toContain("Finished files");
 });
 
+const changedRules = {
+  notes: false, skills: [], settings: true, connectors: [], variables: {}, trusted: false, revision: "r1",
+  rules: { deny: [], ask: [], allow: [] }, rules_changed: true, rules_ending: { deny: ["Write"], ask: [] },
+};
+const withRules = { ...empty, folders: [{ path: "/sales", name: "sales", brief: "", written_at: null, writing: false, workspace: changedRules }] };
+
 it("accepts a folder's settings from its card", async () => {
-  const workspace = {
-    notes: false, skills: [], settings: true, connectors: [], variables: {}, trusted: false,
-    rules: { deny: [], ask: [], allow: [] }, rules_changed: true, rules_ending: { deny: ["Write"], ask: [] },
-  };
-  const folder = { path: "/sales", name: "sales", brief: "", written_at: null, writing: false, workspace };
-  vi.spyOn(rest, "getThreadActivity").mockResolvedValue({ ...empty, folders: [folder] });
-  const accept = vi.spyOn(rest, "acceptWorkspaceNotes").mockResolvedValue({ workspace: null });
+  vi.spyOn(rest, "getThreadActivity").mockResolvedValue(withRules);
+  const accept = vi.spyOn(rest, "acceptWorkspaceNotes").mockResolvedValue({ workspace: null, changed: false });
   show();
   await settle();
   await act(async () => button("Confirm").click());
-  expect(accept).toHaveBeenCalledWith("thread", "/sales");
+  expect(accept).toHaveBeenCalledWith("thread", "/sales", "r1");
   expect(host.textContent).not.toContain("Confirm");
+});
+
+it("shows what the folder holds now when its card was out of date", async () => {
+  vi.spyOn(rest, "getThreadActivity").mockResolvedValue(withRules);
+  const now = { ...changedRules, revision: "r2", rules_ending: { deny: ["Write"], ask: ["DeleteFile"] } };
+  const request = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ error: "changed", workspace: now }, { status: 409 }));
+  vi.stubGlobal("fetch", request);
+  show();
+  await settle();
+  expect(host.textContent).not.toContain("DeleteFile");
+  await act(async () => button("Confirm").click());
+  await settle();
+  expect(JSON.parse(request.mock.calls[0][1].body as string)).toEqual({ path: "/sales", revision: "r1" });
+  expect(host.textContent).toContain("DeleteFile");
+  expect(host.querySelector("[role=alert]")!.textContent).toContain("nothing was accepted");
+  await act(async () => button("Confirm").click());
+  expect(JSON.parse(request.mock.calls[1][1].body as string)).toEqual({ path: "/sales", revision: "r2" });
 });
