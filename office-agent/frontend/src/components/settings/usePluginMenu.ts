@@ -3,11 +3,20 @@ import { useClickOutside } from "../../lib/useClickOutside";
 
 // The settings body clips popups. A row near the bottom can have much more
 // room above the trigger, but the sticky search controls occupy some of it.
-function fitMenu(trigger: HTMLButtonElement, menu: HTMLElement) {
-  const panel = trigger.closest("[data-settings-scroll]");
-  if (!panel) return;
+function fitMenu(panel: Element, trigger: HTMLButtonElement, menu: HTMLElement) {
   const bounds = panel.getBoundingClientRect();
   const anchor = trigger.getBoundingClientRect();
+  // The panel can be narrower than a menu's preferred minimum. Let the
+  // labels wrap before measuring how much vertical room they need.
+  // Reduced motion gives every element a short transition. Measure the
+  // final dimensions, not the first frame of that transition.
+  menu.style.transitionProperty = "none";
+  menu.style.right = menu.style.minWidth = menu.style.maxWidth = menu.style.whiteSpace = "";
+  const width = panel.clientWidth - 8;
+  if (width > 0 && menu.getBoundingClientRect().width > width) {
+    menu.style.minWidth = menu.style.maxWidth = width + "px";
+    menu.style.whiteSpace = "normal";
+  }
   const toolbar = panel.querySelector("[data-plugin-toolbar]");
   const top = toolbar && !toolbar.contains(trigger) ? toolbar.getBoundingClientRect().bottom : bounds.top;
   const above = anchor.top - top;
@@ -18,7 +27,7 @@ function fitMenu(trigger: HTMLButtonElement, menu: HTMLElement) {
   menu.style.maxHeight = Math.max(0, (flip ? above : below) - 8) + "px";
   menu.style.overflowY = "auto";
   const left = menu.getBoundingClientRect().left;
-  if (left < bounds.left) menu.style.right = (left - bounds.left - 4) + "px";
+  if (left < bounds.left + 4) menu.style.right = (left - bounds.left - 4) + "px";
 }
 
 /** Keep the first Escape inside an open menu. Settings listens on window. */
@@ -33,9 +42,17 @@ export function usePluginMenu() {
     if (!open || !button.current) return;
     const menu = ref.current?.querySelector<HTMLElement>('[role="menu"]');
     if (!menu) return;
-    fitMenu(button.current, menu);
+    const trigger = button.current;
+    const panel = trigger.closest("[data-settings-scroll]");
+    const fit = () => { if (panel) fitMenu(panel, trigger, menu); };
+    fit();
     const active = menu.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? menu.querySelector("button:enabled");
     if (active instanceof HTMLButtonElement) active.focus({ preventScroll: true });
+    // The navigation rail may change width after the window resize.
+    if (!panel || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(panel);
+    return () => observer.disconnect();
   }, [open]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

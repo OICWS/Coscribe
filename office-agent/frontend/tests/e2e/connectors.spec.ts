@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
 test("Discover lists hosted connectors with their icons, and a page shows tools and who makes it", async ({ page }) => {
@@ -76,4 +80,44 @@ test("the marketplace keeps a connector detail wide and returns to the same card
   await button("Your plugins").click();
   await expect(button("Find and add more plugins")).toBeFocused();
   await expect(button("Plugins")).toBeVisible();
+});
+
+test("the connector menu stays inside a narrow Plugins panel across resizes with reduced motion", async ({ page }) => {
+  const name = "menu_" + randomUUID().slice(0, 8);
+  const added = await page.request.post("/api/mcp/servers", {
+    data: {
+      name,
+      command: process.env.COSCRIBE_E2E_PYTHON ?? "python",
+      args: [fileURLToPath(new URL("./fixtures/inbox_mcp.py", import.meta.url))],
+      env: { INBOX_FILE: join(tmpdir(), name + ".json") },
+    },
+  });
+  expect(added.ok(), await added.text()).toBeTruthy();
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.goto("/");
+    const button = (label: string) => page.getByRole("button", { name: label, exact: true });
+    await button("Settings").click();
+    await button("Plugins").click();
+    await button("Connectors").click();
+    const trigger = button("Options for " + name);
+    await trigger.click();
+    const menu = page.getByRole("menu");
+    const panel = page.locator("[data-settings-scroll]").last();
+    for (const width of [320, 760, 320]) {
+      await page.setViewportSize({ width, height: 760 });
+      await expect(menu).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => panel.evaluate(p => p.scrollWidth - p.clientWidth)).toBe(0);
+      // The navigation rail collapses after the window changes size. A menu
+      // fitted before that second layout can leave its own labels clipped.
+      await expect.poll(() => menu.evaluate(m => m.scrollWidth - m.clientWidth)).toBe(0);
+    }
+    await page.keyboard.press("End");
+    await expect(menu.getByRole("menuitem").last()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  } finally {
+    await page.request.delete("/api/mcp/servers/" + name);
+  }
 });
