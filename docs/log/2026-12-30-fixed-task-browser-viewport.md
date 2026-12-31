@@ -11,7 +11,12 @@ the window height. A minimum width alone could not keep the recorded layout.
   Older workflows keep their 1280-pixel minimum and variable height until enabled.
 - The scheduler copies the chosen size into each run. Electron clips the visible
   page to the panel and keeps the layout and picture coordinates independent of
-  panel size. Closing the run releases the lock. Ordinary chat still adapts.
+  panel size. A person taking over can reach the whole page. The tab restores
+  the site zoom and releases the lock even when the panel is hidden.
+- A later manual zoom change still applies to the site. Ordinary chat
+  follows the panel dimensions again after a run or a workflow test ends.
+- The command line shows the proposed dimensions when confirming a task
+  and saves them on creation or an explicit change.
 - TestWorkflow uses the saved size or the new draft’s suggestion through the final
   screenshot. Agent steps and their delegates use the same dimensions as direct
   browser steps. The layout is released before chat continues. Site permissions

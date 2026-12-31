@@ -23,7 +23,9 @@ A site can move **Export** into a menu when the window gets smaller. Open **Brow
 
 The list includes five common sizes and any other size saved for the task or suggested by the AI. Keep the size that worked during testing to avoid moving buttons.
 
-With **Keep the page size fixed** on, a smaller panel shows part of the page. The task can still click beyond that edge. Changes apply to the next run. Older tasks keep their previous layout until you turn this on. The setting leaves ordinary chats and site permissions unchanged.
+With **Keep the page size fixed** on, a smaller panel shows part of the page. The task can still click beyond that edge. If you take over, the page scales to fit the panel so you can reach the controls. The task tab uses 100% zoom for the run and restores your site zoom when it ends.
+
+Changes apply to the next run. Older tasks keep their previous layout until you turn this on. The setting leaves ordinary chats and site permissions unchanged.
 
 Display scaling can round a page dimension by one pixel. If the page size differs, Coscribe reports both sizes before continuing with a click. Choose a size tested on this display and run the task again.
 

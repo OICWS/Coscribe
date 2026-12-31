@@ -33,7 +33,10 @@ import { join } from "node:path";
 import { t } from "./uiLanguage";
 import { browserOperation, runningSteps, tabHasWork } from "./browserAgentSteps";
 import { type BrowserViewport, cdpFor, existingCdp } from "./browserCdp";
-import { type ViewportCrop, cropPage, detachView, layoutPages } from "./browserViewport";
+import {
+  TASK_ZOOM_CHANNEL, loadPendingZoom, onPageNavigation, rememberPageZoom, savePendingZoom, setUserZoom,
+} from "./browserPageZoom";
+import { type ViewportCrop, cropPage, detachView, layoutPages, releasePage } from "./browserViewport";
 import { CONTENT_SIGNED_IN_CHANNEL, LOGIN_OFFER_EVENT, loginOffer } from "./browserLoginOffer";
 import { browserSettings, desktopLayoutFor, normalizeSite, setDesktopLayout, updateBrowserSettings } from "./browserPermissions";
 import { openTabExternally, registerTabActions } from "./browserTabActions";
@@ -71,8 +74,6 @@ const CONTENT_WHEEL_ZOOM_CHANNEL = "browser-panel-content:wheel-zoom";
 const PARTITION = "persist:coscribe-browser";
 // As in Claude's browser: past this the tab strip can't show a usable tab.
 export const MAX_TABS = 16;
-const MIN_ZOOM_FACTOR = 0.25;
-const MAX_ZOOM_FACTOR = 5;
 const ZOOM_STEP_FACTOR = 1.1;
 
 export type PanelRect = Rectangle;
@@ -134,10 +135,6 @@ let viewHidden = false;
 const openWaiters: Array<() => void> = [];
 let browserSession: Session | undefined;
 
-function clampZoomFactor(factor: number): number {
-  return Math.min(MAX_ZOOM_FACTOR, Math.max(MIN_ZOOM_FACTOR, factor));
-}
-
 /** What the address bar (or the AI) typed, as a URL: a full URL or a
  * special scheme stays as is; "baidu.com" gets https://; a local address
  * like "localhost:3000" gets http://; anything that isn't an address is
@@ -171,6 +168,7 @@ export function onTabDownload(handler: (item: DownloadItem, wc: WebContents) => 
 export function tabSession(): Session {
   if (browserSession) return browserSession;
   browserSession = session.fromPartition(PARTITION);
+  loadPendingZoom(browserSession);
   browserSession.on("will-download", (_event, item, wc) => downloadHandler?.(item, wc));
   // Electron grants every permission by default; a site shouldn't get the
   // camera, microphone or location just by asking.
@@ -275,6 +273,7 @@ function userControl(id: number, enabled: boolean): void {
   if (!tab) return;
   tab.userControlled = enabled;
   if (enabled) for (const step of runningSteps.values()) if (step.tabId === id) step.stop = true;
+  if (tab.crop) layout();
   setTabActivity(id);
   sendTabs();
 }
@@ -305,16 +304,7 @@ export function tabShown(tab: Tab): boolean {
 export function releaseTabs(group: string): void {
   let changed = false;
   for (const tab of groupTabs(group)) {
-    if (tab.crop) {
-      detachView(win, tab);
-      tab.crop.frame.removeChildView(tab.view);
-      tab.crop = undefined;
-      changed = true;
-    }
-    const cdp = existingCdp(tab.view.webContents);
-    if (!cdp?.driving) continue;
-    cdp.driving = false;
-    void cdp.fit(!tabShown(tab), lastPanelSize).catch(() => undefined);
+    if (releasePage(win, tab, lastPanelSize)) changed = true;
   }
   if (changed) layout();
 }
@@ -322,7 +312,14 @@ export function releaseTabs(group: string): void {
 export async function driveTab(tab: Tab, downloadDir: unknown, size?: BrowserViewport, run = false, desktop = false) {
   const cdp = cdpFor(tab.view.webContents);
   await cdp.drive(tab.group, downloadDir, !tabShown(tab), lastPanelSize, run, desktop, size);
-  if (cdp.lockedViewport && cropPage(win, tab, cdp.lockedViewport)) layout();
+  if (cdp.lockedViewport && cropPage(win, tab, cdp.lockedViewport)) {
+    const wc = tab.view.webContents;
+    if (!tab.blank) {
+      rememberPageZoom(wc);
+      wc.send(TASK_ZOOM_CHANNEL, null);
+    }
+    layout();
+  }
   return cdp;
 }
 
@@ -377,11 +374,8 @@ export function createTab(url?: string, group: string = viewedGroup, popup?: Web
     }
   });
   wc.on("did-navigate", () => {
+    onPageNavigation(wc);
     tab.loadError = null;
-    // The next origin can have a different saved zoom.
-    if (tab.crop) cropPage(win, tab, tab.crop.size);
-    const cdp = existingCdp(wc);
-    if (cdp?.lockedViewport) void cdp.fit(!tabShown(tab), lastPanelSize).catch(() => undefined);
     if (pickModeActive && tab.group === viewedGroup && tab.id === activeIds.get(group)) wc.send(CONTENT_SET_PICK_MODE_CHANNEL, true);
     sendTabs();
   });
@@ -430,9 +424,9 @@ export function createTab(url?: string, group: string = viewedGroup, popup?: Web
       event.preventDefault();
       return;
     }
-    if (input.key === "+" || input.key === "=") wc.setZoomFactor(clampZoomFactor(wc.getZoomFactor() * ZOOM_STEP_FACTOR));
-    else if (input.key === "-") wc.setZoomFactor(clampZoomFactor(wc.getZoomFactor() / ZOOM_STEP_FACTOR));
-    else if (input.key === "0") wc.setZoomFactor(1);
+    if (input.key === "+" || input.key === "=") setUserZoom(wc, wc.getZoomFactor() * ZOOM_STEP_FACTOR, tabs);
+    else if (input.key === "-") setUserZoom(wc, wc.getZoomFactor() / ZOOM_STEP_FACTOR, tabs);
+    else if (input.key === "0") setUserZoom(wc, 1, tabs);
     else return;
     event.preventDefault(); // Keep the application menu from also zooming the host.
   });
@@ -570,6 +564,7 @@ function closePanel(): void {
 /** App quit: closes every tab's renderer explicitly rather than trusting
  * the window's teardown to. */
 export function destroyBrowserPanel(): void {
+  savePendingZoom();
   for (const timer of activityIdleTimers.values()) clearTimeout(timer);
   activityIdleTimers.clear();
   closePanel();
@@ -587,6 +582,12 @@ function takeOverActive(): Tab | undefined {
 
 /** What a tab's own content script reports: a picked element, a ctrl+wheel and a sign-in. */
 function registerContentMessages(): void {
+  // On a new document the renderer can still report the previous site's zoom.
+  ipcMain.on(TASK_ZOOM_CHANNEL, event => {
+    const fixed = event.senderFrame === event.sender.mainFrame && tabFor(event.sender)?.crop;
+    if (fixed) rememberPageZoom(event.sender);
+    event.returnValue = Boolean(fixed);
+  });
   ipcMain.on(CONTENT_PICKED_CHANNEL, (event, info: PickedElementInfo) => {
     const tab = tabFor(event.sender);
     if (tab) void handlePicked(tab, info);
@@ -600,7 +601,7 @@ function registerContentMessages(): void {
   // A page swallows its own ctrl+wheel, so the content script reports it.
   ipcMain.on(CONTENT_WHEEL_ZOOM_CHANNEL, (event, deltaY: number) => {
     const tab = tabFor(event.sender);
-    if (tab && !tab.crop) event.sender.setZoomFactor(clampZoomFactor(event.sender.getZoomFactor() * (1 - deltaY * 0.001)));
+    if (tab && !tab.crop) setUserZoom(event.sender, event.sender.getZoomFactor() * (1 - deltaY * 0.001), tabs);
   });
 }
 

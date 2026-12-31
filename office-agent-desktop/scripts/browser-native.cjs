@@ -438,8 +438,8 @@ if (!process.versions.electron) {
       electron.dialog.showMessageBox = showMessageBox;
     }
     window.webContents.send = originalSend;
-    const release = () => {
-      const control = { id: '', thread_id: group, action: 'release_viewport', args: {} };
+    const release = (action = 'release_viewport') => {
+      const control = { id: '', thread_id: group, action, args: { active: false } };
       stream.enqueue(Buffer.from('data: ' + JSON.stringify(control) + '\n\n'));
     };
     await require('./browser-viewport.cjs')({

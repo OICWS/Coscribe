@@ -33,13 +33,6 @@ const MAX_LAYOUT_WIDTH = 2560;
 
 export type BrowserViewport = Readonly<{ width: number; height: number }>;
 
-/** Chromium divides device-independent units by the site's existing zoom.
- * Changing the zoom itself would also change other tabs on the same site. */
-export function viewportBounds(size: BrowserViewport, wc: WebContents): BrowserViewport {
-  const zoom = wc.getZoomFactor();
-  return { width: Math.round(size.width * zoom), height: Math.round(size.height * zoom) };
-}
-
 export interface PageDialog {
   type: string;
   message: string;
@@ -137,6 +130,18 @@ export class TabCdp {
   /** Whether an AI turn or run is using the tab, until it ends
    * (browserPanel's releaseTabs). */
   driving = false;
+  private turn = 0;
+
+  /** A stop can arrive while the debugger is still attaching. That pending
+   * drive must not lock the page after its turn has ended. */
+  release(panel: BrowserViewport): void {
+    this.turn++;
+    if (!this.driving) return;
+    this.driving = false;
+    // Background pages remain attached off-window. A second override at the
+    // panel size would leave Chromium's old native size behind on reveal.
+    void this.fit(false, panel).catch(() => undefined);
+  }
   /** Whether a saved workflow's run is using the tab (drive). */
   private run = false;
   /** Whether this step's page gets the desktop layout: a run's always does. */
@@ -148,8 +153,8 @@ export class TabCdp {
     return this.driving ? this.viewport : undefined;
   }
 
-  /** Some fractional display and site zoom combinations round a requested
-   * size to a different CSS pixel. Never guess a target in another layout. */
+  /** A fractional display scale can round a requested size to a different
+   * CSS pixel. Never guess a target in another layout. */
   async verifyViewport(): Promise<void> {
     const expected = this.lockedViewport;
     if (!expected || this.dialog) return;
@@ -163,11 +168,10 @@ export class TabCdp {
   private layoutKey = "";
   private lastFit: { hidden: boolean; panel: { width: number; height: number } } | null = null;
 
-  /** A run with an explicit size keeps the same CSS viewport even when the
-   * panel temporarily matches it. Clearing the override then would expose the
-   * next native resize to the page. Older runs keep their desktop minimum
-   * and the panel's height. A hidden native view has no size of its own. */
-  async fit(hidden: boolean, panel: BrowserViewport): Promise<void> {
+  /** A run keeps its CSS viewport even if the panel happens to match it.
+   * During takeover Chromium scales both the picture and pointer input so
+   * the person can reach controls outside the panel without reflowing it. */
+  async fit(hidden: boolean, panel: BrowserViewport, takeover = false): Promise<void> {
     if (!this.driving) {
       this.widened = 0;
       if (this.viewport) this.lookScale = 1;
@@ -176,18 +180,17 @@ export class TabCdp {
     const fixed = this.lockedViewport;
     if (!this.wc.debugger.isAttached() || (!fixed && (panel.width <= 0 || panel.height <= 0))) return;
     this.lastFit = { hidden, panel };
-    const { width, height } = fixed
-      ? viewportBounds(fixed, this.wc)
-      : { width: Math.max(panel.width, this.floor()), height: panel.height };
+    const { width, height } = fixed ?? { width: Math.max(panel.width, this.floor()), height: panel.height };
     const natural = !fixed && !hidden && width === panel.width;
-    const key = natural ? "natural" : `${width}x${height}`;
+    const scale = fixed && takeover ? Math.min(1, panel.width / width, panel.height / height) : 1;
+    const key = natural ? "natural" : `${width}x${height}@${scale}`;
     if (key === this.layoutKey) return;
     this.layoutKey = key;
     try {
       if (natural) {
         await this.send("Emulation.clearDeviceMetricsOverride");
       } else {
-        await this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false });
+        await this.send("Emulation.setDeviceMetricsOverride", { width, height, scale, deviceScaleFactor: 0, mobile: false });
       }
     } catch (error) {
       if (this.layoutKey === key) this.layoutKey = "";
@@ -215,7 +218,7 @@ export class TabCdp {
    * maybe while the AI uses it. */
   async setSiteDesktop(on: boolean): Promise<void> {
     this.desktop = this.run || on;
-    if (this.lastFit) await this.fit(this.lastFit.hidden, this.lastFit.panel);
+    if (this.lastFit && !this.lockedViewport) await this.fit(this.lastFit.hidden, this.lastFit.panel);
   }
 
   /** An AI step of conversation or run `threadId` is about to act on the
@@ -232,7 +235,9 @@ export class TabCdp {
     // With the window in the tray the page would count as hidden, and a
     // hidden page takes no clicks: a scheduled run would fail at its first.
     this.wc.setBackgroundThrottling(false);
+    const turn = this.turn;
     await this.ensure();
+    if (turn !== this.turn || running.stop) throw new Error("Stopped by the user.");
     if (viewport && !this.lockedViewport) {
       this.viewport = { ...viewport };
       // A replay can click before taking a new picture. Never use the previous run's scale.
@@ -242,6 +247,7 @@ export class TabCdp {
     this.run = run;
     this.desktop = run || siteDesktop;
     await this.fit(hidden, panel);
+    if (turn !== this.turn || running.stop) throw new Error("Stopped by the user.");
   }
 
   send<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}, session?: string): Promise<T> {

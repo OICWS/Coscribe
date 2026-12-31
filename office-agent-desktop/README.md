@@ -126,8 +126,16 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
   remote-debugging port is opened. A workflow or scheduled task with a fixed
   viewport keeps its starting width and height in CSS pixels for that run.
   `TabCdp.fit` in `browserCdp.ts` holds the layout while `browserViewport.ts`
-  clips the native view to the panel. Screenshots and clicks still cover the
-  page outside the panel. Without a fixed size, saved workflows and sites
+  clips the native view to the panel. The isolated preload sets a temporary
+  100% zoom for the task document. Other tabs keep their site zoom.
+  Electron keeps that document's zoom private until navigation. If the
+  person then adjusts it, `browserPageZoom.ts` passes the change to a regular
+  tab on the same host. With none open, the next visit saves it. Only those
+  pending host names and factors can be written to `pending-page-zoom.json`
+  in the browser profile on exit.
+  Screenshots and clicks still cover the page outside the panel. During
+  takeover Chromium scales the view and pointer input to fit the panel.
+  Without a fixed size, saved workflows and sites
   switched to desktop layout keep a 1280 px minimum width and the panel's
   height. Other pages follow the panel, widening only as far as a click
   target beyond the edge needs (`TabCdp.widenTo`). The person
@@ -173,8 +181,9 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
 Run `npm run test:browser` for the panel/command-queue regressions using an
 Electron transport double, and the workspace's site levels the permission check reads. `npm run test:browser:native` checks real popup
 handles, content, focus, bounds, overlays, background form input, takeover and permission
-queuing. A separate Electron process checks the run viewport on a responsive page,
-including background screenshots and clicks. `npm run test:browser:secret` types a saved login on
+queuing. The same suite checks a responsive page with a saved site zoom,
+background screenshots, clicks and restoration after a run ends out of view.
+`npm run test:browser:secret` types a saved login on
 pages served on its own and other hosts. The
 Windows desktop smoke job runs both separately from the Playwright UI smoke. The UI smoke
 also opens the actual Context card beside a native page, checks overlap capture/restore,

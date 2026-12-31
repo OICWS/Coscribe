@@ -1,7 +1,8 @@
 import { nativeBounds, forgetBounds, setBoundsReliably } from "./browserBounds";
 import { View, type BrowserWindow } from "electron";
-import { type BrowserViewport, existingCdp, viewportBounds } from "./browserCdp";
+import { type BrowserViewport, existingCdp } from "./browserCdp";
 import type { PanelRect, Tab } from "./browserPanel";
+import { restorePageZoom } from "./browserPageZoom";
 
 export interface ViewportCrop {
   frame: View;
@@ -21,8 +22,21 @@ export function cropPage(win: BrowserWindow | undefined, tab: Tab, size: Browser
     tab.crop = { frame, size };
     forgetBounds(tab.view);
   }
-  setBoundsReliably(tab.view, { x: 0, y: 0, ...viewportBounds(size, tab.view.webContents) });
+  setBoundsReliably(tab.view, { x: 0, y: 0, ...size });
   return first;
+}
+
+/** A popup can inherit a crop before the agent has driven it. Conversely a
+ * step may be attaching when it is stopped, before it has a native crop. */
+export function releasePage(win: BrowserWindow | undefined, tab: Tab, panel: BrowserViewport): boolean {
+  const wc = tab.view.webContents;
+  existingCdp(wc)?.release(panel);
+  if (!tab.crop) return false;
+  detachView(win, tab);
+  tab.crop.frame.removeChildView(tab.view);
+  tab.crop = undefined;
+  restorePageZoom(wc);
+  return true;
 }
 
 export function detachView(win: BrowserWindow | undefined, tab: Tab): void {
@@ -49,7 +63,7 @@ export function layoutPages(
       const bounds = nativeBounds(panelRect, win.webContents.getZoomFactor());
       setBoundsReliably(view, bounds);
       lastPanelSize = { width: bounds.width, height: bounds.height };
-      void existingCdp(tab.view.webContents)?.fit(false, lastPanelSize).catch(() => undefined);
+      void existingCdp(tab.view.webContents)?.fit(false, lastPanelSize, tab.userControlled).catch(() => undefined);
     } else {
       setBoundsReliably(view, { x: -(lastPanelSize.width + 10_000), y: 0, ...lastPanelSize });
     }
