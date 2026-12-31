@@ -38,7 +38,7 @@ from .certain_arguments import call_refusal
 from .context_editing import clear_old_tool_results_middleware, message_text, notes_in
 from .conversation_source import CheckpointConversations
 from .edit_guard import EditGuardMiddleware
-from .effects import RecordedEffects
+from .effects import RecordedEffects, remember_request
 from .messages import (
     pictures_as_user_message,
     starts_a_turn,
@@ -599,6 +599,8 @@ def _dispatch(
     # the redacted tool result, after the approval gate and outside the edit guard.
     middleware: list[Any] = [CallOrderMiddleware()]
     if state is not None or redact is not None:
+        if state is not None:
+            middleware.append(remember_request)
         effects = {
             tool_name(t): meta
             for t in tools

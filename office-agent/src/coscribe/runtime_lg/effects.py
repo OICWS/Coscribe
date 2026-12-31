@@ -7,9 +7,23 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import ToolMessage
+from langchain.agents.middleware import AgentState, before_agent
+from langchain_core.messages import AIMessage, ToolMessage
 
+from ..file_history import current_request
 from ..runtime import ToolMetadata
+
+
+class _RequestState(AgentState[Any], total=False):
+    request_id: str
+    thread_id: str
+
+
+@before_agent(state_schema=_RequestState)
+def remember_request(state: _RequestState, runtime: Any) -> dict[str, str] | None:
+    # A separate checkpoint channel survives removal of the entire visible turn.
+    owner = current_request.get()
+    return {"thread_id": owner.chat, "request_id": owner.key} if owner else None
 
 
 class ToolResultUncertain(RuntimeError):
@@ -42,8 +56,15 @@ class RecordedEffects:
         if metadata is None or metadata.risk_category == "READ":
             return None
         thread = request.runtime.config["configurable"]["thread_id"]
+        # The checkpointed reply survives an approval or restart. A later reply
+        # can legitimately use the same provider call ID and arguments.
+        reply_id = None
+        if current_request.get() is not None:
+            reply_id = next(
+                m.id for m in reversed(request.state["messages"]) if isinstance(m, AIMessage)
+            )
         return metadata.claim_effect(
-            self._state_dir, thread, call["id"], call["name"], call["args"]
+            self._state_dir, thread, call["id"], call["name"], call["args"], reply_id=reply_id
         )
 
     @staticmethod

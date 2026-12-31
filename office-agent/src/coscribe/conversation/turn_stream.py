@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Protocol, TypeVar, cast
 from uuid import uuid4
 
+from ..file_history import FileRequest, current_request
 from ..runtime_lg import chat_turn
 from ..tool_titles import current_tool_name
 from ..tools import QUESTION_TOOL_NAMES, TASK_DRAFT_TOOL_NAMES, WorkspaceScope
@@ -39,6 +40,10 @@ class TurnStreamHost(Protocol):
     _last_usage_metadata: chat_turn.UsageMetadata | None
 
     def reset_context_usage(self, tokens_saved: int | None = None) -> None: ...
+
+    async def _run_model_turn(
+        self, text: str, websocket: EventSink, turn_input: chat_turn.ChatInput, saved: Any
+    ) -> None: ...
 
     def workspace_scope(self) -> WorkspaceScope: ...
 
@@ -187,6 +192,37 @@ class TurnStreamer:
         for call in event.calls:
             if call.tool not in host._gated_tool_risks:
                 await host._send_tool_started(call.tool, call.args, websocket)
+
+    async def run_request(
+        self,
+        text: str,
+        socket: EventSink,
+        turn: chat_turn.ChatInput,
+        saved: Any,
+    ) -> None:
+        # A client send ID may be reused after rewind. Mint one identity for all retries.
+        key = uuid4().hex
+        turn.message.id = key
+        host = self._host
+        owner = FileRequest(host.settings.state_dir, host.thread_id, key)
+        with owner.bind():
+            await self._host._run_model_turn(text, socket, turn, saved)
+
+    async def resume_or_stream(
+        self, turn_input: chat_turn.ChatInput | chat_turn.ChatAnswer, websocket: EventSink
+    ) -> str:
+        host = self._host
+        owner = current_request.get()
+        if isinstance(turn_input, chat_turn.ChatAnswer) and owner is None:
+            saved = (await host.lg_agent.aget_state(host.config)).values
+            if saved.get("thread_id") == host.thread_id and saved.get("request_id"):
+                owner = FileRequest(
+                    host.settings.state_dir, host.thread_id, saved["request_id"]
+                )
+        if owner is None:
+            return await self.stream_turn(turn_input, websocket)
+        with owner.bind():
+            return await self.stream_turn(turn_input, websocket)
 
     async def stream_turn(
         self, turn_input: chat_turn.ChatInput | chat_turn.ChatAnswer, websocket: EventSink

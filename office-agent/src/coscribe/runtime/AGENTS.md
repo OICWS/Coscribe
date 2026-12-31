@@ -30,7 +30,7 @@ Use `for_thread` for effective access and `get` for the shared definition. Commi
 assignment only after the session can use it.
 
 ## Depends on
-`coscribe.state_files`.
+`coscribe.file_history`, `coscribe.state_files`.
 
 ## Invariants
 - Only `runtime.secrets` imports the keychain (import contract "Only runtime.secrets talks to
