@@ -145,7 +145,8 @@ def _write(root: Path) -> Iterator[sqlite3.Connection]:
             id INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT, request TEXT, path TEXT,
             kind TEXT, prior TEXT, expected TEXT, actual TEXT, status TEXT,
             gap INTEGER, created REAL, active INTEGER, bytes INTEGER,
-            tool_outcome TEXT DEFAULT 'unknown', writer TEXT)""")
+            tool_outcome TEXT DEFAULT 'unknown', writer TEXT,
+            reason TEXT NOT NULL DEFAULT 'publication unfinished')""")
         db.execute("""CREATE TABLE IF NOT EXISTS chunks (
             save INTEGER REFERENCES saves(id) ON DELETE CASCADE, part INTEGER,
             original BLOB NOT NULL, PRIMARY KEY(save, part)) WITHOUT ROWID""")
@@ -209,8 +210,26 @@ def _prepare(owner: FileRequest, path: Path, draft: Path) -> tuple[int, str | No
         ).fetchone()
         same = bool(last and last[:2] == (owner.chat, owner.key))
         gap = bool(
-            last and (last[2] is None or last[2] != prior or (same and last[3] == "conflict"))
+            last
+            and (
+                last[0] != owner.chat
+                or last[2] is None
+                or last[2] != prior
+                or (same and last[3] in ("conflict", "uncertain"))
+            )
         )
+        if same and not gap:
+            first = db.execute(
+                """SELECT id,prior FROM saves WHERE chat=? AND request=? AND path=?
+                   AND bytes IS NOT NULL ORDER BY id DESC LIMIT 1""",
+                (owner.chat, owner.key, name),
+            ).fetchone()
+            if first and _stored_digest(db, first[0]) != first[1]:
+                gap = True
+                db.execute(
+                    "UPDATE saves SET status='uncertain', reason='copy damaged' WHERE id=?",
+                    (first[0],),
+                )
         keep = prior is not None and (not last or last[:2] != (owner.chat, owner.key) or gap)
         size = path.stat().st_size if keep else 0
         if size > LIMIT:
@@ -258,26 +277,33 @@ def publication(path: Path, draft: Path, *, exclusive: bool = False) -> Iterator
     coverage.rows.append(row)
     succeeded = False
     try:
-        if _hash(path) != prior or _hash(draft) != expected:
-            raise ValueError("File changed while preparing the save. Read it again.")
+        # Only the publisher decides whether the ordinary edit can proceed.
         yield
         succeeded = True
     finally:
         try:
             actual = _hash(path)
-            # A replacement offers no proof of the bytes displaced between the last
-            # check and rename. Only exclusive creation proves there was no prior file.
-            matched = succeeded and actual == expected and not gap and prior != actual
-            status = "verified" if exclusive and prior is None else "observed"
-            if not matched:
-                status = "conflict"
+        except _ERRORS:
+            actual = None
+        if gap or actual not in (None, prior, expected):
+            status, reason = "conflict", "history discontinuity or another writer"
+        elif actual is None:
+            status, reason = "uncertain", "missing or unreadable after save"
+        elif actual == prior:
+            status, reason = "not changed", "original digest unchanged"
+        elif not succeeded:
+            status, reason = "uncertain", "publication did not return"
+        else:
+            status = "kept, not proven"
+            reason = "creation only" if exclusive and prior is None else "displacement unproven"
+        try:
             with _write(owner.state) as db:
                 changed = db.execute(
-                    "UPDATE saves SET actual=?, status=? WHERE id=?",
-                    (actual, status, row),
+                    "UPDATE saves SET actual=?, status=?, reason=? WHERE id=?",
+                    (actual, status, reason, row),
                 ).rowcount
-            coverage.saved |= matched and changed == 1
-            coverage.uncovered |= status != "verified" or changed != 1
+            coverage.saved |= status == "kept, not proven" and changed == 1
+            coverage.uncovered |= status != "kept, not proven" or changed != 1
         except _ERRORS:
             coverage.uncovered = True
 
@@ -443,8 +469,10 @@ def retention_confirmed(root: Path, chat: str) -> bool:
     data = _marker(root, chat).read_bytes()
     parts = data.split(b"\n")
     return (
-        len(parts) == 3 and parts[0] == chat.encode("utf-8")
-        and parts[1] not in {b"", b"no-checkpoint"} and parts[2] == b"retained"
+        len(parts) == 3
+        and parts[0] == chat.encode("utf-8")
+        and parts[1] not in {b"", b"no-checkpoint"}
+        and parts[2] == b"retained"
     )
 
 

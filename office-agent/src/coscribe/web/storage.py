@@ -79,7 +79,6 @@ PLACES: tuple[Place, ...] = (
             "doc-rename.json",
             "doc_edits",
             "effects.sqlite*",
-            "file-history.sqlite*",
             "*.chat-cleanup",
             "folder-briefs.json",
             "script-commits",
@@ -98,6 +97,7 @@ PLACES: tuple[Place, ...] = (
     Place("skills", "elsewhere", ("skills.json", "plugin_sources.json")),
     Place("templates", "elsewhere"),
     Place("browser_data", "elsewhere", (), ("Partitions", "electron")),
+    Place("file_history", "elsewhere", ("file-history.sqlite*",)),
     Place("chat_database", "shown", ("chats",)),
     Place("workspace_memory", "shown", ("workspace-memory",)),
     Place("web_pictures", "shown", ("screenshots",)),
@@ -188,7 +188,7 @@ class Storage:
     def folder(self, place_id: str) -> Path | None:
         """The one folder to name and open for a place; None when it is spread over several."""
         # Private memory records are for sizing only, even if the folder is a link.
-        if place_id == "workspace_memory":
+        if place_id in {"workspace_memory", "file_history"}:
             return None
         paths = self.paths(place_id)
         if len(paths) == 1 and paths[0].is_dir():
@@ -200,7 +200,7 @@ class Storage:
         total = Size()
         taken = self._taken(place_id)
         for path in self.paths(place_id):
-            if place_id == "chats" and path.name == "file-history.sqlite":
+            if place_id == "file_history" and path.name == "file-history.sqlite":
                 try:
                     total.size += file_history.usage(self._state)
                     total.files += 1

@@ -42,7 +42,7 @@ def test_chain_and_gap(tmp_path: Path) -> None:
     save(owner, target, b"four")
     records = rows(tmp_path)
     assert [r[-1] for r in records] == [b"first", None, None, b"external"]
-    assert [r[-2] for r in records] == ["observed"] * 3 + ["conflict"]
+    assert [r[-2] for r in records] == ["kept, not proven"] * 3 + ["conflict"]
     for row in records:
         assert row[4] == row[5]
         if row[-1] is not None:
@@ -161,11 +161,11 @@ def test_clean_request_after_uncertainty(tmp_path: Path, kind: str) -> None:
         with first.bind(), pytest.raises(OSError), file_history.publication(target, stage):
             raise OSError("no swap")
     previous = rows(tmp_path)
-    assert previous[-1][6] == "conflict"
+    assert previous[-1][6] == ("conflict" if kind == "gap" else "not changed")
     earlier = target.read_bytes()
     save(file_history.FileRequest(tmp_path, "a", "two"), target, b"three")
     assert rows(tmp_path)[:-1] == previous
-    assert rows(tmp_path)[-1][6:] == ("observed", earlier)
+    assert rows(tmp_path)[-1][6:] == ("kept, not proven", earlier)
 
 
 def test_journal_headroom_and_interrupted_finalization(
@@ -253,3 +253,101 @@ def test_absent_after_interrupted_create_cannot_prove_continuity(tmp_path: Path)
     old, new = rows(tmp_path)
     assert old[5:] == (None, "prepared", None)
     assert new[6] == "conflict" and c.uncovered
+
+
+def test_copy_verification_failure_does_not_prevent_save(tmp_path, monkeypatch):
+    owner = file_history.FileRequest(tmp_path, "a", "one")
+    target = tmp_path / "file"
+    target.write_bytes(b"original")
+    monkeypatch.setattr(file_history, "_stored_digest", lambda *_: "damaged")
+    with file_history.track("Write") as result:
+        save(owner, target, b"new")
+    assert target.read_bytes() == b"new"
+    assert result.uncovered and not result.saved and not result.rows
+
+
+def test_history_readback_failure_cannot_refuse_an_ordinary_edit(tmp_path, monkeypatch):
+    owner = file_history.FileRequest(tmp_path, "a", "one")
+    target = tmp_path / "file"
+    target.write_bytes(b"original")
+    original = file_history._hash
+    reads = 0
+
+    def fail_later(path):
+        nonlocal reads
+        if path == target:
+            reads += 1
+            if reads > 1:
+                raise OSError("history unavailable")
+        return original(path)
+
+    monkeypatch.setattr(file_history, "_hash", fail_later)
+    with file_history.track("Write") as result:
+        save(owner, target, b"new")
+    assert target.read_bytes() == b"new"
+    assert result.uncovered and not result.saved
+    assert rows(tmp_path)[0][6:] == ("uncertain", b"original")
+
+
+@pytest.mark.parametrize("phase", ["before_copy", "after_copy", "before_result"])
+def test_interrupted_copy_transaction_or_result(tmp_path: Path, phase: str) -> None:
+    import subprocess
+    import sys
+
+    path = tmp_path / "report.txt"
+    path.write_bytes(b"old")
+    path.with_suffix(".stage").write_bytes(b"new")
+    script = """
+import os, sys
+from pathlib import Path
+from coscribe import file_history as history
+target = Path(sys.argv[1])
+phase = sys.argv[2]
+draft = target.with_suffix(".stage")
+store = history._store
+def interrupt(*args):
+    if phase == "before_copy":
+        os._exit(11)
+    store(*args)
+    if phase == "after_copy":
+        os._exit(12)
+history._store = interrupt
+with history.FileRequest(target.parent, "a", "one").bind(), history.track("Write"):
+    with history.publication(target, draft):
+        draft.replace(target)
+    os._exit(13)
+"""
+    child = subprocess.run([sys.executable, "-c", script, str(path), phase], check=False)
+    assert child.returncode == {"before_copy": 11, "after_copy": 12, "before_result": 13}[phase]
+    if phase == "before_result":
+        assert path.read_bytes() == b"new"
+        assert rows(tmp_path)[0][6:] == ("kept, not proven", b"old")
+        with sqlite3.connect(tmp_path / "file-history.sqlite") as db:
+            assert db.execute("SELECT tool_outcome FROM saves").fetchone() == ("unknown",)
+    else:
+        assert path.read_bytes() == b"old"
+        assert file_history.usage(tmp_path) == 0
+        assert rows(tmp_path) == []
+
+
+def test_another_chat_cannot_continue_the_chain(tmp_path: Path) -> None:
+    target = tmp_path / "note.txt"
+    target.write_bytes(b"old")
+    save(file_history.FileRequest(tmp_path, "one", "same"), target, b"first")
+    save(file_history.FileRequest(tmp_path, "two", "same"), target, b"second")
+    assert target.read_bytes() == b"second"
+    assert rows(tmp_path)[1][6:] == ("conflict", b"first")
+
+
+def test_damaged_first_copy_cannot_support_later_save(tmp_path: Path) -> None:
+    owner = file_history.FileRequest(tmp_path, "a", "one")
+    target = tmp_path / "note.txt"
+    target.write_bytes(b"old")
+    save(owner, target, b"one")
+    with sqlite3.connect(tmp_path / "file-history.sqlite") as db:
+        db.execute("UPDATE chunks SET original=?", (b"bad",))
+    with file_history.track("Write") as result:
+        save(owner, target, b"two")
+    assert target.read_bytes() == b"two"
+    assert result.uncovered and not result.saved
+    assert rows(tmp_path)[1][6:] == ("conflict", b"one")

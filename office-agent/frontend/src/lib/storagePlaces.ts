@@ -4,7 +4,7 @@ export type ClearablePlace = "previews" | "script_output" | "scratch" | "old_log
 export type PlaceId =
   | ClearablePlace
   | "python_packages" | "node_packages" | "libreoffice" | "code"
-  | "chats" | "scheduled" | "design_systems" | "skills" | "templates" | "browser_data"
+  | "chats" | "file_history" | "scheduled" | "design_systems" | "skills" | "templates" | "browser_data"
   | "uploads" | "docs"
   | "chat_database" | "workspace_memory" | "web_pictures" | "keys" | "permissions" | "settings" | "command_sandbox" | "audit" | "logs" | "other";
 export type PlaceGroup = "clear" | "reinstall" | "elsewhere" | "yours" | "shown";

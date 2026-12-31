@@ -52,6 +52,7 @@ def _word(path: Path) -> None:
 )
 def test_registered_save_keeps_exact_bytes(tmp_path: Path, name: str) -> None:
     import hashlib
+    import sqlite3
 
     root = tmp_path / "workspace"
     tools = _conversation(root, "chat")
@@ -92,7 +93,10 @@ def test_registered_save_keeps_exact_bytes(tmp_path: Path, name: str) -> None:
     [row] = rows(state)
     assert row[7] == original and row[3] == hashlib.sha256(original).hexdigest()
     assert row[4] == row[5] == hashlib.sha256(path.read_bytes()).hexdigest()
-    assert row[6] == "observed"
+    assert row[6] == "kept, not proven"
+    assert hashlib.sha256(row[7]).hexdigest() == row[3]
+    with sqlite3.connect(state / "file-history.sqlite") as db:
+        assert db.execute("SELECT reason FROM saves").fetchone() == ("displacement unproven",)
 
 
 @pytest.mark.parametrize("after", [False, True])
@@ -123,13 +127,15 @@ def test_interruption_at_swap_never_reports_success(
             tools["Write"](target.name, "new")
     assert target.read_bytes() == (b"new" if after else b"old")
     [record] = rows(state)
-    assert record[6:] == ("conflict", b"old")
+    assert record[6:] == ("uncertain" if after else "not changed", b"old")
     assert record[5] == record[4 if after else 3]
 
 
 def test_external_change_during_history_is_preserved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import hashlib
+
     from coscribe.tools import _document_commit
 
     state = tmp_path / "state"
@@ -146,7 +152,11 @@ def test_external_change_during_history_is_preserved(
     monkeypatch.setattr(file_history, "_prepare", concurrent)
     with file_history.FileRequest(state, "chat", "one").bind(), file_history.track("Write"):
         with pytest.raises(ValueError, match="changed"):
-            _document_commit.publish_file(target, lambda draft: draft.write_bytes(b"new"))
+            _document_commit.publish_file(
+                target,
+                lambda draft: draft.write_bytes(b"new"),
+                expected=hashlib.sha256(b"old").digest(),
+            )
     assert target.read_bytes() == b"external"
     assert rows(state)[0][6:] == ("conflict", b"old")
 
@@ -203,7 +213,7 @@ async def test_background_writer_keeps_original_request(tmp_path: Path) -> None:
     assert {Path(r[2]).name for r in records} == {"child.txt", "second.txt"}
     for record in records:
         assert record[:2] == ("thread-1", "first")
-        assert record[3] is None and record[4] == record[5] and record[6] == "verified"
+        assert record[3] is None and record[4] == record[5] and record[6] == "kept, not proven"
         assert Path(record[2]).read_bytes() == b"hi"
 
 
@@ -270,8 +280,12 @@ def test_external_swap_after_last_check_is_not_a_verified_replacement(
     with file_history.FileRequest(state, "chat", "one").bind(), file_history.track("Write") as c:
         tools["Write"](path.name, "new")
     [record] = rows(state)
-    assert record[6:] == ("observed", b"first")
-    assert c.saved and c.uncovered
+    assert record[6:] == ("kept, not proven", b"first")
+    assert c.saved and not c.uncovered
+    import sqlite3
+
+    with sqlite3.connect(state / "file-history.sqlite") as db:
+        assert db.execute("SELECT reason FROM saves").fetchone() == ("displacement unproven",)
     assert record[4] == record[5] and path.read_bytes() == b"new"
 
 
@@ -331,6 +345,44 @@ def test_tool_outcome_is_separate_from_publication(
         evidence = db.execute("SELECT status,tool_outcome FROM saves ORDER BY id").fetchall()
     assert first.read_bytes() == b"new" and second.read_bytes() == b"unchanged"
     if result == "mixed":
-        assert evidence == [("verified", "success"), ("conflict", "success")]
+        assert evidence == [("kept, not proven", "success"), ("not changed", "success")]
     else:
-        assert evidence == [("verified", "error")]
+        assert evidence == [("kept, not proven", "error")]
+
+
+def test_fallback_uses_ordinary_save_without_volume_capabilities(tmp_path, monkeypatch):
+    """All volumes take this path, including network and FAT volumes. No volume probe."""
+    import errno
+    import sqlite3
+
+    from coscribe.tools import _document_commit, _file_locks
+
+    root = tmp_path / "state"
+    root.mkdir()
+    target = tmp_path / "report.txt"
+    target.write_bytes(b"original")
+    ordinary = _file_locks.replace_with_retry
+    calls = []
+
+    def publish(stage, dest):
+        calls.append(dest)
+        ordinary(stage, dest)
+
+    monkeypatch.setattr(_file_locks, "replace_with_retry", publish)
+    with file_history.FileRequest(root, "chat", "one").bind(), file_history.track("Write"):
+        _document_commit.publish_file(target, lambda draft: draft.write_bytes(b"first"))
+        with sqlite3.connect(root / "file-history.sqlite") as db:
+            assert db.execute("SELECT status, reason FROM saves").fetchall() == [
+                ("kept, not proven", "displacement unproven")
+            ]
+
+    def unsupported(*args):
+        raise OSError(errno.ENOTSUP, "history not supported")
+
+    monkeypatch.setattr(file_history, "_store", unsupported)
+    with file_history.FileRequest(root, "chat", "two").bind(), file_history.track("Write") as c:
+        _document_commit.publish_file(target, lambda draft: draft.write_bytes(b"second"))
+    assert calls == [target, target]
+    assert target.read_bytes() == b"second"
+    assert c.uncovered and not c.saved
+    assert len(rows(root)) == 1

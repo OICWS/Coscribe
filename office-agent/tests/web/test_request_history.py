@@ -71,15 +71,22 @@ def test_repeated_call_after_rewind_runs_again(
     first, second = rows(tmp_path / "state")
     assert first[0] == second[0] == "receipt" and first[1] != second[1]
     assert first[-1] == second[-1] == b"old"
-    assert first[-2] == "observed" and second[-2] == "conflict"
+    assert first[-2] == "kept, not proven" and second[-2] == "conflict"
 
 
-def test_restart_uses_parked_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("automatic", [True, False])
+def test_restart_uses_parked_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, automatic: bool
+) -> None:
     from coscribe.conversation import ChatSessionLG
     from coscribe.file_history import current_request
     from coscribe.runtime import ToolMetadata
     from coscribe.tools import files
 
+    if automatic:
+        from .helpers import _FakeContextWindowClient
+
+        monkeypatch.setattr(_FakeContextWindowClient, "get_context_window", lambda *_: 16000)
     seen = []
     reply_ids = []
     claim = ToolMetadata.claim_effect
@@ -105,7 +112,7 @@ def test_restart_uses_parked_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="first"),
-            AIMessage(content="second"),
+            AIMessage(content="x" * 80000 if automatic else "second"),
             AIMessage(content="summary"),
             AIMessage(
                 content="",
@@ -122,8 +129,9 @@ def test_restart_uses_parked_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPat
             for text in ("first", "second"):
                 ws.send_json({"type": "user_message", "text": text})
                 _receive_until(ws, "tasks_changed")
-            ws.send_json({"type": "user_message", "text": "/compact"})
-            _receive_until(ws, "compacted")
+            if not automatic:
+                ws.send_json({"type": "user_message", "text": "/compact"})
+                _receive_until(ws, "compacted")
             assert len(seen) == 2
             earlier = set(seen)
             seen.clear()
@@ -134,6 +142,9 @@ def test_restart_uses_parked_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPat
             approval = _receive_until(ws, "approval_required")[-1]
             ws.send_json({"type": "approval_response", "id": approval["id"], "approved": True})
             _receive_until(ws, "tasks_changed")
+    if automatic:
+        assert "## Requests" in str(model.received[2])
+        assert "summary" in str(model.received[3])
     assert reply_ids == ["parked-reply"]
     assert len(seen) == 2 and seen[0] is not None and seen[0] == seen[1]
     assert seen[0].chat == "paused" and seen[0] not in earlier
@@ -198,14 +209,17 @@ def test_delete_chat_keeps_user_files_and_other_chats(
             with owner.bind(), file_history.publication(target, draft):
                 draft.replace(target)
             file_history.finish(owner)
-        assert client.get("/api/storage/chats/size").json()["size"] >= 16
+        assert client.get("/api/storage/file_history/size").json()["size"] == 16
+        places = client.get("/api/storage").json()["places"]
+        copies = next(p for p in places if p["id"] == "file_history")
+        assert copies["group"] == "elsewhere" and copies["folder"] is None
         with sqlite3.connect(root / "file-history.sqlite") as db:
             db.execute("UPDATE saves SET status='restore' WHERE chat='deletecopy'")
         blocked = client.delete("/api/threads/deletecopy")
         assert blocked.status_code == 409 and "deletecopy" in blocked.json()["error"]
         assert file_history.usage(root) == 16
         with sqlite3.connect(root / "file-history.sqlite") as db:
-            db.execute("UPDATE saves SET status='verified' WHERE chat='deletecopy'")
+            db.execute("UPDATE saves SET status='kept, not proven' WHERE chat='deletecopy'")
         assert client.delete("/api/threads/deletecopy").status_code == 200
         assert file_history.usage(root) == 8
         assert (tmp_path / "deletecopy").read_bytes() == b"changed"
@@ -531,3 +545,43 @@ def test_failed_checkpoint_delete_leaves_the_same_chat_usable(
             ws.send_json({"type": "user_message", "text": "continue"})
             events = _receive_until(ws, "tasks_changed")
             assert any(e.get("text") == "second" for e in events)
+
+
+@pytest.mark.parametrize("rule", ["deny", "ask"])
+def test_history_does_not_carry_a_read_decision_between_turns(tmp_path, monkeypatch, rule):
+    import json
+
+    from coscribe.conversation import WorkspaceFolders
+
+    from ..test_file_history import rows
+    from .test_read_rules import _calls, _say
+
+    model = FakeToolCallingChatModel(
+        responses=[
+            _calls(("Write", {"path": "note.txt", "content": "one"})),
+            AIMessage(content="done"),
+            _calls(("Edit", {"path": "note.txt", "old_text": "one", "new_text": "two"})),
+            AIMessage(content="done"),
+        ]
+    )
+    root = tmp_path / "workspace"
+    with (
+        _client_lg(tmp_path, monkeypatch, model) as client,
+        client.websocket_connect("/ws/t1") as ws,
+    ):
+        _receive_until(ws, "history")
+        _say(ws, "write", answer=True)
+        before = rows(tmp_path / "state")
+        assert len(before) == 1
+        cfg = root / ".coscribe"
+        cfg.mkdir(exist_ok=True)
+        (cfg / "settings.json").write_text(
+            json.dumps({"permissions": {rule: ["Read(note.txt)"]}}), encoding="utf-8"
+        )
+        WorkspaceFolders(tmp_path / "state").accept(root)
+        results, asked = _say(ws, "edit")
+        assert bool(asked) == (rule == "ask")
+        if rule == "deny":
+            assert "deny" in str(results)
+        assert (root / "note.txt").read_text(encoding="utf-8") == "one"
+        assert rows(tmp_path / "state") == before
