@@ -5,7 +5,6 @@ import { originalToolId } from "./toolLabels";
 import { sentPaths } from "./madeOutputs";
 import { groupTurns } from "./transcriptGrouping";
 
-export const EMPTY_OUTPUTS = "Finished files and files you requested appear here. Find working files in Workspace.";
 type PathKey = (path: string) => string;
 const windowsRoot = /^(?:[a-z]:[\\/]|\\\\)/i;
 // The server's workspace decides how to compare names, not the browser's OS.

@@ -1,9 +1,10 @@
 import { panelsCopy } from "../lib/panelsCopy";
 import { panelsText } from "../lib/taskPanelsCopy";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { taskReferences, deliverables, EMPTY_OUTPUTS, type DeliveryEvidence } from "../lib/taskDeliverables";
+import { taskReferences, deliverables, type DeliveryEvidence } from "../lib/taskDeliverables";
 import { ListSkeleton } from "./Skeleton";
 import { useDockPanel } from "./dock";
+import { FolderNotes } from "./environment";
 import {
   acceptWorkspaceNotes,
   getThreadActivity,
@@ -13,12 +14,10 @@ import {
 } from "../lib/rest";
 import { formatRunTime, runSourceLabel } from "../lib/runLabels";
 import { toolLabel } from "../lib/toolLabels";
-import { primaryButton } from "../lib/formStyles";
-import { ruleSentence } from "../lib/folderRules";
 import { TaskPanelSection as Section } from "./dock";
 import type { ScheduledRun, ScheduledTask } from "../types/settings";
 import { ApprovalCounts, Chip, ContextGroup, hasApprovals } from "./contextParts";
-import type { ActivityFile, ActivityToolUse, FolderBrief, ThreadActivity, WorkspaceNotes } from "../types/session";
+import type { ActivityFile, ActivityToolUse, FolderBrief, ThreadActivity } from "../types/session";
 import type { ProgressItem, ProgressStatus } from "../lib/workflowProgress";
 import {
   CheckIcon,
@@ -212,7 +211,7 @@ export function TaskPanel({
               ))}
             </ul>
           ) : (
-            <EmptyState art={<OutputsArt />} text={EMPTY_OUTPUTS} />
+            <EmptyState art={<OutputsArt />} text={panelsText("emptyOutputs")} />
           )}
         </Section>
         <Section id="context" count={context ? contextCount(context) : undefined}>
@@ -471,108 +470,6 @@ function contextCount(activity: ThreadActivity): number {
 /** A folder without a brief (empty, or the side model failed) shows nothing rather than a blank. */
 function shownBriefs(activity: ThreadActivity): FolderBrief[] {
   return (activity.folders ?? []).filter((folder) => folder.brief || folder.writing || folder.workspace);
-}
-
-function count(n: number, noun: "skill" | "connector"): string {
-  return panelsText(noun, { count: n });
-}
-
-function notesSummary(notes: WorkspaceNotes): string {
-  const parts = [
-    notes.notes && panelsText("itsOwnNotes"),
-    notes.skills.length > 0 && count(notes.skills.length, "skill"),
-    notes.settings && panelsText("settings"),
-    notes.connectors.length > 0 && count(notes.connectors.length, "connector"),
-  ].filter((part): part is string => Boolean(part));
-  return parts.length > 1 ? panelsText("and", { v1: parts.slice(0, -1).join(", "), v2: parts[parts.length - 1] }) : (parts[0] ?? panelsText("settings"));
-}
-
-interface DetailItem {
-  key: string;
-  text: string;
-  title?: string;
-  code: boolean;
-}
-
-function ruleItems(rules: string[]): DetailItem[] {
-  return rules.map((rule) => {
-    const sentence = ruleSentence(rule);
-    return { key: rule, text: sentence ?? rule, title: sentence ? rule : undefined, code: sentence === null };
-  });
-}
-
-/** What accepting would let the folder do, in words, named before the person says yes; the rule
- * as written is on hover for whoever checks it. */
-function NotesDetail({ notes }: { notes: WorkspaceNotes }) {
-  const plain = (names: string[]) => names.map((name) => ({ key: name, text: name, code: false }));
-  const groups: [string, DetailItem[]][] = [
-    [panelsText("skills"), plain(notes.skills)],
-    [panelsText("connectors"), plain(notes.connectors)],
-    [panelsText("runsWithoutAsking"), ruleItems(notes.rules.allow)],
-    [panelsText("alwaysAsksFirst"), ruleItems(notes.rules.ask)],
-    [panelsText("neverRuns"), ruleItems(notes.rules.deny)],
-    [
-      panelsText("variablesForScripts"),
-      Object.entries(notes.variables).map(([name, value]) => ({ key: name, text: name, title: value, code: true })),
-    ],
-  ];
-  const shown = groups.filter(([, items]) => items.length > 0);
-  if (shown.length === 0) return null;
-  return (
-    <dl className="mt-3 flex flex-col gap-2.5">
-      {shown.map(([label, items]) => (
-        <div key={label}>
-          <dt className="mb-1 text-[11px] font-medium uppercase tracking-wider text-[var(--muted)]">{label}</dt>
-          <dd className="flex flex-wrap gap-1">
-            {items.map((item) => (
-              <span
-                key={item.key}
-                title={item.title}
-                className={`break-all rounded bg-[var(--card-bg)] px-1.5 py-0.5 ${item.code ? "font-mono text-[11.5px]" : "text-xs"}`}
-              >
-                {item.text}
-              </span>
-            ))}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-/** A folder's `.coscribe` notes and skills are instructions from whoever can write the folder, so
- * they wait for the person's "Use them" before a conversation reads them. */
-function FolderNotes({ notes, onAccept }: { notes: WorkspaceNotes; onAccept: () => Promise<void> }) {
-  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
-  const title = notes.skills.length ? panelsText("skills83", { v1: notes.skills.join(", ") }) : undefined;
-  if (notes.trusted) {
-    return (
-      <p className="mt-1 text-xs text-[var(--muted)]" title={title}>
-        {panelsText("uses")} {notesSummary(notes)} {panelsText("fromCoscribe")}
-      </p>
-    );
-  }
-  const accept = () => {
-    setState("busy");
-    onAccept()
-      .then(() => setState("idle"))
-      .catch(() => setState("failed"));
-  };
-  return (
-    <div className="mt-2 rounded-lg border border-[var(--border-hover)] bg-[var(--bg)] p-3 text-xs" title={title}>
-      <p className="text-[13px] font-medium">{panelsText("thisFolderBringsItsOwn")} {notesSummary(notes)}</p>
-      <p className="mt-0.5 text-[var(--muted)]">
-        {panelsText(notes.rules_changed ? "folderRulesChanged" : "whoeverCanChangeTheFolderWrote")}
-      </p>
-      <NotesDetail notes={notes} />
-      <div className="mt-3 flex items-center gap-2">
-        <button type="button" disabled={state === "busy"} className={primaryButton} onClick={accept}>
-          {panelsText("useThem")}
-        </button>
-        {state === "failed" && <span className="text-[var(--danger)]">{panelsText("couldnTSaveThat")}</span>}
-      </div>
-    </div>
-  );
 }
 
 function FolderBriefs({
