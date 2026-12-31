@@ -7,9 +7,12 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
-from coscribe_pptx import convert_page, svg_lines
+from coscribe_pptx import convert_page, svg_box, svg_lines
+from coscribe_pptx.compiler import PageReport
 from coscribe_pptx.svg_to_section import _HEIGHT_ROOM
+from coscribe_pptx.text_box import TextBox
 from coscribe_pptx.verification import VerificationError
 from lxml import etree
 
@@ -25,6 +28,7 @@ _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 class Sized(Change):
     size: float = 0
     line_step: float | None = None
+    spacing: int | None = None
 
 
 def _requested(first: etree._Element, last: etree._Element) -> tuple[int, Box, float] | None:
@@ -46,6 +50,10 @@ def _requested(first: etree._Element, last: etree._Element) -> tuple[int, Box, f
         return None
     size = float(asked[:-2])
     return (first.index(old), box, size) if size > 0 and math.isfinite(size) else None
+
+
+def _planned(leaf: etree._Element) -> TextBox:
+    return svg_box.plan_box(ET.fromstring(etree.tostring(leaf, with_tail=False)), PageReport("box"))
 
 
 def _native(box: Box) -> Box:
@@ -76,6 +84,8 @@ def project(
         leaf.set("id", key)
     labelled = etree.tostring(svg, encoding="unicode")
     line_step = svg_lines.advance(leaf, _style(old).get("line-height", ""), size, scale)
+    wrapping = svg_box.EXTENT in leaf.attrib
+    frame = _planned(leaf).box if wrapping else _native(initial)
     leaf.set("font-size", f"{size / scale:.12g}")
     # SVG uses the baseline, the card uses the top of the frame. Measure
     # once to move that baseline and again to check the actual final page.
@@ -111,9 +121,14 @@ def project(
         shown.set("style", old.get("style", ""))
         if canonical(actual) != canonical(before):
             return None
-        change = Sized(
-            key, _native(initial), _native(box), is_text=True, size=size, line_step=line_step
-        )
+        if wrapping:
+            planned = _planned(leaf)
+            if len(planned.paragraphs) != 1 or not planned.line_height:
+                return None
+            spacing = round(planned.paragraphs[0].size * planned.line_height * 50)
+            change = Sized(key, frame, planned.box, is_text=True, size=size, spacing=spacing)
+        else:
+            change = Sized(key, frame, _native(box), is_text=True, size=size, line_step=line_step)
         return Changed(updated, labelled, (change,), scale)
     return None
 
@@ -125,8 +140,6 @@ def apply(shape: Any, change: Sized, px: float) -> None:
     hundredths = change.size * px / 127
     if not runs or abs(hundredths - round(hundredths)) > 1e-6:
         raise VerificationError("PowerPoint save refused, imprecise text size.")
-    for style in runs:
-        style.set("sz", str(round(hundredths)))
     if change.line_step is not None:
         paragraphs = shape.findall(f"{_P}txBody/{_A}p")
         for paragraph in paragraphs:
@@ -134,3 +147,13 @@ def apply(shape: Any, change: Sized, px: float) -> None:
             if step is None or len(paragraphs) < 2:
                 raise VerificationError("PowerPoint save refused, missing paragraph spacing.")
             step.set("val", str(round(change.line_step * px / 127)))
+    if change.spacing is not None:
+        paragraph = shape.find(f"{_P}txBody/{_A}p")
+        spacing = paragraph.find(f"{_A}pPr/{_A}lnSpc/{_A}spcPts")
+        end = paragraph.find(_A + "endParaRPr")
+        if spacing is None or end is None:
+            raise VerificationError("PowerPoint save refused, incomplete text box.")
+        spacing.set("val", str(change.spacing))
+        runs.append(end)
+    for style in runs:
+        style.set("sz", str(round(hundredths)))
