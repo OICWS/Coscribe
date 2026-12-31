@@ -476,7 +476,7 @@ class BrowserPanelSession:
         "comfortably above" the old ceiling on what a caller could ever
         ask for (this panel's own on-screen width) -- but now that
         resize() can be asked for the user's real screen resolution
-        (BrowserPanel.tsx's remoteViewportSize, potentially larger than
+        (BrowserPanel.tsx's Flexible layout, potentially larger than
         1920x1200 on plenty of ordinary monitors), that fixed launch
         size is no longer guaranteed to be big enough, and the *exact
         same* clipping bug the launch-arg comment describes reproduces
@@ -493,10 +493,8 @@ class BrowserPanelSession:
         stable across platforms/Chrome versions -- same "generously
         large, not exact" reasoning the original fixed launch size
         already used, just applied dynamically now instead of once at
-        launch. Cheap to call unconditionally: resize() only runs once
-        per session in practice (the remote viewport no longer changes
-        just because the panel itself is dragged wider/narrower -- see
-        BrowserPanel.tsx), not a hot path."""
+        launch. In Tabbed mode BrowserPanel.tsx waits for a drag to
+        settle before sending the new viewport dimensions."""
         win = await self.send("Browser.getWindowForTarget")
         window_id = win.get("windowId")
         if window_id is None:
@@ -519,10 +517,8 @@ class BrowserPanelSession:
 
     async def resize(self, width: int, height: int, scale: float = 1.0) -> None:
         """Re-applies Emulation.setDeviceMetricsOverride to match the
-        requested viewport size -- the panel's own on-screen size once
-        (harmless if unchanged; superseded by the user's real screen
-        resolution as of BrowserPanel.tsx's remoteViewportSize, sent
-        once on connect). Without this the remote page stays locked to
+        requested viewport size (screen resolution in Flexible, panel
+        dimensions in Tabbed). Without this the remote page stays locked to
         launch()'s fixed 1280x800 landscape viewport forever. Also
         restarts the screencast at the new size -- see
         _restart_screencast_if_running's own docstring for why CDP

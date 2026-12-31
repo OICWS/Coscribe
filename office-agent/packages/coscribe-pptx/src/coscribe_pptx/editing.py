@@ -19,11 +19,11 @@ from PIL import Image
 from pptx import Presentation
 from pptx.oxml.shapes.picture import CT_Picture
 
-from . import native_frame
+from . import native_format, native_frame
 from .appearance import set_fill
 from .inspection import MAX_DECK_BYTES, inspect_deck
 from .references import Removed, remove_shape
-from .verification import EditScope
+from .verification import EditScope, VerificationError
 
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
 MAX_ASSET_BYTES = 15 * 1024 * 1024
@@ -185,6 +185,11 @@ def edit_deck(
         raise ValueError("oversized presentation or empty edit")
     if hashlib.sha256(data).hexdigest() != expected_revision:
         raise StaleRevision("presentation changed")
+    # A format can split one run into several. The inspected plaintext
+    # target and the scope for its wording no longer apply after that.
+    formatted = {(op.slide_id, op.shape_id) for op in operations if op.action == "format"}
+    if any(op.action == "text" and (op.slide_id, op.shape_id) in formatted for op in operations):
+        raise ValueError("Change words and formatting on the same shape in separate revisions")
     operations = [
         replace(op, image=upright_picture(op.image)) if op.action == "picture" else op
         for op in operations
@@ -205,6 +210,7 @@ def edit_deck(
     allowed = {(page.id, obj.id): obj.actions for page in snapshot.slides for obj in page.objects}
     changes: dict[str, bytes] = {}
     affected: dict[tuple[int, int], None] = {}
+    split_runs: dict[tuple[int, int], list[list[str]]] = {}
     pictures: dict[tuple[int, int], bytes] = {}
     last_id: dict[int, int] = {}
     out = io.BytesIO()
@@ -236,9 +242,22 @@ def edit_deck(
                     or op.image
                 ):
                     raise ValueError("unsupported object")
+                number = scope.slides[str(slide.part.partname).lstrip("/")]
+                if op.action == "format":
+                    shape = next((s for s in slide.shapes if s.shape_id == op.shape_id), None)
+                    if shape is None:
+                        raise ValueError("object already deleted")
+                    if native_format.apply(shape, op.value):
+                        # The writer checked each paragraph before allowing a split.
+                        # Bind that exception to the exact runs in the saved file.
+                        split_runs[sid, target] = native_format.segments(shape)
+                        scope.consequences.add(f"words slide {number} shape {target}")
+                    scope.request(number, target, "text_format")
+                    affected[sid, target] = None
+                    continue
                 removed = _change(slide, op)
                 if removed is not None:
-                    scope.removes(scope.slides[str(slide.part.partname).lstrip("/")], removed)
+                    scope.removes(number, removed)
             number = scope.slides[str(slide.part.partname).lstrip("/")]
             for edge in native_frame.EDGES.get(op.action, (op.action,)):
                 scope.request(number, target, edge)
@@ -255,6 +274,11 @@ def edit_deck(
         raise ValueError("presentation too large")
     receipt = scope.verify(data, candidate, changes)
     reopened: Any = Presentation(io.BytesIO(candidate))
+    for (sid, target), expected in split_runs.items():
+        page = reopened.slides.get(sid)
+        saved = next((s for s in page.shapes if s.shape_id == target), None)
+        if saved is None or native_format.segments(saved) != expected:
+            raise VerificationError("Formatting changed the saved words or run boundaries")
     for (sid, target), image in pictures.items():
         page = reopened.slides.get(sid)
         pic = next(s for s in page.shapes if s.shape_id == target)

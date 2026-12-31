@@ -1,7 +1,7 @@
 import { bindSavedMessage, editableMessageId } from "../lib/messageActions";
 import { planStatusOf, savedDraftOf } from "./replayedAnswers";
 import { formatNumber } from "../lib/i18n";
-import { chat } from "../lib/chatCopy";
+import { chat, modelReplyError } from "../lib/chatCopy";
 import { receiveState } from "./receiveState";
 import { type LiveDocs, updateDocDraft } from "../lib/docDrafts";
 import { testProgress } from "./workflowTest";
@@ -11,7 +11,7 @@ import { pendingSteer, requeuedNotes, type NewSteer, type SteerItem } from "./st
 import type { HistoryEntry, OpenFile, QuestionSpec, StateEvent, TaskDraft, WsServerEvent } from "../types/wire";
 import type { ProgressItem } from "../lib/workflowProgress";
 import { planTasksField } from "../lib/planTasksResult";
-import { closeStreamingBubble } from "./streamingBubble";
+import { closeStreamingBubble, resetModelAttempt, reconcileSteeredFinal } from "./streamingBubble";
 import { replayWithLiveRows, withoutSavedCopy } from "./liveRows";
 import { isFolderAccessEvent, reduceFolderAccess, type FolderAccessAction, type FolderAccessItem } from "./folderAccess";
 import { isPackageInstallEvent, reducePackageInstall, type PackageInstallAction, type PackageInstallItem } from "./packageInstall";
@@ -27,7 +27,7 @@ export type LogItem =
   /** A note added while a reply was being worked on (steerItems.ts). */
   | SteerItem
   // doneAt: reply completion time, absent on older history.
-  | { id: string; kind: "agent"; text: string; streaming: boolean; doneAt?: string }
+  | { id: string; kind: "agent"; text: string; streaming: boolean; attempt?: { id: string; prefix: number; retained?: true }; doneAt?: string }
   | {
       id: string;
       kind: "tool";
@@ -531,26 +531,22 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case "older_messages":
       return prependHistory(state, action);
 
-    case "agent_delta": {
-      const items = [...state.items];
-      const last = items[items.length - 1];
-      if (last && last.kind === "agent" && last.streaming) {
-        items[items.length - 1] = { ...last, text: last.text + action.text };
-      } else {
-        items.push({ id: genId(), kind: "agent", text: action.text, streaming: true });
-      }
-      return { ...state, items };
-    }
-
+    case "agent_delta":
     case "agent_message": {
-      const items = [...failedTurn(state.items, action.unrecorded)];
-      const last = items[items.length - 1];
-      if (last && last.kind === "agent" && last.streaming) {
-        items[items.length - 1] = { ...last, text: action.text, streaming: false, doneAt: new Date().toISOString() };
-      } else {
-        items.push({ id: genId(), kind: "agent", text: action.text, streaming: false, doneAt: new Date().toISOString() });
+      const streaming = action.type === "agent_delta";
+      if (streaming && action.reset) {
+        const items = resetModelAttempt(state.items, action.attempt_id);
+        return items === state.items ? state : { ...state, items };
       }
-      return { ...state, items, turnInFlight: false, workflowTest: null };
+      const { items, text } = streaming ? { items: state.items, text: action.text }
+        : reconcileSteeredFinal(failedTurn(state.items, action.unrecorded), action.text);
+      const tail = items[items.length - 1], last = tail?.kind === "agent" && tail.streaming ? tail : undefined;
+      const { attempt: prior, ...base } = last ?? { id: genId(), kind: "agent" as const, text: "", attempt: undefined };
+      const attempt = streaming && action.attempt_id
+        ? (prior?.id === action.attempt_id ? prior : { id: action.attempt_id, prefix: base.text.length }) : undefined;
+      const row = { ...base, text: streaming ? base.text + text : text, streaming,
+        ...(attempt ? { attempt } : {}), ...(streaming ? {} : { doneAt: new Date().toISOString() }) };
+      return { ...state, items: [...(last ? items.slice(0, -1) : items), row], ...(streaming ? {} : { turnInFlight: false, workflowTest: null }) };
     }
 
     case "tool_started":
@@ -651,7 +647,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case "error":
       return {
         ...state,
-        error: action.message,
+        error: modelReplyError(action.reply_failure, action.message),
         turnInFlight: false,
         compaction: null,
         items: failedTurn(closeStreamingBubble(state.items), action.stale_open_file),
@@ -730,6 +726,11 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
     case "local_steers_withdrawn":
       return { ...state, items: state.items.filter((item) => !(item.kind === "steer" && action.ids.includes(item.id))) };
+
+    case "picture_held": {
+      const text = chat("pictureHeld", { file: action.path.split("/").pop() ?? "", rule: action.rule });
+      return { ...state, items: [...closeStreamingBubble(state.items), { id: genId(), kind: "system", text }] };
+    }
 
     case "steers_delivered":
       return {

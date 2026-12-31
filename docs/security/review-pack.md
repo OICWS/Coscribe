@@ -27,7 +27,9 @@ runs, is refused or waits for a person. The precedence is one table, `ROWS` in
 1. A stop request refuses everything and logs nothing.
 2. A hook veto (`PreToolUse`) refuses, even a tool that is not gated, a pre-approved one or a run
    that skips approval.
-3. A tool that is not gated runs, in plan mode too.
+3. A tool that is not gated runs, in plan mode too, unless the workspace's accepted settings hold a
+   file it names back from reading: `deny` refuses, `ask` asks (decision 0106,
+   `conversation/read_rules.py`). The file tools check every file they open against the same rules.
 4. Plan mode refuses every gated call; standing approvals and Accept Edits do not lift it.
    Before it, a file-writing tool whose switch is off in Settings › Capabilities ("Create and edit
    files", "Artifacts") is refused without asking anyone, logged as `capability_off`
@@ -42,7 +44,8 @@ runs, is refused or waits for a person. The precedence is one table, `ROWS` in
    After it, the `permissions` of the workspace's accepted `.coscribe/settings.json` (decision
    0048, `conversation/workspace_permissions.py`): `deny` refuses before plan mode is read, `ask`
    asks even under a standing approval, `allow` approves (not in plan mode, and never a command
-   only the person may approve); a file not accepted changes nothing. Logged as
+   only the person may approve); a file not accepted changes nothing. While something else in the
+   folder waits for the person, an accepted file's `deny` and `ask` hold (decision 0107). Logged as
    `workspace_settings`.
 6. A standing approval (`preapproved`) approves any risk tier and is logged as such.
 7. Accept Edits approves local writes only; scripts and external actions still ask. Auto mode

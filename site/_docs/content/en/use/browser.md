@@ -20,7 +20,11 @@ To take back a temporary permission, go to **Settings › Browser › Allowed fo
 
 In **Edit workspace › Sites**, choose **Use without asking**, **Ask each time** or **Not in the browser** for each site. The most specific entry takes priority. You can allow `example.com` and block `admin.example.com`.
 
-If your workspace lists `mail.example.com` separately with **Ask each time**, Coscribe still asks before opening it even after you allow `example.com` for a chat.
+If your workspace lists `mail.example.com` separately with **Ask each time**, Coscribe still asks before opening it even after you allow `example.com` for a chat. A level you choose stays until you change it, whatever you later choose for `example.com`.
+
+These levels also apply when a page leads somewhere else: a redirect, a link Coscribe clicks, or the next action of several in one step. Coscribe asks before the new site opens, or stops there and tells you why. Signing in through another site can therefore bring up a question for that site too.
+
+A saved task opens the sites its steps name. If a page leads to another site, the run waits for you to allow it. If the step had already submitted something, the run stops instead, so nothing is submitted twice. Allow the site for the task, then run it again.
 
 ## Sign in or take over {#take-over}
 

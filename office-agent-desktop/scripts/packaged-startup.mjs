@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { assertPackagedVersion } from "./packaged-version.mjs";
+import { assertPackagedVersion, readDesktopIdentity } from "./packaged-version.mjs";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -55,12 +55,7 @@ for (const scenario of ["fresh", "upgrade", "damaged database"]) {
       await window.reload();
       await history;
       await window.getByTitle("Settings", { exact: true }).first().waitFor();
-      const desktopIdentity = await app.evaluate(async ({ app }) => {
-        const { readFileSync } = await import("node:fs");
-        const { join } = await import("node:path");
-        const packageJson = JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8"));
-        return { version: app.getVersion(), update_channel: packageJson.coscribeUpdateChannel };
-      });
+      const desktopIdentity = await app.evaluate(readDesktopIdentity);
       const serverIdentity = await window.evaluate(async () => {
         const response = await fetch("/api/app-version");
         if (!response.ok) throw Error("Could not read bundled server version");

@@ -21,7 +21,6 @@ from .network_access import (
     BROWSER_LEVELS,
     MODES,
     clean_network,
-    needs_site_level,
     normalize_domain,
     reaches,
 )
@@ -431,13 +430,7 @@ class Environments:
                 raise EnvironmentRefused(f"{site} is outside the sites {env['name']} may reach.")
             for target in targets:
                 network = target["network"]
-                levels = network.setdefault("browser", {})
-                if needs_site_level(levels, site, level):
-                    levels[site] = level
-                else:
-                    levels.pop(site, None)
-                if not levels:
-                    del network["browser"]
+                network.setdefault("browser", {})[site] = level
             self._write(data)
         return site
 

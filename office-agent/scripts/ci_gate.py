@@ -1,12 +1,12 @@
-"""Whether a pull request may use CI now: its agent's share of open ones, and the queue.
+"""Whether a pull request may use CI now: the shared AI limit, and the queue.
 
     python scripts/ci_gate.py queue       # before you push: exit 1 while the queue is backed up
     python scripts/ci_gate.py pr <number> # the first step of the `test` job: both checks
     python scripts/ci_gate.py rerun       # ci-room.yml: start again what was turned away
 
 GitHub limits how many jobs run at a time for the whole account, and several agents share it.
-Without a limit a few minutes of pull requests filled the queue for a day (decision 0092). Needs only `gh`
-and the standard library: it runs before anything is installed.
+Without a limit a few minutes of pull requests filled the queue for a day (decision 0092).
+Needs only `gh` and the standard library: it runs before anything is installed.
 """
 
 from __future__ import annotations
@@ -22,10 +22,6 @@ from typing import Any
 
 MAX_WAITING = 100
 STEP = "Room for this pull request in the queue"
-# Pull requests opened before the limit existed finish as they are and take no agent's room.
-LIMIT_STARTS = "2026-12-23T00:00:00Z"
-# Except for these: the maintainer paused their new ones until the old ones are done (#1341).
-OLD_ONES_COUNT = {"dots"}
 HUMAN = re.compile(r"^contributor:[ \t]*human[ \t]*\r?$", re.IGNORECASE | re.MULTILINE)
 
 
@@ -41,30 +37,22 @@ def waiting() -> int:
     )
 
 
-def owner(pull: dict[str, Any], owners: list[str]) -> str | None:
-    """Its agent's label, "" when an agent put none on it, None for a person or a bot."""
-    if pull["user"]["type"] == "Bot" or HUMAN.search(pull["body"] or ""):
-        return None
-    names = {label["name"] for label in pull["labels"]}
-    return next((name for name in owners if name in names), "")
+def counts_towards_limit(pull: dict[str, Any]) -> bool:
+    """Count every open PR except a bot or a declared human contributor."""
+    return pull["user"]["type"] != "Bot" and not HUMAN.search(pull["body"] or "")
 
 
-def ahead(number: int, pulls: list[dict[str, Any]], owners: list[str]) -> tuple[str, list[int]]:
-    """The agent's name and its older open pull requests, when they already fill its room."""
+def ahead(number: int, pulls: list[dict[str, Any]]) -> list[int]:
+    """The older AI pull requests when they already fill the repository's room."""
     this = next((pull for pull in pulls if pull["number"] == number), None)
-    if this is None or this["created_at"] < LIMIT_STARTS:
-        return "", []
-    name = owner(this, owners)
-    if name is None:
-        return "", []
+    if this is None or not counts_towards_limit(this):
+        return []
     older = sorted(
         pull["number"]
         for pull in pulls
-        if pull["number"] < number
-        and owner(pull, owners) == name
-        and (pull["created_at"] >= LIMIT_STARTS or name in OLD_ONES_COUNT)
+        if pull["number"] < number and counts_towards_limit(pull)
     )
-    return name or "no agent's label", older if len(older) >= _max_open(name) else []
+    return older if len(older) >= _max_open() else []
 
 
 def open_pulls() -> list[dict[str, Any]]:
@@ -82,14 +70,8 @@ def policy() -> dict[str, Any]:
     return tomllib.loads(Path(__file__).with_name("pr_labels.toml").read_text(encoding="utf-8"))
 
 
-def _owners() -> list[str]:
-    owners: list[str] = policy()["owners"]
-    return owners
-
-
-def _max_open(name: str) -> int:
-    limits = policy()["max_open"]
-    return int(limits.get(name, limits["default"]))
+def _max_open() -> int:
+    return int(policy()["max_open"])
 
 
 def rerun() -> int:
@@ -102,7 +84,7 @@ def rerun() -> int:
     for pull in sorted(pulls, key=lambda pull: int(pull["number"])):
         if room <= 0:
             break
-        if ahead(pull["number"], pulls, _owners())[1]:
+        if ahead(pull["number"], pulls):
             continue
         # Asked per head: in one list of failures, newer ones would push an old one out of reach.
         runs = _api(
@@ -132,12 +114,12 @@ def main(argv: list[str]) -> int:
         return rerun()
     failed = False
     if argv[0] == "pr":
-        name, older = ahead(int(argv[1]), open_pulls(), _owners())
+        older = ahead(int(argv[1]), open_pulls())
         if older:
             failed = True
             print(
-                f"{len(older)} older pull requests with {name} are open, and it may have "
-                f"{_max_open(name)}: {', '.join(f'#{n}' for n in older)}. Finish or close one of "
+                f"{len(older)} older AI pull requests are open, and the repository may have "
+                f"{_max_open()}: {', '.join(f'#{n}' for n in older)}. Finish or close one of "
                 "them, then it starts again by itself."
             )
     count = waiting()

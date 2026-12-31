@@ -1,6 +1,6 @@
 # 0072. An imported presentation keeps its native slide parts
 
-Status: proposed. Adds to 0010 and 0016 for #1359.
+Status: proposed. Adds to 0010 and 0016 for #1359. Narrowed by 0105 for generated decks.
 
 ## Context
 

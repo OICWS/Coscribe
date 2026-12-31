@@ -88,6 +88,11 @@ _TURN_FOLDERS: ContextVar[tuple[set[Path], list[Path], _Access | None] | None] =
 )
 _PreviewOwner = tuple[str, Callable[[], "WorkspaceScope | None"]]
 _PREVIEW_OWNER: ContextVar[_PreviewOwner | None] = ContextVar("preview_owner", default=None)
+# (path as given, the file or folder it leads to) -> raises when a rule holds it back from reading.
+_ReadCheck = Callable[[str, Path], None]
+_READ_CHECK: ContextVar[_ReadCheck | None] = ContextVar("read_check", default=None)
+# The files the running call has made, which it may open again to check them.
+_MADE: ContextVar[set[Path] | None] = ContextVar("made", default=None)
 _TURN_SCRATCH: ContextVar[tuple[ExitStack, dict[Path, tuple[Path, str]]] | None] = ContextVar(
     "turn_scratch", default=None
 )
@@ -116,7 +121,34 @@ def _still_allowed(
     return any(_scope_folder(path) == folder for path in live)
 
 
+class HeldByRule(PermissionError):
+    """The workspace's rules on reading (decision 0106) keep a tool from this file."""
+
+
 class WorkspaceScope:
+    HeldByRule = HeldByRule
+
+    @staticmethod
+    @contextmanager
+    def reading_under(check: _ReadCheck) -> Iterator[None]:
+        """Every scope made inside keeps `check` for good: the tools a model calls are built here.
+        A scope the app makes for the person's own clicks has none."""
+        token = _READ_CHECK.set(check)
+        try:
+            yield
+        finally:
+            _READ_CHECK.reset(token)
+
+    @staticmethod
+    @contextmanager
+    def making() -> Iterator[None]:
+        """One call of a tool that writes a file and then looks at what it wrote."""
+        token = _MADE.set(set())
+        try:
+            yield
+        finally:
+            _MADE.reset(token)
+
     @staticmethod
     def allowed_extra_folders(folders: Sequence[Path], *, write: bool = False) -> list[Path]:
         """Only narrow a tool's cached grants when launching a new script."""
@@ -266,6 +298,7 @@ class WorkspaceScope:
     ) -> None:
         self.root = _scope_folder(root)
         self._current_access = current_access
+        self._read_check = _READ_CHECK.get()
         self.skill_reference = skill_reference
         self.preview_reference: Callable[[str], None] | None = None
         self.preview_generation: Callable[[str], str | None] | None = None
@@ -302,7 +335,28 @@ class WorkspaceScope:
         self, path: str, *, write: bool = False, delete: bool = False, image: bool = False
     ) -> Path:
         """`delete` covers removing, moving or renaming: only the root and the folders set to
-        "Read, write and delete" allow it."""
+        "Read, write and delete" allow it. A file a rule keeps from being read can't be changed
+        either, as an edit shows or carries what it holds; removing one shows nothing."""
+        resolved = self._allowed(path, write=write, delete=delete, image=image)
+        if self._read_check is not None and not delete:
+            made = _MADE.get()
+            if made is not None and write and not resolved.exists():
+                made.add(resolved)
+            elif made is None or resolved not in made:
+                self._read_check(path, resolved)
+        return resolved
+
+    def check_readable(self, path: Path) -> Path:
+        """The rules on reading, for a file a tool opens without `resolve`, or every file of a
+        folder it opens or moves whole."""
+        if self._read_check is not None:
+            self._read_check(str(path), path.resolve())
+            for folder, _, names in os.walk(path):
+                for name in names:
+                    self._read_check(os.path.join(folder, name), Path(folder) / name)
+        return path
+
+    def _allowed(self, path: str, *, write: bool, delete: bool, image: bool) -> Path:
         _check_path_parts(path)
         # Replacing an existing lock file takes it away as surely as deleting it.
         if _is_office_lock_file(path) and (
@@ -339,6 +393,8 @@ class WorkspaceScope:
                 f"{path} holds the folder's notes or settings; only the user changes them, or "
                 "saves a note you offer with the Remember tool."
             )
+        if delete:
+            self._keep_in_place(path, resolved, _spelled_out(candidate))
         if self._under(resolved, self.root):
             return _without_office_lock_file(resolved, delete)
         if image and not write and (turn := _TURN_SCRATCH.get()):
@@ -377,6 +433,20 @@ class WorkspaceScope:
         )
         raise NeedsPermission("folder", folder, message, hint)
 
+    def _keep_in_place(self, path: str, *places: Path) -> None:
+        """The person's accepted rules and notes are looked for in the workspace's `.coscribe`, so
+        neither that folder nor the workspace that holds it is moved, renamed or removed."""
+        if any(_is_coscribe_folder(place) for place in places):
+            raise PermissionError(
+                f"{path} is where the folder's settings, notes and skills are kept, so it stays "
+                "where it is; only the user moves or renames it."
+            )
+        if self._under(self.root, places[0]):
+            raise PermissionError(
+                f"{path} is or holds the workspace folder, so it stays where it is; only the user "
+                "moves or renames it. Move the files in it instead."
+            )
+
     def relative(self, path: Path) -> str:
         for candidate_root in (self.root, *self._extra_readable):
             try:
@@ -398,6 +468,15 @@ class WorkspaceScope:
 
 
 _FOLDER_INSTRUCTIONS = ("memory.md", "settings.json", "settings.local.json", "mcp.json")
+
+
+def _is_coscribe_folder(path: Path) -> bool:
+    return path.name.casefold() == ".coscribe"
+
+
+def _spelled_out(path: Path) -> Path:
+    """The path as written, without `.` and `..`: resolving would follow a link of that name."""
+    return Path(os.path.normpath(path))
 
 
 def _is_folder_instructions(path: Path) -> bool:

@@ -12,10 +12,12 @@ export interface DockPanelApi {
     "data-dock-header": true;
   };
   controls: ReactNode;
+  /** Simple titles and window controls already appear on the tab strip. */
+  tabbed?: boolean;
   /** A panel is being dragged or the Move menu is open: page content drawn
    * by the OS above the window (the desktop browser) must step aside. */
   frozen: boolean;
-  /** Another panel fills the window, so this one is out of sight. */
+  /** The panel stays mounted behind another tab, a filled panel or a collapsed strip. */
   hidden: boolean;
   /** Changes whenever the panel's box moves or resizes. */
   boundsKey: string;

@@ -21,9 +21,11 @@ import { useCanvasView } from "./useCanvasView";
 
 /** Space held turns any tool into the hand, as long as no text is being typed; Escape stops playing. */
 function useKeys(onEscape: () => void) {
+  const { hidden } = useDockPanel();
   const [spaceHeld, setSpaceHeld] = useState(false);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      if (hidden) return;
       if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
       if (e.code === "Space") setSpaceHeld(true);
       if (e.key === "Escape") onEscape();
@@ -35,7 +37,7 @@ function useKeys(onEscape: () => void) {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, [onEscape]);
+  }, [hidden, onEscape]);
   return spaceHeld;
 }
 

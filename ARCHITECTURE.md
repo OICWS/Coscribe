@@ -137,6 +137,7 @@ rules and the sandbox still hold, and a card can allow similar calls (a command'
 program, another tool's name) for the rest of the conversation (decision 0062).
 Scheduled runs have their own approval tiers. A workflow's steps meet the same hooks,
 script policy and workspace rules, whatever saving them allowed (decision 0103).
+A workspace rule on `Read` holds in the file tools themselves (decision 0106).
 Every decision goes to an audit log, and Hooks (`PreToolUse`,
 `PostToolUse`, `SessionStart`/`End`, `UserPromptSubmit`, compaction and
 interrupt events) let a user add their own checks. How each turn went (its model
@@ -318,7 +319,10 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
   hidden, `ToolSearch` returns the ones the model asks for with their
   parameters, and it runs them through `UseTool`, so finding a tool never
   changes the cached prefix. The first read of a Word, Excel or PowerPoint file
-  also brings the parameters of that format's usual edit tools.
+  also brings the parameters of that format's usual edit tools. A stopped
+  Chat Completions reply with strongly unexplained output accounting may
+  temporarily declare just the latest fully searched tools on its one
+  model-only retry (0001); the ordinary request list is unchanged.
 - Provider quirks that break the cache are handled per provider (DeepSeek
   needs its reasoning sent back; there, all built-in tools are bound up
   front instead of discovered).
@@ -386,7 +390,8 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
   the person's Save on that card writes it. A folder can keep its own notes and skills in
   `.coscribe/`, read into conversations there once the person accepted them (decision 0044).
   The same acceptance covers its `settings.json`, whose `deny`, `ask` and `allow` rules decide
-  the calls that would ask (never allowing one that leaves the machine), and its `mcp.json`,
+  the calls that would ask (never allowing one that leaves the machine; while something else in
+  the folder waits to be accepted, its `deny` and `ask` hold, decision 0107), and its `mcp.json`,
   whose connectors join only that folder's conversations and get none of the person's sign-ins
   or secrets (decision 0048).
 

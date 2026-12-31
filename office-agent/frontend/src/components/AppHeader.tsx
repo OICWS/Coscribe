@@ -1,7 +1,7 @@
 import { navCopy } from "../lib/navigationCopy";
 import type { ReactNode } from "react";
 import { APP_HEADER_HEIGHT, COLLAPSED_CLUSTER_WIDTH, TITLE_BAR_ICON } from "../lib/titleBar";
-import { HelpIcon, MoreIcon, SettingsIcon } from "./icons";
+import { MoreIcon, SettingsIcon } from "./icons";
 import { NAV_RAIL_EXPANDED_WIDTH } from "./NavRail";
 
 interface HeaderProps {
@@ -40,15 +40,12 @@ export function TitleBar({ navPinned, title, toggles, onSettings }: HeaderProps)
 
 /** Outside the desktop shell, which has a title bar for all of this. pl-12 clears NavRail's
  * collapsed 48px toggle, absolutely placed over this row's left end; rows below don't need it. */
-export function PageHeader({ navPinned, title, toggles, onSettings, onShortcuts }: HeaderProps & { onShortcuts: () => void }) {
+export function PageHeader({ navPinned, title, toggles, onSettings }: HeaderProps) {
   const button = "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]";
   return (
     <div className={`flex shrink-0 items-center gap-1 pr-4 ${navPinned ? "pl-4" : "pl-12"}`} style={{ height: APP_HEADER_HEIGHT }}>
       {title}
       {toggles}
-      <button type="button" title={navCopy("shortcuts")} className={button} onClick={onShortcuts}>
-        <HelpIcon className="h-[18px] w-[18px]" />
-      </button>
       <button type="button" data-tour="settings" title={navCopy("settings")} className={button} onClick={onSettings}>
         <SettingsIcon className="h-[18px] w-[18px]" />
       </button>

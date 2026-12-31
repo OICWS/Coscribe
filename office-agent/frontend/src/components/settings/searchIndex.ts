@@ -14,6 +14,8 @@ interface SettingEntry {
 const SETTING_ENTRIES: SettingEntry[] = [
   { category: "general", label: "appLanguage", keywords: "appLanguageKeywords" },
   { category: "general", label: "theme", keywords: "themeKeywords" },
+  { category: "general", label: "panelLayout", keywords: "layoutInfo" },
+  { category: "general", label: "interfaceZoom", desktopOnly: true },
   { category: "general", label: "font", keywords: "fontKeywords" },
   { category: "general", label: "motion", keywords: "motionKeywords" },
   { category: "general", label: "view", keywords: "viewKeywords" },

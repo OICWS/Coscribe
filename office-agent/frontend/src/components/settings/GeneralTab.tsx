@@ -1,6 +1,7 @@
 import type { SaveStatus } from "./SettingsModal";
 import { t, Trans, type MessageKey } from "../../lib/i18n";
 import { setAppearance, useAppearance } from "../../lib/appearance";
+import { setInterfaceZoom, supportsInterfaceZoom, useInterfaceZoom, ZOOM_PRESETS } from "../../lib/interfaceZoom";
 import { isDesktop } from "../../lib/desktop";
 import { permissionOption } from "../../lib/permissionModes";
 import { useConfiguredModels } from "../../lib/useConfiguredModels";
@@ -54,6 +55,7 @@ const THEMES = [
 ] as const;
 
 const INTERFACE_FONTS = [
+  { value: "inter", label: "interFont" },
   { value: "default", label: "defaultFont" },
   { value: "system", label: "system" },
 ] as const;
@@ -70,6 +72,25 @@ const CONVERSATION_VIEWS = [
 
 function choices<T extends string>(options: readonly { value: T; label: MessageKey }[]) {
   return options.map(({ value, label }) => ({ value, label: t(label) }));
+}
+
+const PANEL_LAYOUTS = [
+  { value: "flexible", label: "flexibleLayout" },
+  { value: "tabbed", label: "tabbedLayout" },
+] as const;
+
+function ZoomSetting() {
+  const zoom = useInterfaceZoom();
+  // Keyboard zoom steps can land between the menu's presets.
+  const levels = ZOOM_PRESETS.includes(zoom) ? ZOOM_PRESETS : [...ZOOM_PRESETS, zoom].sort((a, b) => a - b);
+  return (
+    <SettingRow
+      label={t("interfaceZoom")}
+      description={t("zoomInfo")}
+      control={<SelectMenu ariaLabel={t("interfaceZoom")} value={zoom} menuSize={{ width: 200, height: 440 }}
+        options={levels.map((value) => ({ value, label: `${value}%` }))} onChange={setInterfaceZoom} />}
+    />
+  );
 }
 
 function AppearanceSection({ onStatus }: Pick<GeneralTabProps, "onStatus">) {
@@ -92,6 +113,7 @@ function AppearanceSection({ onStatus }: Pick<GeneralTabProps, "onStatus">) {
             />
           }
         />
+        {supportsInterfaceZoom() && <ZoomSetting />}
         <SettingRow
           label={t("theme")}
           control={
@@ -116,6 +138,11 @@ function AppearanceSection({ onStatus }: Pick<GeneralTabProps, "onStatus">) {
           label={t("view")}
           description={t("viewInfo")}
           control={<SegmentedControl value={appearance.conversationView} options={choices(CONVERSATION_VIEWS)} onChange={(v) => void setAppearance("conversationView", v)} />}
+        />
+        <SettingRow
+          label={t("panelLayout")}
+          description={t("layoutInfo")}
+          control={<SegmentedControl value={appearance.panelLayout} options={choices(PANEL_LAYOUTS)} onChange={(v) => void setAppearance("panelLayout", v)} />}
         />
       </SettingRows>
     </SettingsSection>

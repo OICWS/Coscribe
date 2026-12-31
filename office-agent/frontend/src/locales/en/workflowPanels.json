@@ -71,7 +71,7 @@
   "uses": "Uses",
   "fromCoscribe": "from .coscribe",
   "thisFolderBringsItsOwn": "This folder brings its own",
-  "whoeverCanChangeTheFolderWrote": "Whoever can change the folder wrote them, so they apply only once you say so.",
+  "whoeverCanChangeTheFolderWrote": "Whoever can change the folder wrote them, so they apply only once you say so. The ask-first and blocking rules you accepted earlier still apply while the settings file is unchanged.",
   "useThem": "Use them",
   "couldnTSaveThat": "Couldn't save that",
   "coscribeReadsOnlyTheFileNames": "Coscribe reads only the file names, so it knows how the folder is laid out without listing it in every conversation.",
@@ -95,6 +95,15 @@
   "settings": "settings",
   "created": "Created",
   "edited": "Edited",
+  "noSteps": "0 steps",
+  "outputCount": {
+    "one": "{count} file",
+    "other": "{count} files"
+  },
+  "contextCount": {
+    "one": "{count} item",
+    "other": "{count} items"
+  },
   "completedCount": "{done} of {total} done",
   "stepsCount": "{done} of {total} steps",
   "file": "file"

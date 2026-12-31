@@ -35,7 +35,7 @@ export type PanelWindowState =
       canSaveAsWorkflow: boolean;
     }
   | { panel: "browser"; threadId: string }
-  | { panel: "background"; threadId: string; refreshKey: number; focusTaskId: string | null }
+  | { panel: "background"; threadId: string; refreshKey: number; focusTaskId: string | null; focusRequest?: number }
   | { panel: "viewer"; threadId: string; path: string | null; refreshKey: string; draft?: LiveDoc; generated?: import("./draftPages").GeneratedDeck; at?: FilePlace; receipt: ReturnType<typeof saveReceipt> }
   | {
       panel: "plan";
@@ -154,8 +154,8 @@ export function usePanelWindows({ states, titles, threadId, onAction, onClosed }
         panel,
         title: titles[panel],
         threadId,
-        x: window.screenX + rect.x,
-        y: window.screenY + rect.y,
+        x: rect.x,
+        y: rect.y,
         width: rect.w,
         height: rect.h,
       });

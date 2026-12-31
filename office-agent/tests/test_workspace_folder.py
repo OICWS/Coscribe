@@ -2,6 +2,7 @@
 
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ from coscribe import tool_titles
 from coscribe.conversation import WorkspacePermissions
 from coscribe.conversation.workspace_folder import WorkspaceFolders, notes_path
 from coscribe.tools import WorkspaceScope
+from coscribe.tools.document_files import reserve_files
 
 _SKILL = (
     "---\nname: Weekly report\ndescription: How this team writes its weekly report.\n---\n"
@@ -119,6 +121,137 @@ def test_settings_and_connectors_wait_for_the_person_too_and_the_file_tools_neve
         with pytest.raises(PermissionError):
             scope.resolve(f".coscribe/{name}", write=True)
     assert scope.resolve(".coscribe/mcp.json") == (folder / ".coscribe" / "mcp.json").resolve()
+
+
+_SETTINGS = {
+    "permissions": {"deny": ["DeleteFile"], "ask": ["github_*", 3], "allow": ["Edit(docs/**)"]},
+    "env": {"REGION": "eu"},
+}
+_LIMITS = {"permissions": {"deny": ["DeleteFile"], "ask": ["github_*", 3]}}
+
+
+def _with_settings(tmp_path: Path) -> tuple[Path, WorkspaceFolders]:
+    folder = _folder(tmp_path)
+    (folder / ".coscribe" / "settings.json").write_text(json.dumps(_SETTINGS))
+    (folder / ".coscribe" / "mcp.json").write_text('{"mcpServers": {"crm": {"command": "crm"}}}')
+    folders = WorkspaceFolders(tmp_path / "state")
+    folders.accept(folder)
+    return folder, folders
+
+
+def _change(folder: Path, name: str, text: str | None) -> None:
+    path = folder / ".coscribe" / name
+    if text is None:
+        path.unlink()
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+@pytest.mark.parametrize(
+    "name, text",
+    [
+        ("skills/new/SKILL.md", _SKILL.replace("Weekly", "Monthly")),
+        ("skills/weekly-report/SKILL.md", _SKILL + "More.\n"),
+        ("skills/weekly-report/SKILL.md", None),
+        ("memory.md", "- Another note.\n"),
+        ("mcp.json", '{"mcpServers": {"other": {"command": "other"}}}'),
+    ],
+    ids=["new-skill", "changed-skill", "removed-skill", "notes", "connectors"],
+)
+def test_accepted_deny_and_ask_rules_hold_while_the_rest_waits_for_the_person(
+    tmp_path: Path, name: str, text: str | None
+) -> None:
+    """Decision 0107. What the folder adds, allows or sets still needs the person's yes."""
+    folder, folders = _with_settings(tmp_path)
+    assert folders.accepted_settings(folder) == _SETTINGS
+
+    _change(folder, name, text)
+
+    rules = WorkspacePermissions(folders.accepted_settings(folder), folder)
+    assert rules.decide("DeleteFile", {"path": "a.txt"}) == ("deny", "DeleteFile")
+    assert rules.decide("github_create_issue", {}) == ("ask", "github_*")
+    assert rules.decide("Edit", {"path": "docs/a.md"}) is None
+    assert folders.accepted_env(folder) == {} and folders.accepted_connectors(folder) == {}
+    context = folders.context("Folders: Sales", [folder])
+    assert "hasn't accepted" in context and "report:" not in context
+    assert "Another note" not in context
+    shown = folders.shown(folder)
+    assert shown is not None and not shown["trusted"]
+
+    folders.accept(folder)
+
+    assert folders.accepted_settings(folder) == _SETTINGS
+    assert folders.accepted_env(folder) == {"REGION": "eu"}
+
+
+@pytest.mark.parametrize("text", [json.dumps(_SETTINGS, indent=1), "broken", None])
+def test_a_changed_settings_file_waits_for_the_person_whole(
+    tmp_path: Path, text: str | None
+) -> None:
+    folder, folders = _with_settings(tmp_path)
+
+    _change(folder, "settings.json", text)
+
+    assert folders.accepted_settings(folder) == {}
+    folders.accept(folder)
+    # An earlier version of the file isn't accepted any more.
+    _change(folder, "settings.json", json.dumps(_SETTINGS))
+    assert folders.accepted_settings(folder) == {}
+
+
+@pytest.mark.parametrize("use", ["conversation", "check"])
+def test_rules_accepted_before_the_settings_were_noted_on_their_own_hold_too(
+    tmp_path: Path, use: str
+) -> None:
+    folder, folders = _with_settings(tmp_path)
+    record = tmp_path / "state" / "workspace-trust.json"
+    whole = json.loads(record.read_text())[str(folder)]
+    record.write_text(json.dumps({str(folder): whole}))
+
+    if use == "conversation":
+        folders.context("Folders: Sales", [folder])
+    else:
+        folders.accepted_settings(folder)
+    _change(folder, "memory.md", "- Another note.\n")
+
+    assert folders.accepted_settings(folder) == _LIMITS
+
+
+def test_settings_nobody_accepted_give_no_rule(tmp_path: Path) -> None:
+    folder = _folder(tmp_path)
+    (folder / ".coscribe" / "settings.json").write_text(json.dumps(_SETTINGS))
+    folders = WorkspaceFolders(tmp_path / "state")
+
+    folders.context("Folders: Sales", [folder])
+
+    assert folders.accepted_settings(folder) == {}
+    assert not (tmp_path / "state" / "workspace-trust.json").exists()
+
+
+@pytest.mark.parametrize("settings", [{"permissions": []}, {"permissions": {"allow": ["Edit"]}}])
+def test_settings_with_nothing_to_hold_back_give_no_rule(
+    tmp_path: Path, settings: dict[str, Any]
+) -> None:
+    folder, folders = _with_settings(tmp_path)
+    _change(folder, "settings.json", json.dumps(settings))
+    folders.accept(folder)
+
+    _change(folder, "memory.md", "- Another note.\n")
+
+    assert folders.accepted_settings(folder) == {}
+
+
+def test_a_busy_record_does_not_keep_the_accepted_settings_from_being_read(tmp_path: Path) -> None:
+    folder, folders = _with_settings(tmp_path)
+    record = tmp_path / "state" / "workspace-trust.json"
+    whole = {str(folder): json.loads(record.read_text())[str(folder)]}
+    record.write_text(json.dumps(whole))
+
+    with ThreadPoolExecutor(1) as other, reserve_files(record):
+        assert other.submit(folders.accepted_settings, folder).result() == _SETTINGS
+
+    assert json.loads(record.read_text()) == whole
 
 
 def test_a_folder_rule_matches_a_tool_and_its_main_argument_only(tmp_path: Path) -> None:

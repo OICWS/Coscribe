@@ -9,6 +9,7 @@ from coscribe_pdf import read_pages
 from ..._file_locks import locked_by_path
 from ..._revisions import Revisions, _digest, observations
 from ..._thumbnail import render_thumbnail
+from ..._workspace import WorkspaceScope
 from ..markdown_blocks import parse_blocks, parse_inline_runs
 from ..table_layout import _CJK_RE, _table_layout
 from ..toolkit import WorkspaceToolkit
@@ -41,6 +42,7 @@ class PdfToolkit(WorkspaceToolkit):
         observations(self._pdf_revisions)[file_path] = revision
         return "\n\n".join(pages)
 
+    @WorkspaceScope.making()
     def modify_pdf(self, path: str, ops: list[dict[str, Any]], save_as: str = "") -> dict[str, Any]:
         # A copy needs only to read the source, which may be in a folder shared read-only.
         source = self._check_readable(path) if save_as else self._check_editable(path)
@@ -61,6 +63,7 @@ class PdfToolkit(WorkspaceToolkit):
         revisions[target] = bytes.fromhex(write.evidence["expected"])
         return {"path": self._scope.relative(target), **report}
 
+    @WorkspaceScope.making()
     def write_pdf(self, path: str, content: str, overwrite: bool = True) -> dict[str, object]:
         from reportlab.lib import colors
         from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet

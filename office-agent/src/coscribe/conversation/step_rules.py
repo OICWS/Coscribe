@@ -22,6 +22,9 @@ class RulesHost(Protocol):
     @property
     def _approvals(self) -> _FolderRules: ...
 
+    @property
+    def _assembly(self) -> Any: ...
+
     async def _run_pre_tool_use_hooks(self, name: str, args: dict[str, Any]) -> str | None: ...
 
     def _load_exec_policy(self) -> ExecPolicy: ...
@@ -40,18 +43,20 @@ class StepRules:
     async def check(self, tool: str, args: dict[str, Any]) -> Ruling | None:
         if (why := await self._host._run_pre_tool_use_hooks(tool, args)) is not None:
             return Ruling("deny", "hook_veto", why)
-        # As in a conversation, a tool that only reads is held by hooks alone.
-        if tool not in self._host._gated_tool_risks:
-            return None
-        decision, why = self._host._load_exec_policy().decide_call(tool, args)
-        if decision == "forbidden":
-            return Ruling("deny", "exec_policy", why or "Forbidden by exec policy.")
+        if tool in self._host._gated_tool_risks:
+            decision, why = self._host._load_exec_policy().decide_call(tool, args)
+            if decision == "forbidden":
+                return Ruling("deny", "exec_policy", why or "Forbidden by exec policy.")
+        # A tool that only reads meets the rules on the files it opens alone (decision 0106).
         found = self._host._approvals.folder_rule(tool, args)
         if found is None or found[0] == "allow":
             return None
         verb = "deny" if found[0] == "deny" else "ask for"
         message = f"The workspace's settings {verb} this ({found[1]})."
         return Ruling(found[0], "workspace_settings", message)
+
+    def approved(self, tool: str, args: dict[str, Any]) -> None:
+        self._host._assembly.read_rules.approve(tool, args)
 
     def record(self, tool: str, args: dict[str, Any], ruling: Ruling, answer: bool | None) -> None:
         asked = ruling.action == "ask"

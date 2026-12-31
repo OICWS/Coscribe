@@ -42,6 +42,10 @@ coscribe runs on your own computer.
   If another writer prevents protection, the run is refused. This covers the workspace at launch,
   not extra folders or files created later. Outside isolation the host reports changed documents
   as unverified. A digest comparison cannot tell who wrote them or undo a change.
+- **A workspace's deny or ask rule on `Read`** holds in every file tool of coscribe, also for the
+  source of a copy, a move or a conversion and for a file you attach (decision 0106). Scripts,
+  commands, the code agent and connectors open files themselves and are not covered: deny those
+  tools by name, or keep the file out of the workspace.
 - **Bypass mode** runs every action without asking. It is off the mode menu until you turn on
   "Allow bypass permissions mode" in Settings › General; hooks, exec policy's forbidden rules, the
   workspace's deny and ask rules and the sandbox still hold, and the audit log keeps every call.
@@ -72,7 +76,8 @@ coscribe runs on your own computer.
 - **The built-in browser** (desktop app) uses the sign-ins kept in its own profile, separate
   from your everyday browser. Each site has a level in the conversation's workspace (decision
   0050): a site set to "Use without asking" gets no prompt, one set to "Not in the browser" is
-  refused, and any other site is asked about the first time. Clicking, typing and uploading are
+  refused, and any other site is asked about the first time. The level is checked before each
+  address a step's page goes to, redirects and links included (decision 0104). Clicking, typing and uploading are
   approved like other actions with outside effects; a page's text is outside content.
 - **Connectors** sign in through the service's own page in your browser; their
   tokens are kept in the keychain (or a 0600 file when there is none).
@@ -102,7 +107,8 @@ coscribe runs on your own computer.
   only when you save them.
 - **A workspace folder's own settings and connectors** (`.coscribe/settings.json` and
   `mcp.json`, decision 0048) are written by whoever can write the folder, so nothing reads them
-  until you accept the folder, and a change waits for you again. Its rules never allow a call
+  until you accept the folder, and a change waits for you again. Meanwhile the deny and ask rules of
+  a `settings.json` that is as you accepted it still hold (decision 0107). Its rules never allow a call
   that leaves the machine, and its connectors get none of your sign-ins, secrets or proxy
   credentials, and every one of their calls asks. Its `env` reaches scripts and commands as
   names and text only: never a variable that loads code, picks a program or routes traffic

@@ -8,11 +8,18 @@ import base64
 import hashlib
 import json
 from collections.abc import Callable
+from contextlib import suppress
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from coscribe_dashboard import is_dashboard, render_dashboard
+from coscribe_dashboard import (
+    DashboardDataError,
+    dashboard_folder,
+    is_dashboard,
+    read_dashboard_data,
+    render_dashboard,
+)
 
 from .. import tools
 from ..runtime import tool_metadata
@@ -25,6 +32,7 @@ from .design_canvas import (
     canvas_of_page,
     in_scheme,
     is_canvas,
+    placed_files,
     placed_pictures,
     read_canvas,
     variables_style,
@@ -39,6 +47,25 @@ _ICON_SIZES = (16, 24, 32, 48, 64, 128, 256)
 _MAX_SIDE = 1568
 _PAGE_SIZE = (1280, 800)
 _LONGEST_PAGE = 4000
+
+
+def _check_page(scope: WorkspaceScope, page: Path) -> None:
+    """The workspace's rules on reading, for all that a page is drawn from (decision 0106)."""
+    scope.check_readable(page)
+    if not page.is_file():
+        return
+    body = page.read_bytes()
+    if canvas := canvas_of_page(page):
+        for file in (canvas, *placed_files(page, body)):
+            scope.check_readable(file)
+    if not is_dashboard(body):
+        return
+    folder = dashboard_folder(page)
+    names: list[str] = []
+    with suppress(DashboardDataError):  # the page then says what is wrong with its data
+        names = list(read_dashboard_data(page)["datasets"])
+    for data in (folder / "datasets.json", *(folder / "data" / f"{name}.json" for name in names)):
+        scope.check_readable(data)
 
 
 def served_page(page: Path, body: bytes, scheme: str | None = None) -> bytes:
@@ -178,6 +205,18 @@ def _logo_note(file: Path, state_dir: str | Path, thread_id: str) -> str | None:
     )
 
 
+def _look_at_preview(
+    state: Path, name: str, scope_for: Callable[[str], WorkspaceScope | None]
+) -> list[dict[str, Any]]:
+    try:
+        (png,) = tools.document_files.preview_bytes(state, [name], scope_for)
+        return _preview_blocks(png, name)
+    except WorkspaceScope.HeldByRule:
+        raise
+    except OSError:
+        raise ValueError(f"File does not exist: {name}") from None
+
+
 def build_page_tools(
     scope: Callable[[], WorkspaceScope],
     state_dir: str | Path | None = None,
@@ -214,6 +253,7 @@ def build_page_tools(
         images: list[dict[str, Any]] = []
         for target in targets:
             page: Path = target["page"]
+            _check_page(scope(), page)
             if not page.is_file():
                 pages.append({"board": target["id"], "problem": f"{page.name} does not exist"})
                 continue
@@ -253,15 +293,11 @@ def build_page_tools(
             and Path(path).name == path
             and not (workspace.root / path).exists()
         ):
-            try:
-                (png,) = tools.document_files.preview_bytes(
-                    Path(state_dir),
-                    [path],
-                    lambda owner: (preview_scope or scope)() if owner == thread_id else None,
-                )
-                return _preview_blocks(png, path)
-            except OSError:
-                raise ValueError(f"File does not exist: {path}") from None
+            return _look_at_preview(
+                Path(state_dir),
+                path,
+                lambda owner: (preview_scope or scope)() if owner == thread_id else None,
+            )
         file = workspace.resolve(path, image=True)
         if not file.is_file():
             raise ValueError(f"File does not exist: {path}")

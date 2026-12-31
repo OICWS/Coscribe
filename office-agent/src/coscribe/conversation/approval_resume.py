@@ -26,6 +26,7 @@ from ..tools import (
     WorkspaceScope,
     parse_run_thread_id,
 )
+from . import sent_pictures
 from .approval_scope import similar_call
 from .events import EventSink
 from .turn_lock import TurnLock
@@ -221,6 +222,12 @@ class ApprovalResumeHost(Protocol):
     @property
     def _turn_streamer(self) -> Any: ...
 
+    @property
+    def _reconfigurer(self) -> Any: ...
+
+    @property
+    def _assembly(self) -> Any: ...
+
 
 def _under_current_name(request: dict[str, Any]) -> dict[str, Any]:
     """A request checkpointed before a tool was renamed still carries the old id, which no
@@ -240,8 +247,13 @@ class ApprovalResumer:
         name = request["name"]
         if name in QUESTION_TOOL_NAMES or name in TASK_DRAFT_TOOL_NAMES:
             return True
-        if name not in host._gated_tool_risks or host.plan_mode:
+        ruled = host._assembly.read_rules.ruling(name, request["args"])
+        if name not in host._gated_tool_risks:
+            return ruled is None or ruled[0] == "deny"
+        if host.plan_mode:
             return True
+        if ruled is not None and ruled[0] == "ask":
+            return False
         if host._auto_approves(name) is not None:
             return True
         if host._auto_review_active():
@@ -258,6 +270,12 @@ class ApprovalResumer:
         admit = getattr(socket, "admit_wake", None) if isinstance(socket, SilentSocket) else None
         if admit is None:
             async with host._turn_lock:
+                host._assembly.read_rules.new_turn()
+                # A paused call must be found again as it was, so the change waits for it.
+                if host._assembly.read_rules.unwatched() and not await chat_turn.chat_pauses(
+                    host.lg_agent, host.config
+                ):
+                    host._reconfigurer.watch_reads()
                 yield True
             return
 
@@ -270,9 +288,18 @@ class ApprovalResumer:
             yield False
             return
         try:
+            host._assembly.read_rules.new_turn()
+            host._reconfigurer.watch_reads()
             yield True
         finally:
             host._turn_lock.release()
+
+    async def pictures(self, images: list[str] | None, socket: EventSink) -> tuple[list[str], str]:
+        """What a turn's own message brings: its pictures, once the rules on reading allow them."""
+        return await sent_pictures.message_pictures(self._host, images, socket)
+
+    async def steers(self) -> list[tuple[str, list[str], str]]:
+        return await sent_pictures.take_steers(self._host)
 
     async def resolve_pending_approvals(
         self, websocket: EventSink, *, pending_turn: list[Any] | None = None

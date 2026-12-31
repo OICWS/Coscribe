@@ -31,7 +31,7 @@ take them back.
   file it leads to. An allow rule must cover them all.
 - **A `forbidden` script rule covers every tool that runs a script.** An `allow` rule still covers
   RunPython and RunNode only.
-- As in a conversation, a tool that only reads meets the hooks alone.
+- As in a conversation, a tool that only reads meets the hooks and a rule on reading (0106).
 
 ## Consequences
 - A saved task can stop or wait where it ran through before: at a rule of its workspace, or at a site

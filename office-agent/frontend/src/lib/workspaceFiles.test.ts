@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appPath, closeTab, fileKind, hasSource, keepTab, NO_TABS, openTab, splitCsv, workspaceFileRef } from "./workspaceFiles";
+import { appPath, closeTab, fileKind, hasSource, keepTab, NO_TABS, openTab, splitCsv, type Tabs, workspaceFileRef } from "./workspaceFiles";
 
 const a = { root: 0, path: "a.md" };
 const b = { root: 0, path: "src/b.py" };
@@ -7,7 +7,7 @@ const c = { root: 1, path: "c.txt" };
 
 describe("tabs", () => {
   it("replaces the preview tab with the next file, and keeps a pinned one", () => {
-    let tabs = openTab(NO_TABS, a);
+    let tabs: Tabs = openTab(NO_TABS, a);
     tabs = openTab(tabs, b);
     expect(tabs.open.map((t) => t.ref.path)).toEqual(["src/b.py"]);
     tabs = keepTab(tabs, b);
@@ -17,7 +17,7 @@ describe("tabs", () => {
   });
 
   it("opens a file kept from the start beside the preview, and closing the active tab picks its neighbour", () => {
-    let tabs = openTab(openTab(NO_TABS, a), b, true);
+    let tabs: Tabs = openTab(openTab(NO_TABS, a), b, true);
     tabs = openTab(tabs, c, true);
     expect(tabs.open.length).toBe(3);
     tabs = openTab(tabs, b);

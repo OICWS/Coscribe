@@ -21,6 +21,8 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+from collections.abc import Callable
+from contextvars import ContextVar
 from pathlib import Path
 from urllib.parse import unquote, unquote_to_bytes, urlsplit
 from xml.etree import ElementTree as ET
@@ -269,6 +271,19 @@ def external_image_reference_path(
     except ValueError:
         return None
     return resolved
+
+
+# What a caller has each picture file looked at by before the compiler reads it.
+PICTURE_CHECK: ContextVar[Callable[[Path], object] | None] = ContextVar(
+    'picture_check', default=None
+)
+
+
+def check_picture(svg_dir: Path, href: str, resolved: Path) -> None:
+    """Have the caller look at the file an image names, as the page names it and as it resolves."""
+    if (check := PICTURE_CHECK.get()) is not None:
+        for path in dict.fromkeys((Path(svg_dir) / unquote(urlsplit(href).path), resolved)):
+            check(path)
 
 
 def resolve_external_image_reference(

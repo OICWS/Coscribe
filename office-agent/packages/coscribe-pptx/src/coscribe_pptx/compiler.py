@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import io
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,6 +27,7 @@ from pptx.util import Emu
 
 from . import native, presets, svg_box
 from ._native_svg import pptx_effects
+from ._native_svg.resource_paths import PICTURE_CHECK
 from ._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
 from ._native_svg.svg_to_pptx.drawingml import elements, paths, text_properties, utils
 from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
@@ -128,6 +130,17 @@ class PageReport:
 def image_bytes(node: ET.Element, folder: Path, resource_root: Path | None) -> bytes:
     """The bytes a page's `<image>` draws, or ValueError where the compiler would refuse it."""
     return elements.load_project_image_source(node, folder, resource_root).img_data
+
+
+@contextmanager
+def checking_pictures(check: Callable[[Path], object]) -> Iterator[None]:
+    """Hand `check` each picture file a page places, found by the compiler itself, before it is
+    read. What `check` raises ends the build."""
+    token = PICTURE_CHECK.set(check)
+    try:
+        yield
+    finally:
+        PICTURE_CHECK.reset(token)
 
 
 @dataclass
@@ -322,6 +335,13 @@ def _compile_page(
     notes = _notes(root)
     if notes:
         slide.notes_slide.notes_text_frame.text = "\n".join(notes)
+    if "data-build-ins" in root.attrib:
+        from . import svg_animation
+
+        try:
+            svg_animation.apply(slide, root)
+        except (KeyError, OverflowError, TypeError, ValueError):
+            report.errors.append("invalid build-in, check the object, preset and timing")
     if transition := root.get("data-transition"):
         try:
             duration_ms = int(root.get("data-transition-ms", "1000"))
@@ -477,12 +497,26 @@ def convert_element(
         return None
     try:
         result = converter(elem, ctx)
-        if result and tag == "text" and elem.get("data-shared-script") == "1":
-            _share_script(result, elem, ctx)
+        if result and tag == "text":
+            if elem.get("data-shared-script") == "1":
+                _share_script(result, elem, ctx)
+            if elem.get("data-boundary-spaces") == "implicit":
+                _boundary_spaces(result)
         return result
     except Exception as e:  # one bad element must not hide the rest of the page
         report.errors.append(f"{label}: {e}")
         return None
+
+
+def _boundary_spaces(result: ShapeResult) -> None:
+    """DrawingML a:t holds the actual spaces. The SVG emitter also adds
+    xml:space to a split run, which the PowerPoint schema disallows."""
+    tree = etree.fromstring(f"<p:wrap {NSDECL}>{result.xml}</p:wrap>")
+    space = "{http://www.w3.org/XML/1998/namespace}space"
+    for node in tree.iterfind(".//a:r/a:t", _NS):
+        if node.text and node.text != node.text.strip(" ") and node.get(space) == "preserve":
+            del node.attrib[space]
+    result.xml = "".join(etree.tostring(child, encoding="unicode") for child in tree)
 
 
 def _share_script(result: ShapeResult, elem: ET.Element, ctx: ConvertContext) -> None:

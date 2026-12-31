@@ -66,10 +66,15 @@ def test_a_stopped_reply_stays_in_the_history_and_the_next_turn_hears_of_the_sto
             ws.receive_json()  # state
             ws.receive_json()  # history
             ws.send_json({"type": "user_message", "text": "write the long report"})
-            assert _turn_event(ws) == {"type": "agent_delta", "text": kept}
+            delta = _turn_event(ws)
+            attempt_id = delta["attempt_id"]
+            assert isinstance(attempt_id, str) and attempt_id
+            assert delta == {"type": "agent_delta", "text": kept, "attempt_id": attempt_id}
             assert started.wait(timeout=5)
             ws.send_json({"type": "stop"})
-            stopped = _receive_until(ws, "agent_message")[-1]
+            events = _receive_until(ws, "agent_message")
+            assert not any(e["type"] == "agent_delta" and e.get("reset") for e in events)
+            stopped = events[-1]
         with client.websocket_connect("/ws/t_keep") as ws:
             ws.receive_json()  # state
             history = ws.receive_json()
@@ -78,6 +83,7 @@ def test_a_stopped_reply_stays_in_the_history_and_the_next_turn_hears_of_the_sto
 
     assert stopped["text"] == f"{kept}\n\n[stopped]"
     assert history["entries"][-1] == {"kind": "agent", "text": f"{kept}\n\n[stopped]"}
+    assert model.calls == 2  # Stop is not an interrupted-stream retry.
     [sent] = model.seen
     note = next(str(m.content) for m in sent if "pressed Stop" in str(m.content))
     assert "don't take the stopped work up again" in note

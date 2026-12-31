@@ -196,7 +196,10 @@ def test_concurrent_change_does_not_gain_trust(
     assert other.read_bytes() == change
     if when != "after" and file != "settings.json":
         assert settings.read_bytes() == original
-    assert not folders.accepted_settings(root)
+        # The rule accepted earlier holds. The one that wasn't saved never does.
+        assert folders.accepted_settings(root) == {"permissions": {"ask": ["Write"]}}
+    else:
+        assert not folders.accepted_settings(root)
     assert folders.trust.trusted(root, accepted)
 
 

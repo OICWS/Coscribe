@@ -1,6 +1,8 @@
+import { panelsCopy } from "../lib/panelsCopy";
 import { panelsText } from "../lib/taskPanelsCopy";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { taskReferences, deliverables, EMPTY_OUTPUTS, type DeliveryEvidence } from "../lib/taskDeliverables";
+import { ListSkeleton } from "./Skeleton";
 import { useDockPanel } from "./dock";
 import {
   acceptWorkspaceNotes,
@@ -13,7 +15,7 @@ import { formatRunTime, runSourceLabel } from "../lib/runLabels";
 import { toolLabel } from "../lib/toolLabels";
 import { primaryButton } from "../lib/formStyles";
 import { ruleSentence } from "../lib/folderRules";
-import { readStored, writeStored } from "../lib/storage";
+import { TaskPanelSection as Section } from "./dock";
 import type { ScheduledRun, ScheduledTask } from "../types/settings";
 import { ApprovalCounts, Chip, ContextGroup, hasApprovals } from "./contextParts";
 import type { ActivityFile, ActivityToolUse, FolderBrief, ThreadActivity, WorkspaceNotes } from "../types/session";
@@ -29,9 +31,6 @@ import {
 } from "./icons";
 import { RunStatusIcon } from "./RunStatusIcon";
 
-type SectionId = "progress" | "outputs" | "context";
-
-const COLLAPSED_KEY = "coscribe.taskPanel.collapsed";
 // Coalesces the burst of tool results a single model step can produce.
 const REFRESH_DEBOUNCE_MS = 500;
 // A brief is written in the background after a folder is attached; nothing else signals it.
@@ -64,9 +63,12 @@ function useThreadActivity(threadId: string, refreshSignal: string, busy: boolea
   const [finished, setFinished] = useState<ThreadActivity | null>(null);
   const [activity, setActivity] = useState<ThreadActivity | null>(null);
   const [briefPoll, setBriefPoll] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const retry = () => { setFailed(false); setBriefPoll(n => n + 1); };
   const requestRef = useRef(0);
 
   useEffect(() => {
+    setFailed(false);
     setActivity(null);
     setFinished(null);
   }, [threadId]);
@@ -77,11 +79,13 @@ function useThreadActivity(threadId: string, refreshSignal: string, busy: boolea
       getThreadActivity(threadId)
         .then((next) => {
           if (request !== requestRef.current) return;
+          setFailed(false);
           setActivity(next);
           // Progress updates while tools run. A workflow's outputs already come from completed steps.
           if (!busy || next.run_files !== undefined) setFinished(next);
         })
         .catch(() => {
+          if (request === requestRef.current) setFailed(true);
           // Keep showing the last good snapshot; the next signal retries.
         });
     }, REFRESH_DEBOUNCE_MS);
@@ -113,12 +117,7 @@ function useThreadActivity(threadId: string, refreshSignal: string, busy: boolea
     },
     [threadId],
   );
-  return { activity, finished, rereadBrief, acceptNotes };
-}
-
-function readCollapsed(): Set<SectionId> {
-  const raw = readStored(COLLAPSED_KEY);
-  return new Set(raw ? (raw.split(",").filter(Boolean) as SectionId[]) : []);
+  return { activity, finished, rereadBrief, acceptNotes, failed, retry };
 }
 
 /** The right-hand panel beside a conversation: what the model planned, which files it produced, and what it drew on. */
@@ -136,8 +135,7 @@ export function TaskPanel({
   onView,
   onOpenPlan,
 }: TaskPanelProps) {
-  const { activity, finished, rereadBrief, acceptNotes } = useThreadActivity(threadId, refreshSignal, busy);
-  const [collapsed, setCollapsed] = useState<Set<SectionId>>(readCollapsed);
+  const { activity, finished, rereadBrief, acceptNotes, failed, retry } = useThreadActivity(threadId, refreshSignal, busy);
   // Kept with its conversation, so switching to another one doesn't show it there.
   const [fileErrorOf, setFileErrorOf] = useState<{ threadId: string; text: string | null } | null>(null);
   const fileError = fileErrorOf?.threadId === threadId ? fileErrorOf.text : null;
@@ -148,32 +146,24 @@ export function TaskPanel({
     return () => window.clearTimeout(timer);
   }, [fileError]);
 
-  const toggle = (id: SectionId) =>
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      writeStored(COLLAPSED_KEY, [...next].join(","));
-      return next;
-    });
-
   const openFile = useCallback(
     async (file: ActivityFile, reveal: boolean) => {
       if (!reveal && onView?.(file.path)) return;
-      setFileErrorOf({ threadId, text: await openThreadFile(threadId, file.path, reveal) });
+      setFileErrorOf({ threadId, text: await openThreadFile(threadId, file.path, reveal).catch(() => file.name) });
     },
     [threadId, onView],
   );
 
   const dock = useDockPanel();
-  const progressItems: ProgressItem[] | null = workflowSteps ?? (activity?.tasks.length ? activity.tasks : null);
+  const tabbed = dock.tabbed;
+  const progressItems = workflowSteps ?? activity?.tasks;
 
   const outputs = finished && deliverables(finished, delivery);
   const context = activity && { ...activity, references: taskReferences(activity, delivery) };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="px-4 pb-3 pt-3.5" {...dock.headerProps}>
+      <div hidden={dock.tabbed} className="px-4 pb-3 pt-3.5" {...dock.headerProps}>
         <div className="flex items-center gap-1">
           <div className="min-w-0 flex-1">
             {task ? (
@@ -203,12 +193,18 @@ export function TaskPanel({
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <Section id="progress" title={panelsText("progress")} collapsed={collapsed} onToggle={toggle}>
-          <ProgressSection tasks={progressItems} steps={workflowSteps} onOpenPlan={onOpenPlan} />
+      <div key={threadId} className="min-h-0 flex-1 overflow-y-auto">
+        {tabbed && failed ? (
+          <div role="alert" className="flex items-center justify-between gap-2 border-t border-[var(--border)] px-4 py-2 text-xs">
+            {activity ? panelsCopy("tabCouldnTRefreshTaskDetails") : panelsCopy("tabCouldnTLoadTaskDetails")}
+            <button type="button" onClick={retry} className="rounded px-2 py-1 font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-soft)]">{panelsCopy("tabRetry")}</button>
+          </div>
+        ) : tabbed && !activity && <ListSkeleton label={panelsCopy("tabLoadingTaskDetails")} rows={3} className="px-2" />}
+        <Section id="progress" count={progressItems?.length} done={progressItems?.filter((t) => t.status === "completed").length}>
+          <ProgressSection tasks={progressItems?.length ? progressItems : null} steps={workflowSteps} onOpenPlan={onOpenPlan} />
         </Section>
 
-        <Section id="outputs" title={panelsText("outputs")} count={outputs?.length} collapsed={collapsed} onToggle={toggle}>
+        <Section id="outputs" count={outputs?.length}>
           {outputs && outputs.length > 0 ? (
             <ul className="-mx-2 flex flex-col">
               {outputs.map((file) => (
@@ -218,15 +214,9 @@ export function TaskPanel({
           ) : (
             <EmptyState art={<OutputsArt />} text={EMPTY_OUTPUTS} />
           )}
-          {fileError && (
-            <p role="alert" className="mt-2 text-xs text-[var(--danger)]">
-              {fileError}
-            </p>
-          )}
         </Section>
-
-        <Section id="context" title={panelsText("context")} collapsed={collapsed} onToggle={toggle} last>
-          {context && !isContextEmpty(context) ? (
+        <Section id="context" count={context ? contextCount(context) : undefined}>
+          {context && contextCount(context) > 0 ? (
             <ContextView activity={context} threadId={threadId} onOpen={openFile} onReread={rereadBrief} onAcceptNotes={acceptNotes} />
           ) : (
             <EmptyState art={<ContextArt />} text={panelsText("trackToolsAndReferencedFilesUsed")} />
@@ -234,6 +224,7 @@ export function TaskPanel({
         </Section>
       </div>
 
+      {fileError && <p role="alert" className="px-4 py-2 text-xs text-[var(--danger)]">{fileError}</p>}
       {onSaveAsWorkflow && activity && activity.tools.length > 0 && (
         <div className="border-t border-[var(--border)] px-4 py-3">
           <button
@@ -252,45 +243,6 @@ export function TaskPanel({
         </div>
       )}
     </div>
-  );
-}
-
-function Section({
-  id,
-  title,
-  count,
-  collapsed,
-  onToggle,
-  last,
-  children,
-}: {
-  id: SectionId;
-  title: string;
-  count?: number;
-  collapsed: Set<SectionId>;
-  onToggle: (id: SectionId) => void;
-  last?: boolean;
-  children: ReactNode;
-}) {
-  const open = !collapsed.has(id);
-  return (
-    <section className={`border-t border-[var(--border)] px-4 py-3 ${last ? "pb-4" : ""}`}>
-      <button
-        type="button"
-        aria-expanded={open}
-        className="flex items-center gap-1.5 rounded text-sm font-medium"
-        onClick={() => onToggle(id)}
-      >
-        {title}
-        {count !== undefined && count > 0 && (
-          <span className="text-xs font-normal tabular-nums text-[var(--muted)]">{count}</span>
-        )}
-        <ChevronDownIcon
-          className={`h-3.5 w-3.5 text-[var(--muted)] transition-transform motion-reduce:transition-none ${open ? "" : "-rotate-90"}`}
-        />
-      </button>
-      {open && <div className="mt-3">{children}</div>}
-    </section>
   );
 }
 
@@ -347,7 +299,26 @@ const STEP_TEXT_CLASS: Record<ProgressStatus, string> = {
 
 /** Progress: the task list's summary and a way into the Plan panel, which shows the list itself. */
 function ProgressSection({ tasks, steps, onOpenPlan }: { tasks: ProgressItem[] | null; steps: ProgressItem[] | null; onOpenPlan?: () => void }) {
+  const { tabbed } = useDockPanel();
   if (tasks && !steps && onOpenPlan) {
+    const current = tasks.find((t) => t.status === "in_progress") ?? tasks.find((t) => t.status === "pending");
+    if (tabbed) return (
+      <button
+        type="button"
+        onClick={onOpenPlan}
+        className="flex w-full items-start gap-2 rounded-lg bg-[var(--card-bg)] px-2.5 py-2 text-left text-[13px] hover:bg-[var(--accent-soft)]"
+      >
+        <span className="mt-0.5"><StepDot status={current?.status ?? "completed"} size="sm" /></span>
+        <span className="min-w-0 flex-1">
+          {current && <span className="sr-only">{current.status === "in_progress" ? panelsCopy("tabInProgress") : panelsCopy("tabUpNext")} </span>}
+          <span className="line-clamp-2 font-medium" title={current?.content}>{current?.content ?? panelsCopy("tabPlanComplete")}</span>
+          <span className="mt-1 flex items-center gap-0.5 text-xs text-[var(--accent-ink)]">
+            {panelsText("openPlan")} <ChevronRightIcon className="h-3 w-3" />
+          </span>
+        </span>
+      </button>
+    );
+
     return (
       <button
         type="button"
@@ -384,7 +355,7 @@ function ProgressView({ tasks, showSteps }: { tasks: ProgressItem[]; showSteps: 
       </p>
       <ol className="mt-2 flex flex-col gap-1.5">
         {tasks.map((task) => (
-          <li key={task.id} className="flex items-start gap-2 text-[13px] leading-5">
+          <li key={task.id} aria-current={task.status === "in_progress" ? "step" : undefined} className="flex items-start gap-2 text-[13px] leading-5">
             <span className="mt-0.5">
               <StepDot status={task.status} size="sm" />
             </span>
@@ -492,15 +463,9 @@ function FileRow({
 
 // -- Context ------------------------------------------------------------------
 
-function isContextEmpty(activity: ThreadActivity): boolean {
-  return (
-    activity.references.length === 0 &&
-    activity.tools.length === 0 &&
-    activity.connectors.length === 0 &&
-    activity.skills.length === 0 &&
-    !hasApprovals(activity) &&
-    shownBriefs(activity).length === 0
-  );
+function contextCount(activity: ThreadActivity): number {
+  return activity.references.length + activity.tools.length + activity.connectors.length +
+    activity.skills.length + Number(hasApprovals(activity)) + shownBriefs(activity).length;
 }
 
 /** A folder without a brief (empty, or the side model failed) shows nothing rather than a blank. */

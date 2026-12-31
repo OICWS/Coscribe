@@ -25,6 +25,7 @@
 /office-agent/src/coscribe/needs_permission.py @OICWS
 /office-agent/frontend/ @OICWS
 /office-agent/frontend/src/components/artifacts/ @OICWS
+/office-agent/frontend/src/components/browser/ @OICWS
 /office-agent/frontend/src/components/chatlog/ @OICWS
 /office-agent/frontend/src/components/design/ @OICWS
 /office-agent/frontend/src/components/doc/ @OICWS

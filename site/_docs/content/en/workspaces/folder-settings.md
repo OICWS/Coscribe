@@ -13,6 +13,8 @@ Open **Task details** and find **What Coscribe knows about this folder**. Anyone
 2. Review the actions listed under **Runs without asking**, **Always asks first** and **Never runs**.
 3. Click **Use them** if you agree. If someone changes these files outside Coscribe, it asks again.
 
+A new or changed skill, note or connector waits for your agreement. Meanwhile, the **Always asks first** and **Never runs** rules you accepted earlier still apply, as long as `.coscribe/settings.json` hasn’t changed.
+
 ## Find the files behind the settings {#what-a-folder-can-hold}
 
 | File | What it does |
@@ -22,7 +24,7 @@ Open **Task details** and find **What Coscribe knows about this folder**. Anyone
 | `.coscribe/settings.json` | Permission rules (`allow`, `ask`, `deny`) and environment variables for scripts. |
 | `.coscribe/mcp.json` | [Connectors](../customize/connectors.md) this folder uses. |
 
-You maintain `memory.md`, `settings.json` and `mcp.json`. Coscribe never writes to them on its own. Conversation attachments go in `.coscribe/uploads/`.
+You maintain `memory.md`, `settings.json` and `mcp.json`. Coscribe never writes to them on its own, and its file tools never move or rename the `.coscribe` folder or the workspace folder itself. Conversation attachments go in `.coscribe/uploads/`.
 
 ## Set rules for actions that need approval {#permission-rules}
 
@@ -43,11 +45,12 @@ You can also edit the file by hand. This example allows edits in `reports`, asks
 }
 ```
 
-The rules affect only actions that would otherwise need approval. If rules overlap, `deny` takes priority over `ask`, and `ask` over `allow`. Three limits apply.
+The rules affect actions that would otherwise need approval, and reading. If rules overlap, `deny` takes priority over `ask`, and `ask` over `allow`. Four limits apply.
 
 - An `allow` rule cannot waive approval for an external action such as sending a message through a connector.
 - A bare `*` allows nothing.
 - An `ask` rule asks even in **Auto** mode. In a workflow, the run waits for your answer.
+- A `deny` or `ask` rule on `Read` covers Coscribe’s own file tools: reading, searching, previewing, copying, moving, converting and editing, including files you attach. A picture you attach under a `deny` rule isn’t sent to the model, and the chat says so. Scripts, commands and connectors aren’t covered. To stop those too, deny them by name, for example `RunPython`, `RunNode`, `RunScriptInBackground` and `RunCommandInBackground`.
 
 The format follows Claude Code’s settings. Use a tool name, match names with `*` or narrow the main argument in parentheses, as in `Write(docs/*)`. For `MoveFile` and `CopyFile`, the path can be the source or the destination. Paths may start with `./` and use `**`. `Read` covers `Grep` and `Glob`. `Edit` covers `Write` and `MultiEdit`. Earlier tool names such as `write_file` still work.
 

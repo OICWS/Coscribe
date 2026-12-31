@@ -139,7 +139,7 @@ class OlderMessagesEvent(TypedDict):
     has_more: bool
 
 
-class AgentDeltaEvent(TypedDict):
+class AgentDeltaEvent(_receipts.ModelDelta):
     type: Literal["agent_delta"]
     text: str
 
@@ -166,8 +166,7 @@ class DocDraftFinishedEvent(TypedDict):
 
 
 class ToolStartedEvent(TypedDict):
-    """A call about to run; its tool_result follows. Not sent for a call waiting on
-    approval (approval_required shows that one)."""
+    """A call about to run; its tool_result follows. One to approve sends approval_required."""
 
     type: Literal["tool_started"]
     tool_name: str
@@ -208,8 +207,7 @@ class ApprovalRequiredEvent(TypedDict):
 
 
 class SubAgentsChangedEvent(TypedDict):
-    """A sub-agent of this conversation started, progressed, asked for approval or
-    finished."""
+    """A sub-agent of this conversation started, progressed, asked for approval or finished."""
 
     type: Literal["subagents_changed"]
     task_id: str
@@ -225,8 +223,7 @@ class BackgroundTasksChangedEvent(TypedDict):
 
 
 class PlanReadyEvent(TypedDict):
-    """In plan mode, the model's finished plan, for the user to approve or send
-    back."""
+    """In plan mode, the model's finished plan, for the user to approve or send back."""
 
     type: Literal["plan_ready"]
     id: str
@@ -412,8 +409,7 @@ class WorkflowStepRecord(TypedDict):
 
 
 class WorkflowStepEvent(TypedDict):
-    """One step of a workflow run on this thread started, finished, failed or began
-    waiting."""
+    """One step of a workflow run on this thread started, finished, failed or began waiting."""
 
     type: Literal["workflow_step"]
     run_id: str
@@ -421,8 +417,7 @@ class WorkflowStepEvent(TypedDict):
 
 
 class WorkflowTestProgressEvent(TypedDict):
-    """A step of a TestWorkflow run started or ended; `done` of `total` steps have
-    finished."""
+    """A step of a TestWorkflow run started or ended; `done` of `total` steps have finished."""
 
     type: Literal["workflow_test_progress"]
     tool_call_id: str
@@ -434,9 +429,8 @@ class WorkflowTestProgressEvent(TypedDict):
 
 
 class TaskDraft(TypedDict):
-    """CreateScheduledTask's arguments as the model drafted them, or for
-    EditScheduledTask the whole task as it would be saved. Nothing is saved until
-    the user reviews it."""
+    """CreateScheduledTask's arguments as the model drafted them, or for EditScheduledTask the whole
+    task as it would be saved. Nothing is saved until the user reviews it."""
 
     name: NotRequired[str]
     kind: NotRequired[str]
@@ -477,8 +471,7 @@ class TasksChangedEvent(_receipts.StoppedReceipt):
 
 
 class TurnStartedEvent(TypedDict):
-    """The server started a turn of its own (a background sub-agent reporting how it
-    ended) with `text` as the turn's message."""
+    """A turn the server started (a sub-agent reporting back), with `text` as its message."""
 
     type: Literal["turn_started"]
     text: str
@@ -499,15 +492,14 @@ class PromptSuggestionEvent(TypedDict):
 
 
 class SaveOfferEvent(TypedDict):
-    """A turn did a job someone would do again: offer to save it as a workflow or a skill.
-    `steps` is how many steps the turn took, `name` a short name for the job."""
+    """A turn of `steps` steps did a job someone would do again: offer to save it under `name`."""
 
     type: Literal["save_offer"]
     steps: int
     name: str
 
 
-class ErrorEvent(TypedDict):
+class ErrorEvent(_receipts.ModelFailure):
     type: Literal["error"]
     message: str
     stale_open_file: NotRequired[bool]
@@ -548,12 +540,19 @@ class MessageSavedEvent(TypedDict):
 
 
 class SkillSavedEvent(TypedDict):
-    """/create-skill's success confirmation. `slug` is the skill's directory name and
-    its /<slug> force-load token."""
+    """/create-skill succeeded. `slug` is the skill's folder and its /<slug> force-load token."""
 
     type: Literal["skill_saved"]
     name: str
     slug: str
+
+
+class PictureHeldEvent(TypedDict):
+    """A workspace `rule` on reading kept an attached picture from the model."""
+
+    type: Literal["picture_held"]
+    path: str
+    rule: str
 
 
 class SteersDeliveredEvent(TypedDict):
@@ -606,6 +605,7 @@ ServerEvent = (
     | RewoundEvent
     | MessageSavedEvent
     | SkillSavedEvent
+    | PictureHeldEvent
     | SteersDeliveredEvent
     | SteersRequeuedEvent
 )

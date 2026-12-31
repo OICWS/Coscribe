@@ -19,7 +19,9 @@ Click the gear at the top right to open **Settings**. In the desktop app, you ca
 |---|---|
 | **App language** | Change the interface language. Replies still follow the language you use. |
 | **Theme** | Light, dark, or the same as Windows. |
-| **Interface font** | Choose **Default** (Figtree with local fallback fonts) or **System** (the operating system’s UI fonts). Applies to menus, panels and conversations, not the fonts inside Office documents. |
+| **Interface font** | Inter is the default for menus, panels and conversations. You can choose Figtree or System. Chinese characters use a local font. This setting does not change Office documents. |
+| **Panel layout** | Flexible lets you arrange several tools. Tabbed places them in one resizable side panel. |
+| **Zoom** | In the desktop app, choose an interface size from 50% to 200%. The main window and detached panels share the saved size. |
 | **Motion** | **Reduced** cuts animation in streaming replies and elsewhere. |
 | **Conversation view** | **Simple** shows each reply without the steps behind it, and one line saying what Coscribe is doing. **Detailed** shows every step. |
 | **What should Coscribe call you?** | The name in the greeting on the home screen. |

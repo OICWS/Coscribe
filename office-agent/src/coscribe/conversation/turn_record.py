@@ -166,6 +166,11 @@ class TurnRecorder:
         # A call that answered after one that failed is a retry that worked.
         self._error = None
 
+    def discard_model_call(self) -> None:
+        """Settle only the interrupted invocation; the next attempt may already be starting."""
+        if self._pending or self._request_tokens is not None:
+            self._count_request()
+
     def usage(self, usage: Any) -> None:
         """A provider may send usage in several chunks, or only on the last one."""
         if self._request_tokens is None:

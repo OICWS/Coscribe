@@ -180,6 +180,8 @@ def checked_previews(
         scope_for = current
     try:
         return [_record(state, name, scope_for) for name in names]
+    except WorkspaceScope.HeldByRule:
+        raise
     except (OSError, ValueError, RuntimeError) as exc:
         raise PermissionError("Preview unavailable.") from exc
 

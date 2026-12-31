@@ -4,19 +4,70 @@ const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const electron = require('electron');
+
+async function checkPanelZoom(panel, window, view, invoke) {
+  const host = window.webContents;
+  const page = view.webContents;
+  const rect = { x: 12, y: 42, width: 302, height: 152 };
+  host.setZoomFactor(1.2);
+  await invoke(panel.BROWSER_PANEL_OPEN_CHANNEL, rect);
+  const enlarged = { x: 14, y: 50, width: 363, height: 183 };
+  assert.deepEqual(view.getBounds(), enlarged, 'round the two edges, not the width and height');
+  assert.deepEqual(panel.hiddenTabSize(), { width: 363, height: 183 });
+
+  const popup = electron.Menu.prototype.popup;
+  let anchor;
+  try {
+    electron.Menu.prototype.popup = ({ x, y }) => { anchor = { x, y }; };
+    await host.executeJavaScript("require('electron').ipcRenderer.send('browser-panel:show-menu', { x: 70.4, y: 49.5 })");
+    await invoke(panel.BROWSER_PANEL_REPOSITION_CHANNEL, rect);
+    assert.deepEqual(anchor, { x: 84, y: 59 }, 'menu coordinates use the same host zoom as the panel');
+  } finally {
+    electron.Menu.prototype.popup = popup;
+  }
+
+  // A hidden test window has no keyboard focus. Deliver the input at the
+  // same WebContents boundary as Electron, including its menu cancellation.
+  const controlKey = key => {
+    let prevented = false;
+    page.emit('before-input-event', { preventDefault() { prevented = true; } }, { type: 'keyDown', key, control: true });
+    return prevented;
+  };
+  assert.ok(!controlKey('a'));
+  for (const key of ['=', '+', '-', '0']) assert.ok(controlKey(key), `Ctrl+${key} must not reach the app menu`);
+  assert.equal(page.getZoomFactor(), 1);
+  controlKey('=');
+  assert.ok(page.getZoomFactor() > 1);
+  assert.deepEqual(view.getBounds(), enlarged, 'page zoom leaves the host viewport unchanged');
+
+  host.setZoomFactor(0.8);
+  panel.refreshBrowserPanelBounds();
+  assert.deepEqual(view.getBounds(), { x: 10, y: 34, width: 241, height: 121 }, 'host zoom alone can change the bounds');
+  assert.ok(page.getZoomFactor() > 1, 'host zoom preserves the page zoom');
+  controlKey('0');
+  await invoke(panel.BROWSER_PANEL_SET_VIEW_HIDDEN_CHANNEL, true);
+  const hidden = view.getBounds();
+  assert.ok(hidden.x < 0);
+  host.setZoomFactor(1);
+  panel.refreshBrowserPanelBounds();
+  assert.deepEqual(view.getBounds(), hidden, 'keep the background viewport stable while covered');
+  await invoke(panel.BROWSER_PANEL_SET_VIEW_HIDDEN_CHANNEL, false);
+  assert.deepEqual(view.getBounds(), rect, 'restore from CSS coordinates without accumulating rounding');
+}
+
 if (!process.versions.electron) {
   const scratch = mkdtempSync(join(tmpdir(), 'coscribe-native-'));
   try {
     const result = require('node:child_process').spawnSync(electron,
-      [...(process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu'] : []), __filename],
-      { stdio: 'inherit', timeout: 80000, env: { ...process.env, COSCRIBE_NATIVE_DATA: scratch } });
+      [...(process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu'] : []), '--host-resolver-rules=MAP *.test 127.0.0.1', __filename],
+      { stdio: 'inherit', timeout: 140000, env: { ...process.env, COSCRIBE_NATIVE_DATA: scratch } });
     if (result.error) console.error(result.error.message);
     process.exitCode = result.status === 0 ? 0 : 1;
   } finally { rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 } else {
   const { app, BrowserWindow } = electron;
   app.setPath('userData', process.env.COSCRIBE_NATIVE_DATA);
-  const timeout = setTimeout(() => { console.error('Native popup test timed out'); app.exit(1); }, 70000);
+  const timeout = setTimeout(() => { console.error('Native popup test timed out'); app.exit(1); }, 130000);
   app.whenReady().then(async () => {
     const panel = require('../dist/main/browserPanel');
     const { cdpFor } = require('../dist/main/browserCdp');
@@ -69,8 +120,15 @@ if (!process.versions.electron) {
     assert.ok(!panel.allTabs(group).includes(selfClosing), 'a page that closed itself leaves no tab');
     assert.equal(panel.activeTab(group).id, source.id);
     panel.viewGroup(group);
+    await checkPanelZoom(panel, window, source.view, invoke);
     const rect = { x: 10, y: 50, width: 700, height: 400 };
     await invoke(panel.BROWSER_PANEL_OPEN_CHANNEL, rect);
+    const spare = panel.createTab(undefined, group);
+    await invoke('browser-panel:tab-action', spare.id, 'moveLeft');
+    assert.equal(panel.allTabs(group)[0], spare);
+    assert.equal(panel.activeTab(group), source, 'reordering must not select another native page');
+    await invoke('browser-panel:tab-action', source.id, 'closeOthers');
+    assert.deepEqual(panel.allTabs(group).map(tab => tab.id), [source.id]);
     let boundsCalls = 0;
     const originalBounds = source.view.setBounds.bind(source.view);
     source.view.setBounds = next => { boundsCalls++; originalBounds(next); };
@@ -106,6 +164,7 @@ if (!process.versions.electron) {
     global.fetch = async (url, options) => {
       if (url.endsWith('/result')) {
         const reply = JSON.parse(options.body);
+        if (reply.asking) return { ok: true };
         results.get(reply.id)(reply); results.delete(reply.id);
         return { ok: true };
       }
@@ -114,10 +173,10 @@ if (!process.versions.electron) {
     require('../dist/main/browserAgent').startBrowserAgent(1, 'native-test', () => window);
     await new Promise(resolve => setImmediate(resolve));
     let requestId = 0;
-    const command = (action, args) => new Promise(resolve => {
+    const command = (action, args, thread = group) => new Promise(resolve => {
       const id = `native-${++requestId}`;
       results.set(id, resolve);
-      stream.enqueue(Buffer.from(`data: ${JSON.stringify({ id, thread_id: group, action, args })}\n\n`));
+      stream.enqueue(Buffer.from(`data: ${JSON.stringify({ id, thread_id: thread, action, args })}\n\n`));
     });
     await require('./browser-office-form.cjs')(background, command);
     const fields = ['Company Code', 'Posting From', 'Posting To', 'Fiscal Year', 'Business Area', 'Document Type'];
@@ -378,9 +437,12 @@ if (!process.versions.electron) {
     } finally {
       electron.dialog.showMessageBox = showMessageBox;
     }
+    window.webContents.send = originalSend;
+    await require('./browser-site-levels.cjs')(window, permissions, command);
     panel.destroyBrowserPanel();
+    await require('./interface-zoom.cjs')();
     clearTimeout(timeout);
-    console.log('Native browser checks passed: popups, bounds, overlays, background input, form events, every field kind, page steps, waiting for one of several texts, drag and drop, file drop, the AI clipboard, tables across pages and scrolling, page PDF, sign-in handover, a picture and clicks by position, text by a label, layout width by context and site, takeover and permission queue.');
+    console.log('Native browser checks passed: popups, bounds, overlays, background input, form events, every field kind, page steps, waiting for one of several texts, drag and drop, file drop, the AI clipboard, tables across pages and scrolling, page PDF, sign-in handover, a picture and clicks by position, text by a label, layout width by context and site, takeover, permission queue and the sites a step may go to.');
     app.exit(0);
   }).catch(error => { console.error(error); app.exit(1); });
 }

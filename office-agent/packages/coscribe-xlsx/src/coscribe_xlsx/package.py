@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
@@ -16,6 +17,8 @@ from .parts import REL_ID, rels_path, resolve_part
 
 MAX_XLSX_BYTES = 64 * 1024 * 1024
 _MAX_CELLS = 250_000
+# A tiny follower can repeat a long master many times beyond the unzipped size.
+_MAX_SHARED_BYTES = 100 * 1024 * 1024
 _BOOK = "xl/workbook.xml"
 _TYPES = "{http://schemas.openxmlformats.org/package/2006/content-types}"
 _LINKS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
@@ -299,6 +302,79 @@ def _extended_validations(root: Any) -> list[Any]:
     return ranges
 
 
+def _shared_group(sheet: str, members: list[tuple[str, Any]]) -> Iterator[tuple[str, str]]:
+    from openpyxl.formula.translate import Translator
+
+    origin, master = members[0]
+    error = f"Formula unverified at {sheet}!{origin}."
+    ref = master.get("ref", "")
+    first, sep, last = ref.partition(":")
+    try:
+        top, left = split_cell(first)
+        bottom, right = split_cell(last if sep else first)
+    except ValueError as exc:
+        raise EditRefused(f"{error} Invalid shared formula range.") from exc
+    if (
+        any(c.isspace() for c in ref)
+        or split_cell(origin) != (top, left)
+        or top > bottom
+        or left > right
+    ):
+        raise EditRefused(f"{error} Invalid shared formula range or master position.")
+    for at, formula in members[1:]:
+        row, col = split_cell(at)
+        if formula.text or "ref" in formula.attrib:
+            raise EditRefused(
+                f"Formula unverified at {sheet}!{at}. Duplicate shared formula master."
+            )
+        if not (top <= row <= bottom and left <= col <= right):
+            raise EditRefused(f"Formula unverified at {sheet}!{at}. Outside shared formula range.")
+    # The grid already has unique addresses. Count members instead of
+    # enumerating an arbitrarily large rectangle from the file.
+    if len(members) != (bottom - top + 1) * (right - left + 1):
+        raise EditRefused(f"{error} Incomplete shared formula range.")
+    yield origin, master.text
+    at = origin
+    try:
+        translator = Translator("=" + master.text, origin=origin)
+        for at, _ in members[1:]:
+            yield at, translator.translate_formula(at).removeprefix("=")
+    except Exception as exc:
+        raise EditRefused(
+            f"Formula unverified at {sheet}!{at}. Cannot translate shared formula."
+        ) from exc
+
+
+def _shared_formulas(sheet: str, root: Any, budget: int) -> tuple[dict[str, str], int]:
+    """Translate the original formulas for the numeric check without changing any XML."""
+    # openpyxl groups by si within a worksheet, but does not check ref or
+    # reject a second master. The physical grid is already in row and column order.
+    groups: dict[str, list[tuple[str, Any]]] = {}
+    for formula in root.iter(S + "f"):
+        if formula.get("t") != "shared" or formula.getparent().tag != S + "c":
+            continue
+        at = formula.getparent().get("r")
+        if len(formula):
+            raise EditRefused(f"Formula unverified at {sheet}!{at}. Markup in a shared formula.")
+        index = formula.get("si", "")
+        if not re.fullmatch(r"0|[1-9][0-9]{0,9}", index) or int(index) > 4_294_967_295:
+            raise EditRefused(f"Formula unverified at {sheet}!{at}. Invalid shared formula index.")
+        if index not in groups and not (formula.text or "").strip():
+            raise EditRefused(f"Formula unverified at {sheet}!{at}. Missing shared formula master.")
+        groups.setdefault(index, []).append((at, formula))
+
+    expanded = {}
+    for members in groups.values():
+        for at, text in _shared_group(sheet, members):
+            budget -= len(text.encode("utf-8"))
+            if budget < 0:
+                raise EditRefused(
+                    f"Formula unverified at {sheet}!{at}. Shared formula size limit exceeded."
+                )
+            expanded[at] = text
+    return expanded, budget
+
+
 @dataclass
 class Source:
     entries: dict[str, bytes]
@@ -307,9 +383,10 @@ class Source:
     charts: set[str]
     workbook: Any
     extended_validations: dict[str, list[Any]]
+    shared: dict[str, dict[str, str]]
 
 
-def load_source(data: bytes) -> Source:
+def load_source(data: bytes, *, for_edit: bool = False) -> Source:
     """Cross-check the OPC links and physical grid with the workbook used for binding."""
     try:
         entries = entries_of(data)
@@ -318,11 +395,15 @@ def load_source(data: bytes) -> Source:
         charts = {n for n, kind in types.items() if kind == _CHART}
         cells = {}
         validations = {}
+        shared = {}
         budget = _MAX_CELLS
+        shared_budget = _MAX_SHARED_BYTES
         for name, part in parts.items():
             sheet = xml(entries[part])
             cells[name], budget = _worksheet(sheet, budget, strings)
             validations[name] = _extended_validations(sheet)
+            if for_edit:
+                shared[name], shared_budget = _shared_formulas(name, sheet, shared_budget)
         for n, raw in entries.items():
             if not n.endswith((".xml", ".rels", ".vml")) or n in parts.values():
                 continue
@@ -332,7 +413,7 @@ def load_source(data: bytes) -> Source:
         workbook = open_workbook(BytesIO(data))
         if workbook.sheetnames != list(parts):
             raise EditRefused("Excel worksheet names or order are ambiguous.")
-        return Source(entries, parts, cells, charts, workbook, validations)
+        return Source(entries, parts, cells, charts, workbook, validations, shared)
     except EditRefused:
         raise
     except Exception as error:

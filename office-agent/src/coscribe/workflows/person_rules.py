@@ -36,6 +36,10 @@ class PersonRules(Protocol):
         """The rule that holds this call back, or None when none does."""
         ...
 
+    def approved(self, tool: str, args: dict[str, Any]) -> None:
+        """The person said yes to a call a rule asked about, which is about to run."""
+        ...
+
     def record(self, tool: str, args: dict[str, Any], ruling: Ruling, answer: bool | None) -> None:
         """Audit a fixed step's call that a rule stopped, or the person's answer to one."""
         ...
@@ -125,7 +129,7 @@ class AskPerson:
         assert rules is not None
         call_id = self._id(tool, args)
         if call_id in self.allowed:
-            return
+            return rules.approved(tool, args)
         step, emit = self.step, self.builder.emit
         pending = {"pending": {"tool": tool, "args": preview(args)}}
         request = {"step_id": step.id, "title": step.title, "message": ruling.message}
@@ -146,4 +150,5 @@ class AskPerson:
             raise StepFailed("Not approved" + (f": {note}" if note else ""), step_id=step.id,
                              declined=True)  # fmt: skip
         self.allowed.add(call_id)
+        rules.approved(tool, args)
         await emit(StepRecord(step.id, "running", started_at=self.started, iteration=self.it))

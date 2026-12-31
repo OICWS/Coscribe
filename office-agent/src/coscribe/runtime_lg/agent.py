@@ -37,16 +37,14 @@ from .call_order import CallOrderMiddleware
 from .certain_arguments import call_refusal
 from .context_editing import clear_old_tool_results_middleware, message_text, notes_in
 from .conversation_source import CheckpointConversations
-from .dsml_calls import repair_model_response
 from .edit_guard import EditGuardMiddleware
 from .effects import RecordedEffects
 from .messages import (
     pictures_as_user_message,
     starts_a_turn,
     steer_message,
-    timed_reply,
-    without_reply_times,
 )
+from .model_call import model_tail
 from .token_limit import TokenLimitMiddleware
 from .tool_calls import answer_every_tool_call
 from .tool_deferral import (
@@ -372,13 +370,6 @@ class _PatchModelCall(AgentMiddleware):
         return self._response(request, await handler(patched))
 
 
-def _completed_response(_request: Any, response: Any) -> Any:
-    repaired = repair_model_response(response)
-    if isinstance(repaired, AIMessage):
-        return timed_reply(repaired)
-    return replace(repaired, result=[timed_reply(m) for m in repaired.result])
-
-
 def _old_tool_ids() -> _PatchModelCall:
     """A tool's old id (decision 0063) reaches it whether tools are deferred or not; outside the
     deferral middleware, which reads the names to choose what to proxy."""
@@ -642,6 +633,7 @@ def build_langgraph_agent(
     select_messages: Callable[[list[Any]], list[Any]] | None = None,
     request_notes: Callable[[Any], Any] | None = None,
     on_context: Callable[[Any, Any], Any] | None = None,
+    recover_model_stream: bool = False,
 ) -> Any:
     """Build a LangGraph agent reusing coscribe's own ToolMetadata.
 
@@ -785,11 +777,7 @@ def build_langgraph_agent(
         final_tools.append(build_search_tools_tool(deferred))
         final_tools.append(build_use_tool_tool())
         middleware.append(DeferredToolMiddleware(core_names))
-    if request_notes is not None:
-        middleware.append(_PatchModelCall(request_notes, reads_files=True))
-    if on_context is not None:
-        middleware.append(_PatchModelCall(response=on_context))
-    middleware.append(_PatchModelCall(without_reply_times, _completed_response))
+    middleware.extend(model_tail(_PatchModelCall, request_notes, on_context, recover_model_stream))
 
     return create_agent(
         model,

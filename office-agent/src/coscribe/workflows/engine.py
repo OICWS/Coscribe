@@ -333,6 +333,8 @@ class _GraphBuilder:
                         return output, None, {"healed": {**earlier, "carried": True}}
                     return await self._attempt(step, values, started, it, files, ask)
                 except NeedsPermission as need:
+                    if need.acted:
+                        raise StepFailed(need.message, step_id=step.id, blocked=True) from need
                     if not self.ctx.ask_permission:
                         raise
                     await self._permission(step, need, started, it)

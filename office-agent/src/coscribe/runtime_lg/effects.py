@@ -3,12 +3,32 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import ToolMessage
 
 from ..runtime import ToolMetadata
+
+
+class ToolResultUncertain(RuntimeError):
+    """An authorized tool returned, but its durable result could not be recorded."""
+
+    reply_failure = "effect_uncertain"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The action may already have happened, but its result could not be saved. "
+            "Verify the outcome before retrying."
+        )
+
+
+def _complete(receipt: Any, result: ToolMessage) -> None:
+    try:
+        receipt.complete(result.model_dump_json())
+    except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        raise ToolResultUncertain() from exc
 
 
 class RecordedEffects:
@@ -43,7 +63,7 @@ class RecordedEffects:
             return self._replay(request, receipt)
         result = handler(request)
         if receipt is not None and isinstance(result, ToolMessage):
-            receipt.complete(result.model_dump_json())
+            _complete(receipt, result)
         return result
 
     async def ainvoke(self, request: Any, handler: Any) -> Any:
@@ -54,5 +74,5 @@ class RecordedEffects:
             return self._replay(request, receipt)
         result = await handler(request)
         if receipt is not None and isinstance(result, ToolMessage):
-            await asyncio.to_thread(receipt.complete, result.model_dump_json())
+            await asyncio.to_thread(_complete, receipt, result)
         return result

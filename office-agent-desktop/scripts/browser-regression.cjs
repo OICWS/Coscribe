@@ -9,9 +9,18 @@ const { join } = require('node:path');
 const scratch = mkdtempSync(join(tmpdir(), 'coscribe-browser-'));
 const handlers = new Map();
 const session = new EventEmitter();
-Object.assign(session, { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} });
+let beforeRequest = (_details, go) => go({});
+const requests = new Set();
+const redirects = {};
+Object.assign(session, {
+  setPermissionRequestHandler() {}, setPermissionCheckHandler() {},
+  webRequest: { onBeforeRequest: (_filter, fn) => { beforeRequest = fn; }, onSendHeaders() {} },
+});
 let onEvaluate = () => ({});
+let granted = false;
+let asked = async () => {};
 const contents = [];
+const external = [];
 class Contents extends EventEmitter {
   constructor() { super(); contents.push(this); }
   navigationHistory = { canGoBack: () => false, canGoForward: () => false };
@@ -21,7 +30,13 @@ class Contents extends EventEmitter {
   getTitle() { return this.url; }
   isLoading() { return false; }
   isDestroyed() { return this.destroyed; }
+  stop() {}
   async loadURL(url) {
+    for (let next = url; next; url = next, next = redirects[next]) {
+      const { cancel } = await new Promise(go => beforeRequest({ webContents: this, url: next, method: 'GET' }, go));
+      if (cancel) throw new Error('ERR_ABORTED');
+      requests.add(next);
+    }
     this.url = url;
     this.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url });
     this.emit('did-navigate');
@@ -60,10 +75,12 @@ const cdpMock = {
 const load = Module._load;
 Module._load = function(name, ...rest) {
   if (name === 'electron') return {
-    ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) },
-    BrowserWindow: { getAllWindows: () => [] },
+    shell: { openExternal: async url => { external.push(url); } },
+    ipcMain: { on: () => {}, handle: (channel, fn) => handlers.set(channel, fn) },
+    BrowserWindow: { getAllWindows: () => [], fromWebContents: wc => wc.window },
     webContents: { getAllWebContents: () => contents },
-    app: { getPath: () => scratch }, session: { fromPartition: () => session },
+    app: { getPath: () => scratch, getApplicationNameForProtocol: url => new URL(url).protocol === 'https:' ? 'Secure browser' : 'Web browser' },
+    session: { fromPartition: () => session },
     // Like Electron, the view drops its webContents before "destroyed" reaches other listeners.
     WebContentsView: class {
       constructor(options) {
@@ -71,11 +88,13 @@ Module._load = function(name, ...rest) {
         this.webContents.prependOnceListener('destroyed', () => { this.webContents = undefined; });
       }
       setBorderRadius() {}
+      setBounds(rect) { this.bounds = rect; }
     },
   };
   if (name === './browserCdp') return cdpMock;
   if (name === './browserPermissions') return {
-    checkNetworkLanding() {}, checkSite() {}, isAllowed: () => true,
+    checkSite(site) { if (site === 'off.example') throw new Error('off.example is kept out.'); },
+    isAllowed: site => site !== 'ask.example' || granted, requestPermission: site => asked(site),
     browserSettings: () => ({}), normalizeSite: x => x,
     async stepDesktopLayout() { return false; },
   };
@@ -83,15 +102,18 @@ Module._load = function(name, ...rest) {
 };
 const panel = require('../dist/main/browserPanel');
 const { startBrowserAgent } = require('../dist/main/browserAgent');
+const { commandTab } = require('../dist/main/browserAgentTabs');
 const steps = require('../dist/main/browserAgentSteps');
 // The real module (the agent above gets a stand-in): the workspace's site levels.
 const permissions = require('../dist/main/browserPermissions.js');
 Module._load = load;
 let stream;
 const replies = new Map();
+const questions = new Set();
 global.fetch = async (url, options) => {
   if (url.endsWith('/result')) {
     const reply = JSON.parse(options.body);
+    if (reply.asking) { questions.add(reply.id); return { ok: true }; }
     replies.get(reply.id)?.(reply);
     replies.delete(reply.id);
     return { ok: true };
@@ -122,6 +144,92 @@ function download(wc, name, state = 'completed') {
   assert.ok(item.path, 'download must bypass the system save dialog');
   return item;
 }
+
+async function tabActions() {
+  const published = [];
+  const sender = Object.assign(new EventEmitter(), {
+    mainFrame: {},
+    getZoomFactor: () => 1,
+    send(channel, data) { if (channel === panel.BROWSER_PANEL_TABS_EVENT) published.push(data.activeId); },
+  });
+  const event = { sender, senderFrame: sender.mainFrame };
+  const host = sender.window = {
+    webContents: sender, isDestroyed: () => false,
+    contentView: {
+      children: [],
+      addChildView(view) { this.children.push(view); },
+      removeChildView(view) { this.children = this.children.filter(other => other !== view); },
+    },
+  };
+  panel.registerBrowserPanelHandlers(host);
+  panel.viewGroup('menu');
+  handlers.get(panel.BROWSER_PANEL_OPEN_CHANNEL)(event, { x: 32, y: 12, width: 320, height: 400 });
+  const action = (tab, command, from = event) => handlers.get('browser-panel:tab-action')(from, tab.id, command);
+  const name = tab => handlers.get('browser-panel:default-browser')(event, tab.id);
+  const order = () => panel.allTabs().map(tab => tab.id);
+  const first = panel.activeTab();
+  const other = panel.createTab('https://other.example/', 'unrelated');
+  const second = panel.createTab('https://two.example/path');
+  const third = panel.createTab('http://three.example/');
+  // The mocked request gate completes the initial navigations asynchronously.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(name(first), '');
+  assert.equal(name(second), 'Secure browser');
+  assert.equal(name(third), 'Web browser');
+  assert.equal(name(other), '');
+  action(second, 'openExternal');
+  action(first, 'openExternal');
+  action(other, 'openExternal');
+  await first.view.webContents.loadURL('file:///local.html');
+  action(first, 'openExternal');
+  await first.view.webContents.loadURL('data:text/html,<title>Document</title>');
+  action(first, 'openExternal');
+  assert.deepEqual(external, ['https://two.example/path']);
+  assert.equal(panel.activeTab(), first, 'opening a background tab externally must not focus it');
+  action(first, 'moveLeft');
+  action(third, 'moveRight');
+  action(first, 'closeAll', { ...event, senderFrame: {} });
+  action(first, 'closeAll', { ...event, sender: other.view.webContents });
+  action(other, 'closeAll');
+  action(second, 'unknown');
+  assert.deepEqual(order(), [first.id, second.id, third.id]);
+  action(second, 'moveLeft');
+  assert.deepEqual(order(), [second.id, first.id, third.id]);
+  action(first, 'moveRight');
+  assert.deepEqual(order(), [second.id, third.id, first.id]);
+  assert.equal(panel.activeTab(), first);
+  action(third, 'closeRight');
+  assert.deepEqual(order(), [second.id, third.id]);
+  assert.equal(panel.activeTab(), third);
+  action(first, 'closeAll');
+  assert.deepEqual(order(), [second.id, third.id], 'a stale menu must not close live tabs');
+  const last = panel.createTab();
+  published.length = 0;
+  action(last, 'closeOthers');
+  assert.deepEqual(order(), [last.id]);
+  assert.deepEqual(published, [last.id], 'batch close publishes only the surviving tab');
+  const extra = panel.createTab();
+  action(extra, 'close');
+  assert.equal(panel.activeTab(), last);
+  cdpMock.cdpFor(last.view.webContents).driving = true;
+  last.view.webContents.open({ url: 'https://first-child.example/' });
+  last.view.webContents.open({ url: 'https://second-child.example/' });
+  const newest = panel.allTabs().at(-1);
+  action(newest, 'moveLeft');
+  assert.equal(commandTab({ thread_id: 'menu', args: { tab_id: 'last_opened', source_tab: last.id } }), newest);
+  published.length = 0;
+  action(last, 'closeAll');
+  const replacement = panel.activeTab();
+  assert.ok(replacement.blank && replacement !== last);
+  assert.deepEqual(order(), [replacement.id]);
+  assert.deepEqual([...new Set(published)], [replacement.id]);
+  assert.equal(panel.activeTab('unrelated'), other);
+  assert.equal(other.view.webContents.isDestroyed(), false);
+  handlers.get(panel.BROWSER_PANEL_CLOSE_CHANNEL)(event);
+  action(replacement, 'close');
+  assert.equal(panel.activeTab(), replacement);
+}
+
 (async () => {
   startBrowserAgent(1, 'test', () => undefined);
   await new Promise(resolve => setImmediate(resolve));
@@ -339,9 +447,39 @@ function download(wc, name, state = 'completed') {
   assert.deepEqual(last.closed.map(t => t.url).sort(), ['https://busy.example/', 'https://two.example/']);
   assert.deepEqual(panel.allTabs('c').map(t => t.name), ['used']);
 
+  // Where a redirect takes a step's page is decided before it is asked for (decision 0104).
+  const pageUrl = () => panel.activeTab('a').view.webContents.getURL();
+  await call('navigate', { url: 'https://first.example/' });
+  redirects['https://first.example/off'] = 'https://off.example/';
+  redirects['https://first.example/ask'] = 'https://ask.example/';
+  assert.match((await request('navigate', { url: 'https://first.example/off' }).result).error, /kept out/);
+  assert.ok(!requests.has('https://off.example/'));
+  assert.equal(pageUrl(), 'https://first.example/', 'the page stays where it was');
+  let yes;
+  asked = () => new Promise(resolve => { yes = () => { granted = true; resolve(); }; });
+  const { id: asking, result: held } = request('navigate', { url: 'https://first.example/ask' });
+  while (!yes) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(!requests.has('https://ask.example/'), 'the request waits for the answer');
+  assert.ok(questions.has(asking), 'the server hears that the person is being asked');
+  yes();
+  assert.equal((await held).ok, true);
+  assert.equal(pageUrl(), 'https://ask.example/');
+  // The person's own moves are theirs.
+  while (steps.runningSteps.size) await new Promise(resolve => setImmediate(resolve));
+  await panel.activeTab('a').view.webContents.loadURL('https://off.example/');
+  assert.equal(pageUrl(), 'https://off.example/');
+  await panel.activeTab('a').view.webContents.loadURL('https://first.example/');
+
   await call('tabs', { op: 'list' });
   await assert.rejects(steps.browserOperation(new Promise(() => {}), 1), /stopped responding/);
   const step = { threadId: 'a', requestId: 'cancel', stop: false };
+  // A wait doesn't run out while the person is asked about a site.
+  const asks = { threadId: 'a', requestId: 'asks', stop: false, asking: Promise.resolve() };
+  const over = steps.stepContext.run(asks, () => steps.waitLimit(30));
+  for (let n = 0; n < 5; n++, await new Promise(resolve => setTimeout(resolve, 20))) assert.equal(over(), false);
+  asks.asking = undefined;
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(over(), true);
   const cancelled = steps.stepContext.run(step, () => steps.browserOperation(new Promise(() => {})));
   step.stop = true;
   await assert.rejects(cancelled, /Stopped/);
@@ -417,7 +555,9 @@ function download(wc, name, state = 'completed') {
   assert.equal(permissions.isAllowed('mail.example.com', 'c'), false);
   await permissions.requestPermission('mail.example.com', 'c', win);
   assert.equal(permissions.isAllowed('mail.example.com', 'c'), true);
-  console.log('Browser regressions passed: reuse, popup feedback/select/close, closing several pages, download ownership/cleanup/isolation, cancellation, protocol timeout, site levels and chat grants.');
+  console.log('Browser regressions passed: reuse, popup feedback/select/close, closing several pages, download ownership/cleanup/isolation, cancellation, protocol timeout, redirects within a step, site levels and chat grants.');
+  await tabActions();
+  console.log('Browser regressions passed: reuse, popup feedback/select/close, closing several pages, desktop tab actions, download ownership/cleanup/isolation, cancellation, protocol timeout and site levels.');
 })().then(() => { rmSync(scratch, { recursive: true, force: true }); process.exit(0); }, error => {
   console.error(error); rmSync(scratch, { recursive: true, force: true }); process.exit(1);
 });

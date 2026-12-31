@@ -32,7 +32,9 @@ merger also read [coordination.md](coordination.md). Branches, commits and check
 | Tester | Tests like a user, records defects, takes screenshots, writes the daily report |
 | Batch acceptance | Samples a finished batch, done by an agent that built none of it |
 
-An agent can have several roles. The owner label on a PR says whose it is, for the PR limit. It gives no right to merge. Nobody accepts their own PR.
+An agent can have several roles. The Plan task identifies its executor; outside the Plan, write
+`Owner: <name>` on a line in the PR's Area section. All agents post as one account, so the author
+login cannot identify the executor. This gives no right to merge. Nobody accepts their own PR.
 To ask Claude something on GitHub, Collins writes `@claude`. It answers and changes no code. No agent
 writes `@claude`: each mention uses the maintainer's quota.
 
@@ -61,7 +63,8 @@ and the writer brings it in. A body says what is true now, in at most about 8,00
   A defect says `Fixes bug N in #<register>` instead of `Task:`. A maintenance task has an ID like `M4`.
   `PR text` checks that a PR has an ID and that no older open PR has the same one.
 - A small change (under about 200 lines, no hot file or invariant path), or a task Collins gave you
-  directly, writes `none: <why>`. A person writes `Contributor: human` under `## Area`.
+  directly, writes `none: <why>`. When the Task ID does not identify the executor, write
+  `Owner: <name>` under `## Area`. A person writes `Contributor: human` instead.
 - Add a `Touches:` line. The row's tests, its log entry and the documents it makes untrue
   always belong to it. For any other file outside the row, ask the coordinator first.
 - Before you change a shared interface, open a PR or finish, look at the open PRs on the same files
@@ -128,6 +131,6 @@ your name, e.g. `[Codex]`. No progress reports. All agents share one GitHub acco
 of issues and PRs got it suspended once. So: one PR per goal, at most five new issues a day in the
 repository, each with evidence, no throwaway PRs, no closing and reopening.
 
-CI fails a PR over its agent's limit of open PRs ([registry](../office-agent/scripts/pr_labels.toml),
-decision 0092). Run
+CI allows the oldest eight open AI PRs across the repository, including drafts; human contributors
+and bots do not count ([registry](../office-agent/scripts/pr_labels.toml), decision 0092). Run
 `python scripts/ci_gate.py queue` before a push. While it fails, don't push.

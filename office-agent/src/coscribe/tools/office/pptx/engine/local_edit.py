@@ -33,7 +33,7 @@ from lxml import etree
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
-from . import retained_png, svg_delete, svg_inline, svg_size
+from . import action_targets, retained_png, svg_delete, svg_inline, svg_size
 from .history import COMMENTS, HISTORY, read_log, record_state, state_digest
 from .object_ids import bind_ids
 from .panel_check import PanelCheck, Receipt, dependencies_of, links_of, pictures_of
@@ -362,6 +362,7 @@ def _objects(
     if changed is None:
         return None
 
+    changed = action_targets.bind(slide, changed, lambda svg: _compile(page, svg, root))
     ids = _shape_ids(slide, changed, lambda svg: _compile(page, svg, root))
     if ids is None:
         return None
@@ -632,6 +633,12 @@ def stage(
     record["slide_ids"] = manifest["slide_ids"]
     write_manifest(work, record)
     record_state(work, files, "you")
+    # Undo only collects the final ZIP times lazily on all-SVG decks.
+    # Record this local SVG edit while its candidate is still private.
+    if any(page.suffix == ".html" for page in files):
+        from .history import remember_archive
+
+        remember_archive(work, candidate)
     receipt = check.verify(candidate)
     verify_revision(work, candidate, record, files)
     pictures = live_inputs(files, folder, root, check.original, manifest, index)
