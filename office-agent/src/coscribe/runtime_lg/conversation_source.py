@@ -33,6 +33,7 @@ from .chat_search import (
     ChatMatch,
     ChatMatches,
     HistoricalMessage,
+    HistoryChanged,
     MessageRetrieval,
     newest_match,
     original_messages,
@@ -667,6 +668,19 @@ class CheckpointConversations:
         stamp = await asyncio.to_thread(self._chat_stamp, store.state_dir, thread)
         if not stamp:
             return []
+        # An ordinary save can race the epoch walk. Retry once from the new
+        # checkpoint, never across a deletion and recreation of the same thread.
+        try:
+            return await self._read_originals(store, actor, thread, stamp)
+        except HistoryChanged:
+            current = await asyncio.to_thread(self._chat_stamp, store.state_dir, thread)
+            if not current or current[0] != stamp[0]:
+                return []
+            return await self._read_originals(store, actor, thread, current)
+
+    async def _read_originals(
+        self, store: MessagingStore, actor: str, thread: str, stamp: tuple[str, str]
+    ) -> list[HistoricalMessage | None]:
         generation = stamp[0]
         epochs = [part async for part in self._epochs(thread, require_chain=True)]
 
@@ -691,8 +705,11 @@ class CheckpointConversations:
                         rows.append(None)
                     else:
                         rows.extend(original_messages(turn, thread, generation, unique, redact))
-            if self._chat_stamp(store.state_dir, thread) != stamp or store.archived(thread):
+            current = self._chat_stamp(store.state_dir, thread)
+            if not current or current[0] != generation or store.archived(thread):
                 return []
+            if current != stamp:
+                raise HistoryChanged
             return rows
 
         return await asyncio.to_thread(project)

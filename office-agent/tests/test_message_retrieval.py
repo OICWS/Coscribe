@@ -13,12 +13,13 @@ from langchain_core.messages import HumanMessage
 from coscribe.runtime import SecretStore, secrets
 from coscribe.runtime_lg import CheckpointConversations
 from coscribe.runtime_lg.chat_store import open_chat_store
-from coscribe.tools import WorkspaceScope
+from coscribe.tools import MessagingStore, WorkspaceScope, build_conversation_tools
+from coscribe.tools.bookkeeping import MessagingError
 
 from .test_chat_search import Chats, call, reply, summary, user
 from .test_conversations_tool import _FakeKeyring
 
-STALE = {"error": "该引用已失效"}
+STALE = {"error": "invalid_reference", "message": "This reference is no longer valid."}
 
 
 @pytest.fixture
@@ -55,6 +56,15 @@ async def test_unreadable_archive_is_unavailable(chats: Chats, tmp_path: Path) -
     (tmp_path / "state/paper.meta.json").write_text("{", encoding="utf-8")
     assert not (await reader.retrieval.search("here", "预算"))["results"]
     assert await reader.retrieval.read("here", hit["reference"]) == STALE
+    state = tmp_path / "state"
+    tools = {tool.__name__: tool for tool in build_conversation_tools("here", state, reader)}
+    assert await tools["ListConversations"]() == []
+    with pytest.raises(MessagingError):
+        await tools["ReadConversation"]("paper")
+    with pytest.raises(MessagingError):
+        await tools["SendToConversation"]("paper", "收到")
+    assert MessagingStore(state).pending("paper") == 0
+    assert await chats.named("预算") == ["paper"]
 
 
 @pytest.mark.parametrize(
@@ -404,3 +414,97 @@ async def test_unavailable_source_and_malformed_metadata(chats: Chats, tmp_path:
     for data in ("[]", '{"archived":null}'):
         (tmp_path / "state/paper.meta.json").write_text(data, encoding="utf-8")
         assert not (await reader.search("here", "预算"))["results"]
+
+
+@pytest.mark.parametrize("event", ["save", "edit", "busy", "recreate"])
+async def test_save_during_exact_read(chats: Chats, monkeypatch, event: str):
+    original = user("预算用蓝纸", "a")
+    await chats.save("paper", [original])
+    service = chats.reader.retrieval
+    ref = (await service.search("here", "预算"))["results"][0]["reference"]
+    epochs = chats.reader._epochs
+    reads = 0
+
+    async def saving(thread, **kwargs):
+        nonlocal reads
+        reads += 1
+        async for part in epochs(thread, **kwargs):
+            yield part
+        if reads == 1 or event == "busy":
+            if event == "recreate":
+                await chats.saver.adelete_thread(thread)
+            first = user("预算用白纸", "a") if event == "edit" else original
+            await chats.save(thread, [first, reply(f"已确认 {reads}", "b")])
+
+    monkeypatch.setattr(chats.reader, "_epochs", saving)
+    result = await service.read("here", ref, after=1)
+    if event == "save":
+        assert result["reference"] == ref
+        assert result["after"][0]["text"] == "已确认 1"
+        assert reads == 2
+    elif event == "busy":
+        assert result == {
+            "error": "temporarily_unavailable",
+            "message": "Temporarily unavailable, retry.",
+        }
+        assert reads == 2
+    else:
+        assert result == STALE
+
+
+@pytest.mark.parametrize("saves", ["once", "continuous", "during_verification"])
+async def test_save_during_search(chats: Chats, monkeypatch, saves: str):
+    await chats.save("ink", [user("预算用黑墨", "i")])
+    original = user("预算用蓝纸", "a")
+    await chats.save("paper", [original])
+    epochs = chats.reader._epochs
+    reads = 0
+
+    async def saving(thread, **kwargs):
+        nonlocal reads
+        async for part in epochs(thread, **kwargs):
+            yield part
+        if thread == "paper":
+            reads += 1
+            if (saves == "once" and reads > 1) or (saves == "during_verification" and reads == 1):
+                return
+            await chats.save(thread, [original, reply(f"已确认 {reads}", "b")])
+
+    monkeypatch.setattr(chats.reader, "_epochs", saving)
+    page = await chats.reader.retrieval.search("here", "预算")
+    found = [hit["reference"]["message_id"] for hit in page["results"]]
+    assert found == (["a", "i"] if saves == "once" else ["i"])
+    assert page["unchecked"] == int(saves != "once") and page["unreadable"] == 0
+    assert reads == (2 if saves == "continuous" else 3)
+    assert not page["more"] and page["next_offset"] is None
+
+
+@pytest.mark.parametrize("same_chat", [True, False])
+@pytest.mark.parametrize("offset", [0, 1])
+async def test_page_refills_after_verification(
+    chats: Chats, monkeypatch, same_chat: bool, offset: int
+):
+    history = [user(f"预算 {n}", str(n)) for n in range(4)]
+    if same_chat:
+        await chats.save("paper", history)
+    else:
+        for n, message in enumerate(history):
+            await chats.save(f"paper{n}", [message])
+    originals = chats.reader._originals
+    first = True
+
+    async def changed(store, actor, thread):
+        nonlocal first
+        rows = await originals(store, actor, thread)
+        if first:
+            first = False
+            await chats.save(thread, history[:-1] if same_chat else [])
+        return rows
+
+    monkeypatch.setattr(chats.reader, "_originals", changed)
+    for n in range(2 - offset, -1, -1):
+        page = await chats.reader.retrieval.search("here", "预算", limit=1, offset=offset)
+        assert [hit["reference"]["message_id"] for hit in page["results"]] == [str(n)]
+        assert page["more"] is (n > 0)
+        assert page["next_offset"] == (offset + 1 if n else None)
+        offset = page["next_offset"]

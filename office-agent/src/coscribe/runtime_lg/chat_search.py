@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 from collections.abc import AsyncIterator, Callable, Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -257,6 +258,91 @@ def original_messages(
         yield HistoricalMessage(ref, role, _timestamp(entry.get("sent_at")), text, files)
 
 
+class HistoryChanged(Exception):
+    """Another checkpoint was saved while reading the same chat generation."""
+
+
+# Chat ID -> message ID -> exact reference. IDs are only unique within a chat.
+_Pending = dict[str, dict[str, dict[str, str]]]
+
+
+@dataclass
+class _Scan:
+    source: CheckpointConversations
+    store: MessagingStore
+    actor: str
+    wanted: re.Pattern[str]
+    since: datetime | None
+    until: datetime | None
+    damaged: set[str] = field(default_factory=set)
+    unchecked: set[str] = field(default_factory=set)
+
+    async def originals(self, thread: str) -> list[HistoricalMessage | None]:
+        try:
+            return await self.source._originals(self.store, self.actor, thread)
+        except UnreadableChat:
+            self.damaged.add(thread)
+        except HistoryChanged:
+            self.unchecked.add(thread)
+        return []
+
+    async def page(
+        self, candidates: AsyncIterator[tuple[str, bool]], skip: int, limit: int
+    ) -> list[dict[str, Any]]:
+        # Only verified matches count towards the offset or the extra hit for
+        # "more". Keep scanning if any candidate vanished during verification.
+        pending: _Pending = {}
+        count = 0
+        async for thread, _ in candidates:
+            rows = await self.originals(thread)
+            refs = {
+                row.reference["message_id"]: row.reference
+                for row in reversed(rows)
+                if row and row.match(self.wanted, self.since, self.until)
+            }
+            if not refs:
+                continue
+            pending[thread] = refs
+            count += len(refs)
+            if count <= limit:
+                continue
+            results, skip = await self.verify(pending, skip, limit)
+            if len(results) > limit:
+                return results
+            # Retain only references. Even a surviving hit may change while
+            # scanning later chats to fill a short page.
+            pending.clear()
+            for hit in results:
+                ref = hit["reference"]
+                pending.setdefault(ref["thread_id"], {})[ref["message_id"]] = ref
+            count = len(results)
+        results, _ = await self.verify(pending, skip, limit)
+        return results
+
+    async def verify(
+        self, pending: _Pending, skip: int, limit: int
+    ) -> tuple[list[dict[str, Any]], int]:
+        results: list[dict[str, Any]] = []
+        if not pending:
+            return results, skip
+        current = set(await self.store.searchable_ids(self.actor, self.source, pending))
+        for thread, references in pending.items():
+            if thread not in current:
+                continue
+            for row in reversed(await self.originals(thread)):
+                if not row or references.get(row.reference["message_id"]) != row.reference:
+                    continue
+                if not (hit := row.match(self.wanted, self.since, self.until)):
+                    continue
+                if skip:
+                    skip -= 1
+                    continue
+                results.append(hit)
+                if len(results) > limit:
+                    return results, skip
+        return results, skip
+
+
 class MessageRetrieval(NamedTuple):
     source: CheckpointConversations
 
@@ -297,72 +383,27 @@ class MessageRetrieval(NamedTuple):
             raise ValueError("Include the time zone in the date range.")
         store = self.source._message_store(actor)
         if not store:
-            return {"results": [], "more": False, "next_offset": None, "unreadable": 0}
+            return {
+                "results": [],
+                "more": False,
+                "next_offset": None,
+                "unreadable": 0,
+                "unchecked": 0,
+            }
         ids = await store.searchable_ids(
             actor, self.source, [thread_id] if thread_id is not None else None
         )
-        wanted, redact = words(query), redactor(store.state_dir)
-        pending: dict[str, list[dict[str, str]]] = {}
-        damaged: set[str] = set()
-        skip, left = offset, limit + 1
-        async for thread, _ in self.candidates(ids, query, redact):
-            try:
-                rows = await self.source._originals(store, actor, thread)
-            except UnreadableChat:
-                damaged.add(thread)
-                continue
-            for row in reversed(rows):
-                if row and row.match(wanted, since, until):
-                    if skip:
-                        skip -= 1
-                        continue
-                    pending.setdefault(thread, []).append(row.reference)
-                    left -= 1
-                    if not left:
-                        break
-            if not left:
-                break
-
-        # Earlier candidates can go stale while the rest of the page is scanned.
-        # Keep only their references and derive all returned text from a fresh view.
-        results = await self._verify(store, actor, pending, damaged, wanted, since, until)
+        scan = _Scan(self.source, store, actor, words(query), since, until)
+        candidates = self.candidates(ids, query, redactor(store.state_dir))
+        results = await scan.page(candidates, offset, limit)
         more = len(results) > limit
         return {
             "results": results[:limit],
             "more": more,
             "next_offset": offset + limit if more else None,
-            "unreadable": len(damaged),
+            "unreadable": len(scan.damaged),
+            "unchecked": len(scan.unchecked),
         }
-
-    async def _verify(
-        self,
-        store: MessagingStore,
-        actor: str,
-        pending: dict[str, list[dict[str, str]]],
-        damaged: set[str],
-        wanted: re.Pattern[str],
-        since: datetime | None,
-        until: datetime | None,
-    ) -> list[dict[str, Any]]:
-        results = []
-        if pending:
-            current = set(await store.searchable_ids(actor, self.source, pending))
-            for thread, references in pending.items():
-                if thread not in current:
-                    continue
-                try:
-                    rows = await self.source._originals(store, actor, thread)
-                except UnreadableChat:
-                    damaged.add(thread)
-                    continue
-                for row in reversed(rows):
-                    if (
-                        row
-                        and row.reference in references
-                        and (hit := row.match(wanted, since, until))
-                    ):
-                        results.append(hit)
-        return results
 
     async def read(
         self,
@@ -380,13 +421,18 @@ class MessageRetrieval(NamedTuple):
             or any(type(n) is not int or not 0 <= n <= 2 for n in (before, after))
         ):
             raise ValueError("Use a nonnegative start and at most two neighbors on each side.")
-        stale = {"error": "该引用已失效"}
+        stale = {"error": "invalid_reference", "message": "This reference is no longer valid."}
         thread = reference.get("thread_id")
         store = self.source._message_store(actor)
         if not thread or not store or not await store.searchable_ids(actor, self.source, [thread]):
             return stale
         try:
             rows = await self.source._originals(store, actor, thread)
+        except HistoryChanged:
+            return {
+                "error": "temporarily_unavailable",
+                "message": "Temporarily unavailable, retry.",
+            }
         except UnreadableChat:
             return stale
         for i, row in enumerate(rows):
