@@ -245,3 +245,46 @@ def test_trigger_and_authority():
         "run": "python3 -I office-agent/scripts/quick_notice.py",
         "env": {"GH_TOKEN": "${{ github.token }}"},
     }
+
+
+@pytest.mark.parametrize(
+    ("status", "conclusion"),
+    [
+        ("completed", "cancelled"),
+        ("queued", None),
+        ("in_progress", None),
+        ("completed", "failure"),
+        ("completed", None),
+    ],
+)
+def test_higher_number_pr_text_run(sample, invoke, status, conclusion):
+    event, data = sample
+    page = data[RUNS]
+    survivor = page["workflow_runs"][1]
+    newer = dict(survivor, id=4, run_number=6, status=status, conclusion=conclusion)
+    page["workflow_runs"].insert(0, newer)
+    page["total_count"] += 1
+    event["workflow_run"] = survivor
+    if conclusion == "failure":
+        failed = [dict(job, id=job["id"] + 20, run_id=4) for job in data[jobs(2)]["jobs"]]
+        failed[0]["conclusion"] = "failure"
+        data[jobs(4)] = {"total_count": len(failed), "jobs": failed}
+    if conclusion == "cancelled":
+        assert invoke() == expected("passed")
+        event["workflow_run"] = newer
+        assert invoke() == []
+    else:
+        assert invoke() == []
+
+
+@pytest.mark.parametrize("ambiguous", [True, False])
+def test_cancelled_without_proven_survivor(sample, invoke, ambiguous):
+    page = sample[1][RUNS]
+    run = page["workflow_runs"][1]
+    if ambiguous:
+        duplicate = dict(run, id=4, run_number=6, conclusion="cancelled", pull_requests=[])
+        page["workflow_runs"].append(duplicate)
+        page["total_count"] += 1
+    else:
+        run["conclusion"] = "cancelled"
+    assert invoke() == []

@@ -31,6 +31,16 @@ Why: A PR can wait unnoticed after its quick checks finish.
   A late edit after the last read, a deleted marker, delayed API updates, 100 or more
   comments or runs, ambiguous metadata or changing rules can cause missed, stale
   or duplicate notices. Always recheck live evidence.
+- Concurrent label events can cancel a higher-numbered duplicate. After verifying
+  all associations, ignore completed cancellations before selecting the newest
+  run. A newer queued, running, failed or inconclusive result blocks a pass.
+- Marking a draft ready starts none of these workflows. If all three finished
+  while it was a draft, the notice can be missed. A change to the required
+  contexts or their app bindings silently suppresses notices until reconciled.
+- For planning only, the similar CI room job took 12–33 seconds per run.
+  The three source workflows had 167 PR runs on December 30 and 512 on
+  December 29, 2026. These bound possible starts on those days. Neither
+  duration nor volume has been measured for this notifier.
 
 ## Not verified
 

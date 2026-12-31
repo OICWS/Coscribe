@@ -91,7 +91,15 @@ def latest(number, sha, branch, repo_id):
         matches = [r for r in runs if r["path"] == path]
         if not matches or not all(associated(r, number, sha, branch, repo_id) for r in matches):
             return None
-        # Edits and labels can leave several runs on a single head.
+        # Concurrent label events can cancel the higher-numbered run. As in
+        # codex-review-rerun.yml, keep pending runs ahead of older successes.
+        matches = [
+            r
+            for r in matches
+            if not (r["status"] == "completed" and r["conclusion"] == "cancelled")
+        ]
+        if not matches:
+            return None
         run = max(matches, key=lambda r: r["run_number"])
         if (
             sum(r["run_number"] == run["run_number"] for r in matches) != 1
