@@ -954,3 +954,211 @@ def test_two_processes_reserve_one_doc_through_aliases(tmp_path: Path, kind: str
             _assert_one_save(path, alias)
             return
     pytest.fail("No real 8.3 alias on either Windows volume")
+
+
+def _trial_folder(folder: Path) -> None:
+    from . import windows_save_trial as trial
+
+    folder.mkdir()
+    trial.require_ntfs(folder)
+    trial.record(folder / "trial-marker", b"synthetic")
+    trial.record(folder / "file", trial.ORIGINAL)
+
+
+def _trial_process(
+    folder: Path,
+    *,
+    saves: dict[str, bytes] | None = None,
+    in_place: bool = False,
+    stop: str = "",
+    delay: float | None = None,
+    restart: bool = False,
+) -> str:
+    # The pytest process is the independent writer. Only the disposable child
+    # running the replacement trial can be interrupted here.
+    from . import windows_save_trial as trial
+
+    command = [
+        sys.executable,
+        "-I",
+        str(Path(trial.__file__).resolve()),
+        "restart" if restart else "save",
+    ]
+    with subprocess.Popen(
+        command,
+        cwd=folder,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    ) as child:
+        assert child.stdin and child.stdout
+        pending = dict(saves or {})
+        try:
+            for line in child.stdout:
+                step = line.strip()
+                if step in pending:
+                    data = pending.pop(step)
+                    if in_place:
+                        (folder / "file").write_bytes(data)
+                    else:
+                        other = folder / "outside"
+                        trial.record(other, data)
+                        other.replace(folder / "file")
+                if step == stop:
+                    if delay is not None:
+                        child.stdin.write("continue\n")
+                        child.stdin.flush()
+                        deadline = time.perf_counter() + delay
+                        while time.perf_counter() < deadline:
+                            pass
+                    child.kill()
+                    assert child.wait(timeout=10) != 0
+                    assert not pending
+                    return "interrupted"
+                child.stdin.write("continue\n")
+                child.stdin.flush()
+            assert child.wait(timeout=10) == 0
+            assert not pending and not stop
+            return (folder / "result").read_text(encoding="utf-8")
+        finally:
+            if child.poll() is None:
+                child.kill()
+
+
+@real
+@pytest.mark.parametrize("in_place", [False, True])
+@pytest.mark.parametrize("step", ["copied", "prepared", "published", "read-back"])
+def test_ntfs_trial_external_save(tmp_path: Path, step: str, in_place: bool) -> None:
+    from . import windows_save_trial as trial
+
+    folder = tmp_path / "external"
+    _trial_folder(folder)
+    result = _trial_process(folder, saves={step: trial.OUTSIDE}, in_place=in_place)
+    assert result == {"copied": "changed", "prepared": "conflict"}.get(step, "uncertain")
+    assert (folder / "file").read_bytes() == trial.OUTSIDE
+    assert (folder / "before").read_bytes() == trial.ORIGINAL
+    if step == "prepared":
+        assert (folder / "displaced").read_bytes() == trial.OUTSIDE
+        assert (folder / "during-repair").read_bytes() == trial.EDIT
+
+
+@real
+def test_ntfs_trial_native_failures(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from contextlib import ExitStack
+
+    from . import windows_save_trial as trial
+
+    observed = set()
+    for case in ("open-target", "open-edit", "missing-edit", "missing-directory"):
+        folder = tmp_path / case
+        _trial_folder(folder)
+        target = folder / "file"
+        edit = folder / "edit"
+        if case != "missing-edit":
+            trial.record(edit, trial.EDIT)
+        backup = (folder / "missing" if case == "missing-directory" else folder) / "displaced"
+        trial.record(folder / "prepared", str(backup.relative_to(folder)).encode())
+        acl = trial.permissions(target)
+        with ExitStack() as held:
+            if case.startswith("open-"):
+                held.enter_context((target if case == "open-target" else edit).open("rb"))
+            error = trial.replace(target, edit, backup)
+        assert error
+        observed.add(error)
+        # Record the real native outcome before any repair. The hashes refer
+        # only to known disposable inputs. Unexpected states fail the trial.
+        state = {
+            path.name: (path.read_bytes(), trial.permissions(path))
+            for path in (target, edit, backup)
+            if path.exists()
+        }
+        with capsys.disabled():
+            print(
+                "NTFS trial",
+                case,
+                error,
+                sorted(state),
+                "missing before repair",
+                not target.exists(),
+            )
+        trial.restore_name(folder, backup)
+        assert target.read_bytes() == trial.ORIGINAL
+        assert trial.permissions(target) == acl
+        assert all(mode == acl for _, mode in state.values())
+        assert all(
+            value == (trial.EDIT if name == "edit" else trial.ORIGINAL)
+            for name, (value, _) in state.items()
+        )
+        if case != "missing-edit":
+            assert edit.read_bytes() == trial.EDIT
+        if error == 1177:
+            assert "displaced" in state and "file" not in state
+        elif error in (1175, 1176):
+            assert "file" in state and "edit" in state
+    with capsys.disabled():
+        print("NTFS trial only. Unverified native failures:", sorted({1175, 1176, 1177} - observed))
+
+
+@real
+def test_ntfs_trial_interruption(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import random
+
+    from . import windows_save_trial as trial
+
+    clean = tmp_path / "clean"
+    _trial_folder(clean)
+    assert _trial_process(clean) == "confirmed"
+    assert (clean / "file").read_bytes() == trial.EDIT
+    assert (clean / "displaced").read_bytes() == trial.ORIGINAL
+
+    rng = random.Random(2078)
+    cases: list[tuple[str, float | None]] = [
+        (step, None) for step in ("copied", "prepared", "published", "read-back")
+    ]
+    cases.extend(("prepared", rng.uniform(0, 0.0005)) for _ in range(64))
+    missing = 0
+    caught = 0
+    for index, (step, delay) in enumerate(cases):
+        folder = tmp_path / str(index)
+        _trial_folder(folder)
+        assert _trial_process(folder, stop=step, delay=delay) == "interrupted"
+        missing += int(not (folder / "file").exists())
+        caught += int(delay is not None and (folder / "displaced").exists())
+        result = _trial_process(folder, restart=True)
+        if result == "confirmed":
+            assert (folder / "file").read_bytes() == trial.EDIT
+            assert (folder / "displaced").read_bytes() == trial.ORIGINAL
+        else:
+            assert result in ("unfinished", "uncertain")
+            assert (folder / "file").read_bytes() == trial.ORIGINAL
+        assert (folder / "before").read_bytes() == trial.ORIGINAL
+    with capsys.disabled():
+        print("NTFS trial random stops with backup present:", caught, "of 64")
+        print("NTFS trial names missing before restart:", missing, "of", len(cases))
+
+
+@real
+@pytest.mark.parametrize("stop", ["", "published", "repair-ready", "repaired"])
+@pytest.mark.parametrize("in_place", [True, False])
+def test_ntfs_trial_two_saves(tmp_path: Path, stop: str, in_place: bool) -> None:
+    from . import windows_save_trial as trial
+
+    folder = tmp_path / "two"
+    _trial_folder(folder)
+    first = {"prepared": trial.OUTSIDE}
+    second = {"repair-ready": trial.SECOND}
+    between = stop in ("published", "repair-ready")
+    result = _trial_process(
+        folder, saves=first if between else first | second, in_place=in_place, stop=stop
+    )
+    if stop:
+        assert result == "interrupted"
+        result = _trial_process(
+            folder, saves=second if between else {}, in_place=in_place, restart=True
+        )
+    assert result == "conflict"
+    assert (folder / "before").read_bytes() == trial.ORIGINAL
+    assert (folder / "displaced").read_bytes() == trial.OUTSIDE
+    assert (folder / "file").read_bytes() == trial.OUTSIDE
+    assert (folder / "during-repair").read_bytes() == trial.SECOND
