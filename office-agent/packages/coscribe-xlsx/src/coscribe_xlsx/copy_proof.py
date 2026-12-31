@@ -103,8 +103,11 @@ def _worksheet(
         raise EditRefused(f"Collateral XML changes on worksheet {sheet}.")
     # Canonical XML treats an empty tag and a pair of tags as identical.
     if shared := plan.source.shared[sheet]:
-        expected = shared_elements(before)
-        if len(expected) != len(shared) or expected != shared_elements(after):
+        ordinary = plan.source.ordinary_members.get(sheet, set())
+        expected = shared_elements(before, ordinary)
+        if len(expected) != len(shared) + len(ordinary) or expected != shared_elements(
+            after, ordinary
+        ):
             raise EditRefused(f"Collateral change to shared formula XML on worksheet {sheet}.")
 
 

@@ -4,7 +4,7 @@ Whoever can write a folder (a shared drive, a colleague, a script) can write ins
 it, so what is there is read into a conversation only once the person accepted it. What they
 accepted is kept as a fingerprint per folder (`workspace-trust.json` in the state folder, which
 the model's file tools can't write); a change made outside coscribe asks again. Meanwhile the
-`deny` and `ask` rules of a `settings.json` that is as they accepted it still hold (decision 0107).
+`deny` and `ask` rules they accepted still hold, kept beside the fingerprint (0107, 0108).
 """
 
 from __future__ import annotations
@@ -265,18 +265,14 @@ def fingerprint(folder: Path) -> str:
     return rule_snapshot(folder, strict=False).current
 
 
-def _digest(content: bytes) -> str:
-    return hashlib.sha256(content).hexdigest()
-
-
 class WorkspaceTrust:
-    """The fingerprint of what the person last accepted, per folder, and that of its
-    `settings.json` alone, under that file's own path."""
+    """The fingerprint of what the person last accepted, per folder, and the `deny` and `ask`
+    rules its `settings.json` held then, under that file's own path."""
 
     def __init__(self, state_dir: Path) -> None:
         self.path = Path(state_dir) / "workspace-trust.json"
 
-    def _all(self, *, changing: bool = False) -> dict[str, str]:
+    def _all(self, *, changing: bool = False) -> dict[str, Any]:
         return read_state(self.path, dict, changing=changing)
 
     def trusted(self, folder: Path, current: str) -> bool:
@@ -291,19 +287,27 @@ class WorkspaceTrust:
             data[str(folder)] = accepted.current
             self._write(data, folder, accepted.settings)
 
-    def _write(self, data: dict[str, str], folder: Path, settings: bytes | None) -> None:
+    def _write(self, data: dict[str, Any], folder: Path, settings: bytes | None) -> None:
         data.pop(str(settings_path(folder)), None)
-        if settings is not None:
-            data[str(settings_path(folder))] = _digest(settings)
+        if limits := _limits(_parsed_settings(settings or b"")):
+            data[str(settings_path(folder))] = limits
         write_state(self.path, data, indent=1)
 
-    def settings_trusted(self, folder: Path, content: bytes) -> bool:
-        return self._all().get(str(settings_path(folder))) == _digest(content)
+    def limits(self, folder: Path) -> dict[str, Any]:
+        """The `deny` and `ask` rules the person accepted, whatever became of the file."""
+        kept = self._all().get(str(settings_path(folder)))
+        if isinstance(kept, str):
+            # 0107 kept the file's digest, which vouches for the rules only while it still matches.
+            content = _settings_content(folder) or b""
+            same = kept == hashlib.sha256(content).hexdigest()
+            return _limits(_parsed_settings(content)) if same else {}
+        return kept or {}
 
-    def keep_settings(self, folder: Path, seen: RuleSnapshot) -> None:
-        """Note the `settings.json` of a folder that is as the person accepted it. An acceptance
-        made by a version that kept only the whole fingerprint says nothing of it."""
-        if seen.settings is None or self.settings_trusted(folder, seen.settings):
+    def keep_limits(self, folder: Path, seen: RuleSnapshot) -> None:
+        """Note the rules of a folder that is as the person accepted it. An acceptance made by a
+        version that kept less says nothing of them."""
+        limits = _limits(_parsed_settings(seen.settings or b""))
+        if self._all().get(str(settings_path(folder)), {}) == limits:
             return
         # Only a note for later: a record that is busy or can't be written doesn't stop this read.
         with contextlib.suppress(OSError), tools.document_files.reserve_files(self.path):
@@ -330,16 +334,27 @@ class WorkspaceFolders:
 
     def shown(self, folder: Path) -> dict[str, Any] | None:
         current = fingerprint(folder)
-        if not current:
+        settings, trusted = read_settings(folder), self.trust.trusted(folder, current)
+        kept = {} if trusted else self.trust.limits(folder)
+        # With nothing left there, rules that still hold are the person's to confirm away.
+        if not current and not kept:
             return None
+        rules = WorkspacePermissions(settings, folder).listed()
+        held = WorkspacePermissions(kept, folder).listed()
         return {
             "notes": bool(read_notes(folder)),
             "skills": [skill.name for skill in read_skills(folder)],
             "settings": settings_path(folder).is_file(),
-            "rules": WorkspacePermissions(read_settings(folder), folder).listed(),
-            "variables": settings_env(read_settings(folder)),
+            "rules": rules,
+            "rules_changed": bool(kept) and kept != _limits(settings),
+            "rules_ending": {
+                "deny": [rule for rule in held["deny"] if rule not in rules["deny"]],
+                # A question that becomes a denial still holds the call back.
+                "ask": [rule for rule in held["ask"] if rule not in rules["ask"] + rules["deny"]],
+            },
+            "variables": settings_env(settings),
             "connectors": read_connector_names(folder),
-            "trusted": self.trust.trusted(folder, current),
+            "trusted": trusted,
         }
 
     def _accepted(self, folder: Path, read: Callable[[Path], dict[str, Any]]) -> dict[str, Any]:
@@ -353,7 +368,7 @@ class WorkspaceFolders:
     def _trusted(self, folder: Path, seen: RuleSnapshot) -> bool:
         trusted = self.trust.trusted(folder, seen.current)
         if trusted:
-            self.trust.keep_settings(folder, seen)
+            self.trust.keep_limits(folder, seen)
         return trusted
 
     def accepted_connectors(self, folder: Path) -> dict[str, Any]:
@@ -362,16 +377,9 @@ class WorkspaceFolders:
 
     def accepted_settings(self, folder: Path) -> dict[str, Any]:
         """The folder's `settings.json` once the person accepted the folder as it is now. While
-        something else in it waits for them, a `settings.json` they accepted still limits what
-        runs (decision 0107); what it allows and sets waits with the rest."""
-        return self._accepted(folder, read_settings) or self._accepted_limits(folder)
-
-    def _accepted_limits(self, folder: Path) -> dict[str, Any]:
-        content = _settings_content(folder)
-        if content is None or not self.trust.settings_trusted(folder, content):
-            return {}
-        # Parsed from the bytes that were compared, so a file swapped meanwhile is not what applies.
-        return _limits(_parsed_settings(content))
+        something in it waits for them, the `deny` and `ask` rules they accepted before still
+        limit what runs (0107, 0108); what the file allows and sets waits with the rest."""
+        return self._accepted(folder, read_settings) or self.trust.limits(folder)
 
     def read_rules(self, host: Any) -> ReadRules:
         """The rules on reading (decision 0106) as `host`'s tools meet them."""
@@ -400,7 +408,7 @@ class WorkspaceFolders:
         """The person saved a line here: coscribe's own write keeps the folder trusted, unless
         it held something not yet accepted, which still waits for the person."""
         was_trusted = self.trust.trusted(folder, fingerprint(folder))
-        was_empty = not fingerprint(folder)
+        was_empty = not fingerprint(folder) and not self.trust.limits(folder)
         path = notes_path(folder)
         current = path.read_text(encoding="utf-8").rstrip() if path.is_file() else ""
         path.parent.mkdir(parents=True, exist_ok=True)

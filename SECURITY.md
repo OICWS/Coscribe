@@ -107,8 +107,8 @@ coscribe runs on your own computer.
   only when you save them.
 - **A workspace folder's own settings and connectors** (`.coscribe/settings.json` and
   `mcp.json`, decision 0048) are written by whoever can write the folder, so nothing reads them
-  until you accept the folder, and a change waits for you again. Meanwhile the deny and ask rules of
-  a `settings.json` that is as you accepted it still hold (decision 0107). Its rules never allow a call
+  until you accept the folder, and a change waits for you again. Meanwhile the deny and ask rules you
+  accepted before still hold (decision 0108). Its rules never allow a call
   that leaves the machine, and its connectors get none of your sign-ins, secrets or proxy
   credentials, and every one of their calls asks. Its `env` reaches scripts and commands as
   names and text only: never a variable that loads code, picks a program or routes traffic

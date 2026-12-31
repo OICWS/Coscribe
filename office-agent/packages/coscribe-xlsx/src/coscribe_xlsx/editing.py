@@ -98,7 +98,14 @@ def _stage(original: Path, target: Path, plan: Calculation, before: Fields) -> E
         for where, value in plan.inputs.items()
     ]
     shared = [sheet for sheet, formulas in plan.source.shared.items() if formulas]
-    patch = CellPatch(original, workbook, blocks, before, preserve_shared=shared)
+    patch = CellPatch(
+        original,
+        workbook,
+        blocks,
+        before,
+        preserve_shared=shared,
+        ordinary_members=plan.source.ordinary_members,
+    )
     for block in blocks:
         set_value(workbook[block.sheet].cell(block.row, block.col), block.cells[0][0])
     patch.bind()
@@ -127,6 +134,11 @@ def edit_workbook(data: bytes, revision: str, operations: Sequence[CellReplaceme
         validate(source, original=True)
         before = snapshot(data, source.workbook)
         plan = _bind(source, before, operations)
+        if source.ordinary_members:
+            # Recalculation could otherwise hide a stale result at an edited precedent.
+            original_plan = Calculation(source, {})
+            original_plan.check()
+            verify_parts(original_plan, source, before)
         plan.check()
         with TemporaryDirectory(prefix="coscribe_xlsx_") as folder:
             original = Path(folder) / "original.xlsx"

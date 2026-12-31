@@ -117,9 +117,12 @@ class WorkspaceRules:
     def _view(self, snapshot: RuleSnapshot, data: dict[str, Any]) -> dict[str, Any]:
         permissions = data.get("permissions", {})
         identity = f"{self._folder}\0{self._identity.st_dev}:{self._identity.st_ino}"
+        accepted = self._trust.trusted(self._folder, snapshot.current)
+        # Rules that outlived their file (0108) are not replaced by one saved here unseen.
+        unused = not snapshot.current and not self._trust.limits(self._folder)
         # A removal from an overfull list could activate a previously ignored permission.
         editable = (
-            (not snapshot.current or self._trust.trusted(self._folder, snapshot.current))
+            (accepted or unused)
             and all(len(permissions.get(key, [])) <= _MAX_RULES for key in ("ask", "allow"))
             and os.access(
                 self._path.parent if self._path.parent.exists() else self._folder, os.W_OK | os.X_OK

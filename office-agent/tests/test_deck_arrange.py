@@ -45,10 +45,10 @@ def _names(deck: Path) -> list[str]:
 def test_a_new_slide_goes_after_the_current_one(tmp_path: Path) -> None:
     deck = _deck(tmp_path)
     assert insert_slide(deck, 0, NEW, resource_root=tmp_path) == 1
-    assert _names(deck) == ["01-cover.svg", "02-slide.html", "03-cards.svg"]
+    assert _names(deck) == ["01-cover.svg", "02-slide.svg", "03-cards.svg"]
     assert len(Presentation(str(deck)).slides) == 3 and not read_deck(deck)["changed"]
     assert insert_slide(deck, -1, NEW, resource_root=tmp_path) == 0
-    assert _names(deck)[0] == "01-slide.html"
+    assert _names(deck)[0] == "01-slide.svg"
 
 
 def test_a_copy_a_move_and_a_delete_keep_comments_on_their_slides(tmp_path: Path) -> None:

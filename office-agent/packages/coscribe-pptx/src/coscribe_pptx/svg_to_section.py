@@ -21,7 +21,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from lxml import etree
 
-from coscribe_pptx import native
+from coscribe_pptx import native, svg_box
 from coscribe_pptx._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
 from coscribe_pptx._native_svg.svg_to_pptx.drawingml import utils
 from coscribe_pptx._native_svg.svg_to_pptx.drawingml.context import ConvertContext
@@ -298,6 +298,8 @@ class _Writer:
 
 
 def _text(elem: ET.Element, ctx: ConvertContext, scale: float) -> str:
+    if svg_box.EXTENT in elem.attrib:
+        return svg_box.paragraph(elem, scale, ctx)
     result = convert_element(elem, ctx, PageReport("convert"))
     if result is None:
         raise _Unsupported("the compiler draws nothing for it")

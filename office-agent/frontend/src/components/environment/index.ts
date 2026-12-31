@@ -5,6 +5,7 @@ export { useMemoryDock } from "./useNotesLink";
 export { notes } from "./workspaceNotes";
 export { WorkspaceMemoryPanel } from "./WorkspaceNotesDialog";
 export { EnvironmentRow, VariablesPage } from "./EnvironmentPages";
+export { FolderNotes } from "./FolderNotes";
 export { ScriptsPage } from "./ScriptsPage";
 export { FoldersSection, SecretsSection, SitesSection } from "./WorkspaceSections";
 export { type MachineLimits, runSummary, type RunSwitches, useMachineLimits, useNetworkDraft } from "./drafts";

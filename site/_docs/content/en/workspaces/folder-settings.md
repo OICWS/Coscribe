@@ -13,7 +13,7 @@ Open **Task details** and find **What Coscribe knows about this folder**. Anyone
 2. Review the actions listed under **Runs without asking**, **Always asks first** and **Never runs**.
 3. Click **Use them** if you agree. If someone changes these files outside Coscribe, it asks again.
 
-A new or changed skill, note or connector waits for your agreement. Meanwhile, the **Always asks first** and **Never runs** rules you accepted earlier still apply, as long as `.coscribe/settings.json` hasn’t changed.
+Anything new or changed waits for your agreement. Meanwhile, the **Always asks first** and **Never runs** rules you accepted earlier still apply. If the rules in `.coscribe/settings.json` changed or the file was removed, Coscribe says so and lists the accepted rules that end when you click **Confirm**.
 
 ## Find the files behind the settings {#what-a-folder-can-hold}
 
@@ -30,7 +30,7 @@ You maintain `memory.md`, `settings.json` and `mcp.json`. Coscribe never writes 
 
 Click the workspace name below the message box, then the gear beside the active workspace. Open **Rules › Add a rule**. Choose the file action, scope and when to ask. Check the exact rule and click **Save**. This writes to `.coscribe/settings.json` in the active folder. The next matching action in any conversation or workflow step using that folder follows the rule. Safety checks still apply.
 
-You can also edit the file by hand. This example allows edits in `reports`, asks before background commands and blocks file deletion and reading matching `.env` files.
+You can also edit the file by hand, then click **Use them** or **Confirm** in **Task details** to accept the change. This example allows edits in `reports`, asks before background commands and blocks file deletion and reading matching `.env` files.
 
 ```json
 {
