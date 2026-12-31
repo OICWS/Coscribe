@@ -35,6 +35,7 @@ _MAX_NOTES_CHARS = 12_000
 # Beyond this a skill's file counts by size and time: the fingerprint is taken every turn.
 _HASHED_BYTES = 1_000_000
 _MAX_FILES = 500
+_EARLIER_LENGTH = 24
 # The limits Edit workspace puts on its own variables (`runtime.secret_store`).
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 _MAX_ENV, _MAX_ENV_VALUE = 100, 4096
@@ -192,25 +193,48 @@ def _strict_skills(path: Path) -> list[Path]:
     return sorted(files)
 
 
-def _snapshot_content(path: Path, base: Path, *, strict: bool) -> bytes | None:
+class _Content(NamedTuple):
+    """What a file counts by: its bytes, its size and time, or that it can't be read."""
+
+    kind: bytes
+    raw: bytes
+
+
+def _snapshot_content(path: Path, base: Path, *, strict: bool) -> _Content | None:
     if strict:
         try:
-            return _strict_file(path)
+            return _Content(b"bytes", _strict_file(path))
         except FileNotFoundError:
             if path.parent != base:
                 raise
             return None
-    # Preserve the fingerprint used by existing instruction approvals.
     if not path.is_file():
         return None
     try:
         info = path.stat()
         # The files the card is made of always count by content.
         if info.st_size > _HASHED_BYTES and path.parent != base:
-            return f"{info.st_size}:{info.st_mtime_ns}".encode()
-        return path.read_bytes()
+            return _Content(b"stat", f"{info.st_size}:{info.st_mtime_ns}".encode())
+        return _Content(b"bytes", path.read_bytes())
     except OSError:
-        return b"?"
+        return _Content(b"unreadable", b"?")
+
+
+def _files(folder: Path, *, strict: bool) -> list[Path]:
+    """The files a fingerprint counts, whether they are there or not, and then the skills'."""
+    files = [notes_path(folder), *(folder / COSCRIBE_DIR / f for f in SETTINGS_FILES)]
+    skills = _skills_dir(folder)
+    if strict:
+        return files + (_strict_skills(skills) if skills.exists() else [])
+    if skills.is_dir():
+        files += sorted(p for p in skills.rglob("*") if p.is_file())[:_MAX_FILES]
+    return files
+
+
+def _count(digest: hashlib._Hash, name: bytes, content: _Content) -> None:
+    """The kind and both lengths come first, so every name and content has its own place."""
+    digest.update(b"%s:%d:%d:" % (content.kind, len(name), len(content.raw)) + name)
+    digest.update(content.raw)
 
 
 def rule_snapshot(
@@ -225,40 +249,44 @@ def rule_snapshot(
     if strict and (base.is_symlink() or base.resolve() != base):
         raise PermissionError("Workspace rules cannot use a linked .coscribe folder.")
     settings = settings_path(folder)
-    files = [notes_path(folder), *(base / f for f in SETTINGS_FILES)]
     skills = _skills_dir(folder)
     if strict and (skills.is_symlink() or skills.resolve() != skills):
         raise PermissionError("Workspace rules cannot approve linked folders.")
     current, proposed = hashlib.sha256(), hashlib.sha256()
     original = None
     found = False
-    if strict and skills.exists():
-        files += _strict_skills(skills)
-    elif skills.is_dir():
-        files += sorted(p for p in skills.rglob("*") if p.is_file())[:_MAX_FILES]
-    for path in files:
-        raw = _snapshot_content(path, base, strict=strict)
-        key = path.relative_to(folder).as_posix().encode() + b"\0"
-        if raw is not None:
+    for path in _files(folder, strict=strict):
+        content = _snapshot_content(path, base, strict=strict)
+        name = path.relative_to(folder).as_posix().encode()
+        if content is not None:
             found = True
-            current.update(key)
-            current.update(raw)
+            _count(current, name, content)
         if path == settings:
-            original = raw
+            original = content and content.raw
             if settings_override is not None:
-                raw = settings_override
-        if settings_override is not None and raw is not None:
-            proposed.update(key)
-            proposed.update(raw)
-    actual = current.hexdigest()[:24] if found else ""
+                content = _Content(b"bytes", settings_override)
+        if settings_override is not None and content is not None:
+            _count(proposed, name, content)
+    actual = current.hexdigest() if found else ""
     return RuleSnapshot(
-        original, actual, proposed.hexdigest()[:24] if settings_override is not None else actual
+        original, actual, proposed.hexdigest() if settings_override is not None else actual
     )
 
 
-def _settings_content(folder: Path) -> bytes | None:
-    """The `settings.json` as a fingerprint reads it, without the rest of the folder."""
-    return _snapshot_content(settings_path(folder), folder / COSCRIBE_DIR, strict=False)
+def _earlier_snapshot(folder: Path) -> RuleSnapshot:
+    """The folder as records made before 0109 name it. They vouch for its `deny` and `ask` rules;
+    everything else in it asks the person again."""
+    digest = hashlib.sha256()
+    settings = None
+    for path in _files(folder, strict=False):
+        content = _snapshot_content(path, folder / COSCRIBE_DIR, strict=False)
+        if content is None:
+            continue
+        digest.update(path.relative_to(folder).as_posix().encode() + b"\0")
+        digest.update(content.raw)
+        if path == settings_path(folder):
+            settings = content.raw
+    return RuleSnapshot(settings, digest.hexdigest()[:_EARLIER_LENGTH], "")
 
 
 def fingerprint(folder: Path) -> str:
@@ -315,25 +343,32 @@ class WorkspaceTrust:
 
     def limits(self, folder: Path) -> dict[str, Any]:
         """The `deny` and `ask` rules the person accepted, whatever became of the file."""
-        kept = self._all().get(str(settings_path(folder)))
-        if isinstance(kept, str):
-            # 0107 kept the file's digest, which vouches for the rules only while it still matches.
-            content = _settings_content(folder) or b""
-            same = kept == hashlib.sha256(content).hexdigest()
-            return _limits(_parsed_settings(content)) if same else {}
-        return kept or {}
+        data = self._all()
+        kept = data.get(str(settings_path(folder)))
+        return kept if isinstance(kept, dict) else self._earlier_limits(data, folder)
 
-    def keep_limits(self, folder: Path, seen: RuleSnapshot) -> None:
-        """Note the rules of a folder that is as the person accepted it. An acceptance made by a
-        version that kept less says nothing of them."""
-        limits = _limits(_parsed_settings(seen.settings or b""))
-        if self._all().get(str(settings_path(folder)), {}) == limits:
+    def _earlier_limits(self, data: dict[str, Any], folder: Path) -> dict[str, Any]:
+        """The rules of an acceptance that didn't keep them, while its record still matches."""
+        digest, whole = data.get(str(settings_path(folder))), str(data.get(str(folder)))
+        if digest is None and len(whole) != _EARLIER_LENGTH:
+            return {}
+        seen = _earlier_snapshot(folder)
+        settings = seen.settings or b""
+        # 0107 kept the digest of the settings file alone.
+        same = digest == hashlib.sha256(settings).hexdigest() if digest else whole == seen.current
+        return _limits(_parsed_settings(settings)) if same else {}
+
+    def keep_limits(self, folder: Path) -> None:
+        """Note the rules an earlier acceptance didn't keep, so that they outlive the file."""
+        data = self._all()
+        name = str(settings_path(folder))
+        if isinstance(data.get(name), dict) or not self._earlier_limits(data, folder):
             return
         # Only a note for later: a record that is busy or can't be written doesn't stop this read.
         with contextlib.suppress(OSError), tools.document_files.reserve_files(self.path):
             data = self._all(changing=True)
-            if data.get(str(folder)) == seen.current:
-                self._write(data, folder, seen.settings)
+            if limits := self._earlier_limits(data, folder):
+                write_state(self.path, {**data, name: limits}, indent=1)
 
 
 class WorkspaceFolders:
@@ -355,6 +390,7 @@ class WorkspaceFolders:
     def shown(self, folder: Path) -> dict[str, Any] | None:
         seen = rule_snapshot(folder, strict=False)
         settings = _parsed_settings(seen.settings or b"")
+        self._trusted(folder, seen)
         trusted, kept, revision = self.trust.standing(folder, seen)
         # With nothing left there, rules that still hold are the person's to confirm away.
         if not seen.current and not kept:
@@ -389,8 +425,8 @@ class WorkspaceFolders:
 
     def _trusted(self, folder: Path, seen: RuleSnapshot) -> bool:
         trusted = self.trust.trusted(folder, seen.current)
-        if trusted:
-            self.trust.keep_limits(folder, seen)
+        if not trusted:
+            self.trust.keep_limits(folder)
         return trusted
 
     def accepted_connectors(self, folder: Path) -> dict[str, Any]:
@@ -431,7 +467,7 @@ class WorkspaceFolders:
     def add_note(self, folder: Path, line: str) -> None:
         """The person saved a line here: coscribe's own write keeps the folder trusted, unless
         it held something not yet accepted, which still waits for the person."""
-        was_trusted = self.trust.trusted(folder, fingerprint(folder))
+        was_trusted = self._trusted(folder, rule_snapshot(folder, strict=False))
         was_empty = not fingerprint(folder) and not self.trust.limits(folder)
         path = notes_path(folder)
         current = path.read_text(encoding="utf-8").rstrip() if path.is_file() else ""
