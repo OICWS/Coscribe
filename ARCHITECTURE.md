@@ -390,8 +390,8 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
   the person's Save on that card writes it. A folder can keep its own notes and skills in
   `.coscribe/`, read into conversations there once the person accepted them (decision 0044).
   The same acceptance covers its `settings.json`, whose `deny`, `ask` and `allow` rules decide
-  the calls that would ask (never allowing one that leaves the machine; while something else in
-  the folder waits to be accepted, its `deny` and `ask` hold, decision 0107), and its `mcp.json`,
+  the calls that would ask (never allowing one that leaves the machine; while the folder
+  waits to be accepted again, the `deny` and `ask` accepted before hold, decision 0108), and its `mcp.json`,
   whose connectors join only that folder's conversations and get none of the person's sign-ins
   or secrets (decision 0048).
 
