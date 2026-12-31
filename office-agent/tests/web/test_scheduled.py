@@ -397,15 +397,18 @@ def test_scheduled_task_notes_endpoints_lg(tmp_path: Path, monkeypatch: pytest.M
     assert missing.status_code == 404
 
 
+@pytest.mark.parametrize("proposal", [{}, {"browser_viewport": {"width": 1366, "height": 768}}])
 def test_create_scheduled_task_is_a_draft_the_user_reviews_lg(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, proposal: dict
 ) -> None:
     """The model's CreateScheduledTask call never creates anything
     itself: the user gets the draft, saves (or dismisses) it from the UI,
     and their answer becomes the tool's result."""
     from coscribe.tools.bookkeeping.scheduled_tasks import ScheduledTriggerStore
 
-    draft_args = {"name": "Weekly export", "kind": "weekly", "at": "09:00", "prompt": "Export"}
+    draft_args = {
+        "name": "Weekly export", "kind": "weekly", "at": "09:00", "prompt": "Export", **proposal,
+    }
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(
@@ -1661,3 +1664,22 @@ def test_scheduled_retry_and_approval_across_two_restarts(tmp_path, monkeypatch)
         assert _wait_for_run_status(client, tid, rid)["status"] == "completed"
         assert client.post(f"{url}/answer", json={"approved": True}).status_code == 409
     assert (tmp_path / "workspace" / "out.md").read_text(encoding="utf-8") == "2 words"
+
+
+def test_task_browser_viewport_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    task = {"name": "Report", "kind": "daily", "at": "09:00", "prompt": "Read the report"}
+    proposed = {"width": 1440, "height": 900}
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        path = "/api/scheduled-tasks"
+        fresh = client.post(path, json=task).json()
+        assert fresh["browser_viewport"] == {"width": 1280, "height": 768}
+        legacy = client.post(path, json={**task, "browser_viewport": None}).json()
+        url = path + "/" + legacy["trigger_id"]
+        assert "browser_viewport" not in client.put(url, json=task).json()
+        assert "browser_viewport" not in client.patch(url, json={"name": "Existing task"}).json()
+        configured = client.patch(url, json={"browser_viewport": proposed}).json()
+        assert configured["browser_viewport"] == proposed
+        assert client.put(url, json=task).json()["browser_viewport"] == proposed
+        assert client.patch(url, json={"browser_viewport": {"width": 320}}).status_code == 400
+        assert client.patch(url, json={"name": "Revised"}).json()["browser_viewport"] == proposed
+        assert "browser_viewport" not in client.patch(url, json={"browser_viewport": None}).json()

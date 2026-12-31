@@ -244,7 +244,7 @@ export function pageAgent(action: string, args: Record<string, unknown>): unknow
     };
     walk(document.body ?? document.documentElement);
     flush();
-    return { lines, url: location.href };
+    return { lines, url: location.href, viewport: { width: innerWidth, height: innerHeight } };
   }
 
   if (action === "frame_box") {

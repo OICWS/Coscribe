@@ -100,9 +100,11 @@ export function handleBrowserControl(
   stoppedAt: Map<string, number>,
   cancelledRequests: Set<string>,
   activity: (thread: string, active: boolean) => void,
+  releaseViewport: (thread: string) => void,
 ): boolean {
   const steps = [...runningSteps.values()].filter(step => step.threadId === command.thread_id);
   if (command.action === "activity") activity(command.thread_id, Boolean(command.args.active));
+  else if (command.action === "release_viewport") releaseViewport(command.thread_id);
   else if (command.action === "cancel_request") {
     const id = String(command.args.request_id);
     const step = steps.find(step => step.requestId === id);

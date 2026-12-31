@@ -30,6 +30,8 @@ To start from scratch, choose **Scheduled › New task › Build a workflow**. G
 - **Runs** lists past runs and their reports.
 - **Settings** holds the schedule, workspace and permissions. Allowed steps run without asking each time, unless a [workspace rule](../workspaces/folder-settings.md#permission-rules) blocks the action or asks you first. Insert an **Approval** step wherever you want to review the work.
 
+If the workflow uses a browser, open **Settings › When it runs › Change** to [set the page size](scheduled-tasks.md#browser-viewport). Older workflows keep the original minimum width of 1280 pixels and follow the panel height until you choose a fixed size.
+
 ## Choose where AI helps {#kinds-of-steps}
 
 You can combine these three approaches in the same report.

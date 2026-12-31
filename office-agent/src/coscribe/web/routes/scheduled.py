@@ -229,6 +229,7 @@ def _task_routes(router: APIRouter, state: AppState) -> None:
                 workflow=payload.workflow,
                 environment=payload.environment,
                 watch=payload.watch,
+                **payload.model_dump(include={"browser_viewport"}, exclude_unset=True),
                 how="conversation" if payload.from_draft else "created",
             )
         except (ValueError, KeyError) as exc:
@@ -263,6 +264,7 @@ def _task_routes(router: APIRouter, state: AppState) -> None:
                 workflow=payload.workflow,
                 environment=payload.environment,
                 watch=payload.watch,
+                **payload.model_dump(include={"browser_viewport"}, exclude_unset=True),
             )
         except KeyError as exc:
             return JSONResponse({"error": str(exc)}, status_code=404)
