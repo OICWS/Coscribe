@@ -37,7 +37,7 @@ from . import retained_png
 from .build import DeckChangedError, _source_hash, matches_build
 from .history import COMMENTS, actions, read_log, slide_id
 from .panel_revision import deck_version
-from .section_view import section_drawing
+from .section_view import draw_text_boxes, section_drawing
 from .view_native import native_drawings
 from .view_template import effective_background, template_shapes, underlay
 
@@ -269,6 +269,8 @@ def slide_svg(
         if section
         else ET.fromstring(text)
     )
+    if not section:
+        draw_text_boxes(root)
     _make_safe(root)
     expand_icons(root)
     if resource_root is not None:
