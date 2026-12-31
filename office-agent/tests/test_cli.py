@@ -11,6 +11,7 @@ second, separate test file.
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -27,6 +28,7 @@ from coscribe.tools.bookkeeping.scheduled_tasks import (
     ScheduledTrigger,
     ScheduledTriggerStore,
     ScheduleRule,
+    edit_draft,
 )
 from coscribe.tools.bookkeeping.selfwake import WakeRequest, WakeStore
 
@@ -428,6 +430,41 @@ def test_check_wakes_with_nothing_due_prints_no_due_wakes(
 
     assert result.exit_code == 0, result.output
     assert "No due wakes." in result.output
+
+
+def test_cli_reviews_and_saves_task_viewport(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    session = Mock()
+    session.settings.state_dir = tmp_path
+    review = cli._CliSocket(session)._review_task_draft
+    store = ScheduledTriggerStore(tmp_path)
+    confirm = Mock(return_value=True)
+    monkeypatch.setattr(cli.typer, "confirm", confirm)
+    task = {"name": "Report", "kind": "daily", "at": "09:00", "prompt": "Open the report"}
+    proposed = {"width": 1440, "height": 900}
+    assert "Saved" in review({**task, "browser_viewport": proposed})
+    assert "1440 × 900" in capsys.readouterr().out
+    [saved] = store.list_all()
+    assert saved.to_dict()["browser_viewport"] == proposed
+
+    target = {"trigger_id": saved.trigger_id}
+    rename = edit_draft(store, {**target, "name": "Daily report"})
+    resized = {"width": 1280, "height": 720}
+    edit = edit_draft(store, {**target, "browser_viewport": resized})
+    confirm.return_value = False
+    assert "dismissed" in review(edit)
+    assert store.list_all()[0].to_dict()["browser_viewport"] == proposed
+    confirm.return_value = True
+    assert "Saved" in review(edit)
+    assert store.list_all()[0].to_dict()["browser_viewport"] == resized
+    # A pending rename must not roll back a newer size saved in the desktop app.
+    assert "Saved" in review(rename)
+    [updated] = store.list_all()
+    assert updated.name == "Daily report"
+    assert updated.to_dict()["browser_viewport"] == resized
+    assert "couldn't be saved" in review({**edit, "browser_viewport": {"width": 1280}})
+    assert store.list_all()[0].to_dict()["browser_viewport"] == resized
 
 
 def test_check_wakes_also_fires_a_due_scheduled_task(

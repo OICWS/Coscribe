@@ -42,6 +42,7 @@ from ..workflow_spec import (
 )
 from . import graph_runner as runner
 from .engine import StepContext, StepRecord, WorkflowNotRunnable, WorkflowRun
+from .solidify import may_use_browser
 from .step_work import preview
 
 _OUTPUT_CHARS = 400
@@ -50,7 +51,9 @@ _MAX_FILES = 10
 _FILE_KEYS = frozenset({"path", "file", "files", "destination"})
 
 
-def uses_browser(workflow: Workflow) -> bool:
+def uses_browser(workflow: Workflow, *, include_indirect: bool = False) -> bool:
+    if include_indirect:
+        return may_use_browser(workflow)
     return any(
         isinstance(placed.step, ToolStep) and is_browser_tool(placed.step.tool)
         for placed in walk(workflow.every_step())
@@ -210,7 +213,7 @@ async def run_test(
     ctx: StepContext,
     inputs: dict[str, Any] | None = None,
     on_step: Callable[[StepRecord], Awaitable[None]] | None = None,
-    thread_id: str = "",
+    thread_id: str | None = "",
     *,
     send_for_real: bool = False,
     memory: dict[str, Any] | None = None,
@@ -248,7 +251,11 @@ async def run_test(
     started = time.monotonic()
     # Whole seconds: some file systems keep coarse modification times.
     started_at = int(time.time())
-    lock = browser_run(thread_id) if uses_browser(workflow) else contextlib.nullcontext()
+    # The conversation passes None when it holds the lock through the final screenshot.
+    lock = (
+        browser_run(thread_id) if thread_id is not None and uses_browser(workflow)
+        else contextlib.nullcontext()
+    )
     async with lock:
         try:
             outcome = await run.start(inputs or {}, memory)

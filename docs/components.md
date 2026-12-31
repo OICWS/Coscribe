@@ -30,6 +30,7 @@ split the reading or explain the size, and keep all relevant tests and the CI se
 | `tools.bookkeeping` | `office-agent/src/coscribe/tools/bookkeeping` | tools | @OICWS | [AGENTS.md](../office-agent/src/coscribe/tools/bookkeeping/AGENTS.md) |
 | `runtime` | `office-agent/src/coscribe/runtime` | runtime \| config | @OICWS | [AGENTS.md](../office-agent/src/coscribe/runtime/AGENTS.md) |
 | `runtime.models` | `office-agent/src/coscribe/runtime/models` | runtime \| config | @OICWS | [AGENTS.md](../office-agent/src/coscribe/runtime/models/AGENTS.md) |
+| `browser_viewport` | `office-agent/src/coscribe/browser_viewport.py` | runtime \| config | @OICWS | none |
 | `workflow_spec` | `office-agent/src/coscribe/workflow_spec` | runtime \| config | @OICWS | [AGENTS.md](../office-agent/src/coscribe/workflow_spec/AGENTS.md) |
 | `config` | `office-agent/src/coscribe/config.py` | runtime \| config | @OICWS | none |
 | `thread_paths` | `office-agent/src/coscribe/thread_paths.py` | runtime \| config | @OICWS | none |

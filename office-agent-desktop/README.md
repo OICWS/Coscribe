@@ -123,13 +123,22 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
   commands from the sidecar's token-authenticated `/internal/browser-host`
   stream and performs them on those tabs with real input events, reading
   pages through `browserAgentPage.ts` in an isolated world. No
-  remote-debugging port is opened. While a saved workflow's run uses a tab,
-  or the AI uses a page of a site switched to the desktop layout, the page
-  lays out at least 1280 px wide, unscaled, whatever the panel's width
-  (`TabCdp.fit` in `browserCdp.ts`), so a workflow finds the layout it was
-  made in; the panel shows the left part and the page still takes clicks
-  beyond its edge. Any other page keeps the panel's width, widened only as
-  far as a click target beyond its edge needs (`TabCdp.widenTo`). The person
+  remote-debugging port is opened. A workflow or scheduled task with a fixed
+  viewport keeps its starting width and height in CSS pixels for that run.
+  `TabCdp.fit` in `browserCdp.ts` holds the layout while `browserViewport.ts`
+  clips the native view to the panel. The isolated preload sets a temporary
+  100% zoom for the task document. Other tabs keep their site zoom.
+  Electron keeps that document's zoom private until navigation. If the
+  person then adjusts it, `browserPageZoom.ts` passes the change to a regular
+  tab on the same host. With none open, the next visit saves it. Only those
+  pending host names and factors can be written to `pending-page-zoom.json`
+  in the browser profile on exit.
+  Screenshots and clicks still cover the page outside the panel. During
+  takeover Chromium scales the view and pointer input to fit the panel.
+  Without a fixed size, saved workflows and sites
+  switched to desktop layout keep a 1280 px minimum width and the panel's
+  height. Other pages follow the panel, widening only as far as a click
+  target beyond the edge needs (`TabCdp.widenTo`). The person
   switches a site in the panel's menu, the AI with `OpenPage`'s
   `desktop_layout`; the list is kept with the browser's settings
   (`desktopLayoutFor` in `browserPermissions.ts`). Where the AI clicks and what a scroll moves is
@@ -172,7 +181,9 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
 Run `npm run test:browser` for the panel/command-queue regressions using an
 Electron transport double, and the workspace's site levels the permission check reads. `npm run test:browser:native` checks real popup
 handles, content, focus, bounds, overlays, background form input, takeover and permission
-queuing in a separate Electron process; `npm run test:browser:secret` types a saved login on
+queuing. The same suite checks a responsive page with a saved site zoom,
+background screenshots, clicks and restoration after a run ends out of view.
+`npm run test:browser:secret` types a saved login on
 pages served on its own and other hosts. The
 Windows desktop smoke job runs both separately from the Playwright UI smoke. The UI smoke
 also opens the actual Context card beside a native page, checks overlap capture/restore,
