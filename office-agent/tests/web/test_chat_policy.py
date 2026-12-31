@@ -263,11 +263,13 @@ def test_exec_policy_allow_does_not_override_plan_mode_lg(
     assert entries[0].reason == "plan_mode"
 
 
+@pytest.mark.parametrize("waiting", ["skill", "settings", "no settings"])
 @pytest.mark.parametrize("verdict", ["deny", "ask"])
-def test_accepted_workspace_rules_hold_in_every_mode_while_a_skill_waits(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verdict: str
+def test_accepted_workspace_rules_hold_in_every_mode_while_the_folder_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verdict: str, waiting: str
 ) -> None:
-    """Decision 0107: the new skill waits for the person, the rules they accepted don't."""
+    """Decisions 0107 and 0108: what is new in the folder waits for the person, the rules they
+    accepted don't."""
     root, state = tmp_path / "workspace", tmp_path / "state"
     skill = root / ".coscribe" / "skills" / "new" / "SKILL.md"
     skill.parent.mkdir(parents=True)
@@ -275,7 +277,12 @@ def test_accepted_workspace_rules_hold_in_every_mode_while_a_skill_waits(
     (root / ".coscribe" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
     folders = WorkspaceFolders(state)
     folders.accept(root)
-    skill.write_text("---\nname: New\ndescription: d\n---\nText\n", encoding="utf-8")
+    if waiting == "skill":
+        skill.write_text("---\nname: New\ndescription: d\n---\nText\n", encoding="utf-8")
+    elif waiting == "settings":
+        (root / ".coscribe" / "settings.json").write_text("{}", encoding="utf-8")
+    else:
+        (root / ".coscribe" / "settings.json").unlink()
     call = _tool_call("c1", "Write", {"path": "kept/a.txt", "content": "x"})
     model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="held")]

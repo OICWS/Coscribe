@@ -519,6 +519,8 @@ def _review_previews(
         pictures = (
             tools.document_files.preview_bytes(state_dir, names, scope_for) if scope_for else []
         )
+    except WorkspaceScope.HeldByRule as held:
+        return [], str(held)
     except OSError:
         pictures = []
     return pictures, "" if pictures else "The requested previews were unavailable."

@@ -14,6 +14,8 @@ from langchain_core.messages import AIMessage
 from langgraph.config import get_stream_writer
 from langgraph.errors import GraphBubbleUp
 
+from .tool_deferral import retry_with_found_tools
+
 
 @dataclass(frozen=True)
 class ModelAttempt:
@@ -127,6 +129,53 @@ def _explicit_incomplete(response: Any, *, gemini: bool = False) -> str | None:
     return None
 
 
+def _stopped_text(message: AIMessage) -> bool:
+    info = message.response_metadata
+    return (
+        info.get("model_provider") == "openai"
+        and info.get("finish_reason") == info.get("normalized_finish_reason") == "stop"
+        and isinstance(message.content, str)
+        and not message.tool_calls
+        and not message.invalid_tool_calls
+        and not any(
+            message.additional_kwargs.get(key)
+            for key in ("tool_calls", "function_call", "refusal", "audio")
+        )
+    )
+
+
+def _unexplained_output(message: AIMessage) -> bool:
+    usage: dict[str, Any] = dict(message.usage_metadata or {})
+    output = usage.get("output_tokens")
+    details = usage.get("output_token_details") or {}
+    reasoning = details.get("reasoning")
+    if type(output) is not int or type(reasoning) is not int or not 0 <= reasoning <= output:
+        return False
+    if any(value for key, value in details.items() if key != "reasoning"):
+        return False
+    raw = message.response_metadata.get("token_usage") or {}
+    raw_details = raw.get("completion_tokens_details") or {}
+    if any(value for key, value in raw_details.items() if key != "reasoning_tokens"):
+        return False
+    text = message.content
+    if not isinstance(text, str):
+        return False
+    # Bytes deliberately overestimate token counts for byte-based tokenizers.
+    # Leave room for special tokens too; missing or ambiguous accounting is
+    # not evidence of a lost reply.
+    return output > reasoning + len(text.encode("utf-8", errors="surrogatepass")) + 16
+
+
+def _lost_output(response: Any) -> bool:
+    messages = [response] if isinstance(response, AIMessage) else response.result
+    return (
+        len(messages) == 1
+        and isinstance(message := messages[0], AIMessage)
+        and _stopped_text(message)
+        and _unexplained_output(message)
+    )
+
+
 class ModelRecovery(AgentMiddleware):
     def __init__(self) -> None:
         super().__init__()
@@ -142,12 +191,14 @@ class ModelRecovery(AgentMiddleware):
 
     async def awrap_model_call(self, request: Any, handler: Any) -> Any:
         writer = get_stream_writer()
+        retry_request: Any = None
 
         async def attempt(current: Any) -> Any:
+            nonlocal retry_request
             key = uuid4().hex
             writer(ModelAttempt(key))
             try:
-                response = await handler(current)
+                response = await handler(retry_request if retry_request is not None else current)
             except GraphBubbleUp:
                 raise
             except Exception as exc:
@@ -158,6 +209,10 @@ class ModelRecovery(AgentMiddleware):
             if reason := _explicit_incomplete(response, gemini=_is_gemini(current.model)):
                 writer(ModelAttempt(key, reset=True))
                 raise ModelReplyIncomplete(reason)
+            if _lost_output(response):
+                writer(ModelAttempt(key, reset=True))
+                retry_request = retry_with_found_tools(current)
+                raise _RetryableCut()
             return response
 
         try:

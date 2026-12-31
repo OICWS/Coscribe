@@ -228,6 +228,15 @@ class SessionReconfigurer:
         self._host._context_window = None
         return None
 
+    def watch_reads(self) -> None:
+        """A rule on reading was accepted since the agent was built: its reading calls are looked
+        at from this turn on. Until then the file tools refuse what the rule names."""
+        rules = self._host._assembly.read_rules
+        if rules.unwatched():
+            rules.watching = True
+            if self.refresh_folder_tools() is not None:
+                rules.watching = False
+
     def folders_changed(self) -> None:
         """Remove revoked folders now; rebuilding the agent waits until the next safe use."""
         self._folders_changed = True

@@ -121,6 +121,10 @@ one there. Taking one off `run` needs the maintainer's label (`scripts/loosened.
 after each test. The Windows job in `windows-more-checks.yml` runs `slides.spec.ts`,
 `slides-panels.spec.ts` and `slides-foreign.spec.ts`. `office-agent/tests/test_wire_ts.py` covers the generator.
 
+In `tests/e2e/slides.spec.ts`, check both the panel's page names and the files under
+`COSCRIBE_E2E_WORKSPACE` after New slide. The fixed Title layout adds an SVG between
+an existing HTML page and an SVG page. Both neighbours keep their original formats.
+
 `tests/e2e/files-panel.spec.ts` checks original PowerPoint and Excel downloads after
 replacement and deletion. Keep Chromium caching enabled for these tests. The shared
 `src/lib/threadFileUrl.ts` gives downloads their own cache key and leaves versioned
@@ -210,3 +214,6 @@ desktop browser tabs. `tabbed-panels.spec.ts`, `files/FilesPanel.test.tsx`
 and `BrowserPanel.test.tsx` cover menu targets, reordering and batch closes.
 2026-12-29: read against the code with saved site levels (#2156); the files, tests, helpers and
 settings keys it names exist, and the send hold, launch-token and feature-index rules still hold.
+2026-12-29 — Checked #2161 against the New slide dialog, the workspace file assertions and
+the Windows browser job. The launch token, reconnect handling, shared controls, both language
+catalogs and named tests still match the code.

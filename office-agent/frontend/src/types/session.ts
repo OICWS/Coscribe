@@ -232,11 +232,13 @@ export interface WorkspaceNotes {
   notes: boolean;
   skills: string[];
   settings: boolean;
-  /** The `permissions` rules of its settings.json that apply. */
+  /** The `permissions` rules of its settings.json, and whether they differ from the accepted ones. */
   rules: { deny: string[]; ask: string[]; allow: string[] };
-  /** The variables its settings.json gives scripts and commands, by name. */
+  rules_changed: boolean;
+  /** The accepted rules that stop applying once the person accepts what is there now. */
+  rules_ending: { deny: string[]; ask: string[] };
+  /** What its settings.json gives scripts and commands, and the servers its mcp.json names. */
   variables: Record<string, string>;
-  /** The servers its mcp.json names. */
   connectors: string[];
   /** False while what is there now (new, or changed outside coscribe) wasn't accepted. */
   trusted: boolean;

@@ -1014,3 +1014,96 @@ def test_dashboard_writers_share_revisions_and_publish_whole_files(
     with pytest.raises(OSError, match="publish failed"):
         first["Write"](path=path, content="interrupted")
     assert (tmp_path / path).read_bytes() == b"current"
+
+
+def _kept_folder(root: Path) -> Path:
+    settings = root / ".coscribe" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text("{}", encoding="utf-8")
+    return settings
+
+
+@pytest.mark.parametrize(
+    "source, destination",
+    [
+        (".coscribe", "elsewhere"),
+        (".coscribe", ".coscribe-old"),
+        ("./docs/../.coscribe/", "docs/kept"),
+        ("absolute", "elsewhere"),
+    ],
+)
+def test_a_folders_own_settings_folder_is_not_moved_or_renamed(
+    tmp_path: Path, source: str, destination: str
+) -> None:
+    settings = _kept_folder(tmp_path)
+    (tmp_path / "docs").mkdir()
+    tools = _tools_by_name(tmp_path)
+    source = str(settings.parent) if source == "absolute" else source
+
+    with pytest.raises(PermissionError, match="only the user moves or renames it"):
+        tools["MoveFile"](source=source, destination=destination)
+
+    assert settings.is_file() and not (tmp_path / destination).exists()
+
+
+def test_a_linked_settings_folder_is_not_moved_through_its_name(tmp_path: Path) -> None:
+    kept = tmp_path / "kept"
+    kept.mkdir()
+    try:
+        (tmp_path / ".coscribe").symlink_to(kept, target_is_directory=True)
+    except OSError:
+        pytest.skip("this account can't make links")
+
+    with pytest.raises(PermissionError, match="only the user moves or renames it"):
+        _tools_by_name(tmp_path)["MoveFile"](source=".coscribe", destination="elsewhere")
+
+    assert kept.is_dir()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="names ignore case on Windows only")
+def test_a_folders_own_settings_folder_is_known_in_any_case(tmp_path: Path) -> None:
+    settings = _kept_folder(tmp_path)
+
+    with pytest.raises(PermissionError, match="only the user moves or renames it"):
+        _tools_by_name(tmp_path)["MoveFile"](source=".COSCRIBE", destination="elsewhere")
+
+    assert settings.is_file()
+
+
+def test_what_a_settings_folder_holds_besides_settings_can_still_be_moved(tmp_path: Path) -> None:
+    settings = _kept_folder(tmp_path)
+    skill = settings.parent / "skills" / "old" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("text", encoding="utf-8")
+    tools = _tools_by_name(tmp_path)
+
+    tools["MoveFile"](source=".coscribe/skills/old", destination=".coscribe/skills/new")
+    tools["Write"](path=".coscribe/skills/more/SKILL.md", content="text")
+
+    assert (tmp_path / ".coscribe" / "skills" / "new" / "SKILL.md").is_file()
+    assert (tmp_path / ".coscribe" / "skills" / "more" / "SKILL.md").is_file()
+
+
+@pytest.mark.parametrize("source", [".", "docs/..", "absolute", "above"])
+def test_the_workspace_folder_is_not_moved_or_renamed(tmp_path: Path, source: str) -> None:
+    shared = tmp_path / "shared"
+    workspace = shared / "workspace"
+    settings = _kept_folder(workspace)
+    (workspace / "docs").mkdir()
+    other = tmp_path / "other"
+    other.mkdir()
+    tools = {
+        tool.__name__: tool  # type: ignore[attr-defined]
+        for tool in build_file_tools(workspace, extra_deletable=[shared, other])
+    }
+    named = {"absolute": str(workspace), "above": str(shared)}
+
+    with pytest.raises(PermissionError, match="holds the workspace folder"):
+        tools["MoveFile"](source=named.get(source, source), destination=str(other / "moved"))
+
+    assert settings.is_file() and not list(other.iterdir())
+    # What is in it, and folders beside it, still move.
+    tools["MoveFile"](source="docs", destination=str(other / "docs"))
+    (shared / "beside").mkdir()
+    tools["MoveFile"](source=str(shared / "beside"), destination=str(other / "beside"))
+    assert sorted(p.name for p in other.iterdir()) == ["beside", "docs"]

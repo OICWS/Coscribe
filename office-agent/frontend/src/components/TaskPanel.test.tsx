@@ -11,6 +11,7 @@ import { TaskPanel } from "./TaskPanel";
 const dock = { tabbed: true };
 vi.mock("./dock/dockContext", () => ({ useDockPanel: () => dock }));
 vi.mock("./dock", async () => ({ ...await import("./dock/TaskPanelSection"), useDockPanel: () => dock }));
+vi.mock("./environment", () => import("./environment/FolderNotes"));
 const empty: ThreadActivity = { tasks: [], outputs: [], references: [], tools: [], connectors: [], skills: [] };
 const active: ThreadActivity = {
   ...empty,
@@ -173,4 +174,32 @@ it("translates empty and populated section counts when the language changes", as
   show("2");
   expect(button("Progress").textContent).toContain("1 of 2 done");
   expect(button("Outputs").textContent).toContain("1 file");
+});
+
+it("explains empty outputs in the chosen language", async () => {
+  vi.spyOn(rest, "getThreadActivity").mockResolvedValue(empty);
+  setLocale("en");
+  show();
+  await settle();
+  act(() => button("Outputs").click());
+  expect(host.textContent).toContain("Finished files and files you requested appear here. Find working files in Workspace.");
+  setLocale("zh-CN");
+  show();
+  expect(host.textContent).toContain("已完成的文件和你要求的文件会显示在这里。制作过程中的文件可以在工作区里查看。");
+  expect(host.textContent).not.toContain("Finished files");
+});
+
+it("accepts a folder's settings from its card", async () => {
+  const workspace = {
+    notes: false, skills: [], settings: true, connectors: [], variables: {}, trusted: false,
+    rules: { deny: [], ask: [], allow: [] }, rules_changed: true, rules_ending: { deny: ["Write"], ask: [] },
+  };
+  const folder = { path: "/sales", name: "sales", brief: "", written_at: null, writing: false, workspace };
+  vi.spyOn(rest, "getThreadActivity").mockResolvedValue({ ...empty, folders: [folder] });
+  const accept = vi.spyOn(rest, "acceptWorkspaceNotes").mockResolvedValue({ workspace: null });
+  show();
+  await settle();
+  await act(async () => button("Confirm").click());
+  expect(accept).toHaveBeenCalledWith("thread", "/sales");
+  expect(host.textContent).not.toContain("Confirm");
 });

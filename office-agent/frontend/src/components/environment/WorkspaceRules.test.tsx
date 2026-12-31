@@ -178,10 +178,10 @@ it("leaves the source expression visible on an unsupported rule and doesn't offe
   expect(button("编辑规则")).toBeUndefined();
 });
 
-it("does not promise to enforce existing Read entries on ungated calls", async () => {
-  await mount({ ...initial, rules: [{ ...first, rule: "Read", verdict: "deny", editable: false }] });
+it("says what a rule on reading covers", async () => {
+  await mount({ ...initial, rules: [{ ...first, rule: "Read(**/*.env)", verdict: "deny", editable: false }] });
   await click("Drafts");
-  expect(getDialog().textContent).toContain("Reading and searching skip this approval step");
+  expect(getDialog().textContent).toContain("It covers Coscribe’s file tools, but not scripts or commands");
   expect(getDialog().textContent).not.toContain("Won’t do this");
   expect(button("Edit rule")).toBeUndefined();
 });
@@ -278,7 +278,7 @@ it("opens a choice inside the rule editor's modal, where Escape closes only the 
 });
 
 it("promises a behavior only for the actions it knows go through approval", async () => {
-  const rules = ["Write(a.md)", "Read", "ReadDocumentReview", "Bash(git push)"]
+  const rules = ["Write(a.md)", "Grep", "ReadDocumentReview", "Bash(git push)"]
     .map((rule, id): WorkspaceRule => ({ id: String(id), rule, verdict: "deny", description: "", editable: id === 0 }));
   await mount({ ...initial, workspace: "kinds", rules });
   const shown = rules.map(({ rule }) => button(rule)!.textContent);

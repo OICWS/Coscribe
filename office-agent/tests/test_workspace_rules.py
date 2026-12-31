@@ -115,6 +115,27 @@ def test_unapproved_and_external_changes_are_never_accepted(root: Path, tmp_path
     assert not store.view()["editable"]
 
 
+def test_rules_that_outlived_their_file_are_confirmed_before_new_ones_are_saved(
+    root: Path, tmp_path: Path
+) -> None:
+    state = tmp_path / "state"
+    path = _settings(root, {"permissions": {"deny": ["Write"]}})
+    folders = WorkspaceFolders(state)
+    folders.accept(root)
+    path.unlink()
+    store = WorkspaceRules(state, root)
+
+    waiting = store.view()
+    with pytest.raises(PermissionError):
+        store.save(waiting["revision"], None, "Edit", "ask", "")
+    assert not waiting["editable"] and not path.exists()
+    assert folders.accepted_settings(root) == {"permissions": {"deny": ["Write"]}}
+
+    folders.accept(root)
+    store.save(store.view()["revision"], None, "Edit", "ask", "")
+    assert folders.accepted_settings(root)["permissions"] == {"ask": ["Edit"]}
+
+
 def test_opaque_rules_are_retained_and_cannot_be_edited(root: Path, tmp_path: Path) -> None:
     state = tmp_path / "state"
     settings = {
@@ -196,10 +217,8 @@ def test_concurrent_change_does_not_gain_trust(
     assert other.read_bytes() == change
     if when != "after" and file != "settings.json":
         assert settings.read_bytes() == original
-        # The rule accepted earlier holds. The one that wasn't saved never does.
-        assert folders.accepted_settings(root) == {"permissions": {"ask": ["Write"]}}
-    else:
-        assert not folders.accepted_settings(root)
+    # The rule accepted earlier holds. The one that wasn't saved never does.
+    assert folders.accepted_settings(root) == {"permissions": {"ask": ["Write"]}}
     assert folders.trust.trusted(root, accepted)
 
 

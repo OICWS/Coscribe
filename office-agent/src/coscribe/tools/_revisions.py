@@ -220,6 +220,7 @@ def _checked(
     signature = inspect.signature(tool)
     write = get_tool_metadata(tool).risk_category == "WRITE_LOCAL"
 
+    @scope.making()
     @wraps(tool)
     def checked(*args: Any, **kwargs: Any) -> Any:
         arguments = signature.bind(*args, **kwargs).arguments

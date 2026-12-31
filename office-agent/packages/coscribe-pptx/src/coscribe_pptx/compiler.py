@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import io
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,8 +25,9 @@ from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.opc.package import Part
 from pptx.util import Emu
 
-from . import native, presets
+from . import native, presets, svg_box
 from ._native_svg import pptx_effects
+from ._native_svg.resource_paths import PICTURE_CHECK
 from ._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
 from ._native_svg.svg_to_pptx.drawingml import elements, paths, text_properties, utils
 from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
@@ -128,6 +130,17 @@ class PageReport:
 def image_bytes(node: ET.Element, folder: Path, resource_root: Path | None) -> bytes:
     """The bytes a page's `<image>` draws, or ValueError where the compiler would refuse it."""
     return elements.load_project_image_source(node, folder, resource_root).img_data
+
+
+@contextmanager
+def checking_pictures(check: Callable[[Path], object]) -> Iterator[None]:
+    """Hand `check` each picture file a page places, found by the compiler itself, before it is
+    read. What `check` raises ends the build."""
+    token = PICTURE_CHECK.set(check)
+    try:
+        yield
+    finally:
+        PICTURE_CHECK.reset(token)
 
 
 @dataclass
@@ -472,6 +485,12 @@ def convert_element(
             return None
     if tag == "g":
         return _convert_group(elem, ctx, report)
+    if tag == "text" and svg_box.EXTENT in elem.attrib:
+        try:
+            return svg_box.convert(elem, ctx, report)
+        except (KeyError, ValueError) as exc:
+            report.errors.append(f"{label}: {exc}")
+            return None
     converter = _CONVERTERS.get(tag)
     if converter is None:
         report.errors.append(f"{label} is not supported")

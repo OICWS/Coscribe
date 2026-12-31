@@ -164,6 +164,9 @@ class SubAgentSessionHost(SubAgentChannelHost, Protocol):
     _delivering_inbox: bool
     _loop: asyncio.AbstractEventLoop | None
 
+    @property
+    def _assembly(self) -> Any: ...
+
     def is_workflow_run(self) -> bool: ...
 
     async def notify_resync(self) -> None: ...
@@ -225,7 +228,8 @@ class SubAgentReporter:
             keeps_tool_list_fixed=lambda child_model: keeps_tool_list_fixed(
                 child_model, self._host._custom_providers
             ),
-            interrupt_all=bool(self._host.hooks_config["PreToolUse"]),
+            interrupt_all=bool(self._host.hooks_config["PreToolUse"])
+            or self._host._assembly.read_rules.watching,
             max_turns=SUBAGENT_MAX_STEPS,
             background_allowed=lambda: self._host.settings.background_agents,
             record_run=run_recorder(self._host.settings.state_dir, self._host.thread_id),

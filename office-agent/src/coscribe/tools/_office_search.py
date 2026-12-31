@@ -6,7 +6,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import Callable, Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
@@ -14,7 +14,7 @@ from typing import Any
 from zipfile import BadZipFile, ZipFile
 
 from ._output_truncation import MAX_READ_CHARS
-from ._workspace import WorkspaceScope
+from ._workspace import HeldByRule, WorkspaceScope
 
 logger = logging.getLogger(__name__)
 
@@ -260,6 +260,20 @@ def _term_pages(
     return response
 
 
+def _readable(scope: WorkspaceScope, found: Iterable[Path], held: list[Path]) -> Iterator[Path]:
+    """The files among `found` a search may open; `held` takes those a rule keeps from it."""
+    for candidate in found:
+        try:
+            item = scope.resolve(str(candidate))
+        except HeldByRule:
+            held.append(candidate)
+        except (OSError, ValueError):
+            continue
+        else:
+            if item.is_file():
+                yield item
+
+
 def grep(
     scope: WorkspaceScope,
     request: GrepRequest,
@@ -290,12 +304,9 @@ def grep(
     skipped: list[str] = []
     partly: list[str] = []
     office_files, truncated, stopped_at, checked = 0, False, "", set()
-    for candidate in _candidates(base, request.pattern, skip | _SKIP_DIRS):
-        try:
-            item = scope.resolve(str(candidate))
-        except (OSError, ValueError):
-            continue
-        if not item.is_file() or item in checked:
+    held: list[Path] = []
+    for item in _readable(scope, _candidates(base, request.pattern, skip | _SKIP_DIRS), held):
+        if item in checked:
             continue
         checked.add(item)
         where, office = _shown(scope, item), item.suffix.lower() in _FORMATS
@@ -318,6 +329,8 @@ def grep(
         "truncated": truncated or len(found) > offset + limit,
     }
     result["files_searched"] = len(checked) - bool(stopped_at)
+    if held:
+        result["held_by_rule"] = f"The workspace's settings keep {len(held)} here from being read."
     if stopped_at:
         result["not_searched"] = (
             f"{stopped_at} and the files after it: a call reads at most {_MAX_FILES} Word, "

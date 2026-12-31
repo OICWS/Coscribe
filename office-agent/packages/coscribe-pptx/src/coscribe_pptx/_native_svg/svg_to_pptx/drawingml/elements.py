@@ -33,6 +33,7 @@ from ...pptx_effects import (
 from ...hyperlink_contract import svg_hyperlink_href
 from ...pptx_to_svg.preset_authoring import AUTHORING_ATTR, AUTHORING_VALUE
 from ...resource_paths import (
+    check_picture,
     resolve_external_image_reference,
     svg_image_payload_error,
 )
@@ -392,6 +393,7 @@ def load_project_image_source(
         img_path = _resolve_external_image(svg_dir, href, resource_root)
     except FileNotFoundError as exc:
         raise ValueError(str(exc)) from exc
+    check_picture(svg_dir, href, img_path)
     img_format = _normalize_project_image_format(img_path.suffix)
     if img_format is None:
         raise ValueError(
