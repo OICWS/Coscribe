@@ -10,6 +10,7 @@ import { TaskVersionsSection } from "../TaskVersionsSection";
 import { WebhookSection } from "../TriggerNote";
 import { ToggleSwitch } from "../ToggleSwitch";
 import { AutonomySetting } from "./AutonomySetting";
+import { TaskViewportSummary } from "./TaskBrowserViewport";
 import { WorkflowPermissions } from "./WorkflowPermissions";
 
 const linkButton = "text-[13px] text-[var(--muted)] hover:text-[var(--fg)] hover:underline";
@@ -88,6 +89,7 @@ export function TaskSettingsTab({
           <div className="text-sm">
             {task.schedule.kind === "manual" ? resultsText("onlyWhenYouStartIt") : describeSchedule(task.schedule)}
           </div>
+          <TaskViewportSummary workflow={workflow} size={task.browser_viewport} />
           <WebhookSection task={task} />
         </div>
       </Card>

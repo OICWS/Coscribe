@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -70,8 +71,26 @@ def policy() -> dict[str, Any]:
     return tomllib.loads(Path(__file__).with_name("pr_labels.toml").read_text(encoding="utf-8"))
 
 
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
 def _max_open() -> int:
-    return int(policy()["max_open"])
+    default = int(policy()["max_open"])
+    # The maintainer approved one local day only. A rerun can use this checkout
+    # long after that day, so check the UTC clock on each admission decision.
+    try:
+        now = _utc_now()
+    except (OSError, OverflowError, ValueError):
+        return default
+    if (
+        default == 8
+        and type(now) is datetime
+        and now.tzinfo is UTC
+        and datetime(2026, 12, 31, 7, tzinfo=UTC) <= now < datetime(2027, 1, 1, 7, tzinfo=UTC)
+    ):
+        return 12
+    return default
 
 
 def rerun() -> int:

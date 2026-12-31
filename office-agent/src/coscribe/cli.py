@@ -59,6 +59,7 @@ from typing import Any
 import typer
 from pydantic import ValidationError
 
+from .browser_viewport import BrowserViewport
 from .config import Settings
 from .conversation import ChatSessionLG
 from .runtime import (
@@ -159,9 +160,6 @@ class _CliSocket:
             f"({draft.get('kind')}{' at ' + draft['at'] if draft.get('at') else ''})\n"
             f"{draft.get('prompt', '')}\n"
         )
-        question = "Save these changes?" if draft.get("trigger_id") else "Save this scheduled task?"
-        if not typer.confirm(question, default=False):
-            return "The user dismissed the draft without saving it."
         fields = {
             key: draft[key]
             for key in (
@@ -178,6 +176,17 @@ class _CliSocket:
             if draft.get(key) is not None
         }
         try:
+            # An edit draft also includes unchanged values from when it was opened.
+            if "browser_viewport" in draft.get("changed", draft):
+                size = BrowserViewport.read(draft.get("browser_viewport"))
+                if size is not None:
+                    typer.echo(f"Browser viewport: {size.width} × {size.height} CSS px")
+                    fields["browser_viewport"] = size
+            question = (
+                "Save these changes?" if draft.get("trigger_id") else "Save this scheduled task?"
+            )
+            if not typer.confirm(question, default=False):
+                return "The user dismissed the draft without saving it."
             store = ScheduledTriggerStore(self._session.settings.state_dir)
             existing = store.load(draft["trigger_id"]) if draft.get("trigger_id") else None
             if existing is not None:
