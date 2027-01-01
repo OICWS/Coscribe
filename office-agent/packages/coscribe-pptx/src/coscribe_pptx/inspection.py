@@ -120,6 +120,21 @@ def inspect_deck(
 
     A targeted edit needs only one slide's shapes, but still checks the entire slide list.
     """
+    return _inspect(data, presentation, slide_id, include_tree, rendered=True)
+
+
+def inspect_for_pages(data: bytes, presentation: Any) -> DeckSnapshot:
+    """Only for verified page edits which never address a rendered page by number.
+
+    A converter can skip hidden slides. The source editor uses the original
+    XML relationship for every slide, including the hidden ones.
+    """
+    return _inspect(data, presentation, None, False, rendered=False)
+
+
+def _inspect(
+    data: bytes, presentation: Any, slide_id: int | None, include_tree: bool, *, rendered: bool
+) -> DeckSnapshot:
     revision = hashlib.sha256(data).hexdigest()
     if len(data) > MAX_DECK_BYTES:
         return DeckSnapshot(revision, 0, 0, (), "The presentation exceeds 64 MiB.")
@@ -139,7 +154,7 @@ def inspect_deck(
     ):
         reason = "Ambiguous slide IDs or shared slide parts."
     # A converter can omit hidden slides and shift the indices of all following previews.
-    elif any(s._element.get("show") in ("0", "false") for _, s in slides):
+    elif rendered and any(s._element.get("show") in ("0", "false") for _, s in slides):
         reason = "Hidden slides may not match the rendered pages."
     elif not width or not height:
         reason = "The presentation has no slide size."

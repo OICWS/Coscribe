@@ -91,7 +91,54 @@ def _relationships(tree: Any, slide: Any) -> list[tuple[str, str, str, bool]]:
     )
 
 
+def shape_keys(slide: Any) -> list[str]:
+    """A default shape name and ID recur on unrelated slides.
+
+    Keep evidence for a text change in the same frame and for a move with
+    the same content. Neither signature can authorise a source edit.
+    """
+    keys = []
+    for shape in slide.shapes:
+        if not shape.name:
+            continue
+        body = deepcopy(shape._element)
+        identity = [shape.shape_id, body.tag, shape.name]
+        for frame in body.xpath("./p:spPr/a:xfrm|./p:grpSpPr/a:xfrm|./p:xfrm"):
+            if frame.find(_A + "off") is not None and frame.find(_A + "ext") is not None:
+                digest = hashlib.sha256(json.dumps(identity).encode())
+                digest.update(etree.tostring(frame))
+                keys.append(digest.hexdigest())
+            frame.getparent().remove(frame)
+        keys.append(hashlib.sha256(etree.tostring(body)).hexdigest())
+    return keys
+
+
 def drawing_digest(slide: Any) -> str:
+    return _digest(slide, str(slide.part.partname))
+
+
+def source_drawing(slide: Any, entry: dict[str, Any]) -> str | None:
+    """Project a proven PowerPoint ID back to the member it occupied at build time.
+
+    An insertion can move slide2.xml to slide3.xml. The current relationship and
+    member are verified separately and preserved by the package writer. Keep
+    the ID, canvas, full drawing and every drawing relationship in the digest.
+    """
+    if "powerpoint_id" not in entry and "slide_part" not in entry:
+        # Before separate IDs were recorded, the full drawing proof already
+        # included both the native ID and the original part. A blank generated
+        # deck starts at ID 256. Try its old name only as input to that proof.
+        actual = drawing_digest(slide)
+        member = f"/ppt/slides/slide{slide.slide_id - 256 + 1}.xml"
+        if member == str(slide.part.partname) or actual == entry.get("drawing"):
+            return actual
+        return _digest(slide, member)
+    if entry.get("powerpoint_id") != slide.slide_id or not entry.get("slide_part"):
+        return None
+    return _digest(slide, entry["slide_part"])
+
+
+def _digest(slide: Any, member: str) -> str:
     tree = deepcopy(slide.element)
     frame = tree.find(f"{_P}cSld/{_P}spTree/{_P}grpSpPr/{_A}xfrm")
     if frame is not None and _same(frame, _BLANK):
@@ -107,7 +154,7 @@ def drawing_digest(slide: Any) -> str:
         deck.slide_width,
         deck.slide_height,
         slide.slide_id,
-        str(slide.part.partname),
+        member,
         links,
     ]
     digest = hashlib.sha256(json.dumps(key, separators=(",", ":")).encode())

@@ -24,7 +24,7 @@ from coscribe_pptx.icons import expand_icons
 from coscribe_pptx.manifest import slide_digest
 from coscribe_pptx.native import native_kind
 from coscribe_pptx.section_format import PAGE_SIZES, TEMPLATE_SIZES
-from coscribe_pptx.slide_drawing import drawing_digest
+from coscribe_pptx.slide_drawing import source_drawing
 from coscribe_pptx.template import canvas
 from coscribe_pptx.text_box import EMU_PER_PX as SECTION_EMU_PER_PX
 from lxml import etree
@@ -33,7 +33,7 @@ from pptx import Presentation
 from ...._file_locks import file_lock
 from ...._presentation_record import MANIFEST, read_manifest
 from ...._presentation_record import pages_folder as pages_folder
-from . import retained_png
+from . import file_order, retained_png
 from .build import DeckChangedError, _source_hash, matches_build
 from .history import COMMENTS, actions, read_log, slide_id
 from .panel_revision import deck_version
@@ -101,9 +101,12 @@ def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str
     slides: list[dict[str, Any]] = []
     fingerprints = draft_pages(deck) if resource_root is not None and not changed else ()
     shared: dict[Any, str] = {}
-    for entry, slide in zip(entries, prs.slides, strict=False):
-        page = folder / entry["page"]
-        text = page.read_text(encoding="utf-8") if page.is_file() else None
+    positions = file_order.sources(prs, manifest, deck) if changed else list(range(len(entries)))
+    for index, source in enumerate(positions):
+        slide = file_order.slide_at(prs, index)
+        entry = entries[source] if source is not None else {}
+        page = folder / entry.get("page", f"PowerPoint-{slide.slide_id}")
+        text = page.read_text(encoding="utf-8") if entry and page.is_file() else None
         source_matches = text is not None and _source_hash(text) == entry["source"]
         if not source_matches:
             changed = True
@@ -114,7 +117,7 @@ def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str
             if inputs is not None:
                 try:
                     picture = _picture_revision(
-                        prs, slide, manifest, entry, page, text, inputs, shared
+                        prs, slide, index, manifest, entry, page, text, inputs, shared
                     )
                 except (AttributeError, KeyError, OSError, ValueError):
                     # A picture identity is only an optimization. Keep the readable preview.
@@ -122,15 +125,16 @@ def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str
         fingerprint = _draft_fingerprint(manifest, len(slides), identity, picture, fingerprints)
         slides.append(
             {
-                "name": entry["page"],
+                "name": page.name,
                 "drawingMatchesPage": source_matches
-                and entry.get("drawing") == drawing_digest(slide),
+                and bool(entry.get("drawing"))
+                and entry["drawing"] == source_drawing(slide, entry),
                 **({"draftFingerprint": fingerprint} if fingerprint else {}),
                 **({"pageSize": size} if size else {}),
                 "slide_id": identity,
                 "version": page_version(version, identity) if text is not None else None,
                 **({"pictureRevision": picture} if resource_root is not None else {}),
-                "kind": "page" if page.suffix.lower() == ".svg" else "section",
+                "kind": "section" if page.suffix.lower() == ".html" else "page",
                 "notes": _notes(slide),
                 "transition": _transition(slide),
                 "background": _background(slide),
@@ -191,6 +195,7 @@ def _picture_inputs(text: str, page: Path, resource_root: Path) -> dict[str, str
 def _picture_revision(
     prs: Any,
     slide: Any,
+    index: int,
     manifest: dict[str, Any],
     entry: dict[str, Any],
     page: Path,
@@ -211,7 +216,10 @@ def _picture_revision(
     # invalidate on their change even where the source-page renderer has its own font defaults.
     defaults = prs.element.find(f"{_P}defaultTextStyle")
     style = hashlib.sha256(etree.tostring(defaults)).hexdigest() if defaults is not None else ""
+    # Identical drawings can be different slides, or use a new relationship.
+    ref = prs._element.sldIdLst[index]
     dependencies = [
+        (ref.id, ref.rId, str(slide.part.partname)),
         page.suffix.lower(),
         prs.slide_width,
         prs.slide_height,
@@ -239,22 +247,22 @@ def slide_svg(
         raise NotBuiltFromPages(f"{deck.name} was not built from pages")
     manifest = read_manifest(folder / MANIFEST)
     entries = manifest["pages"]
-    if not 0 <= index < len(entries):
-        raise IndexError(f"no slide {index + 1}")
-    page = folder / entries[index]["page"]
+    prs = Presentation(str(deck))
+    source = file_order.source_index(prs, manifest, index, deck)
+    page = folder / entries[source]["page"]
+    slide = file_order.slide_at(prs, index)
     ET.register_namespace("", SVG_NS)
     ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
     text = page.read_text(encoding="utf-8")
     section = page.suffix.lower() != ".svg"
-    prs = Presentation(str(deck))
     inputs = None
     if picture_revision is not None:
         inputs = _picture_inputs(text, page, resource_root) if resource_root is not None else None
         actual = None
-        if inputs is not None and index < len(prs.slides):
+        if inputs is not None:
             try:
                 actual = _picture_revision(
-                    prs, prs.slides[index], manifest, entries[index], page, text, inputs, {}
+                    prs, slide, index, manifest, entries[source], page, text, inputs, {}
                 )
             except (AttributeError, KeyError, OSError, ValueError):
                 pass
@@ -283,14 +291,12 @@ def slide_svg(
             ),
             inputs=inputs,
         )
-    slides = prs.slides
-    if index < len(slides):
-        scale = SECTION_EMU_PER_PX if section else EMU_PER_PX
-        copied = template_shapes(slides[index], entries[index].get("template_shapes", 0))
-        _draw_natives(root, slides[index], scale, copied)
-        beneath = underlay(slides[index], copied, scale)
-        if beneath:
-            root.insert(0, ET.fromstring(f'<g xmlns="{SVG_NS}">{beneath}</g>'))
+    scale = SECTION_EMU_PER_PX if section else EMU_PER_PX
+    copied = template_shapes(slide, entries[source].get("template_shapes", 0))
+    _draw_natives(root, slide, scale, copied)
+    beneath = underlay(slide, copied, scale)
+    if beneath:
+        root.insert(0, ET.fromstring(f'<g xmlns="{SVG_NS}">{beneath}</g>'))
     return ET.tostring(root, encoding="unicode")
 
 
