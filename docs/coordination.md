@@ -184,8 +184,7 @@ Linux and Windows run once, in the merge candidate (decision 0092).
    - Exit 2: hold. A run is missing, cancelled or unreadable. Run the cancelled one again, or
      settle the commit by a later one whose run passed.
    The script keeps its list on GitHub, as `main-run` and `main-checkpoint` statuses on `main`'s
-   commits, so a restarted or new merger just runs it. The first merger starts the list once with
-   `--start <commit of main whose run passed>`. While it says that runs are unfinished, don't
+   commits, so a restarted or new merger just runs it. While it says that runs are unfinished, don't
    turn on auto-merge: GitHub would merge without this check.
    If an item fails, the authorized reviewer leaves one comment on the PR naming the failed
    check and the needed fix. The executor corrects it.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import re
 import subprocess
 from typing import Any
@@ -57,8 +58,6 @@ class GitHub:
             return {}
         if path.endswith("/git/ref/heads/main"):
             return {"object": {"sha": sha(self.commits)}}
-        if "/compare/" in path:
-            return {"status": "ahead"}
         if found := re.search(r"head_sha=(\w+)", path):
             runs = self.runs.get(found[1], [])
             return {"total_count": len(runs), "workflow_runs": runs}
@@ -81,10 +80,9 @@ def _no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def github() -> GitHub:
-    hub = GitHub()
-    assert gate.main(["--start", sha(1)], hub) == gate.GO
-    return hub
+def github(monkeypatch: pytest.MonkeyPatch) -> GitHub:
+    monkeypatch.setattr(gate, "START", sha(1))
+    return GitHub()
 
 
 def test_an_unfinished_run_is_recorded_and_does_not_hold_up_merging(github: GitHub) -> None:
@@ -154,8 +152,8 @@ def test_the_checkpoint_stops_before_the_oldest_unsettled_commit(github: GitHub)
     passed, running, newer = (github.merge("completed", "success"), github.merge(), github.merge())
     github.run(newer)
     gate.main([], github)
-    marked = [n for n in range(1, newer + 1) if gate.CHECKPOINT in github.statuses[sha(n)]]
-    assert marked == [1, passed]
+    marked = [n for n in range(1, newer + 1) if gate.CHECKPOINT in github.statuses.get(sha(n), {})]
+    assert marked == [passed]
     github.run(running)
     gate.main([], github)
     assert gate.CHECKPOINT in github.statuses[sha(newer)]
@@ -173,13 +171,32 @@ def test_only_a_later_passed_run_settles_a_failure(github: GitHub) -> None:
     assert gate.main([], github) == gate.GO
 
 
-def test_tracking_starts_once_and_from_a_passed_run() -> None:
-    hub = GitHub(3)
-    assert gate.main([], hub) == gate.HOLD, "no checkpoint"
-    hub.run(2, conclusion="failure")
-    assert gate.main(["--start", sha(2)], hub) == gate.HOLD
-    assert gate.main(["--start", sha(1)], hub) == gate.RED
-    assert gate.main(["--start", sha(3)], hub) == gate.HOLD, "a restart can't skip a failure"
+def test_without_a_checkpoint_everything_since_the_start_is_tracked(github: GitHub) -> None:
+    bad = github.merge("completed", "failure")
+    for _ in range(1100):
+        github.merge("completed", "success")
+    github.statuses.clear()
+    assert gate.main([], github) == gate.RED
+    assert github.recorded(bad) == "failure"
+
+
+def test_a_history_without_the_start_holds(github: GitHub, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gate, "START", sha(0))
+    assert gate.main([], github) == gate.HOLD
+
+
+@pytest.mark.parametrize("path", ["/commits?", "/status?"])
+def test_an_unreadable_history_is_not_a_fresh_start(github: GitHub, path: str) -> None:
+    bad = github.merge("completed", "failure")
+    github.merge("completed", "success")
+    assert gate.main([], github) == gate.RED
+    before = copy.deepcopy(github.statuses)
+    github.broken = path
+    assert gate.main([], github) == gate.HOLD
+    assert github.statuses == before, "nothing is settled or moved on a guess"
+    github.broken = ""
+    assert gate.main([], github) == gate.RED
+    assert github.recorded(bad) == "failure"
 
 
 def test_main_moving_during_the_check_holds(

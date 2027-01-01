@@ -2,7 +2,6 @@
 
     python office-agent/scripts/main_gate.py                          # before a dispatch or merge
     python office-agent/scripts/main_gate.py --settle SHA --by LATER  # a later green run answers it
-    python office-agent/scripts/main_gate.py --start SHA              # once: where tracking begins
 
 Merging does not wait for `main`'s own runs (decision 0110), so this keeps the list of those not
 finished. The list is on GitHub, as commit statuses, so it outlives the merger's session: `main-run`
@@ -32,7 +31,9 @@ RUN, CHECKPOINT = "main-run", "main-checkpoint"
 SHA = re.compile(r"[0-9a-f]{40}")
 FAILED = {"failure", "timed_out", "startup_failure"}
 UNFINISHED = {"queued", "in_progress", "waiting", "pending", "requested"}
-MAX_PAGES = 10
+# The commit before this gate, whose run passed. Without a checkpoint everything after it is
+# tracked, so nobody has to say where to begin and a lost checkpoint skips nothing.
+START = "bf99020342ff076f682350b9df9abda6a0e5b6a7"
 GO, RED, HOLD = 0, 1, 2
 
 # (path, fields to post or None to read) -> the parsed answer
@@ -106,18 +107,22 @@ def judge(sha: str, answer: dict[str, Any], before: dict[str, Any] | None) -> Co
 def history(api: Api, head: str) -> list[str]:
     """`main`'s commits, newest first, back to the checkpoint and including it."""
     found: list[str] = []
-    wanted = head
-    for page in range(1, MAX_PAGES + 1):
-        for entry in api(f"{REPO}/commits?sha={head}&per_page=100&page={page}", None):
+    wanted, page = head, 0
+    while True:
+        page += 1
+        entries = api(f"{REPO}/commits?sha={head}&per_page=100&page={page}", None)
+        if not entries:
+            raise Unsure("main's history ends before the commit tracking starts at")
+        for entry in entries:
             if entry["sha"] != wanted:
                 raise Unsure(f"{wanted[:8]} is not where main's history should have it")
             found.append(wanted)
-            if recorded(api, wanted).get(CHECKPOINT, {}).get("state") == "success":
+            if (
+                wanted == START
+                or recorded(api, wanted).get(CHECKPOINT, {}).get("state") == "success"
+            ):
                 return found
-            if not entry["parents"]:
-                break
             wanted = entry["parents"][0]["sha"]
-    raise Unsure("no checkpoint found: see --start")
 
 
 def look(api: Api, sha: str) -> Commit:
@@ -196,42 +201,23 @@ def settle(api: Api, sha: str, later: str) -> None:
     post(api, Commit(sha, "success", f"{commit.why}; answered by {later[:12]}", commit.url))
 
 
-def start(api: Api, sha: str) -> None:
-    head = tip(api)
-    try:
-        history(api, head)
-    except Unsure:
-        pass
-    else:
-        raise Unsure("a checkpoint exists already")
-    compared = api(f"{REPO}/compare/{sha}...{head}", None)
-    if compared["status"] not in ("ahead", "identical"):
-        raise Unsure(f"{sha[:8]} is not on main")
-    if look(api, sha).state != "success":
-        raise Unsure(f"{sha[:8]} has no passed run")
-    post(api, Commit(sha, "success", "tracking starts here"), CHECKPOINT)
-
-
 def main(argv: list[str] | None = None, api: Api = gh) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--settle", metavar="SHA")
     parser.add_argument("--by", metavar="LATER")
-    parser.add_argument("--start", metavar="SHA")
     args = parser.parse_args(argv)
-    given = [sha for sha in (args.settle, args.by, args.start) if sha is not None]
-    if bool(args.settle) != bool(args.by) or (args.start and args.settle):
-        parser.error("use --settle with --by, or --start alone")
+    given = [sha for sha in (args.settle, args.by) if sha is not None]
+    if bool(args.settle) != bool(args.by):
+        parser.error("use --settle with --by")
     if not all(SHA.fullmatch(sha) for sha in given):
         parser.error("give full 40-digit commit IDs")
     try:
-        if args.start:
-            start(api, args.start)
         if args.settle:
             settle(api, args.settle, args.by)
         return check(api)
     except (
         Unsure,
-        KeyError,
+        LookupError,
         TypeError,
         ValueError,
         OSError,
