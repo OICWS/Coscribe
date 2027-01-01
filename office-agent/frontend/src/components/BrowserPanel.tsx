@@ -430,6 +430,8 @@ function ScreencastBrowserPanel({
 
         <>
           <BrowserToolbar
+            panelHidden={dock.hidden}
+            boundsKey={dock.boundsKey}
             back={() => send({ type: "back" })}
             forward={() => send({ type: "forward" })}
             reload={() => send({ type: "reload" })}

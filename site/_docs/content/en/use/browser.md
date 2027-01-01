@@ -34,5 +34,7 @@ When a site requires a password, a one-time code or a CAPTCHA, Coscribe asks you
 
 ## Select an item or mark up a screenshot {#point-at-something}
 
-- Click **Select element** on desktop or **Select** in the web app, then click the item on the page. Check the preview and click **Add to chat**.
+If the panel is narrow, open **More page actions** (⋮) beside the address bar to find these tools.
+
+- In the desktop or web app, click **Select element**, then click the item on the page. Check the preview and click **Add to chat**.
 - On desktop, choose **Annotate** to circle part of a screenshot, then click **Add to chat**. Check for unrelated personal information before sending.
