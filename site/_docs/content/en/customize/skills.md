@@ -21,20 +21,34 @@ Type <kbd>/</kbd> in the message box, choose the skill and add your request, suc
 
 ## Add a skill from someone else {#add-skills-others-made}
 
-Open **Settings › Plugins › Find and add more plugins**. Choose **Filter plugins › Verified** for catalog entries whose repository or service address Coscribe checked. This does not endorse the publisher or guarantee the plugin’s safety. Choose **Community** for sources you added. Either way, check the requested access yourself. Select the same filter again to clear it.
+Open **Settings › Plugins › Find and add more plugins**. The marketplace starts with **Your plugins**, followed by **Popular plugins**. Choose **Show all** beside a section to browse its full list. Use the back arrow after opening a plugin to return to your search results and position in the list.
+
+Choose **Filter plugins › Verified** for catalog entries whose repository or service address Coscribe checked. This does not endorse the publisher or guarantee the plugin’s safety. Choose **Community** for sources you added. Either way, check the requested access yourself. Select the same filter again to clear it.
 
 - **Browse the list.** Choose **Skills** to show plugins that include skills. The marketplace includes skills from [anthropics/skills](https://github.com/anthropics/skills) and [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins). Review the skills, connectors and license before choosing **Add**. A plugin with both skills and a connector appears under both filters. **Finish setup** takes you to the plugin or service where you can choose whether to connect.
 - **Use a file.** Choose **Add › Upload a plugin or skill** and select a `SKILL.md`, `.zip`, `.skill` or `.plugin` file.
-- **Use a GitHub marketplace.** Choose **Add › Add a source** and enter the public repository that contains `marketplace.json`. Under **All**, open an external plugin to check its actual repository, pinned commit, license and files. If Coscribe cannot read the plugin, it shows the reason. It never runs installation commands. To refresh a saved list, add the source again.
+- **Use a GitHub marketplace.** Choose **Add › Add a source** and enter the public repository that contains `marketplace.json`. Under **All**, open an external plugin to check its actual repository, pinned commit, license and files. If Coscribe cannot read the plugin, it shows the reason. It never runs installation commands. To refresh a saved list, add the source again. To stop showing it, choose **Add › Manage sources › Remove source**. Plugins you already installed stay in **Your plugins**.
 
 > [!WARNING]
 > Coscribe follows the instructions in a skill. Only add skills you trust. Open a plugin’s **Files** tab to read its instructions.
 
+## Inspect the files {#inspect-plugin-files}
+
+On a plugin’s **Overview**, expand a skill, command or agent to read its description. You can keep several items open. Choose a linked path to open that file. **Show all** reveals the rest of a long list. For a standalone skill, expand its row under **Skills** and choose `SKILL.md` to read its instructions.
+
+For a connector in an installed package, use its arrow to check the available details. The copy button beside an address copies only what’s shown. Choose the connector’s name to open setup or manage an existing connection. Connecting a service needs separate approval. Viewing a command or agent does not run it.
+
+Open **Files** to browse the version shown in the marketplace or the copy in **Your plugins**. A package opens its top-level `README.md` when available. A skill opens `SKILL.md`. Choose a file in the tree, then switch between **Preview** and **Source** for Markdown. The preview leaves out the header with the skill name and description. The source shows the whole file.
+
+Use **Export as .zip** in **Files** to save the installed folder, including files you haven’t opened. The archive skips symbolic links, Python caches and Coscribe’s own source note. The marketplace preview only reads the listed version.
+
 ## Turn off or remove a skill {#turn-skills-on-or-off}
 
-In **Settings › Plugins**, choose **Skills** and open a skill to switch it off. Its command disappears from the slash menu and stops working until you turn it back on. If two plugins have the same command, type the first few letters after `/` and choose the one with the right plugin name.
+In **Settings › Plugins**, choose **Skills**. Expand **Included** to see built-in skills, or search by name. Choose **… › Turn off** beside a standalone skill to move it from **Active** to **Inactive**. Its command disappears from the slash menu and stops working until you turn it back on. If two plugins have the same command, type the first few letters after `/` and choose the one with the right plugin name.
 
 To remove an installed plugin, use its menu. **Removing a plugin removes all its skills.**
+
+To keep the plugin and its skills, you can [remove just the connector](connectors.md#remove-a-connector). To use that service in a skill again, add the connector back.
 
 ## Skills for one folder
 

@@ -259,6 +259,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
   }, [status]);
 
   if (!open) return null;
+  const plugins = category === "plugins" || category === "skills" || category === "connectors";
 
   // Portaled straight to document.body -- real, reproduced bug: rendered
   // in place (a descendant of App's own root, a sibling of BrowserPanel),
@@ -273,8 +274,16 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
   return createPortal(
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/60 ${DIALOG_INSET_CLASS}`} onClick={(e) => e.target === e.currentTarget && close()}>
       <div
-        className="relative flex h-[min(840px,100%)] w-[min(1100px,100%)] has-[[data-plugin-market]]:w-[min(1280px,100%)] has-[[data-plugin-market]]:[&>nav]:hidden overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] shadow-[var(--shadow)]"
+        className="relative flex h-[min(840px,100%)] w-[min(1100px,100%)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] shadow-[var(--shadow)]
+          has-[[data-plugin-settings]]:w-[min(1260px,100%)] has-[[data-plugin-settings]]:pt-[54px] has-[[data-plugin-settings]]:[&>header]:flex
+          has-[[data-plugin-market]]:w-[min(1344px,100%)] has-[[data-plugin-market]]:[&>nav]:hidden
+          has-[[data-plugin-market],[data-plugin-settings]]:h-[min(1000px,100%)]"
       >
+        {plugins && (
+          <header className="absolute inset-x-0 top-0 hidden h-[54px] items-center border-b border-[var(--border)] px-5 text-lg font-semibold">
+            {t("settings")}
+          </header>
+        )}
         <button
           type="button"
           aria-label={t("closeSettings")}
@@ -287,12 +296,14 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
         <div className="flex min-w-0 flex-1 flex-col">
           {/* The first heading sits level with the search box (both centred 34px down); the
            * right padding keeps rows clear of the close button as they scroll past it. */}
-          <div ref={content} className="mb-3 mr-1.5 mt-3 min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] pl-3 pr-3 pt-12 md:pl-10 md:pr-16 md:pt-[9px] has-[[data-plugin-market]]:md:px-16 has-[[data-plugin-market]]:md:pt-7">
+          <div ref={content} data-settings-scroll="" className="mb-3 mr-1.5 mt-3 min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] pl-3 pr-3 pt-12 md:pl-10 md:pr-16 md:pt-[9px]
+            has-[[data-plugin-settings]]:pt-1 has-[[data-plugin-settings]]:md:px-6 has-[[data-plugin-settings]]:md:pt-2
+            has-[[data-plugin-market]]:md:px-16 has-[[data-plugin-market]]:md:pt-7">
             <div className="pb-8">
               {category === "general" && <GeneralTab values={values} onChange={(k, v) => setValues({ ...values, [k]: v })} onStatus={setStatus} />}
               {category === "workspace" && <WorkspaceTab dirEntries={dirEntries} onDirEntriesChange={setDirEntries} />}
               {category === "providers" && <ProvidersTab active={category === "providers"} />}
-              {(category === "plugins" || category === "skills" || category === "connectors") && (
+              {plugins && (
                 <PluginsTab
                   key={category}
                   initialFilter={category === "plugins" ? "all" : category}

@@ -6,7 +6,7 @@ export function FileTreeView({
   prefix,
   depth,
   selectedPath,
-  collapsed,
+  folders,
   onToggleDir,
   onSelectFile,
 }: {
@@ -14,11 +14,11 @@ export function FileTreeView({
   prefix: string;
   depth: number;
   selectedPath: string | null;
-  collapsed: Set<string>;
-  onToggleDir: (path: string) => void;
+  folders: Map<string, boolean>;
+  onToggleDir: (path: string, open: boolean) => void;
   onSelectFile: (path: string) => void;
 }) {
-  const indent = { paddingLeft: 10 + depth * 18 };
+  const indent = { paddingLeft: 10 + Math.min(depth, 4) * 16 };
   // SKILL.md first, as the entry point; then folders, then other files.
   const entry = node.files.filter((f) => f === "SKILL.md");
   const rest = node.files.filter((f) => f !== "SKILL.md").sort((a, b) => a.localeCompare(b));
@@ -33,15 +33,16 @@ export function FileTreeView({
       {entry.map(fileButton)}
       {[...node.dirs.keys()].sort().map((dirName) => {
         const dirPath = prefix ? `${prefix}/${dirName}` : dirName;
-        const open = !collapsed.has(dirPath);
+        const open = folders.get(dirPath) ?? (depth === 0 || !!selectedPath?.startsWith(dirPath + "/"));
         return (
           <div key={dirPath}>
             <button
               type="button"
               aria-expanded={open}
+              title={dirPath}
               className="flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-[15px] text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
               style={indent}
-              onClick={() => onToggleDir(dirPath)}
+              onClick={() => onToggleDir(dirPath, !open)}
             >
               <FolderIcon className="h-4 w-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{dirName}</span>
@@ -53,7 +54,7 @@ export function FileTreeView({
                 prefix={dirPath}
                 depth={depth + 1}
                 selectedPath={selectedPath}
-                collapsed={collapsed}
+                folders={folders}
                 onToggleDir={onToggleDir}
                 onSelectFile={onSelectFile}
               />
@@ -83,6 +84,7 @@ function FileButton({
     <button
       type="button"
       title={path}
+      aria-current={selected || undefined}
       className={`block w-full truncate rounded-md py-1.5 pr-2 text-left text-[15px] ${
         selected ? "bg-[var(--card-bg)] font-medium text-[var(--fg)]" : "text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
       }`}
