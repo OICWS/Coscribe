@@ -116,3 +116,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0108](0108-accepted-rules-outlive-a-changed-settings-file.md) | Accepted deny and ask rules hold until the person accepts new ones (proposed; changes 0107; extended by 0109) |
 | [0109](0109-every-file-counts-with-its-lengths.md) | Every file counts in a folder's fingerprint with its lengths (proposed; extends 0044 and 0108, changes 0107) |
 | [0110](0110-merging-does-not-wait-for-mains-own-run.md) | Merging does not wait for `main`'s own run (accepted; extends 0092) |
+| [0111](0111-look-upstream-before-building-a-general-capability.md) | Look upstream before building a general capability (accepted; builds on 0010) |
