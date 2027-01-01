@@ -177,7 +177,7 @@ Linux and Windows run once, in the merge candidate (decision 0092).
    **Don't wait for `main`'s own run** (decision 0110). Each merge starts one on the full Linux
    tests. Dispatch the next group as soon as the last one has merged. Before each dispatch and
    before each group's first merge, list the runs:
-   `gh api "repos/{owner}/{repo}/actions/workflows/office-agent-ci.yml/runs?branch=main&event=push&per_page=20" --jq '.workflow_runs[]|[.head_sha[:8],.status,.conclusion]|@tsv'`.
+   `gh api "repos/{owner}/{repo}/actions/workflows/office-agent-ci.yml/runs?branch=main&event=push&per_page=100" --jq '.workflow_runs[]|[.head_sha[:8],.status,.conclusion]|@tsv'`.
    A run that failed stops all but its fix, even when a later one passed, until its fix
    has merged or a second attempt of it passed.
    If an item fails, the authorized reviewer leaves one comment on the PR naming the failed
