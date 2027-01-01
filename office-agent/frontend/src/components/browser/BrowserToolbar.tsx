@@ -1,7 +1,6 @@
 import { panelsCopy } from "../../lib/panelsCopy";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useDockPanel } from "../dock";
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, CursorClickIcon, ExternalLinkIcon, MoreIcon, PencilIcon, ReloadIcon } from "../icons";
 import { itemClass, menuClass } from "../menuStyle";
 
@@ -109,6 +108,8 @@ function PageActions({ actions }: { actions: Action[] }) {
 }
 
 interface ToolbarProps {
+  panelHidden: boolean;
+  boundsKey: string;
   children: ReactNode;
   back: () => void;
   forward: () => void;
@@ -126,8 +127,7 @@ interface ToolbarProps {
   };
 }
 
-export function BrowserToolbar({ children, back, forward, reload, go, picking, select, native }: ToolbarProps) {
-  const dock = useDockPanel();
+export function BrowserToolbar({ panelHidden, boundsKey, children, back, forward, reload, go, picking, select, native }: ToolbarProps) {
   const bar = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
   useLayoutEffect(() => {
@@ -158,7 +158,7 @@ export function BrowserToolbar({ children, back, forward, reload, go, picking, s
         {!compact && external && <Tool action={external} />}
       </div>
       {compact
-        ? !dock.hidden && <PageActions key={dock.boundsKey} actions={[...history, ...(external ? [external] : []), ...tools]} />
+        ? !panelHidden && <PageActions key={boundsKey} actions={[...history, ...(external ? [external] : []), ...tools]} />
         : tools.map((action) => <Tool key={action.name} action={action} />)}
     </div>
   );
