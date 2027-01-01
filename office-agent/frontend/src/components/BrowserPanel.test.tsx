@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserPanel } from "./BrowserPanel";
 import type { BrowserPanelRect, BrowserPermissionRequest } from "../lib/electron";
+import { setLocale } from "../lib/i18n";
 
 vi.mock("./EnvironmentDialog", () => ({ EnvironmentDialog: () => null }));
 vi.mock("./settings", () => ({ SaveLoginOffer: () => null }));
-vi.mock("./dock", async () => ({ ...await import("./dock/TabContextMenu"), useDockPanel: () => ({ hidden, boundsKey: hidden ? "" : "visible" }) }));
+vi.mock("./dock", async () => ({ ...await import("./dock/TabContextMenu"), useDockPanel: () => dock }));
 
-let hidden: boolean;
+let dock: { hidden: boolean; boundsKey: string };
 let container: HTMLElement;
 let root: ReturnType<typeof createRoot>;
 
@@ -27,12 +28,13 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  setLocale("en");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-function render(inactive: boolean) {
-  hidden = inactive;
+function render(inactive: boolean, boundsKey = inactive ? "" : "visible") {
+  dock = { hidden: inactive, boundsKey };
   container.hidden = inactive;
   act(() => root.render(<BrowserPanel threadId="chat" onSendToChat={vi.fn()} onStopAgent={vi.fn()} />));
 }
@@ -155,6 +157,49 @@ const more = () => container.querySelector<HTMLButtonElement>('[aria-label="More
 const popup = () => document.querySelector<HTMLDivElement>('[role="menu"][aria-label="Page actions"]');
 const key = (target: Element, key: string) => act(() => {
   target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+});
+
+describe.each(["web", "desktop"])("%s browser toolbar", (host) => {
+  beforeEach(() => {
+    if (host === "desktop") desktop();
+    else vi.stubGlobal("WebSocket", class extends EventTarget { close = vi.fn(); });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(320);
+    render(false);
+    act(() => more().click());
+    expect(popup()).not.toBeNull();
+  });
+
+  it("dismisses the open menu when the visible panel moves", () => {
+    render(false);
+    expect(popup()).not.toBeNull();
+    render(false, "moved");
+    expect(popup()).toBeNull();
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    act(() => more().click());
+    expect(popup()).not.toBeNull();
+  });
+
+  it("updates the toolbar and open menu when the language changes", () => {
+    const trigger = more();
+    const menu = popup()!;
+    const labels = () => Array.from(menu.querySelectorAll("button"), (button) => button.textContent);
+    const english = labels();
+    expect(english).toContain("Reload");
+
+    setLocale("zh-CN");
+    render(false);
+    expect(container.querySelector('[aria-label="更多网页操作"]')).toBe(trigger);
+    expect(document.querySelector('[role="menu"][aria-label="网页操作"]')).toBe(menu);
+    expect(labels()).toEqual(host === "desktop"
+      ? ["前进", "刷新", "用默认浏览器打开", "标注", "选择网页内容"]
+      : ["前进", "刷新", "选择网页内容"]);
+
+    setLocale("en");
+    render(false);
+    expect(more()).toBe(trigger);
+    expect(popup()).toBe(menu);
+    expect(labels()).toEqual(english);
+  });
 });
 
 it("keeps web navigation and the typed address intact as secondary actions collapse", () => {
