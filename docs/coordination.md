@@ -94,7 +94,8 @@ for the second time becomes a script where it can.
 
 **Acceptance** requires green CI and a clean independent Codex review of the head commit. The merger also
 reads the diff against the task's done-when and sends back anything outside it for a split. The
-executor makes the fix. A push runs only the quick checks: the browser tests and the merged tree on
+executor makes the fix. Acceptance holds for a later head when the PR's own changes are the same and
+`main` merged in without a conflict. A push runs only the quick checks: the browser tests and the merged tree on
 Linux and Windows run once, in the merge candidate (decision 0092).
 
 1. **Test a group on the latest `main`, then merge it one at a time.** Finish one merge before

@@ -172,7 +172,9 @@ Nothing is pushed to `main` directly.
   in `pyproject.toml`, a browser spec that stops running before a merge) says why on a `Loosened:` line and waits for the maintainer's
   `loosening-approved` label (`scripts/loosened.py`, the `loosened` check). A session never adds
   that label.
-- Update an open PR with `git merge origin/main`, not rebase and force-push.
+- Merge `origin/main` into an open PR only for a conflict, code it needs from a PR merged since, or a
+  check that asks for it. Being behind `main` is no reason: the merge candidate tests `main` with the PR
+  merged in, and each push starts CI and the review again. Never rebase and force-push.
 - **Never push to `main`.** Only the merger (`docs/coordination.md`) merges an accepted PR
   or turns on its auto-merge after reading the diff (decisions 0085 and 0089).
 - **`main` is red** (`scripts/main_gate.py` says so): nothing merges except the fix. If the cause is the last
