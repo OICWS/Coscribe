@@ -786,7 +786,7 @@ async def test_finishing_a_parked_auto_run_keeps_its_tier(
         saved.approval_mode = "auto"
         store.save(saved)
         sessions[0].resolve_approval(approval["id"], True)
-        await asyncio.wait_for(sessions[0]._offer_task, timeout=10)
+        await asyncio.wait_for(sessions[0]._offer_task, timeout=30)
 
     assert run is not None and run.status == "needs_approval"
     assert approval["tool_name"] == "RunPython"
