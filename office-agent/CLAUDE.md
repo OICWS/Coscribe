@@ -204,8 +204,9 @@ two PRs that change different tools never conflict there.
 A new Office tool, operation or chart kind needs an edit in `tests/openxml/`. CI checks what the
 edits write against Microsoft's schema (`scripts/openxml_check/README.md`).
 
-A test that fails and then passes on the one rerun CI allows (`--reruns 1`) is a flake, not a
-pass: the run lists it at the end and in the job summary. Open an issue for it and mark it
+A test that fails and then passes on the one rerun CI allows (`--reruns 1`, on Linux and Windows;
+`--retries=1` for the browser specs) is a flake, not a
+pass: the run lists it at the end and in the job summary. Open an issue for it and mark a pytest one
 `@pytest.mark.quarantine(issue=N, until="YYYY-MM-DD")`, at most a week out. It keeps running and
 may fail meanwhile; after the date it fails with the issue's number (`tests/flaky_policy.py`).
 Do not assert on elapsed wall-clock time.
