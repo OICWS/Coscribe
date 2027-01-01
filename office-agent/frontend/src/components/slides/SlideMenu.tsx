@@ -1,1 +1,1 @@
-export { type MenuEntry, SlideMenu } from "../SlideMenu";
+export { type MenuEntry, SlideMenu } from "../artifacts";

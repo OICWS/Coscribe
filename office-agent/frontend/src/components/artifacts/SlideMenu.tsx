@@ -1,9 +1,9 @@
-import { area } from "../lib/i18n";
-import en from "../locales/en/slides.json";
-import zh from "../locales/zh-CN/slides.json";
+import { area } from "../../lib/i18n";
+import en from "../../locales/en/slides.json";
+import zh from "../../locales/zh-CN/slides.json";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CheckIcon, ChevronRightIcon } from "./icons";
+import { CheckIcon, ChevronRightIcon } from "../icons";
 
 const copy = area(en, zh);
 

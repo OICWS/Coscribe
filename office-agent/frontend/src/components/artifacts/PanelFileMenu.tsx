@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { lookupArtifact, type ArtifactSummary } from "../../lib/artifacts";
 import { openThreadFile } from "../../lib/rest";
 import { ExternalLinkIcon, FolderIcon } from "../icons";
-import { SlideMenu, type MenuEntry } from "../SlideMenu";
+import { SlideMenu, type MenuEntry } from "./SlideMenu";
 import { ArtifactMenu } from "./ArtifactMenu";
 import { usePins } from "./usePins";
 

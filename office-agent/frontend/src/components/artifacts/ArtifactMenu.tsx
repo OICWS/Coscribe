@@ -3,7 +3,7 @@ import { useArtifactMenuAction } from "./useArtifactMenuAction";
 import { deleteArtifact, duplicateArtifact, editedWhen, renameArtifact, type ArtifactSummary } from "../../lib/artifacts";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { CopyIcon, ExternalLinkIcon, FolderIcon, LinkIcon, PencilIcon, TrashIcon } from "../icons";
-import { SlideMenu, type MenuEntry } from "../SlideMenu";
+import { SlideMenu, type MenuEntry } from "./SlideMenu";
 import { PinIcon } from "./artifactIcons";
 import { RenameDialog } from "./RenameDialog";
 
