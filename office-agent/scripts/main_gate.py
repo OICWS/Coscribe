@@ -1,16 +1,19 @@
 """Whether the merger may dispatch or merge now: every commit on `main` has an accounted-for run.
 
-    python office-agent/scripts/main_gate.py                          # before a dispatch or merge
-    python office-agent/scripts/main_gate.py --settle SHA --by LATER  # a later green run answers it
+    python office-agent/scripts/main_gate.py   # before a dispatch or merge; only reads
+    main_gate.py --record                      # the `Main gate` workflow
+    main_gate.py --settle SHA --by LATER       # that workflow, when dispatched
 
 Merging does not wait for `main`'s own runs (decision 0110), so this keeps the list of those not
 finished. The list is on GitHub, as commit statuses, so it outlives the merger's session: `main-run`
 on a commit holds its run and last known state, `main-checkpoint` marks the commit up to
 which everything is settled. Each call walks from `main` back to the checkpoint, however many
-commits that is, records what it finds and moves the checkpoint forward.
+commits that is. Only the workflow writes, because the merger's own GitHub access may not allow it.
+The merger's call reads the records and each run itself, so a late or lost record hides nothing.
 
 Exit 0: go on; unfinished runs are fine. Exit 1: a run failed, only its fix may merge. Exit 2: hold,
-because a run is missing, cancelled or unreadable. Nothing unknown counts as good.
+because a run is missing, cancelled or unreadable. Nothing unknown counts as good. With --record or
+--settle, exit 0 only means that it was written.
 """
 
 from __future__ import annotations
@@ -125,16 +128,15 @@ def history(api: Api, head: str) -> list[str]:
             wanted = entry["parents"][0]["sha"]
 
 
-def look(api: Api, sha: str) -> Commit:
+def look(api: Api, sha: str, record: bool) -> Commit:
     path = f"{REPO}/actions/workflows/office-agent-ci.yml/runs"
     runs = api(f"{path}?event=push&branch=main&head_sha={sha}&per_page=2", None)
     before = recorded(api, sha).get(RUN)
     commit = judge(sha, runs, before)
     now = (commit.state, commit.why, commit.url)
-    if before is None or now != (
-        before["state"],
-        before["description"] or "",
-        before["target_url"] or "",
+    if record and (
+        before is None
+        or now != (before["state"], before["description"] or "", before["target_url"] or "")
     ):
         post(api, commit)
     return commit
@@ -147,18 +149,18 @@ def post(api: Api, commit: Commit, context: str = RUN) -> None:
     api(f"{REPO}/statuses/{commit.sha}", fields)
 
 
-def track(api: Api) -> tuple[str, list[Commit]]:
-    """Every commit after the checkpoint, oldest first, recorded. Moves the checkpoint forward."""
+def track(api: Api, record: bool) -> tuple[str, list[Commit]]:
+    """Every commit after the checkpoint, oldest first. `record` also moves the checkpoint."""
     head = tip(api)
-    commits = [look(api, sha) for sha in reversed(history(api, head)[:-1])]
+    commits = [look(api, sha, record) for sha in reversed(history(api, head)[:-1])]
     settled = None
     for commit in commits:
         if commit.state != "success":
             break
         settled = commit
-    if settled:
+    if record and settled:
         post(api, Commit(settled.sha, "success", "every run up to here is settled"), CHECKPOINT)
-    if tip(api) != head:
+    if not record and tip(api) != head:
         raise Unsure("main moved during the check: run it again")
     return head, commits
 
@@ -170,9 +172,11 @@ def decide(commits: list[Commit]) -> int:
     return GO if states <= {"success", "pending"} else HOLD
 
 
-def check(api: Api, wait: Callable[[float], None] = time.sleep, tries: int = 7) -> int:
+def check(
+    api: Api, record: bool = False, wait: Callable[[float], None] = time.sleep, tries: int = 7
+) -> int:
     for attempt in range(tries):
-        head, commits = track(api)
+        head, commits = track(api, record)
         # GitHub needs some seconds to start a run after a merge.
         if attempt + 1 < tries and any(commit.missing for commit in commits):
             wait(10)
@@ -189,7 +193,7 @@ def check(api: Api, wait: Callable[[float], None] = time.sleep, tries: int = 7) 
 
 
 def settle(api: Api, sha: str, later: str) -> None:
-    _, commits = track(api)
+    _, commits = track(api, record=True)
     order = [commit.sha for commit in commits]
     if sha not in order or later not in order or order.index(later) <= order.index(sha):
         raise Unsure("both must be tracked commits on main, the answering one later")
@@ -203,6 +207,7 @@ def settle(api: Api, sha: str, later: str) -> None:
 
 def main(argv: list[str] | None = None, api: Api = gh) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--record", action="store_true")
     parser.add_argument("--settle", metavar="SHA")
     parser.add_argument("--by", metavar="LATER")
     args = parser.parse_args(argv)
@@ -214,7 +219,8 @@ def main(argv: list[str] | None = None, api: Api = gh) -> int:
     try:
         if args.settle:
             settle(api, args.settle, args.by)
-        return check(api)
+        result = check(api, record=args.record or bool(args.settle))
+        return GO if args.record or args.settle else result
     except (
         Unsure,
         LookupError,
