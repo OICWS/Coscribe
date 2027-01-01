@@ -7,9 +7,11 @@ To find a free slot tomorrow, connect your calendar. You can let Coscribe check 
 
 ## Connect a service {#add-a-connector}
 
-1. Open **Settings › Plugins › Find and add more plugins**. Select **Connectors**, choose the service and select **Connect**.
+1. Open **Settings › Plugins › Find and add more plugins**. Select **Connectors** to filter the marketplace. Search by name or choose **Show all** beside **Popular plugins**. Open the service and select **Connect**.
 2. If your browser opens a sign-in page, sign in on the service’s own site. Coscribe never sees your password.
-3. Back in **Settings › Plugins**, choose **Connectors** and open the service to check its status. Select **Retry** if it failed or **Sign in** if your sign-in expired.
+3. Back in **Settings › Plugins**, choose **Connectors** and open the service to check its status. Saved services that are offline or waiting for sign-in appear under **Needs attention**. Select **Retry** if it failed or **Sign in** if your sign-in expired.
+
+**Name in use** means a saved connector uses the same name for a different service. You can read the listing. To manage the existing connection, open **Your plugins** and check the service address.
 
 If Coscribe offers a connection in a conversation, select **Connect** on the card. Coscribe continues your task once connected. Choose **Not now** to set it up later in Settings.
 
@@ -26,6 +28,12 @@ Open the connector in **Settings › Plugins** and select **Tool permissions**. 
 | **Blocked** | Coscribe can't use it. |
 
 When a connector returns a direct file link in chat, ask Coscribe to save the original. The file appears above the message box and in the workspace’s `downloads` folder. Downloads follow the workspace’s network settings. If a link expires, ask Coscribe to export the file again.
+
+## Remove a connector {#remove-a-connector}
+
+In **Settings › Plugins**, open the connector’s **…** menu and choose **Remove connector**. You can also open the connector and choose **Remove connector** there. Check the name before you select **Remove**. Choose **Cancel** to keep the connection as it is.
+
+Removal clears the connection settings, saved tool permissions and local sign-in data for that connector. Your plugins stay installed. To use the tools again, add the connector and sign in if prompted. To revoke access at the service itself, use the service’s account settings.
 
 ## Use a connector in a workflow
 
