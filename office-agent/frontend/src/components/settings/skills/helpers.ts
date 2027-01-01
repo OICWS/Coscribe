@@ -16,7 +16,8 @@ export function extension(path: string): string {
 }
 
 export function shortDate(iso: string): string {
-  const date = new Date(iso);
+  // A calendar date from the catalog must stay on the same day west of UTC.
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso + "T00:00:00" : iso);
   const sameYear = date.getFullYear() === new Date().getFullYear();
   return formatDate(date, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
 }
@@ -57,7 +58,7 @@ export function buildFileTree(paths: string[]): FileTreeNode {
 
 /** SKILL.md's YAML header is metadata, shown in the header, not the page. */
 export function withoutFrontmatter(text: string): string {
-  return text.replace(/^---\n[\s\S]*?\n---\n?/, "");
+  return text.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
 }
 
 /** One row of Your plugins: a skill on its own, or a plugin standing for all its skills. */
