@@ -17,7 +17,7 @@ import {
 } from "../../lib/artifacts";
 import { FilterIcon, SearchIcon } from "../icons";
 import { ListSkeleton, Skeleton, SkeletonBar } from "../Skeleton";
-import { SlideMenu, type MenuEntry } from "../slides";
+import { SlideMenu, type MenuEntry } from "../SlideMenu";
 import { ArtifactCard, ArtifactRow } from "./ArtifactItems";
 import { ArtifactMenu } from "./ArtifactMenu";
 import { DesignSystemMenu } from "./DesignSystemMenu";
