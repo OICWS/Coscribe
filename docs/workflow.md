@@ -109,6 +109,16 @@ answer. Collins gets these once a day in one table. Without an answer, follow th
 undone, and wait if it cannot. Report data loss, a leak or a `main` that stays red at once.
 A decision goes in the issue or PR body as `**Decision:**`, with the options, the choice, by whom and why.
 
+**Look upstream before you build a general capability** (decision 0111), one any agent or desktop app
+needs: search, orchestration, context, a sandbox, browser control. This covers a new one, or replacing
+or largely rewriting ours, not a fix or a small change.
+1. Look for maintained upstream projects. Read their code, licence and Windows support, not only the README.
+2. Compare those that fit on a few of the same tasks: quality, reliability, speed, cost and upkeep.
+3. Reuse as is, adapt, or build from the design, whichever did better. For something new, writing our own needs
+   the reason. Replacing what works needs a clear gain.
+
+Before the code, put `**Upstream:**` in the task's issue or PR: what you checked, and why it is or isn't used.
+
 When the work shows that the plan is wrong, say so on the task's issue or to the coordinator. An architecture choice
 that a later session would reopen gets a decision record in the PR that makes it.
 

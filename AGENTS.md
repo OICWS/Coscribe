@@ -17,7 +17,7 @@ cloud sessions run; macOS is not developed, so don't build for it or list it as 
 | How to make a change: tests, code comments, commits, branches, PR text, checks, cloud sessions | `office-agent/CLAUDE.md` |
 | Frontend rules (build, components, screenshots) | `office-agent/frontend/AGENTS.md` |
 | Running an evaluation (it costs money) | `office-agent/evals/AGENTS.md` |
-| How to join, your role and task, scope and stopping, review, comments | `docs/workflow.md` |
+| How to join, your role and task, scope and stopping, when to look upstream before building, review, comments | `docs/workflow.md` |
 | Planning, assigning tasks, daily report, merging | `docs/coordination.md` |
 | What to do on a schedule | The recurring maintenance issue #2064 |
 | What is open, the order of work and the project's direction | `docs/plan.md` and the Plan issue it names |
