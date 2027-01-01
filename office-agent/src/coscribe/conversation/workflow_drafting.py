@@ -10,12 +10,19 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Protocol, cast
 
 from langchain_core.tools import BaseTool, InjectedToolCallId, StructuredTool
 
+from ..browser_viewport import (
+    DEFAULT_VIEWPORT,
+    TEST_VIEWPORT,
+    BrowserViewport,
+    WorkflowTestViewport,
+)
 from ..config import Settings
 from ..coordinator import CORE_TOOL_NAMES
 from ..runtime import get_tool_metadata, tool_metadata
@@ -34,6 +41,7 @@ from ..tools import (
     ScheduledTrigger,
     ScheduledTriggerStore,
     WorkspaceScope,
+    browser_run,
     page_screenshot,
 )
 from ..workflows import (
@@ -41,6 +49,7 @@ from ..workflows import (
     StepContext,
     StepRecord,
     TaskSource,
+    Workflow,
     WorkflowDraft,
     brings_outside_content,
     callable_tasks,
@@ -80,6 +89,30 @@ def _draft_from(messages: list[Any], draft_id: str) -> dict[str, Any]:
         if isinstance(data, dict) and data.get("draft_id") == draft_id:
             return data if isinstance(data.get("workflow"), dict) else {}
     return {}
+
+
+@asynccontextmanager
+async def _test_page(
+    thread: str, workflow: Workflow, size: BrowserViewport | None
+) -> AsyncIterator[bool]:
+    # A possible agent call needs the layout, but does not justify taking a screenshot.
+    direct = uses_browser(workflow)
+    if not direct and (size is None or not uses_browser(workflow, include_indirect=True)):
+        yield False
+        return
+    # Hold the same tabs through the last picture, even if another test is queued.
+    async with browser_run(thread):
+        if direct:
+            BROWSER_HOST.set_active(thread, True)
+        viewport = WorkflowTestViewport(thread, size) if size else None
+        token = TEST_VIEWPORT.set(viewport)
+        try:
+            yield direct
+        finally:
+            TEST_VIEWPORT.reset(token)
+            # An agent may finish without using the page. Leave the chat alone then.
+            if viewport is not None and viewport.used:
+                BROWSER_HOST.release_viewport(thread)
 
 
 async def _page_now(ctx: StepContext) -> str | None:
@@ -211,12 +244,15 @@ class WorkflowDrafting:
             except DraftFailed as exc:
                 return json.dumps({"status": "failed", "error": str(exc)}, ensure_ascii=False)
             if trigger is None:
+                previous = _draft_from(messages, draft_id)
+                if draft.browser_viewport is None:
+                    draft.browser_viewport = BrowserViewport.read(previous.get("browser_viewport"))
                 return json.dumps(
                     {
                         "status": "drafted",
                         "draft_id": self._host._next_draft_id(),
                         **draft.to_dict(),
-                        "environment": _draft_from(messages, draft_id).get("environment"),
+                        "environment": previous.get("environment"),
                         "next": "Test this version with TestWorkflow; the user reviews "
                         "it on a card after that.",
                     },
@@ -273,6 +309,11 @@ class WorkflowDrafting:
             try:
                 _name, data, trigger = self._workflow_to_change(messages, task_id, draft_id)
                 workflow = parse_workflow(data)
+                # A revision changes the saved steps, not the task's schedule settings.
+                size = trigger.browser_viewport if trigger else (
+                    BrowserViewport.read(_draft_from(messages, draft_id).get("browser_viewport"))
+                    or DEFAULT_VIEWPORT
+                )
             except (DraftFailed, ValueError, TypeError) as exc:
                 return json.dumps({"status": "failed", "error": str(exc)}, ensure_ascii=False)
             ctx = self.workflow_context(None)
@@ -294,25 +335,19 @@ class WorkflowDrafting:
                     }
                 )
 
-            browser = uses_browser(workflow)
-            if browser:
-                # The steps' own download waits must not take a file this
-                # conversation downloaded before the test.
-                BROWSER_HOST.set_active(self._host.thread_id, True)
-            # A test of a saved task reads what its runs remembered, and keeps nothing.
             store = ScheduledTriggerStore(self._host.settings.state_dir)
             memory = store.memory.values(trigger.trigger_id) if trigger is not None else None
-            result = await run_test(
-                workflow, ctx, inputs, report, self._host.thread_id,
-                send_for_real=send_for_real, memory=memory,
-            )  # fmt: skip
-            if browser:
-                # For the reviewer, not the model: the page the test ended on.
-                result["screenshot"] = await asyncio.to_thread(
-                    page_screenshot, self._host.thread_id, Path(self._host.settings.state_dir)
+            thread = self._host.thread_id
+            async with _test_page(thread, workflow, size) as capture_page:
+                result = await run_test(
+                    workflow, ctx, inputs, report, None, send_for_real=send_for_real, memory=memory,
                 )
-            if result["status"] == "failed" and browser:
-                result["page"] = await _page_now(ctx)
+                if capture_page:
+                    result["screenshot"] = await asyncio.to_thread(
+                        page_screenshot, thread, Path(self._host.settings.state_dir)
+                    )
+                    if result["status"] == "failed":
+                        result["page"] = await _page_now(ctx)
             result["next"] = {
                 "passed": "Tell the user it passed; they review it on the card.",
                 "stopped_at_approval": "It ran up to an approval step, or a step that asks "

@@ -23,7 +23,10 @@ from ..runtime_lg import redact_secrets
 FORMAT = "coscribe-problem-report/1"
 # What goes in from a check is named here. Its name, detail and fix are sentences for the person's
 # own screen and can hold a path or what a provider answered.
-CHECK_FIELDS = ("id", "state", "reason", "status")
+_CHECK_IDS = frozenset({"model", "python", "node", "conversion", "browser", "isolation", "sandbox"})
+_REASONS = frozenset(
+    {"none", "timeout", "does_not_start", "panel_only", "unsupported", "untested", "not_set_up"}
+)
 _WORDS_CHARS = 2000
 _STACK_CHARS = 20_000
 _LOG_BYTES = 2_000_000
@@ -68,6 +71,28 @@ def error_type(error: BaseException) -> str:
     kind = type(error)
     builtin = kind.__module__ == "builtins"
     return error_name(kind.__qualname__ if builtin else f"{kind.__module__}.{kind.__qualname__}")
+
+
+def _report_checks(
+    checks: Sequence[Mapping[str, Any]], local_names: frozenset[str]
+) -> list[dict[str, Any]]:
+    # When the check itself raises, /doctor uses its registered function name as the id.
+    known = _CHECK_IDS | local_names
+    rows = []
+    for check in checks:
+        key, state = check.get("id"), check.get("state")
+        if not isinstance(key, str) or key not in known or state not in ("ok", "off", "problem"):
+            continue
+        row: dict[str, Any] = {"id": key, "state": state}
+        reason, status = check.get("reason"), check.get("status")
+        if isinstance(reason, str) and reason and (
+            reason in _REASONS or error_name(reason) != "other"
+        ):
+            row["reason"] = reason
+        if key == "model" and type(status) is int and 100 <= status < 600:
+            row["status"] = status
+        rows.append(row)
+    return rows
 
 
 def _logger_name(name: str | None) -> str:
@@ -167,6 +192,7 @@ def problem_report(
     checks: Sequence[Mapping[str, Any]],
     crash: dict[str, Any] | None,
     words: str,
+    local_names: frozenset[str] = frozenset(),
 ) -> bytes:
     """The whole file. The window shows these bytes and saves these bytes."""
     report = {
@@ -180,7 +206,7 @@ def problem_report(
             "machine": platform.machine(),
         },
         "checked": checked.isoformat(timespec="seconds"),
-        "checks": [{key: check[key] for key in CHECK_FIELDS if check.get(key)} for check in checks],
+        "checks": _report_checks(checks, local_names),
         "window_error": crash,
         "server_errors": server_errors(state_dir),
         "words": str(redact_secrets(words.strip()))[:_WORDS_CHARS],

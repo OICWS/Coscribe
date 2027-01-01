@@ -429,8 +429,7 @@ class WorkflowTestProgressEvent(TypedDict):
 
 
 class TaskDraft(TypedDict):
-    """CreateScheduledTask's arguments as the model drafted them, or for EditScheduledTask the whole
-    task as it would be saved. Nothing is saved until the user reviews it."""
+    """A proposed task or edit. Nothing is saved until the person reviews it."""
 
     name: NotRequired[str]
     kind: NotRequired[str]
@@ -441,8 +440,8 @@ class TaskDraft(TypedDict):
     start_date: NotRequired[str | None]
     model: NotRequired[str | None]
     approval_mode: NotRequired[str]
-    # Set when this is a change to a saved task: which saved task, and which fields
-    # change.
+    browser_viewport: NotRequired[dict[str, int] | None]
+    # For an edit, the task and fields that change.
     trigger_id: NotRequired[str]
     changed: NotRequired[list[str]]
 

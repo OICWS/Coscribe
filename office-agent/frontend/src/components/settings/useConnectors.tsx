@@ -15,17 +15,18 @@ import {
 } from "../../lib/rest";
 import type { ConnectorToolPolicy, McpCatalogEntry, McpOAuthApps, McpServersResponse } from "../../types/settings";
 import { useFetchOnActive } from "../../lib/useFetchOnActive";
+import { ConfirmDialog } from "../ConfirmDialog";
+import { TrashIcon } from "../icons";
 import { AddCustomConnectorDialog } from "./connectors/AddCustomConnectorDialog";
 import { CatalogConnectorPage } from "./connectors/CatalogConnectorPage";
 import { ConnectorDetail } from "./connectors/ConnectorDetail";
 import { DiscoverCard } from "./connectors/DiscoverCard";
-import { buildRows, findPinnedNpmPackage } from "./connectors/helpers";
+import { buildRows, checkedCatalogAddress, findPinnedNpmPackage } from "./connectors/helpers";
 import { NoticeText } from "./connectors/NoticeText";
-import { notifyPendingChanged, pendingConnectorAdds, subscribePendingChanged } from "./connectors/pending";
+import { notifyPendingChanged, pendingConnectorAdds, pendingConnectorRemovals, subscribePendingChanged } from "./connectors/pending";
 import type { ConnectorRow, LocalServerArgs, Notice, RemoteServerArgs } from "./connectors/types";
 
 import type { ConnectorDraft } from "../../types/plugins";
-import type { Tab } from "./skills/types";
 import { matches } from "./skills/helpers";
 import { sk } from "../../lib/skillsCopy";
 
@@ -111,7 +112,7 @@ function useConnectorData(start: string | null) {
 }
 
 function connectorActions(
-  { apps, withPending, setNotice, setOpenName, refresh, pollLiveServers }: ReturnType<typeof useConnectorData>,
+  { apps, withPending, setNotice, setOpenName }: ReturnType<typeof useConnectorData>,
   refreshPackages: () => void,
 ) {
   const performAdd = (name: string, server: LocalServerArgs | RemoteServerArgs, manual = false) =>
@@ -152,21 +153,6 @@ function connectorActions(
       else setNotice({ text: cx("signInFailed", { name: result.error ? cx("detail", { name: result.error }) : cx("period") }), error: true });
     });
 
-  const disconnect = async (name: string) => {
-    try {
-      await removeMcpServer(name);
-      markCreated(connectorCreationKey(name), false);
-    } catch {
-      setNotice({ text: sk("connectionError"), error: true });
-      return;
-    }
-    setOpenName(null);
-    setNotice(null);
-    refresh();
-    pollLiveServers();
-    refreshPackages();
-  };
-
   const reconnect = (name: string) =>
     withPending(name, async () => {
       const result = await reconnectMcpServer(name);
@@ -190,22 +176,85 @@ function connectorActions(
       );
     });
 
-  return { performAdd, needsSetup, connectCatalog, signIn, disconnect, reconnect, checkUpdate, applyUpdate };
+  return { performAdd, needsSetup, connectCatalog, signIn, reconnect, checkUpdate, applyUpdate };
+}
+
+function useConnectorRemoval(
+  { rows, setNotice, setOpenName, refresh, pollLiveServers }: ReturnType<typeof useConnectorData>,
+  refreshPackages: () => void,
+) {
+  const [target, setTarget] = useState<ConnectorRow | null>(null);
+
+  const confirm = async ({ name, serverInfo }: ConnectorRow) => {
+    setTarget(null);
+    if (pendingConnectorRemovals.has(name)) return;
+    // Polling can replace a connection while the prompt is open. A change in
+    // sign-in or tool status is fine, but a different endpoint needs a fresh choice.
+    const current = rows.find((row) => row.name === name)?.serverInfo;
+    if (
+      !current || !serverInfo || current.server_url !== serverInfo.server_url || current.auth !== serverInfo.auth ||
+      current.command !== serverInfo.command || JSON.stringify(current.args ?? []) !== JSON.stringify(serverInfo.args ?? [])
+    ) {
+      setNotice({ text: cx("removalChanged", { name }), error: true });
+      return;
+    }
+    pendingConnectorRemovals.add(name);
+    notifyPendingChanged();
+    setNotice(null);
+    try {
+      await removeMcpServer(name);
+    } catch {
+      setNotice({ text: cx("removeFailed", { name }), error: true });
+      return;
+    } finally {
+      pendingConnectorRemovals.delete(name);
+      notifyPendingChanged();
+    }
+    markCreated(connectorCreationKey(name), false);
+    setOpenName((open) => open === name ? null : open);
+    refresh();
+    pollLiveServers();
+    refreshPackages();
+  };
+
+  if (!target) return { requestRemoval: setTarget, dialog: null };
+  const name = target.title === target.name ? target.name : `${target.title} (${target.name})`;
+  const host = target.serverInfo?.server_url && URL.parse(target.serverInfo.server_url)?.host;
+  const dialog = (
+    <ConfirmDialog
+      title={cx("removeTitle")}
+      description={
+        <div className="[overflow-wrap:anywhere]">
+          <p className="mb-2 font-medium">
+            <bdi>{name}</bdi>
+            {host && <span className="font-normal text-[var(--muted)]"> · <bdi>{host}</bdi></span>}
+          </p>
+          {cx("removeWarning")}
+        </div>
+      }
+      details={{ icon: <TrashIcon className="size-5" />, closeLabel: cx("close"), hint: cx("removeHint") }}
+      confirmLabel={cx("remove")}
+      cancelLabel={cx("cancel")}
+      onCancel={() => setTarget(null)}
+      onConfirm={() => void confirm(target)}
+    />
+  );
+  return { requestRemoval: setTarget, dialog };
 }
 
 export function useConnectors(
-  start: string | null, tab: Tab, setTab: (tab: Tab) => void, search: string,
-  refreshPackages: () => void, parentPlugin?: string,
+  start: string | null, backLabel: string, search: string, refreshPackages: () => void,
 ) {
   const [adding, setAdding] = useState<{ initial?: ConnectorDraft } | null>(null);
   const data = useConnectorData(start);
+  const removal = useConnectorRemoval(data, refreshPackages);
   const { rows, apps, notice, opened, status, refresh, setNotice, setOpenName, setPolicies, backToList } = data;
-  const { performAdd, needsSetup, connectCatalog, signIn, disconnect, reconnect, checkUpdate, applyUpdate } = connectorActions(data, refreshPackages);
-  const backLabel = parentPlugin ?? sk(tab === "discover" ? "discover" : "yourSkills");
+  const { performAdd, needsSetup, connectCatalog, signIn, reconnect, checkUpdate, applyUpdate } = connectorActions(data, refreshPackages);
+  const [catalogPage, setCatalogPage] = useState(!!start);
   let detail = null;
-  // Discover is the store: a connector opened there shows its store page
-  // whether or not it was added; Yours opens the page that manages it.
-  if (opened?.catalogEntry && (tab === "discover" || !opened.serverInfo)) {
+  // The same service can appear in both the installed preview and the catalog.
+  // Manage changes its detail page without leaving the marketplace.
+  if (opened?.catalogEntry && (catalogPage || !opened.serverInfo)) {
     detail = (
       <CatalogConnectorPage
         entry={opened.catalogEntry}
@@ -219,8 +268,8 @@ export function useConnectors(
         backLabel={backLabel}
         onConnect={() => connectCatalog(opened.catalogEntry!)}
         onSignIn={() => void signIn(opened.name)}
-        onManage={() => setTab("yours")}
-        onDisconnect={() => void disconnect(opened.name)}
+        onManage={() => setCatalogPage(false)}
+        onRemove={() => removal.requestRemoval(opened)}
       />
     );
   } else if (opened?.serverInfo) {
@@ -232,7 +281,7 @@ export function useConnectors(
         notice={notice}
         onBack={backToList}
         backLabel={backLabel}
-        onDisconnect={() => void disconnect(opened.name)}
+        onRemove={() => removal.requestRemoval(opened)}
         onReconnect={() => void reconnect(opened.name)}
         onSignIn={() => void signIn(opened.name)}
         onCheckUpdate={(pkg) => void checkUpdate(pkg, pinned?.version)}
@@ -245,16 +294,20 @@ export function useConnectors(
   const visible = rows.filter((r: ConnectorRow) => matches(search, r.name, r.title, r.catalogEntry?.description ?? "", r.catalogEntry?.made_by ?? ""));
   const yours = visible.filter((r) => r.serverInfo !== null);
   const discover = visible.filter((r) => r.catalogEntry !== null);
-  const openRow = (name: string) => {
+  const openRow = (name: string, catalog = false) => {
+    setCatalogPage(catalog);
     setNotice(null);
     setOpenName(name);
   };
   const cards = discover.flatMap(({ name, title, catalogEntry: entry, serverInfo }) => entry ? [{
-    // A manually configured server can share a directory name but point elsewhere.
-    checkedAddress: !!entry.server_url?.startsWith("https://") && (!serverInfo || serverInfo.server_url === entry.server_url),
-    title, element: <DiscoverCard key={`server:${name}`} entry={entry} added={serverInfo !== null} needsSetup={needsSetup(entry)}
-      pending={pendingConnectorAdds.has(name)} onOpen={() => openRow(name)}
-      onAdd={() => needsSetup(entry) ? openRow(name) : connectCatalog(entry)}
+    checkedAddress: checkedCatalogAddress(entry, serverInfo),
+    title, element: <DiscoverCard key={`server:${name}`} entry={entry} info={serverInfo} needsSetup={needsSetup(entry)}
+      pending={pendingConnectorAdds.has(name)} onOpen={() => openRow(name, true)}
+      onAdd={() => {
+        if (needsSetup(entry)) return openRow(name, true);
+        setCatalogPage(true);
+        connectCatalog(entry);
+      }}
     />,
   }] : []);
   const dialog = adding && (
@@ -264,13 +317,22 @@ export function useConnectors(
       onClose={() => setAdding(null)}
       onAdd={(name, server) => {
         setAdding(null);
+        setCatalogPage(false);
         setOpenName(name);
         void performAdd(name, server, !adding.initial);
       }}
     />
   );
+  const removing = !!opened && pendingConnectorRemovals.has(opened.name);
   return {
-    detail, dialog, yours, rows, openRow, status, refresh, disconnect, reconnect,
+    detail: detail && (
+      <>
+        {removing && <p role="status" className="text-sm text-[var(--muted)]">{cx("removing")}</p>}
+        <div inert={removing} className="contents">{detail}</div>
+        {removal.dialog}
+      </>
+    ),
+    dialog: removal.dialog ?? dialog, yours, rows, openRow, status, refresh, requestRemoval: removal.requestRemoval, reconnect,
     onCustom: () => setAdding({}),
     openDraft: (initial: ConnectorDraft) => setAdding({ initial }),
     notice: notice && <NoticeText notice={notice} />,

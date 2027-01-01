@@ -132,8 +132,11 @@ def test_testing_an_unknown_draft_says_so_lg(
     assert result == {"status": "failed", "error": "There's no draft 'nope' in this conversation."}
 
 
+@pytest.mark.parametrize(
+    "change", [{"at": "08:00"}, {"browser_viewport": {"width": 1600, "height": 950}}]
+)
 def test_editing_a_saved_task_asks_the_user_with_the_whole_task_lg(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: dict
 ) -> None:
     from coscribe.tools.bookkeeping.scheduled_tasks import ScheduledTriggerStore, create_trigger
 
@@ -141,7 +144,7 @@ def test_editing_a_saved_task_asks_the_user_with_the_whole_task_lg(
     task = create_trigger(
         store, name="Morning digest", kind="daily", at="09:00", prompt="Summarize the news."
     )
-    edit = _tool_call("c1", "EditScheduledTask", {"trigger_id": task.trigger_id, "at": "08:00"})
+    edit = _tool_call("c1", "EditScheduledTask", {"trigger_id": task.trigger_id, **change})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[edit]), AIMessage(content="Left it as is.")]
     )
@@ -149,7 +152,7 @@ def test_editing_a_saved_task_asks_the_user_with_the_whole_task_lg(
         with client.websocket_connect("/ws/t_edit_task") as ws:
             ws.receive_json()  # state
             ws.receive_json()  # history
-            ws.send_json({"type": "user_message", "text": "run it at 8 instead"})
+            ws.send_json({"type": "user_message", "text": "Apply the new task settings"})
             draft_event = _receive_until(ws, "task_draft_required")[-1]
             ws.send_json(
                 {
@@ -162,11 +165,14 @@ def test_editing_a_saved_task_asks_the_user_with_the_whole_task_lg(
 
     draft = draft_event["draft"]
     assert draft["trigger_id"] == task.trigger_id
-    assert draft["changed"] == ["at"]
-    assert (draft["name"], draft["kind"], draft["at"]) == ("Morning digest", "daily", "08:00")
+    assert draft["changed"] == list(change)
+    assert {key: draft[key] for key in change} == change
+    assert (draft["name"], draft["kind"]) == ("Morning digest", "daily")
+    assert draft["at"] == change.get("at", "09:00")
     assert draft["prompt"] == "Summarize the news."
     unchanged = store.load(task.trigger_id)
     assert unchanged is not None and unchanged.schedule.at == "09:00"
+    assert unchanged.browser_viewport == task.browser_viewport
 
 
 def test_a_draft_saved_under_the_old_id_is_still_found() -> None:
