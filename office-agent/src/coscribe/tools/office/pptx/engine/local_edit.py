@@ -33,7 +33,7 @@ from lxml import etree
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
-from . import action_targets, retained_png, svg_delete, svg_inline, svg_size
+from . import action_targets, retained_png, svg_delete, svg_inline, svg_insert, svg_size
 from .history import COMMENTS, HISTORY, read_log, record_state, state_digest
 from .object_ids import bind_ids
 from .panel_check import PanelCheck, Receipt, dependencies_of, links_of, pictures_of
@@ -338,6 +338,31 @@ def _transition(
     return Edit(updated, apply, lambda: check.scope.slide_field(index + 1, "transition"))
 
 
+def _add_box(
+    page: Path, box: svg_insert.Insertion, check: PanelCheck, index: int, root: Path
+) -> Edit | None:
+    built = _compile(page, box.svg, root)
+    shapes = _named(built).get(box.key, [])
+    if len(shapes) != 1:
+        return None
+    number = shapes[0].find(f"./*/{_P}cNvPr").get("id")
+    slide = check.prs.slides[index]
+    if box.key in _named(slide) or any(
+        n.get("id") == number for n in slide.element.iter(_P + "cNvPr")
+    ):
+        return None
+
+    def apply(saved: Any, projected: Any) -> None:
+        shape = deepcopy(box.shape)
+        shape.find(f"./*/{_P}cNvPr").set("id", number)
+        saved.shapes._spTree.append(shape)
+
+    def allow() -> None:
+        check.scope.request(index + 1, int(number), "shape")
+
+    return Edit(box.svg, apply, allow)
+
+
 def _objects(
     page: Path,
     index: int,
@@ -360,7 +385,16 @@ def _objects(
     args = (page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width)
     changed, selection = _select_change(args, removed)
     if changed is None:
-        return None
+        if removed is not None:
+            return None
+        box = svg_insert.project(*args)
+        if box is None:
+            return None
+        raw = page.read_text(encoding="utf-8")
+        original_page = Changed(raw, raw, (), CANVAS[0] / width)
+        if _shape_ids(slide, original_page, lambda svg: _compile(page, svg, root)) is None:
+            return None
+        return _add_box(page, box, check, index, root)
 
     changed = action_targets.bind(slide, changed, lambda svg: _compile(page, svg, root))
     ids = _shape_ids(slide, changed, lambda svg: _compile(page, svg, root))
@@ -380,7 +414,7 @@ def _select_change(
     selection = svg_inline.project(*args)
     if selection is not None:
         return selection.page, selection
-    return svg_size.project(*args), None
+    return svg_size.project(*args) or svg_insert.retype(*args), None
 
 
 def _apply_objects(
@@ -447,6 +481,9 @@ def _fills(shape: Any, change: Change) -> list[Any]:
         holders = [shape.find(_P + "spPr")]
     else:
         holders = list(shape.iterfind(f"{_P}txBody/{_A}p/*/{_A}rPr"))
+        # A wrapping text box also carries the last run's colour at
+        # the paragraph end. It must pass the same exact colour check.
+        holders.extend(shape.iterfind(f"{_P}txBody/{_A}p/{_A}endParaRPr"))
     return [child for holder in holders for child in holder if child.tag in _FILLS]
 
 
@@ -485,9 +522,12 @@ def _allow(check: PanelCheck, number: int, slide: Any, ident: str, change: Chang
         allowed.add(f"name {at}")
     if change.words:
         check.scope.request(number, int(ident), "text")
-        allowed.add(f"width {at}")
+        if not isinstance(change, svg_insert.Retyped):
+            allowed.add(f"width {at}")
     if change.colour:
         check.scope.request(number, int(ident), "text_color" if change.is_text else "fill")
+        if change.is_text and shape.find(f"{_P}txBody/{_A}p/{_A}endParaRPr") is not None:
+            check.scope.request(number, int(ident), "paragraph_end_color")
     if isinstance(change, svg_size.Sized):
         check.scope.request(number, int(ident), "text_format")
     elif change.resized:
@@ -520,6 +560,9 @@ def _replace(shape: Any, projected: Any, path: str) -> None:
 
 def _apply(saved: Any, built: Any, ident: str, change: Change, px: float, page_px: float) -> None:
     shape, projected = _shape(saved, ident), _shape(built, ident)
+    if isinstance(change, svg_insert.Retyped):
+        change.apply(shape)
+        return
     old, new = _transform(shape), _transform(projected)
     if dict(old.attrib) != dict(new.attrib):
         raise VerificationError("PowerPoint save refused, unexpected rotation.")

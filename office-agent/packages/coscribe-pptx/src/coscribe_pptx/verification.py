@@ -193,6 +193,13 @@ def _text_fields(text: Any, at: str, fields: dict[str, Any], asked: set[str]) ->
         fills = [(look, child) for look in looks for child in look if child.tag in _FILL]
         fields[f"text_color {at}"] = [_take(child) for _, child in fills]
         _drop_empty_looks(text)
+    if f"paragraph_end_color {at}" in asked:
+        fields[f"paragraph_end_color {at}"] = [
+            _take(child)
+            for end in text.iterfind(f"{_A}p/{_A}endParaRPr")
+            for child in list(end)
+            if child.tag in _FILL
+        ]
     if f"text_format {at}" in asked:
         fields[f"words {at}"] = [
             [node.text for node in line.iter(_A + "t")] for line in text.iterfind(_A + "p")

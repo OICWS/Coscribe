@@ -1,6 +1,6 @@
 import { copy as slideCopy } from "./copy";
 import { SlideGroupTarget } from "./SlideGroupTarget";
-import { dragStarter, useSlideSelection, SelectionFrames } from "./useSlideSelection";
+import { dragStarter, setPosition, useSlideSelection, SelectionFrames } from "./useSlideSelection";
 import { tableEntry } from "./tableEntry";
 import { MoveGuides, SlideHover, type Drag } from "./SlideGuides";
 import { slideCanvas } from "../../lib/slides";
@@ -676,9 +676,10 @@ function useEditorInput(
         else els[drag.index].removeAttribute("data-direction");
       }, false);
     }
-    if (moved && drag.handle[0] === 0 && drag.handle[1] === 0 && stackDrop.finish(drag.index, drag.box)) return;
+    const resizing = drag.handle[0] !== 0 || drag.handle[1] !== 0;
+    if (moved && !resizing && stackDrop.finish(drag.index, drag.box)) return;
     stackDrop.clear();
-    if (moved) slide.change((els) => setBox(els[drag.index], drag.box), drag.handle[0] !== 0 || drag.handle[1] !== 0);
+    if (moved) slide.change((els) => (resizing ? setBox : setPosition)(els[drag.index], drag.box), resizing);
     else place(drag.index, drag.start);
   };
   const cancel = () => {
@@ -705,7 +706,7 @@ function useEditorInput(
     const box = boxes[selected] && dragBox(boxes[selected], [0, 0], action[0], action[1]);
     if (!box || inStack(elementsOf(slide.doc!)[selected])) return;
     place(selected, box);
-    slide.change((els) => setBox(els[selected], box), false);
+    slide.change((els) => setPosition(els[selected], box), false);
   };
   return { selection, boxes, selected, target, selectGroup, select: setSelected, drag, drop: stackDrop.drop, point, startDrag, onMove, onUp, onKey, cancel };
 }

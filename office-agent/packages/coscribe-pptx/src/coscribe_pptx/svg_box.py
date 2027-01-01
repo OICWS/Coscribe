@@ -95,7 +95,7 @@ def from_paragraph(
 def paragraph(node: ET.Element, scale: float, ctx: ConvertContext, *, native: bool = False) -> str:
     """Expose the actual user-sized box, including space below its first line."""
     role = node.get("data-text-role", "p")
-    if role not in _KINDS or (len(node) and role != "ul"):
+    if role not in _KINDS:
         raise ValueError("unexpected text box content")
     width, height = node.attrib[EXTENT].split()
     anchor = node.attrib["text-anchor"]
@@ -144,6 +144,24 @@ def paragraph(node: ET.Element, scale: float, ctx: ConvertContext, *, native: bo
             ET.SubElement(elem, "li").text = line.text
     else:
         elem.text = node.text
+        for span in node:
+            if (
+                span.tag != SVG + "tspan"
+                or len(span)
+                or set(span.attrib) - {"font-weight", "font-style", "text-decoration", "fill"}
+                or span.get("text-decoration", "none") not in {"underline", "none"}
+            ):
+                raise ValueError("unexpected text box run")
+            ink = {
+                ("color" if key == "fill" else key): value
+                for key, value in span.attrib.items()
+                if key != "text-decoration"
+            }
+            child = ET.SubElement(elem, "span", style=";".join(f"{k}:{v}" for k, v in ink.items()))
+            child.tail = span.tail
+            if span.get("text-decoration") == "underline":
+                child = ET.SubElement(child, "u")
+            child.text = span.text
     return ET.tostring(elem, encoding="unicode")
 
 
@@ -164,6 +182,12 @@ def plan_box(node: ET.Element, report: PageReport, ctx: ConvertContext | None = 
 
 def convert(node: ET.Element, ctx: ConvertContext, report: PageReport) -> ShapeResult:
     box = plan_box(node, report, ctx)
+    if node.get("data-shared-script") == "1":
+        # Formatting a selection must not retag the words or the paragraph mark.
+        plain = ET.Element(node.tag, node.attrib)
+        plain.text = "".join(node.itertext())
+        (paragraph,) = plan_box(plain, report, ctx).paragraphs
+        (box.base_run,) = paragraph.runs
     box.shape_id = ctx.next_id()
     x, y, w, h = (round(v * EMU_PER_PX) for v in box.box)
     return ShapeResult(text_box_xml(box), bounds_emu=(x, y, x + w, y + h))

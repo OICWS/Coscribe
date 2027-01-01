@@ -1,5 +1,5 @@
 import { useCallback, useState, type PointerEvent } from "react";
-import { dragBox, elementsOf, inStack, setBox, type Box } from "../../lib/slideSource";
+import { boxOf, dragBox, elementsOf, inStack, setBox, setStyle, type Box } from "../../lib/slideSource";
 import type { SlidePart } from "../../lib/slideEditing";
 import { isLine } from "./sectionDom";
 import type { Point } from "../../lib/slideLine";
@@ -24,9 +24,18 @@ function bounds(boxes: Box[]): Box {
   return [x, y, Math.max(...boxes.map(b => b[0] + b[2])) - x, Math.max(...boxes.map(b => b[1] + b[3])) - y];
 }
 
+// A move keeps the measured frame. Rounding its other edges would make the next
+// insertion look like a second edit to the previously moved element.
+export function setPosition(el: Element, box: Box) {
+  const prior = boxOf(el);
+  if (!prior) return setBox(el, box);
+  if (box[0] !== prior[0]) setStyle(el, "left", `${Math.round(box[0])}px`);
+  if (box[1] !== prior[1]) setStyle(el, "top", `${Math.round(box[1])}px`);
+}
+
 export function moveMembers(members: number[], boxes: Boxes, dx: number, dy: number, change: Change) {
   change(els => {
-    for (const i of members) setBox(els[i], dragBox(boxes[i]!, [0, 0], dx, dy));
+    for (const i of members) setPosition(els[i], dragBox(boxes[i]!, [0, 0], dx, dy));
   }, false);
 }
 
