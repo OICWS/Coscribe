@@ -14,14 +14,39 @@ fi
 fast=0
 [ "${1:-}" = "--fast" ] && fast=1
 
+# COSCRIBE_CHECK_TIMING=1 prints only completed phase IDs and elapsed ms to stderr.
+# Linux uptime has 10 ms resolution and includes suspend. Keep the commands outside
+# functions and conditionals so errexit and signal handling stay with the original shell.
+phase_start_ms=
+phase_mark() {
+  [[ ${COSCRIBE_CHECK_TIMING:-} == 1 && ${OSTYPE:-} == linux* ]] || return 0
+  local seconds fraction rest now
+  if ! IFS='. ' read -r seconds fraction rest 2>/dev/null </proc/uptime ||
+     [[ ! $seconds =~ ^[0-9]{1,12}$ || ! $fraction =~ ^[0-9]{2}$ ]]; then
+    phase_start_ms=
+    return 0
+  fi
+  now=$((10#$seconds * 1000 + 10#$fraction * 10))
+  if [[ $1 == start ]]; then
+    phase_start_ms=$now
+  elif [[ -n $phase_start_ms ]] && (( now >= phase_start_ms )); then
+    printf '%d %d\n' "$1" "$((now - phase_start_ms))" >&2 || :
+  fi
+}
+
 echo "== frontend: tsc -b and vite build =="
 # `tsc -b` is stricter than `tsc --noEmit -p .`; CI runs this one.
+phase_mark start
 (cd frontend && npm run build)
+phase_mark 1
 
 echo "== frontend unit tests (vitest) =="
+phase_mark start
 (cd frontend && npm test)
+phase_mark 2
 
 echo "== oxlint =="
+phase_mark start
 (cd frontend && npx --no-install oxlint)
 
 echo "== ruff =="
@@ -51,9 +76,11 @@ python scripts/gen_components.py --check
 
 echo "== ratchet =="
 python scripts/ratchet.py --enforce
+phase_mark 3
 
 if [ "$fast" -eq 0 ]; then
   echo "== pytest =="
+  phase_mark start
   # COSCRIBE_TESTS: the test files a pull request selected (scripts/ci_scope.py, decision 0059).
   # Empty means every test; the coverage floor is only measured then.
   read -r -a tests <<< "${COSCRIBE_TESTS:-}"
@@ -65,5 +92,6 @@ if [ "$fast" -eq 0 ]; then
   else
     pytest -q -n 4 --reruns 1 "${tests[@]}"
   fi
+  phase_mark 4
 fi
 echo "All checks passed."
