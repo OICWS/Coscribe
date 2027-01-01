@@ -11,7 +11,7 @@ Open **Task details** and find **What Coscribe knows about this folder**. Anyone
 
 1. Check the skills, connectors and variables supplied to scripts.
 2. Review the actions listed under **Runs without asking**, **Always asks first** and **Never runs**.
-3. Click **Use them** if you agree. If someone changes these files outside Coscribe, it asks again.
+3. Click **Use them** if you agree. If someone changes these files outside Coscribe, it asks again. An app update can also ask once more about a folder you accepted before.
 
 Anything new or changed waits for your agreement. Meanwhile, the **Always asks first** and **Never runs** rules you accepted earlier still apply. If the rules in `.coscribe/settings.json` changed or the file was removed, Coscribe says so and lists the accepted rules that end when you click **Confirm**. **Use them** and **Confirm** accept only what the card shows. If the folder changes before you click, the card shows its current content and asks again.
 
