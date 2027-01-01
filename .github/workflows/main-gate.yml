@@ -1,0 +1,46 @@
+name: Main gate
+
+# Record which commits of main have an unfinished or failed run (decision 0110). The merger reads
+# these records with office-agent/scripts/main_gate.py; its own GitHub access may not write them.
+"on":
+  workflow_run:
+    workflows: ["Coscribe CI"]
+    types: [requested, completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      settle:
+        description: A commit of main whose failed or uncertain run a later one answers (full SHA)
+        type: string
+      by:
+        description: The later commit of main whose run passed (full SHA)
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+  statuses: write
+
+# Each run looks at every open commit, so a waiting one may be replaced. A settlement may not.
+concurrency:
+  group: main-gate-${{ inputs.settle && github.run_id || 'record' }}
+
+jobs:
+  record:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SETTLE: ${{ inputs.settle }}
+          BY: ${{ inputs.by }}
+        run: |
+          if [ -n "$SETTLE$BY" ]; then
+            python3 -I office-agent/scripts/main_gate.py --settle "$SETTLE" --by "$BY"
+          else
+            python3 -I office-agent/scripts/main_gate.py --record
+          fi

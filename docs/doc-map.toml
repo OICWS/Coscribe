@@ -101,6 +101,7 @@ covers = [
 [[doc]]
 path = "docs/coordination.md"
 covers = [
+  ".github/workflows/main-gate.yml",
   ".github/workflows/merge-candidate.yml",
   "office-agent/scripts/ci_gate.py",
   "office-agent/scripts/main_gate.py",

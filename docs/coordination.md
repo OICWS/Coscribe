@@ -179,12 +179,14 @@ Linux and Windows run once, in the merge candidate (decision 0092).
    and before **every** merge, also inside a group, run `python office-agent/scripts/main_gate.py`:
    - Exit 0: go on. Runs that have not finished are recorded and don't hold you up.
    - Exit 1: a run failed. Only its fix is dispatched and merged. It ends when a second attempt
-     passes, or when the fix's own run has passed and you ran
-     `main_gate.py --settle <failed commit> --by <commit of the fix>`.
+     passes, or when the fix's own run has passed and you settled the failure:
+     `gh workflow run main-gate.yml --ref main -f settle=<failed commit> -f by=<commit of the fix>`
+     (full SHAs), then ran the script again once that finished.
    - Exit 2: hold. A run is missing, cancelled or unreadable. Run the cancelled one again, or
      settle the commit by a later one whose run passed.
-   The script keeps its list on GitHub, as `main-run` and `main-checkpoint` statuses on `main`'s
-   commits, so a restarted or new merger just runs it. While it says that runs are unfinished, don't
+   The script only reads. The [Main gate](../.github/workflows/main-gate.yml) workflow keeps the list on
+   GitHub, as `main-run` and `main-checkpoint` statuses on `main`'s commits, so a restarted or new
+   merger just runs the script. While it says that runs are unfinished, don't
    turn on auto-merge: GitHub would merge without this check.
    If an item fails, the authorized reviewer leaves one comment on the PR naming the failed
    check and the needed fix. The executor corrects it.
