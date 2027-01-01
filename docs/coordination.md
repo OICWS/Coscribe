@@ -175,11 +175,18 @@ Linux and Windows run once, in the merge candidate (decision 0092).
       its merge candidate and all required checks pass on the current head. When a run on
       `main` is red, rule "main is red" in `office-agent/CLAUDE.md` applies.
    **Don't wait for `main`'s own run** (decision 0110). Each merge starts one on the full Linux
-   tests. Dispatch the next group as soon as the last one has merged. Before each dispatch and
-   before each group's first merge, list the runs:
-   `gh api "repos/{owner}/{repo}/actions/workflows/office-agent-ci.yml/runs?branch=main&event=push&per_page=100" --jq '.workflow_runs[]|[.head_sha[:8],.status,.conclusion]|@tsv'`.
-   A run that failed stops all but its fix, even when a later one passed, until its fix
-   has merged or a second attempt of it passed.
+   tests. Dispatch the next group as soon as the last one has merged. Right before each dispatch
+   and before **every** merge, also inside a group, run `python office-agent/scripts/main_gate.py`:
+   - Exit 0: go on. Runs that have not finished are recorded and don't hold you up.
+   - Exit 1: a run failed. Only its fix is dispatched and merged. It ends when a second attempt
+     passes, or when the fix's own run has passed and you ran
+     `main_gate.py --settle <failed commit> --by <commit of the fix>`.
+   - Exit 2: hold. A run is missing, cancelled or unreadable. Run the cancelled one again, or
+     settle the commit by a later one whose run passed.
+   The script keeps its list on GitHub, as `main-run` and `main-checkpoint` statuses on `main`'s
+   commits, so a restarted or new merger just runs it. The first merger starts the list once with
+   `--start <commit of main whose run passed>`. While it says that runs are unfinished, don't
+   turn on auto-merge: GitHub would merge without this check.
    If an item fails, the authorized reviewer leaves one comment on the PR naming the failed
    check and the needed fix. The executor corrects it.
 3. **Leftovers** go in the PR's "Follow-ups" and in `docs/plan.md`, or in a new issue ("Issues" above). Closing an issue as done says in one line where it shipped and where any

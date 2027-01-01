@@ -175,7 +175,7 @@ Nothing is pushed to `main` directly.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
 - **Never push to `main`.** Only the merger (`docs/coordination.md`) merges an accepted PR
   or turns on its auto-merge after reading the diff (decisions 0085 and 0089).
-- **`main` is red:** nothing merges except the fix. If the cause is the last
+- **`main` is red** (`scripts/main_gate.py` says so): nothing merges except the fix. If the cause is the last
   merged PR and no fix PR is open within 15 minutes, open a `git revert` PR.
 
 `git fetch` through this environment's proxy can return a stale
