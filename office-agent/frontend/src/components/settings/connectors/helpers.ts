@@ -60,6 +60,19 @@ export function insertAtCaret(field: HTMLTextAreaElement | null, text: string, i
   return text.slice(0, start) + insert + text.slice(end);
 }
 
+// Configuration keys are unique. A namesake blocks adding the catalog entry
+// but must never supply its sign-in, status or removal action.
+export function catalogNameConflict(entry: McpCatalogEntry, server: ConnectorRow["serverInfo"]) {
+  if (!server) return false;
+  if (entry.server_url || server.server_url) return entry.server_url !== server.server_url;
+  return !entry.command || entry.command !== server.command ||
+    JSON.stringify(entry.args ?? []) !== JSON.stringify(server.args ?? []);
+}
+
+export function checkedCatalogAddress(entry: McpCatalogEntry | null, server: ConnectorRow["serverInfo"]) {
+  return !!entry?.server_url?.startsWith("https://") && !catalogNameConflict(entry, server);
+}
+
 export function buildRows(catalog: McpCatalogEntry[], servers: McpServersResponse): ConnectorRow[] {
   const rows: ConnectorRow[] = catalog.map((entry) => ({
     name: entry.name,

@@ -20,6 +20,7 @@ from contextvars import Context, ContextVar
 from copy import copy
 from pathlib import Path, PureWindowsPath
 
+from ..browser_viewport import TEST_VIEWPORT
 from ..needs_permission import NeedsPermission
 from ..runtime import current_agent
 from ._revisions import checks_for_turn
@@ -200,7 +201,7 @@ class WorkspaceScope:
 
     @staticmethod
     def workflow_context(thread_id: str | None = None) -> Context:
-        """Keep only the preview owner in a fresh step or its delegated graph."""
+        """Keep only this thread's preview owner and test layout in a fresh agent graph."""
         child = Context()
         owner = _PREVIEW_OWNER.get()
         thread = thread_id if thread_id is not None else (owner[0] if owner else "")
@@ -219,6 +220,9 @@ class WorkspaceScope:
 
         # Even a missing owner must go through the check before a renderer starts.
         child.run(_PREVIEW_OWNER.set, (thread, current))
+        viewport = TEST_VIEWPORT.get()
+        if viewport is not None and viewport.thread_id == thread:
+            child.run(TEST_VIEWPORT.set, viewport)
         return child
 
     @staticmethod

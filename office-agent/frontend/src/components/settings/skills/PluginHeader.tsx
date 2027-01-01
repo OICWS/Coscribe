@@ -23,7 +23,7 @@ export function PluginHeader({ name, source, icon, children, onBack, backLabel }
       <header className="flex flex-wrap items-center gap-3">
         {icon}
         <div className="min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]">
-          <h2 className="text-lg font-semibold">{name}</h2>
+          <h2 className="text-lg font-semibold @sm:text-2xl">{name}</h2>
           <p className="text-sm text-[var(--muted)]">{source}</p>
         </div>
         {children && <div className="ml-auto flex flex-wrap items-center gap-2">{children}</div>}

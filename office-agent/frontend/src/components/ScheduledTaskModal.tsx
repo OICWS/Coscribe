@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { createScheduledTask, getProviders, patchScheduledTask, providerModelIds } from "../lib/rest";
 import type { Workflow } from "../types/workflow";
-import type { ApprovalMode, ScheduledTask } from "../types/settings";
+import type { ApprovalMode, BrowserViewport, ScheduledTask } from "../types/settings";
 import type { TaskDraft } from "../types/wire";
 import { CloseIcon } from "./icons";
 import {
@@ -18,6 +18,7 @@ import {
 import { allSteps } from "../lib/workflowTree";
 import { DEFAULT_ENVIRONMENT } from "./EnvironmentDialog";
 import { EnvironmentPicker } from "./EnvironmentPicker";
+import { useTaskViewport } from "./workflow";
 import { FrequencyRow } from "./ScheduleFields";
 import { SelectMenu } from "./SelectMenu";
 import { DIALOG_INSET_CLASS } from "../lib/titleBar";
@@ -128,6 +129,7 @@ interface ScheduledTaskModalProps {
   /** Create a task that runs this workflow (empty: steps are then built
    * on its page). */
   newWorkflow?: Workflow;
+  suggestedViewport?: BrowserViewport;
   initialName?: string;
   /** The environment runs use, when the task comes from a conversation: that conversation's. */
   initialEnvironment?: string | null;
@@ -136,11 +138,6 @@ interface ScheduledTaskModalProps {
   fromThread?: string;
 }
 
-/** The Create/Edit scheduled task form; reachable
- * from RunPanel's "New task" menu, a task card/sidebar row's "Edit"
- * action, and the detail page's pencil icon (all pass a different `task`
- * prop into the same component rather than duplicating the form three
- * times). */
 /** What the workflow task runs, and under it its environment, picked as under the message box. */
 function WorkflowBox({ summary, environment, onPick }: { summary: string; environment: string; onPick: (id: string) => void }) {
   return (
@@ -153,19 +150,14 @@ function WorkflowBox({ summary, environment, onPick }: { summary: string; enviro
   );
 }
 
-export function ScheduledTaskModal({
-  task,
-  draft,
-  onClose,
-  onSaved,
-  newWorkflow,
-  initialName,
-  initialEnvironment,
-  fromDraft,
-  fromThread,
-}: ScheduledTaskModalProps) {
+/** Create or edit a workflow or a scheduled prompt, including a draft from chat. */
+export function ScheduledTaskModal(props: ScheduledTaskModalProps) {
+  const { task, draft, onClose, onSaved, newWorkflow, suggestedViewport } = props;
+  const { initialName, initialEnvironment, fromDraft, fromThread } = props;
   const isEdit = task !== null;
   const workflow = task?.workflow ?? newWorkflow ?? null;
+  const proposal = !task || draft?.changed?.includes("browser_viewport") ? draft?.browser_viewport : null;
+  const viewport = useTaskViewport(task, workflow, suggestedViewport ?? proposal ?? undefined);
   const [initial] = useState(() => ({ ...initialValues(task, draft), ...(initialName ? { name: initialName } : {}) }));
   const [name, setName] = useState(initial.name);
   const [instructions, setInstructions] = useState(initial.instructions);
@@ -191,8 +183,10 @@ export function ScheduledTaskModal({
     if (!trimmedInstructions && !workflow) return setError(taskText("instructionsAreRequired"));
     const missing = scheduleProblem(schedule);
     if (missing) return setError(missing);
+    if (viewport.invalid) return setError(taskText("runViewportInvalid"));
     const payload = {
       name: trimmedName,
+      ...viewport.changes,
       prompt: trimmedInstructions,
       model: model || null,
       approval_mode: approvalMode,
@@ -296,6 +290,8 @@ export function ScheduledTaskModal({
           )}
 
           <FrequencyRow form={schedule} onChange={setSchedule} workflow={workflow} taskId={webhookTaskId(task)} />
+
+          {viewport.fields}
 
           {!workflow && <RunLimits approvalMode={approvalMode} onApprovalMode={setApprovalMode} maxSteps={maxSteps} onMaxSteps={setMaxSteps} />}
 

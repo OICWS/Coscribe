@@ -28,6 +28,16 @@ const render = (filter: "all" | "connectors" | "skills" = "all", start: string |
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // jsdom has no modal methods. Keep the stand-ins on this test's dialogs.
+  const create = document.createElement.bind(document);
+  vi.spyOn(document, "createElement").mockImplementation((tag, options) => {
+    const element = create(tag, options);
+    if (element instanceof HTMLDialogElement) {
+      element.showModal = () => { element.open = true; };
+      element.close = () => { element.open = false; };
+    }
+    return element;
+  });
   document.body.append(box);
   root = createRoot(box);
   requests = [];
@@ -70,6 +80,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   box.remove();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   setLocale("en");
 });
@@ -216,6 +227,7 @@ it("uses the panel preference in desktop settings and never sends a permission p
 
 it("opens the connector catalog page directly from the chat deep link without connecting", async () => {
   await render("connectors", "provider");
+  expect(buttons("Remove connector")).toHaveLength(0);
   expect(box.querySelector("h2")?.textContent).toBe("Service");
   expect(buttons("Connect")).toHaveLength(1);
   await press("Plugin marketplace");
@@ -247,7 +259,85 @@ async function openService(name: string) {
   await pressComponent(name);
 }
 
-it("offers the declared URL again after disconnecting without closing Settings", async () => {
+const removalPrompt = () => document.querySelector<HTMLDialogElement>("dialog[open]")!;
+const answerRemoval = (label: string) => act(async () => {
+  [...removalPrompt().querySelectorAll("button")].find((button) => button.textContent === label)!.click();
+});
+
+it("explains connector removal from the row menu and sends nothing on Escape or Cancel", async () => {
+  await render("connectors");
+  for (const dismiss of ["Escape", "Cancel"]) {
+    await press("Options for personal");
+    expect(buttons("Refresh tools list")).toHaveLength(1);
+    expect(buttons("Disconnect")).toHaveLength(0);
+    await press("Remove connector");
+    const prompt = removalPrompt();
+    expect(prompt.querySelector("h2")?.textContent).toBe("Remove connector?");
+    expect(prompt.textContent).toContain("personal");
+    expect(prompt.textContent).toContain("connection settings");
+    expect(prompt.textContent).toContain("tool permissions");
+    expect(prompt.textContent).toContain("sign-in");
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    if (dismiss === "Escape") {
+      const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      await act(async () => { document.activeElement!.dispatchEvent(escape); });
+      expect(escape.defaultPrevented).toBe(true);
+    } else await answerRemoval("Cancel");
+    expect(removalPrompt()).toBeNull();
+    expect(buttons("Open personal")).toHaveLength(1);
+    expect(requests.every((r) => r.method === "GET")).toBe(true);
+  }
+});
+
+it.each([
+  { connected: true },
+  { connected: false },
+  { connected: false, signin: { url: "https://example.com/login" } },
+])("confirms removal on the marketplace page, including during sign-in (%j)", async (info) => {
+  const server_url = "https://example.com/private";
+  withPluginData({
+    "/api/mcp/catalog": [{ name: "provider", title: "Service", description: "Hosted service", server_url }],
+    "/api/mcp/servers": { provider: { ...info, server_url } },
+  });
+  await render("connectors", "provider");
+  expect(buttons("Cancel")).toHaveLength(0);
+  await press("Remove connector");
+  expect(removalPrompt().textContent).toContain("Service");
+  expect(removalPrompt().textContent).toContain("provider");
+  expect(removalPrompt().textContent).toContain("example.com");
+  expect(removalPrompt().textContent).not.toContain("/private");
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+  await answerRemoval("Remove");
+  expect(requests.filter((r) => r.method !== "GET")).toEqual([
+    { method: "DELETE", path: "/api/mcp/servers/provider", body: undefined },
+  ]);
+  // A rejected DELETE must leave the original connector actions available.
+  expect(box.textContent).toContain("Couldn’t remove");
+  expect(buttons("Remove connector")).toHaveLength(1);
+  if ("signin" in info) expect(box.querySelector('a[href="https://example.com/login"]')).not.toBeNull();
+});
+
+it("does not apply an old confirmation to a connector replaced under the same name", async () => {
+  const provider = { connected: true, server_url: "https://first.example/mcp" };
+  withPluginData({ "/api/mcp/servers": { provider } });
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    await render("connectors");
+    await press("Options for Service");
+    await press("Remove connector");
+    provider.server_url = "https://second.example/mcp";
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(box.textContent).toContain("second.example");
+    await answerRemoval("Remove");
+    expect(requests.every((r) => r.method === "GET")).toBe(true);
+    expect(box.textContent).toContain("changed");
+    expect(buttons("Open Service")).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("offers the declared URL again after confirmed removal without closing Settings", async () => {
   const original = globalThis.fetch;
   let connected = true;
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
@@ -264,7 +354,9 @@ it("offers the declared URL again after disconnecting without closing Settings",
     return original(path, init);
   });
   await openService("remote");
-  await press("Disconnect");
+  await press("Remove connector");
+  expect(connected).toBe(true);
+  await answerRemoval("Remove");
   await pressComponent("remote");
   const fields = document.querySelectorAll<HTMLInputElement>('[role="dialog"] input');
   expect([...fields].map((field) => field.value)).toEqual(["remote", "https://custom.example/mcp"]);
@@ -505,6 +597,22 @@ it("uses all live connections for mixed packages even when the connector row is 
   expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
 
+it("keeps a catalog declaration separate when the connector list has a newer namesake", async () => {
+  withPluginData({
+    "/api/skills/packages": [{ ...kit, components: [{ kind: "connector", name: "crm", catalog: "provider" }] }],
+    "/api/mcp/servers": { provider: { connected: true, server_url: "https://other.example" } },
+  });
+  await render("connectors");
+  await press("Finish setup for toolkit");
+  expect(box.textContent).toContain("Name in use");
+  expect(buttons("Remove connector")).toHaveLength(0);
+  await press("toolkit");
+  await pressComponent("crm");
+  expect(box.textContent).toContain("Name in use");
+  expect(buttons("Remove connector")).toHaveLength(0);
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
 it("refreshes the package after a confirmed catalog connection and removes Finish setup", async () => {
   let connected = false;
   const original = globalThis.fetch;
@@ -543,8 +651,12 @@ it("lets the user choose the service if several parts still need setup", async (
 it("remembers only an accepted manual connector, clearing the mark on removal", async () => {
   const original = globalThis.fetch;
   let added = false;
+  let attempts = 0;
+  let rejectRemoval!: (result: Response) => void;
+  const pending = new Promise<Response>((resolve) => { rejectRemoval = resolve; });
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     if (path === "/api/mcp/servers/manual" && init?.method === "DELETE") {
+      if (++attempts === 1) return pending;
       added = false;
       return Response.json({});
     }
@@ -574,8 +686,54 @@ it("remembers only an accepted manual connector, clearing the mark on removal", 
   await choose("Created by you");
   expect(buttons("Open manual")).toHaveLength(1);
   expect(localStorage.getItem("coscribe.createdPlugins")).not.toContain("example.org");
+  await press("Options for manual");
+  await press("Remove connector");
+  await answerRemoval("Cancel");
+  expect(attempts).toBe(0);
+  await press("Options for manual");
+  await press("Remove connector");
+  await answerRemoval("Remove");
+  expect(attempts).toBe(1);
+  expect(box.textContent).toContain("Removing");
+  expect(buttons("Options for manual")).toHaveLength(0);
+  await act(async () => rejectRemoval(Response.json({}, { status: 503 })));
+  expect(box.textContent).toContain("Couldn’t remove");
+  expect(added).toBe(true);
+  expect(localStorage.getItem("coscribe.createdPlugins")).toContain("manual");
   await press("Open manual");
-  await press("Disconnect");
+  await press("Remove connector");
+  await answerRemoval("Remove");
+  expect(attempts).toBe(2);
   expect(added).toBe(false);
   expect(localStorage.getItem("coscribe.createdPlugins")).not.toContain("manual");
+});
+
+it("groups a saved connector awaiting sign-in before Active without treating a disabled skill as a login failure", async () => {
+  withPluginData({ "/api/mcp/servers": { personal: { connected: false, tools: [], signin: { url: "https://example.org/" } } } });
+  await render();
+  const sections = [...box.querySelectorAll("section")];
+  expect(sections.map((s) => s.querySelector("h3")?.textContent)).toEqual(["Needs attention", "Active", "Inactive"]);
+  expect(sections[0].textContent).toContain("Waiting for sign-in");
+  expect(sections[1].contains(buttons("Open Browser")[0])).toBe(true);
+  expect(sections[2].contains(buttons("Open a:shared")[0])).toBe(true);
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
+it("keeps Included open after a visit and lets the user fold it even when it is the only group", async () => {
+  withPluginData({
+    "/api/skills": [{ ...sameName("builtin/sample"), name: "Sample", source: "builtin", enabled: true, conflict: false }],
+    "/api/skills/packages": [],
+  });
+  await render("skills");
+  expect(buttons("Open Sample")).toHaveLength(1);
+  const fold = () => box.querySelector<HTMLButtonElement>("section button[aria-expanded]")!;
+  expect(fold()?.getAttribute("aria-expanded")).toBe("true");
+  await act(async () => fold().click());
+  expect(buttons("Open Sample")).toHaveLength(0);
+  await act(async () => fold().click());
+  await press("All");
+  await press("Open Sample");
+  await press("Your plugins");
+  expect(buttons("Open Sample")).toHaveLength(1);
+  expect(document.activeElement).toBe(buttons("Open Sample")[0]);
 });
