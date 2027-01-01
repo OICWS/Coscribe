@@ -175,7 +175,7 @@ Nothing is pushed to `main` directly.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
 - **Never push to `main`.** Only the merger (`docs/coordination.md`) merges an accepted PR
   or turns on its auto-merge after reading the diff (decisions 0085 and 0089).
-- **`main` is red:** nothing merges except the fix. If the cause is the last
+- **`main` is red** (`scripts/main_gate.py` says so): nothing merges except the fix. If the cause is the last
   merged PR and no fix PR is open within 15 minutes, open a `git revert` PR.
 
 `git fetch` through this environment's proxy can return a stale
@@ -204,8 +204,9 @@ two PRs that change different tools never conflict there.
 A new Office tool, operation or chart kind needs an edit in `tests/openxml/`. CI checks what the
 edits write against Microsoft's schema (`scripts/openxml_check/README.md`).
 
-A test that fails and then passes on the one rerun CI allows (`--reruns 1`) is a flake, not a
-pass: the run lists it at the end and in the job summary. Open an issue for it and mark it
+A test that fails and then passes on the one rerun CI allows (`--reruns 1`, on Linux and Windows;
+`--retries=1` for the browser specs) is a flake, not a
+pass: the run lists it at the end and in the job summary. Open an issue for it and mark a pytest one
 `@pytest.mark.quarantine(issue=N, until="YYYY-MM-DD")`, at most a week out. It keeps running and
 may fail meanwhile; after the date it fails with the issue's number (`tests/flaky_policy.py`).
 Do not assert on elapsed wall-clock time.

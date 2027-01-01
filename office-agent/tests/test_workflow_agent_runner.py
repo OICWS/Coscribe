@@ -745,13 +745,29 @@ async def test_read_budget_and_continuation(tmp_path: Path, executor: str, summa
     calls.usage_metadata = {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
     env = Env(tmp_path, [calls, _says('{"urgent": 2}')])
     env.executor = executor
+
+    def read_file(path: str) -> str:
+        """Read a file."""
+        env.ran.append(f"read {path}")
+        return f"result {path}"
+
+    env.tools[0] = tool_metadata(read_file, name="Read", risk_category="READ", category="files")
     plan = _read_plan(max_tokens=6, decide=lambda _: "approve", summary=summary)
     reply = await env.runner()(plan)
     assert reply.status == "over_budget" and reply.tokens == 7
-    assert env.ran == ["read a", "read b"]
+    # LangGraph dispatches this batch in parallel. Python executes it serially.
+    before_resume = env.ran.copy()
+    assert (sorted(before_resume) if executor == "langgraph" else before_resume) == [
+        "read a", "read b"
+    ]
+    assert env.model.i == 1
     result = await env.runner()(replace(plan, go_on=True))
     assert result.status == "done" and result.output.report == {"urgent": 2}
     assert result.tokens == 7 and env.model.i == 2
+    assert env.ran == before_resume
+    assert [
+        (m.tool_call_id, m.content) for m in env.model.seen[-1] if isinstance(m, ToolMessage)
+    ] == [("t0-Read", "result a"), ("t1-Read", "result b")]
 
 
 @pytest.mark.parametrize("summary", [False, True])

@@ -208,6 +208,30 @@ def test_making_a_report_opens_no_connection_and_asks_no_model(
     assert "node" in [check["id"] for check in report["checks"]]
 
 
+def test_report_drops_unknown_checks_and_unexpected_values_even_in_named_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def checks(settings: Any) -> list[dict[str, Any]]:
+        return [
+            {"id": FILE, "state": "ok"},
+            {"id": "python", "state": CHAT},
+            {"id": "node", "state": "problem", "reason": PHRASE, "status": KEY},
+            {"id": "model", "state": "problem", "reason": "timeout", "status": 600},
+            {"id": "sandbox", "state": "off", "reason": "not_set_up", "status": 401},
+            {"id": "browser", "state": "ok", "reason": {"detail": CHAT}},
+        ]
+
+    monkeypatch.setattr(doctor, "_local_checks", checks)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        answer = client.post("/api/problem-report", json={"check": True})
+    assert answer.json()["checks"] == [
+        {"id": "node", "state": "problem"},
+        {"id": "model", "state": "problem", "reason": "timeout"},
+        {"id": "sandbox", "state": "off", "reason": "not_set_up"},
+        {"id": "browser", "state": "ok"},
+    ]
+
+
 def test_a_report_repeats_the_last_checks_and_looks_again_when_asked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

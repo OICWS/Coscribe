@@ -1,6 +1,7 @@
 import { chat } from "./chatCopy";
 import type { LogItem } from "../state/reducer";
 import { isAnswerCall, isAskCall, type AskCardEntry } from "./questionCards";
+import type { BrowserViewport } from "../types/settings";
 import type { Workflow } from "../types/workflow";
 import type { BackgroundRun } from "./backgroundTasks";
 import { recordOf, startedTaskId, taskCardPlaces, type TaskCardEntry } from "./taskCard";
@@ -93,6 +94,7 @@ export interface ToolRunGroup {
  * review instead of as a tool call. */
 export interface WorkflowDraftEntry {
   kind: "workflow_draft";
+  browser_viewport?: BrowserViewport;
   id: string;
   name: string;
   workflow: Workflow;
@@ -272,8 +274,11 @@ function workflowDraftOf(item: ToolOrApprovalItem): WorkflowDraftEntry | null {
   const draft = parsedResult(item.result);
   if (draft === null) return null;
   if (draft.status !== "drafted" || typeof draft.workflow !== "object" || draft.workflow === null) return null;
+  const viewport = recordOf(draft.browser_viewport);
   return {
     kind: "workflow_draft",
+    ...(typeof viewport?.width === "number" && typeof viewport.height === "number"
+      ? { browser_viewport: { width: viewport.width, height: viewport.height } } : {}),
     id: item.id,
     name: typeof draft.name === "string" ? draft.name : "Untitled workflow",
     workflow: draft.workflow as Workflow,

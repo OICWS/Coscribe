@@ -162,24 +162,27 @@ jobs:
           python -I "$RUNNER_TEMP/e2e_specs.py" tests/e2e > "$RUNNER_TEMP/specs"
           mapfile -t files < "$RUNNER_TEMP/specs"
           test "${#files[@]}" -gt 0
-          npx playwright test "${files[@]}" --shard="$SHARD/$SHARD_COUNT" --reporter=list,json,html --trace=retain-on-failure
+          npx playwright test "${files[@]}" --shard="$SHARD/$SHARD_COUNT" --retries=1 --reporter=list,json,html --trace=retain-on-failure
 
       - name: Summary
+        id: summary
         if: always()
         working-directory: office-agent/frontend
         run: |
           python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json
+          import json, os
           try:
               report = json.load(open("playwright-report.json"))
           except OSError:
               print("No report was written.")
               raise SystemExit
-          failed = []
+          failed, flaky = [], []
           def walk(suite):
               for spec in suite.get("specs", []):
                   if not spec["ok"]:
                       failed.append((spec["file"], spec["title"]))
+                  elif any(test["status"] == "flaky" for test in spec["tests"]):
+                      flaky.append((spec["file"], spec["title"]))
               for child in suite.get("suites", []):
                   walk(child)
           for top in report["suites"]:
@@ -192,10 +195,17 @@ jobs:
               print(f"- load error: {error.get('message', '')[:200]}")
           for file, title in failed:
               print(f"- `{file}`: {title}")
+          if flaky:
+              print("\n## Flaky tests (failed, then passed on the rerun)\n")
+              for file, title in flaky:
+                  print(f"- `{file}`: {title}")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  print("flaky=true", file=output)
           PY
 
+      # A flaky spec keeps the trace of the try that failed.
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() || steps.summary.outputs.flaky
         with:
           name: playwright-report-${{ inputs.through && format('pr{0}-', inputs.through) }}${{ matrix.shard }}
           path: |

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -87,17 +89,45 @@ def test_the_cleanup_starts_for_every_line_it_removes(line: str) -> None:
     assert any(marker in line for marker in markers)
 
 
-def test_pair_hint_only_changes_queue_placement_not_test_selection_or_cancellation() -> None:
-    workflow = _load("office-agent-ci.yml")
-    concurrency = workflow.pop("concurrency")
+def test_every_push_to_main_has_its_own_run() -> None:
+    concurrency = _load("office-agent-ci.yml")["concurrency"]
     group = " ".join(concurrency["group"].split())
-    assert group.index("format('prefix-linux-") < group.index("format('ci-pair-final-")
-    assert group.index("format('ci-pair-final-") < group.index("format('ci-{0}-{1}'")
-    assert "github.event.head_commit.id == github.sha" in group
-    assert "github.event.commits[0].id == github.sha && !github.event.commits[1]" in group
-    binding = (
-        "format('[ci-pair:{0}:{1}] (#', github.event.before, github.event.head_commit.tree_id)"
-    )
-    assert binding in group
+    assert "(github.event_name == 'push' && format('ci-push-{0}', github.sha))" in group
+    # A dispatched candidate and a pull request are decided before and after the push.
+    assert group.index("format('prefix-linux-") < group.index("format('ci-push-")
+    assert group.index("format('ci-push-") < group.index("format('ci-{0}-{1}'")
     assert concurrency["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
-    assert "ci-pair" not in json.dumps(workflow)
+
+
+def test_windows_and_browser_tests_get_one_rerun() -> None:
+    windows = _load("windows.yml")["jobs"]["shard"]["steps"]
+    assert any('"--reruns", "1"' in step.get("run", "") for step in windows)
+    browser = _load("e2e.yml")["jobs"]["playwright"]["steps"]
+    assert any("--retries=1 " in step.get("run", "") for step in browser)
+
+
+def test_the_browser_summary_lists_a_flaky_spec(tmp_path: Path) -> None:
+    def spec(title: str, status: str) -> dict[str, Any]:
+        ok = status != "unexpected"
+        return {"ok": ok, "file": "a.spec.ts", "title": title, "tests": [{"status": status}]}
+
+    specs = [spec("steady", "expected"), spec("shaky", "flaky"), spec("broken", "unexpected")]
+    stats = {"expected": 1, "unexpected": 1, "flaky": 1, "skipped": 0}
+    report = {"suites": [{"suites": [{"specs": specs}]}], "stats": stats}
+    (tmp_path / "playwright-report.json").write_text(json.dumps(report), encoding="utf-8")
+    steps = _load("e2e.yml")["jobs"]["playwright"]["steps"]
+    script = next(step["run"] for step in steps if step.get("id") == "summary")
+    source = script.split("<<'PY' >> \"$GITHUB_STEP_SUMMARY\"\n")[1].rsplit("PY", 1)[0]
+    output = tmp_path / "output"
+    done = subprocess.run(
+        [sys.executable, "-c", source],
+        env={**os.environ, "GITHUB_OUTPUT": str(output)},
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    failed, flaky = done.stdout.split("## Flaky tests")
+    assert "broken" in failed and "shaky" not in failed
+    assert "shaky" in flaky and "steady" not in done.stdout
+    assert output.read_text(encoding="utf-8") == "flaky=true\n"
