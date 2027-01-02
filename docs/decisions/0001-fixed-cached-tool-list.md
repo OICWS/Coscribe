@@ -18,6 +18,17 @@ Per-conversation facts (folders, global instructions, a conversation's secret na
 arrive as a note on the user's message or through a tool result, never in a tool
 schema or the system prompt.
 
+## Core list adjustment (49-27)
+`RunPython` and `Skill`, when registered under the existing configuration,
+are part of `CORE_TOOL_NAMES`, so ordinary deferred-tool requests can use
+them without a discovery round. Their underlying arguments, risk tiers,
+availability and approval/execution rules are unchanged; the snapshots
+record their serialized fixed declarations. Other deferred tools and the system
+prompt are unchanged. Providers already binding every built-in tool have no
+additional declarations. The extra ordinary-request prefix is estimated
+privately from the actual serialized tool list, including the shorter hidden
+catalog in `ToolSearch`; it is not a measured provider token charge.
+
 ## Recovery exception (Bug 428)
 If a Chat Completions reply claims to have stopped but its output accounting
 strongly indicates missing content or tool calls, the existing model-only

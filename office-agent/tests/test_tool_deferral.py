@@ -717,4 +717,6 @@ async def test_other_providers_keep_deferring_built_in_tools(
 ) -> None:
     tools = await _first_request_tools(tmp_path, monkeypatch, "anthropic:claude-opus-5-5", [])
 
-    assert "WritePresentation" not in tools and SEARCH_TOOLS_NAME in tools
+    assert {"RunPython", "Skill"} <= set(tools)
+    assert {"WritePresentation", "RunNode", "ReadSkillFile"}.isdisjoint(tools)
+    assert SEARCH_TOOLS_NAME in tools

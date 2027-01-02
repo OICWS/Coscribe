@@ -694,9 +694,11 @@ def test_turn_keeps_the_tool_list_fixed_and_shows_the_run_python_contract(
 
     before, after = model.bindings
     assert before == after
-    assert "RunPython" not in {tool["name"] for tool in before}
-    # The next model call receives the deferred schema as a tool result, not a new binding.
+    bound = {tool["name"]: tool for tool in before}
+    assert "Skill" in bound
+    expected = Path(__file__).parent / "fixtures" / "run_python.json"
+    assert bound["RunPython"] == json.loads(expected.read_text(encoding="utf-8"))
+    # A redundant search must not present a second contract for a fixed tool.
     result = model.received[1][-1]
     assert result.type == "tool" and isinstance(result.content, str)
-    expected = Path(__file__).parent / "fixtures" / "run_python.json"
-    assert json.loads(result.content)[0] == json.loads(expected.read_text(encoding="utf-8"))
+    assert "RunPython" not in {tool["name"] for tool in json.loads(result.content)}

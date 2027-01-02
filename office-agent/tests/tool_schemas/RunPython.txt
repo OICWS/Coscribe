@@ -1,6 +1,6 @@
 RunPython
-found through ToolSearch
+bound to the model
 EXEC | scripts
 parameters: description:string, path?:string|null, scope?:array|null, script:string, timeout?:number
-parameter schema: 2429 chars, sha256 2c913ce3ab
-description: 1047 chars, sha256 29637f63d1
+parameter schema: 1625 chars, sha256 9e30a0714d
+description: 1873 chars, sha256 77e1dc55c4
