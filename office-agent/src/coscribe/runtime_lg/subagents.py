@@ -571,15 +571,15 @@ def build_review_work_tool(
         preview_name: str = "",
         state: Annotated[dict[str, Any] | None, InjectedState] = None,
     ) -> dict[str, Any] | str:
-        """Ask a fresh reviewer (who didn't do the work) to check it against
-        the original request before you finalize or act on it -- use this
-        after a sub-agent finishes, after writing a multi-page/multi-slide
-        or heavily formatted document, or before a high-risk/irreversible
-        action, to catch what you might have missed. The reviewer has its
+        """Ask a fresh reviewer to check the work against the original request.
+        Use when the user explicitly requests a review, after a sub-agent finishes
+        or before a high-risk/irreversible action. Use after creating a complex new file
+        or writing a multi-page, multi-slide or heavily formatted document.
+        Judge each file separately. Skip automatic document review only for clearly small edits
+        to existing files. If unsure, keep the review. The reviewer has its
         own read-only tools and will independently read file_path itself
         rather than just trusting summary_of_work -- and if preview_name is
-        given, it looks at the actual rendered image(s), not just a
-        description of them.
+        given, it looks at the rendered images, not just a description of them.
 
         Returns CheckDocument's shape (`summary`, `findings`), or the reviewer's text otherwise.
 

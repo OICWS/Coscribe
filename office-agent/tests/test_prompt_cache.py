@@ -315,3 +315,31 @@ def test_other_openai_compatible_providers_send_no_reasoning_field() -> None:
     )["messages"]
 
     assert "reasoning_content" not in sent[0]
+
+
+async def test_review_guidance_distinguishes_small_edits_from_complex_new_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.runtime_lg import build_review_work_tool
+
+    model = _RecordingModel(responses=[AIMessage(content="ok")])
+    session = _session(tmp_path, monkeypatch, model, "review", tmp_path / "folder")
+    await session.handle_user_message(
+        "Fix a typo in the report, create a complex workbook and review the report.",
+        _Socket(),  # type: ignore[arg-type]
+    )
+    prompt = str(model.received[0][0].content)
+    review = build_review_work_tool(model, [], tmp_path / "state")
+    for guidance in (prompt, " ".join((review.__doc__ or "").split())):
+        assert "Judge each file separately" in guidance
+        assert "only for clearly small edits to existing files" in guidance
+        assert "If unsure, keep the review" in guidance
+        assert "when the user explicitly requests a review" in guidance
+        assert "after creating a complex new file" in guidance
+        assert "before a high-risk/irreversible action" in guidance
+        assert "after a sub-agent finishes" in guidance
+    assert "track_changes=True" in prompt
+    assert "BuildPresentation" in prompt
+    assert "CheckDocument(path) and fix the errors it finds" in prompt
+    assert "end it with SendUserFile(paths)" in prompt
+    assert "pass its preview_paths_csv into ReviewWork" in prompt
