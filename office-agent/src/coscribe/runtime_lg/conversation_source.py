@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 import sqlite3
+from collections import Counter
 from collections.abc import AsyncGenerator, Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
@@ -17,17 +18,27 @@ from langchain_core.messages.notification import get_notification_metadata
 
 from .. import tools
 from ..config import Settings
-from ..runtime import Environments
+from ..runtime import Environments, redactor
 from ..state_files import UnreadableChat
 from ..thread_paths import script_output_dir
 from ..tool_titles import current_tool_name
 from ..tools import (
     SCHEDULED_THREAD_PREFIX,
     ConversationTranscript,
+    MessagingStore,
     WorkspaceScope,
     all_skills,
 )
-from .chat_search import ChatMatch, ChatMatches, may_match, newest_match, words
+from .chat_search import (
+    ChatMatch,
+    ChatMatches,
+    HistoricalMessage,
+    HistoryChanged,
+    MessageRetrieval,
+    newest_match,
+    original_messages,
+    words,
+)
 from .chat_store import ChatSaver, FullHistoryRequired
 from .checkpoints import (
     bound_thread,
@@ -392,14 +403,20 @@ class CheckpointConversations:
     @staticmethod
     def chat_generation(state_dir: Path, thread_id: str) -> str | None:
         """The message log UUID survives edits and compaction, but never thread ID reuse."""
+        stamp = CheckpointConversations._chat_stamp(state_dir, thread_id)
+        return stamp[0] if stamp else None
+
+    @staticmethod
+    def _chat_stamp(state_dir: Path, thread_id: str) -> tuple[str, str] | None:
         database = state_dir.resolve() / "chats" / "runtime_lg_checkpoints.sqlite"
         if database.resolve() != database or not database.is_file():
             return None
         try:
             with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
                 row = db.execute(
-                    "SELECT files.name FROM files JOIN checkpoints ON thread=thread_id "
-                    "WHERE thread_id=? AND checkpoint_ns='' LIMIT 1",
+                    "SELECT files.name,checkpoint_id FROM files "
+                    "JOIN checkpoints ON thread=thread_id "
+                    "WHERE thread_id=? AND checkpoint_ns='' ORDER BY checkpoint_id DESC LIMIT 1",
                     (thread_id,),
                 ).fetchone()
         except sqlite3.Error:
@@ -410,7 +427,7 @@ class CheckpointConversations:
             or not re.fullmatch(r"[\w-]+-[a-f0-9]{32}\.jsonl", row[0])
         ):
             return None
-        return row[0]
+        return row[0], row[1]
 
     async def thread_ids(self) -> list[str]:
         # Same setup the sidebar listing does: a fresh database has no tables yet.
@@ -569,7 +586,9 @@ class CheckpointConversations:
         view = Transcript(list(data["channel_values"].get("messages", [])), data.get("ts"))
         return view.visible(self._scope_for(thread_id)) if self._scope_for else view
 
-    async def _epochs(self, thread_id: str) -> AsyncGenerator[list[Any]]:
+    async def _epochs(
+        self, thread_id: str, *, require_chain: bool = False
+    ) -> AsyncGenerator[list[Any]]:
         """The chat's messages now, then what each compaction folded away, newest first.
 
         `ConversationHistory._older_epoch` pages a chat back by the same rule. A message taken
@@ -584,24 +603,36 @@ class CheckpointConversations:
                 return
             before = rows[0].config
             messages = rows[0].checkpoint["channel_values"].get("messages", [])
+            if require_chain and not messages:
+                # A clear separates histories even when a later summary is the only survivor.
+                return
             ids = {m.id for m in messages}
             if summary is None or (summary not in ids and not ids <= known):
                 yield [m for m in messages if m.id not in known]
                 if not messages or not _is_summary(messages[0]):
                     return
                 summary = messages[0].id
+                if require_chain and not summary:
+                    return
             known |= ids
 
-    async def search(self, query: str, thread_ids: list[str], *, limit: int) -> ChatMatches:
-        """The newest match in each of these chats, the chat last used first. It reads the
-        computer's own files only."""
-        saver, wanted, among = self._checkpointer, words(query), set(thread_ids)
+    @property
+    def retrieval(self) -> MessageRetrieval:
+        return MessageRetrieval(self)
+
+    async def _ordered(self, thread_ids: list[str]) -> list[str]:
+        saver, among = self._checkpointer, set(thread_ids)
         await saver.setup()
         cursor = await saver.conn.execute(
             "SELECT thread_id FROM checkpoints WHERE checkpoint_ns = '' "
             "GROUP BY thread_id ORDER BY MAX(checkpoint_id) DESC"
         )
-        chats = [i for (i,) in await cursor.fetchall() if i in among]
+        return [i for (i,) in await cursor.fetchall() if i in among]
+
+    async def search(self, query: str, thread_ids: list[str], *, limit: int) -> ChatMatches:
+        """The newest match in each of these chats, the chat last used first. It reads the
+        computer's own files only."""
+        wanted = words(query)
 
         def look(thread_id: str, messages: list[Any]) -> tuple[str, str, str] | None:
             scope = self._scope_for(thread_id) if self._scope_for else None
@@ -612,9 +643,7 @@ class CheckpointConversations:
 
         found: list[ChatMatch] = []
         unreadable = 0
-        for number, thread_id in enumerate(chats, 1):
-            if not await asyncio.to_thread(may_match, saver, thread_id, query):
-                continue
+        async for thread_id, more in self.retrieval.candidates(thread_ids, query):
             try:
                 async for messages in self._epochs(thread_id):
                     if hit := await asyncio.to_thread(look, thread_id, messages):
@@ -623,8 +652,67 @@ class CheckpointConversations:
             except UnreadableChat:
                 unreadable += 1
             if len(found) == limit:
-                return ChatMatches(found, unreadable, number < len(chats))
+                return ChatMatches(found, unreadable, more)
         return ChatMatches(found, unreadable, False)
+
+    def _message_store(self, actor: str) -> MessagingStore | None:
+        if not self._scope_for or not isinstance(self._checkpointer, ChatSaver):
+            return None
+        if not actor or actor.startswith(SCHEDULED_THREAD_PREFIX):
+            return None
+        return MessagingStore(self._checkpointer.database.parent.parent)
+
+    async def _originals(
+        self, store: MessagingStore, actor: str, thread: str
+    ) -> list[HistoricalMessage | None]:
+        stamp = await asyncio.to_thread(self._chat_stamp, store.state_dir, thread)
+        if not stamp:
+            return []
+        # An ordinary save can race the epoch walk. Retry once from the new
+        # checkpoint, never across a deletion and recreation of the same thread.
+        try:
+            return await self._read_originals(store, actor, thread, stamp)
+        except HistoryChanged:
+            current = await asyncio.to_thread(self._chat_stamp, store.state_dir, thread)
+            if not current or current[0] != stamp[0]:
+                return []
+            return await self._read_originals(store, actor, thread, current)
+
+    async def _read_originals(
+        self, store: MessagingStore, actor: str, thread: str, stamp: tuple[str, str]
+    ) -> list[HistoricalMessage | None]:
+        generation = stamp[0]
+        epochs = [part async for part in self._epochs(thread, require_chain=True)]
+
+        def project() -> list[HistoricalMessage | None]:
+            scope = self._scope_for(thread) if self._scope_for else None
+            if not scope or store.archived(thread):
+                return []
+            counts = Counter(m.id for part in epochs for m in part)
+            unique = {
+                k
+                for k, n in counts.items()
+                if isinstance(k, str) and k.strip() == k and k and n == 1
+            }
+            redact = redactor(store.state_dir)
+            rows: list[HistoricalMessage | None] = []
+            # The current chat's live context is never another source of history.
+            for part in reversed(epochs[1:] if thread == actor else epochs):
+                for turn in _turns(part):
+                    visible = _visible_turn(turn, scope, for_model=False, latest=False)
+                    if visible is not turn:
+                        # A withheld turn can leave a placeholder carrying the same user ID.
+                        rows.append(None)
+                    else:
+                        rows.extend(original_messages(turn, thread, generation, unique, redact))
+            current = self._chat_stamp(store.state_dir, thread)
+            if not current or current[0] != generation or store.archived(thread):
+                return []
+            if current != stamp:
+                raise HistoryChanged
+            return rows
+
+        return await asyncio.to_thread(project)
 
     @staticmethod
     def attachments(messages: list[Any], scope: WorkspaceScope) -> dict[str, bool]:

@@ -461,36 +461,132 @@ def test_accepted_rules_outlive_the_folder_a_linked_coscribe_names(tmp_path: Pat
     assert folders.accepted_settings(folder) == {}
 
 
+def _earlier_record(tmp_path: Path, folder: Path, kept: str = "nothing") -> Path:
+    """Leave the record that a version before decision 0109 made of the folder as it is now."""
+    record = tmp_path / "state" / "workspace-trust.json"
+    settings = folder / ".coscribe" / "settings.json"
+    data = {str(folder): workspace_folder._earlier_snapshot(folder).current}
+    if kept == "digest":
+        data[str(settings)] = hashlib.sha256(settings.read_bytes()).hexdigest()
+    elif kept == "rules":
+        data[str(settings)] = json.loads(record.read_text())[str(settings)]
+    record.write_text(json.dumps(data))
+    return record
+
+
 def test_an_acceptance_that_kept_the_files_digest_still_vouches_for_it(tmp_path: Path) -> None:
     """Decision 0107's record: good for the file it was made of, and for nothing else."""
     folder, folders = _with_settings(tmp_path)
-    record = tmp_path / "state" / "workspace-trust.json"
-    settings = folder / ".coscribe" / "settings.json"
-    digest = hashlib.sha256(settings.read_bytes()).hexdigest()
-    record.write_text(json.dumps({**json.loads(record.read_text()), str(settings): digest}))
+    _earlier_record(tmp_path, folder, "digest")
     _change(folder, "memory.md", "- Another note.\n")
+    as_accepted = (folder / ".coscribe" / "settings.json").read_text()
 
-    assert folders.accepted_settings(folder) == _LIMITS
-    _change(folder, "settings.json", "{}")
+    _change(folder, "settings.json", _NOW)
     assert folders.accepted_settings(folder) == {}
+    _change(folder, "settings.json", as_accepted)
+    assert folders.accepted_settings(folder) == _LIMITS
+    # They are noted by now, so they outlive the file like any others.
+    _change(folder, "settings.json", _NOW)
+    assert folders.accepted_settings(folder) == _LIMITS
 
 
-@pytest.mark.parametrize("use", ["conversation", "check"])
-def test_rules_accepted_before_the_settings_were_noted_on_their_own_hold_too(
-    tmp_path: Path, use: str
+def test_the_form_of_earlier_records_stays_known(tmp_path: Path) -> None:
+    """Written out, as a record on someone's disk doesn't change with the code."""
+    files = {"memory.md": b"- a\n", "settings.json": b"{}", "mcp.json": b"", "skills/a/b": b"x\n"}
+    for name, content in files.items():
+        path = tmp_path / ".coscribe" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+    assert workspace_folder._earlier_snapshot(tmp_path).current == "8df9904f657211ad417e9722"
+
+
+@pytest.mark.parametrize("use", ["conversation", "check", "card", "note"])
+@pytest.mark.parametrize("kept", ["nothing", "digest", "rules"])
+def test_a_folder_accepted_before_asks_once_more_and_its_rules_hold_meanwhile(
+    tmp_path: Path, kept: str, use: str
 ) -> None:
+    """Decision 0109."""
     folder, folders = _with_settings(tmp_path)
-    record = tmp_path / "state" / "workspace-trust.json"
-    whole = json.loads(record.read_text())[str(folder)]
-    record.write_text(json.dumps({str(folder): whole}))
+    _earlier_record(tmp_path, folder, kept)
 
     if use == "conversation":
-        folders.context("Folders: Sales", [folder])
-    else:
-        folders.accepted_settings(folder)
-    _change(folder, "memory.md", "- Another note.\n")
+        assert "hasn't accepted" in folders.context("Folders: Sales", [folder])
+    elif use == "check":
+        assert folders.accepted_settings(folder) == _LIMITS
+    elif use == "note":
+        folders.add_note(folder, "Use the blue template.")
+    card = _shown(folders, folder)
+    assert not card["trusted"] and not card["rules_changed"]
+    assert folders.accepted_env(folder) == {} and folders.accepted_connectors(folder) == {}
+    _change(folder, "settings.json", None)
 
     assert folders.accepted_settings(folder) == _LIMITS
+    assert _shown(folders, folder)["rules_changed"]
+    _change(folder, "settings.json", json.dumps(_SETTINGS))
+    accepted = folders.accept(folder, card["revision"])
+    assert accepted is not None and accepted["trusted"]
+    assert folders.accepted_settings(folder) == _SETTINGS
+
+
+def test_an_earlier_record_says_nothing_of_a_folder_that_changed_since(tmp_path: Path) -> None:
+    folder, folders = _with_settings(tmp_path)
+    record = _earlier_record(tmp_path, folder)
+    before = record.read_text()
+    _change(folder, "settings.json", _NOW)
+
+    assert folders.accepted_settings(folder) == {}
+    assert not _shown(folders, folder)["trusted"]
+    assert record.read_text() == before
+
+
+_NOTES, _FILE = ".coscribe/memory.md", ".coscribe/skills/a/b"
+
+
+def test_every_name_and_content_counts_on_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Decision 0109: names, contents and what stands in for a content are never mixed up."""
+    monkeypatch.setattr(workspace_folder, "_HASHED_BYTES", 40)
+    sets: list[dict[str, bytes]] = [
+        {_NOTES: b"a"},
+        {_NOTES: b""},
+        {_FILE: b"a"},
+        {_FILE: b""},
+        {_NOTES: b"a", _FILE: b"c"},
+        {_NOTES: b"a", _FILE: b""},
+        {_NOTES: b"a" + _FILE.encode() + b"\0c"},
+        {_NOTES: b"a" + _FILE.encode() + b"\0"},
+        {_FILE: b"x" * 41},
+        {_FILE: b"41:1000000000"},
+        {_FILE: b"1", _FILE + "c": b"2"},
+        {_FILE: b"12", _FILE + "c": b""},
+        {_FILE: b"1", _FILE + "d": b"2"},
+    ]
+    seen = []
+    for i, files in enumerate(sets):
+        for name, content in files.items():
+            path = tmp_path / str(i) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+            os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+        seen.append(workspace_folder.fingerprint(tmp_path / str(i)))
+
+    assert len(set(seen)) == len(sets) and all(seen)
+
+
+def test_a_file_that_cannot_be_read_has_a_fingerprint_of_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _change(tmp_path, "memory.md", "?")
+    readable = workspace_folder.fingerprint(tmp_path)
+
+    def refuse(path: Path) -> bytes:
+        raise PermissionError
+
+    monkeypatch.setattr(Path, "read_bytes", refuse)
+
+    assert workspace_folder.fingerprint(tmp_path) not in ("", readable)
 
 
 def test_settings_nobody_accepted_give_no_rule(tmp_path: Path) -> None:
@@ -520,13 +616,13 @@ def test_settings_with_nothing_to_hold_back_give_no_rule(
 def test_a_busy_record_does_not_keep_the_accepted_settings_from_being_read(tmp_path: Path) -> None:
     folder, folders = _with_settings(tmp_path)
     record = tmp_path / "state" / "workspace-trust.json"
-    whole = {str(folder): json.loads(record.read_text())[str(folder)]}
-    record.write_text(json.dumps(whole))
+    _earlier_record(tmp_path, folder)
+    before = record.read_text()
 
     with ThreadPoolExecutor(1) as other, reserve_files(record):
-        assert other.submit(folders.accepted_settings, folder).result() == _SETTINGS
+        assert other.submit(folders.accepted_settings, folder).result() == _LIMITS
 
-    assert json.loads(record.read_text()) == whole
+    assert record.read_text() == before
 
 
 def test_a_folder_rule_matches_a_tool_and_its_main_argument_only(tmp_path: Path) -> None:

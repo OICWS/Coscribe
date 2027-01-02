@@ -39,6 +39,8 @@ class TextBox:
     fits_text: bool = False
     # Lines break only where the text says (a converted SVG page's text), never at the width.
     nowrap: bool = False
+    # For a split SVG run, keep the original language and paragraph mark.
+    base_run: Run | None = None
 
 
 def text_box_xml(box: TextBox) -> str:
@@ -92,8 +94,12 @@ def _paragraph(paragraph: Paragraph, box: TextBox, index: int) -> str:
     margins = f' marL="{indent}" indent="{-indent}"' if indent else ""
     first = paragraph.runs[0].font if paragraph.runs else None
     bullet = _bullet(box.bullets, first.family if first else "")
-    runs = "".join(_runs(paragraph.runs))
-    end = _run_properties(paragraph.runs[-1], "a:endParaRPr") if paragraph.runs else ""
+    runs = "".join(_runs(paragraph.runs, box.base_run))
+    end = (
+        _run_properties(box.base_run or paragraph.runs[-1], "a:endParaRPr")
+        if paragraph.runs
+        else ""
+    )
     return (
         f'<a:p><a:pPr algn="{box.align}"{margins}>{spacing}'
         f"{before}{bullet}</a:pPr>{runs}{end}</a:p>"
@@ -109,21 +115,27 @@ def _bullet(kind: str | None, family: str) -> str:
     return "<a:buNone/>"
 
 
-def _runs(runs: Sequence[Run]) -> list[str]:
+def _runs(runs: Sequence[Run], base: Run | None) -> list[str]:
     out = []
     for run in runs:
         for i, part in enumerate(run.text.split("\n")):
             if i:
-                out.append(f"<a:br>{_run_properties(run, 'a:rPr')}</a:br>")
+                out.append(f"<a:br>{_run_properties(run, 'a:rPr', base)}</a:br>")
             if part:
-                out.append(f"<a:r>{_run_properties(run, 'a:rPr')}<a:t>{escape(part)}</a:t></a:r>")
+                out.append(
+                    f"<a:r>{_run_properties(run, 'a:rPr', base)}<a:t>{escape(part)}</a:t></a:r>"
+                )
     return out
 
 
-def _run_properties(run: Run, tag: str) -> str:
+def run_language(words: str) -> str:
+    return "zh-CN" if any(is_cjk_char(ch) for ch in words) else "en-US"
+
+
+def _run_properties(run: Run, tag: str, base: Run | None = None) -> str:
     font = run.font
     faces = parse_font_family(font.family)
-    lang = "zh-CN" if any(is_cjk_char(ch) for ch in run.text) else "en-US"
+    lang = run_language((base or run).text)
     flags = (' b="1"' if font.bold else "") + (' i="1"' if font.italic else "")
     flags += ' u="sng"' if run.underline else ""
     flags += f' spc="{_points(font.tracking)}"' if font.tracking else ""

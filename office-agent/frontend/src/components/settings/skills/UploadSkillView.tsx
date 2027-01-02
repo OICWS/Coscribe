@@ -6,7 +6,7 @@ import { ArrowLeftIcon, UploadIcon } from "../../icons";
 
 /** Settings > Skills > Add > Upload skill (no security-scan UI: we don't
  * scan). */
-export function UploadSkillView({ onBack, onUploaded }: { onBack: () => void; onUploaded: () => void }) {
+export function UploadSkillView({ onBack, onUploaded, backLabel }: { onBack: () => void; onUploaded: () => void; backLabel: string }) {
   const [file, setFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -33,7 +33,7 @@ export function UploadSkillView({ onBack, onUploaded }: { onBack: () => void; on
         className="flex w-fit items-center gap-1.5 text-sm text-[var(--muted)] hover:text-[var(--fg)]"
         onClick={onBack}
       >
-        <ArrowLeftIcon className="h-3.5 w-3.5" /> {sk("back")}
+        <ArrowLeftIcon className="h-3.5 w-3.5" /> {backLabel}
       </button>
       <div>
         <h2 className="text-lg font-semibold">{sk("uploadSkill")}</h2>

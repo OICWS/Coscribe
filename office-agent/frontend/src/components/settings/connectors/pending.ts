@@ -4,6 +4,7 @@
  * add keeps running after Settings closes or the tab changes, so its
  * "connecting" marker has to outlive this component. */
 export const pendingConnectorAdds = new Set<string>();
+export const pendingConnectorRemovals = new Set<string>();
 let listeners: (() => void)[] = [];
 export function notifyPendingChanged() {
   for (const listener of listeners) listener();

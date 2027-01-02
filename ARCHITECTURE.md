@@ -21,7 +21,8 @@ tools, and repeat work on a schedule. It needs only a model API key.
   persistence and UI are coscribe's; specific services (mail, calendars,
   SaaS tools) come in through MCP, Skills and connectors rather than code
   written here. Office documents and the browser are the deliberate
-  exceptions (see Scope).
+  exceptions (see Scope). A new general capability is looked for
+  upstream before it is written here (decision 0111).
 - **Ideas from Claude Code, rebuilt in Python.** Task tracking, Plan mode,
   Skills, Hooks and isolated sub-agents follow its design; nothing is ported.
 

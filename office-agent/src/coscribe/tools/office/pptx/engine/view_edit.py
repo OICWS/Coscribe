@@ -43,8 +43,15 @@ from pptx import Presentation
 
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
-from . import local_edit, object_ids, retained_png, svg_text
-from .build import _panel_template, _refuse_if_changed, _source_hash, build_deck, page_files
+from . import file_order, local_edit, object_ids, retained_png, svg_text
+from .build import (
+    _panel_template,
+    _refuse_if_changed,
+    _source_hash,
+    build_deck,
+    matches_build,
+    page_files,
+)
 from .history import read_log, record_state, remember_archive, slide_id
 from .panel_check import PanelCheck
 from .panel_revision import deck_version
@@ -149,11 +156,25 @@ def _editor_read(
     if page.suffix.lower() == ".svg" and inputs:
         inputs = None
     fingerprint = None
-    if inputs is not None and index < len(prs.slides):
+    if (
+        inputs is not None
+        and index < len(manifest["pages"])
+        and manifest["pages"][index]["page"] == page.name
+        and (refs := prs._element.sldIdLst) is not None
+        and index < len(refs)
+    ):
         entry = manifest["pages"][index]
         try:
             picture = _picture_revision(
-                prs, prs.slides[index], manifest, entry, page, authored, inputs, {}
+                prs,
+                file_order.slide_at(prs, index),
+                index,
+                manifest,
+                entry,
+                page,
+                authored,
+                inputs,
+                {},
             )
             fingerprint = _draft_fingerprint(
                 manifest, index, identity, picture, draft_pages(io.BytesIO(package))
@@ -216,7 +237,8 @@ def _slide_parts(
     slides = prs.slides
     backdrop = None
     if index < len(slides):
-        copied = template_shapes(slides[index], manifest["pages"][index].get("template_shapes", 0))
+        page_entry = next(e for e in manifest["pages"] if e["page"] == page.name)
+        copied = template_shapes(slides[index], page_entry.get("template_shapes", 0))
         _draw_natives(root, slides[index], EMU_PER_PX, copied)
         if template:
             layer = underlay(slides[index], copied, EMU_PER_PX)
@@ -435,7 +457,6 @@ def save_slide(
             page, identity, manifest, section, source, resource_root, removed_ids
         )
         from . import file_edit
-        from .build import matches_build
 
         if (
             page.suffix == ".svg"
@@ -622,6 +643,11 @@ def _page(
         raise TemplateEdit("template")
     pages = [folder / entry["page"] for entry in record["pages"]]
     base = deck_version(deck, folder, pages, read_log(folder))
+    if not matches_build(deck, folder, displayed=record):
+        if expected is not None and expected.partition(".")[0] != base[:64]:
+            _refuse_if_changed(deck, record, folder)
+            raise SlideChanged(deck.name)
+        index = file_order.source_index(Presentation(str(deck)), record, index, deck)
     if not 0 <= index < len(pages):
         # A fresh request for a nonexistent index is still a 404. A stale selection
         # can disappear after a deletion, which is an edit conflict instead.

@@ -68,7 +68,8 @@ and the writer brings it in. A body says what is true now, in at most about 8,00
 - Add a `Touches:` line. The row's tests, its log entry and the documents it makes untrue
   always belong to it. For any other file outside the row, ask the coordinator first.
 - Before you change a shared interface, open a PR or finish, look at the open PRs on the same files
-  again and merge `origin/main`.
+  again. Merge `origin/main` before you open the PR. Afterwards only when `office-agent/CLAUDE.md`
+  ("Repository") gives a reason.
 - **Dependencies.** Don't build on another executor's unmerged branch. You may stack on your own open
   PR from the same batch. The prerequisite merges first, then you sync with `main`, retarget and check again.
 
@@ -108,6 +109,16 @@ Label it `needs-maintainer` with the options, your recommendation and what happe
 answer. Collins gets these once a day in one table. Without an answer, follow the recommendation if it can be
 undone, and wait if it cannot. Report data loss, a leak or a `main` that stays red at once.
 A decision goes in the issue or PR body as `**Decision:**`, with the options, the choice, by whom and why.
+
+**Look upstream before you build a general capability** (decision 0111), one any agent or desktop app
+needs: search, orchestration, context, a sandbox, browser control. This covers a new one, or replacing
+or largely rewriting ours, not a fix or a small change.
+1. Look for maintained upstream projects. Read their code, licence and Windows support, not only the README.
+2. Compare those that fit on a few of the same tasks: quality, reliability, speed, cost and upkeep.
+3. Reuse as is, adapt, or build from the design, whichever did better. For something new, writing our own needs
+   the reason. Replacing what works needs a clear gain.
+
+Before the code, put `**Upstream:**` in the task's issue or PR: what you checked, and why it is or isn't used.
 
 When the work shows that the plan is wrong, say so on the task's issue or to the coordinator. An architecture choice
 that a later session would reopen gets a decision record in the PR that makes it.

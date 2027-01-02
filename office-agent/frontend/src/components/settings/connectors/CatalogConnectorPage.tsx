@@ -8,7 +8,7 @@ import { friendlySignInError } from "../../../lib/connectorSetup";
 import { ConnectorIcon } from "../ConnectorIcon";
 import { ConnectorSetup } from "../ConnectorSetup";
 import { primaryButtonClass, secondaryButtonClass } from "../SettingRow";
-import { findPinnedNpmPackage } from "./helpers";
+import { catalogNameConflict, findPinnedNpmPackage } from "./helpers";
 import { NoticeText } from "./NoticeText";
 import type { Notice } from "./types";
 
@@ -34,11 +34,10 @@ function ExternalLink({ href, children }: { href: string; children: string }) {
   );
 }
 
-/** A connector from Discover that isn't added yet: what it is, what it can
- * do, who makes it, and Connect. */
+/** A connector in the marketplace, before and after setup. */
 export function CatalogConnectorPage({
   entry,
-  info,
+  info: saved,
   pending,
   notice,
   appSaved,
@@ -49,10 +48,10 @@ export function CatalogConnectorPage({
   onConnect,
   onSignIn,
   onManage,
-  onDisconnect,
+  onRemove,
 }: {
   entry: McpCatalogEntry;
-  /** Set once the connector was added. */
+  /** The saved connection with this key can point to another service. */
   info: McpServerInfo | null;
   pending: boolean;
   notice: Notice | null;
@@ -65,51 +64,46 @@ export function CatalogConnectorPage({
   onConnect: () => void;
   onSignIn: () => void;
   onManage: () => void;
-  onDisconnect: () => void;
+  onRemove: () => void;
 }) {
   const title = entry.title ?? entry.name;
   const pkg = findPinnedNpmPackage(entry.args ?? []);
   const tools = entry.tools ?? [];
   const [allTools, setAllTools] = useState(false);
+  const conflict = catalogNameConflict(entry, saved);
+  const info = conflict ? null : saved;
   const shown = allTools ? tools : tools.slice(0, TOOLS_SHOWN);
   const needsSetup = entry.setup !== undefined && !appSaved;
+  const offline = info && !info.signin && !info.connected && !pending;
   const showError = (text: string) => (entry.setup ? friendlySignInError(text, entry.setup, redirectUri) : text);
+  let feedback = info?.signin ? null : notice;
+  if (notice?.error) feedback = { ...notice, text: showError(notice.text) };
+  else if (offline) feedback = { error: true, text: showError(info.secret_error ?? info.signin_error ?? cx("disconnected")) };
   const address = entry.server_url ?? (pkg ? `${pkg.name} ${pkg.version}` : `${entry.command ?? ""} ${(entry.args ?? []).join(" ")}`);
   return (
     <div className="flex flex-col gap-6">
       <PluginHeader onBack={onBack} backLabel={backLabel} name={title}
         source={[sk("origin_official"), sk("connector"), entry.made_by].filter(Boolean).join(" · ")}
         icon={<ConnectorIcon name={entry.name} title={title} size="md" />}>
-        {info?.connected && !pending ? (
-          <div className="flex items-center gap-2">
+        {conflict ? (
+          <span className="text-sm text-[var(--muted)]">{cx("nameInUse")}</span>
+        ) : info?.connected && !pending ? (
+          <>
             <span className="flex items-center gap-1.5 px-2 text-sm text-[var(--muted)]">
               <CheckIcon className="h-4 w-4" /> {cx("connected")}
             </span>
             <button type="button" className={secondaryButtonClass} onClick={onManage}>
               {cx("manage")}
             </button>
-            <button type="button" className={secondaryButtonClass} onClick={onDisconnect}>
-              {cx("disconnect")}
-            </button>
-          </div>
+          </>
         ) : info?.signin ? (
-          <div className="flex items-center gap-2">
-            <button type="button" className={secondaryButtonClass} onClick={onSignIn}>
-              {cx("restart")}
-            </button>
-            <button type="button" className={secondaryButtonClass} onClick={onDisconnect}>
-              {cx("cancel")}
-            </button>
-          </div>
+          <button type="button" className={secondaryButtonClass} disabled={pending} onClick={onSignIn}>
+            {cx("restart")}
+          </button>
         ) : info && !pending ? (
-          <div className="flex items-center gap-2">
-            <button type="button" className={primaryButtonClass} onClick={info.auth === "oauth" ? onSignIn : onConnect}>
-              {info.auth === "oauth" ? cx("signin") : cx("reconnect")}
-            </button>
-            <button type="button" className={secondaryButtonClass} onClick={onDisconnect}>
-              {cx("remove")}
-            </button>
-          </div>
+          <button type="button" className={primaryButtonClass} onClick={info.auth === "oauth" ? onSignIn : onConnect}>
+            {info.auth === "oauth" ? cx("signin") : cx("reconnect")}
+          </button>
         ) : needsSetup ? (
           <button
             type="button"
@@ -128,23 +122,28 @@ export function CatalogConnectorPage({
             {pending ? <span aria-label={cx("connecting")} className={SPINNER} /> : cx("connect")}
           </button>
         )}
+        {info && !pending && (
+          <button type="button" className={secondaryButtonClass} onClick={onRemove}>
+            {cx("removeConnector")}
+          </button>
+        )}
       </PluginHeader>
       <p className="text-[15px] leading-relaxed">{entry.description}</p>
-      {info?.signin ? (
+      {info?.signin && (
         <p role="status" className="text-sm text-[var(--muted)]">
           {cx("waiting")}{" "}
           <a href={info.signin.url} target="_blank" rel="noreferrer" className="text-[var(--accent)] hover:underline">
             {cx("openLogin")}
           </a>
         </p>
-      ) : info && !info.connected && !pending ? (
-        <p role="status" className="text-sm text-[var(--danger)]">
-          {showError(info.secret_error ?? info.signin_error ?? cx("disconnected"))}
-        </p>
-      ) : (
-        notice && <NoticeText notice={{ ...notice, text: notice.error ? showError(notice.text) : notice.text }} />
       )}
-      {entry.setup && (
+      {conflict && (
+        <p role="status" className="rounded-lg bg-[var(--card-bg)] p-3 text-sm leading-relaxed [overflow-wrap:anywhere]">
+          {cx("nameInUseHint", { name: entry.name })}
+        </p>
+      )}
+      {!conflict && feedback && <NoticeText notice={feedback} />}
+      {!conflict && entry.setup && (
         <ConnectorSetup entry={entry} setup={entry.setup} saved={appSaved} redirectUri={redirectUri} onChanged={onSetupChanged} />
       )}
       {entry.about && <p className="max-w-[46rem] text-[15px] leading-relaxed">{entry.about}</p>}
