@@ -18,8 +18,8 @@ import json
 import logging
 import os
 import secrets
+import sqlite3
 import threading
-from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -27,7 +27,7 @@ from typing import Any
 from coscribe_dashboard import is_dashboard
 from langchain_core.messages import BaseMessage
 
-from .. import tools
+from .. import chat_cleanup, tools
 from ..config import Settings
 from ..runtime import Environments, ToolMetadata
 from ..runtime_lg import CheckpointConversations
@@ -210,30 +210,56 @@ class ArtifactRegistry:
             "workspace": Environments(state).environment_of(thread_id),
         }
 
-    def before_deletion(self, thread_id: str) -> Callable[[], None]:
-        """Capture only the exact registrations of this chat. Commit after deletion succeeds."""
-        owner = self.producer(thread_id)
-        rows = [
-            row
-            for row in self.entries()
-            if owner and row.get("thread_id") == thread_id and row.get("owner") == owner
-        ]
+    @staticmethod
+    def _digest(row: dict[str, Any]) -> str:
+        return hashlib.sha256(json.dumps(row, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
-        def retain() -> None:
-            if not owner or not rows:
-                return
-            with self._lock:
-                entries = self.entries(changing=True)
-                changed = False
-                for row in rows:
-                    entry = _unique_entry(entries, row["id"])
-                    if entry is not None and entry == row:
-                        entry["owner"] = {"retained": owner["workspace"]}
-                        changed = True
-                if changed:
-                    self._save(entries)
+    def receipt(self, chat: str) -> chat_cleanup.Receipt:
+        owner = self.producer(chat)
+        if not owner:
+            raise OSError("Missing conversation generation")
+        with self._lock:
+            rows = {
+                row["id"]: self._digest(row)
+                for row in self.entries(changing=True)
+                if row.get("thread_id") == chat and row.get("owner") == owner
+            }
+        return chat_cleanup.Receipt(chat, owner["generation"], owner["workspace"], json.dumps(rows))
 
-        return retain
+    def complete_retention(self, settings: Settings, receipt: chat_cleanup.Receipt) -> None:
+        expected = receipt.digests()
+        if not expected:
+            return
+        with self._lock:
+            rows = self.entries(changing=True)
+            owner = {"generation": receipt.generation, "workspace": receipt.workspace}
+            retained = {"retained": receipt.workspace}
+            changed = False
+            pending = False
+            for key, digest in expected.items():
+                row = _unique_entry(rows, key)
+                if row is None or not digest:
+                    pending = True
+                    continue
+                try:
+                    verified = (
+                        row.get("thread_id") == receipt.chat
+                        and row.get("owner") in (owner, retained)
+                        and self._digest(dict(row, owner=owner)) == digest
+                        and self.current(settings, dict(row, owner=retained)) is not None
+                    )
+                except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, RuntimeError):
+                    verified = False
+                if not verified:
+                    pending = True
+                    continue
+                if row["owner"] != retained:
+                    row["owner"] = retained
+                    changed = True
+            if changed:
+                self._save(rows)
+            if pending:
+                raise OSError("Registration needs verification")
 
     @staticmethod
     def current(

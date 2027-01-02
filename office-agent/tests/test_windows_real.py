@@ -954,3 +954,100 @@ def test_two_processes_reserve_one_doc_through_aliases(tmp_path: Path, kind: str
             _assert_one_save(path, alias)
             return
     pytest.fail("No real 8.3 alias on either Windows volume")
+
+
+@real
+def test_current_save_interrupted(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Inspect the original name immediately after exit, without restart or repair."""
+    import mmap
+    import random
+    import statistics
+    import struct
+
+    from . import windows_save_child as child
+
+    def sample(index: int, offset: int | None) -> tuple[int, int, str]:
+        folder = tmp_path / str(index)
+        folder.mkdir()
+        target = folder / "document.txt"
+        target.write_bytes(child.OLD)
+        (folder / "staged.tmp").write_bytes(child.NEW)
+        mode = "calibrate" if offset is None else "interrupt"
+        command = [sys.executable, "-I", str(Path(child.__file__).resolve()), mode]
+        with (folder / "timing").open("w+b") as stream:
+            stream.truncate(32)
+            with (
+                mmap.mmap(stream.fileno(), 32) as marks,
+                subprocess.Popen(command, cwd=folder) as process,
+            ):
+                try:
+                    if offset is None:
+                        assert process.wait(timeout=30) == 0
+                    else:
+                        deadline = time.monotonic() + 30
+                        while not marks[0]:
+                            assert process.poll() is None and time.monotonic() < deadline
+                            time.sleep(0.001)
+                        start = time.perf_counter_ns() + 10_000_000 + max(0, -offset)
+                        struct.pack_into("<Q", marks, 24, start)
+                        marks[1] = 1
+                        while time.perf_counter_ns() < start + offset:
+                            pass
+                        process.kill()
+                        assert process.wait(timeout=10) != 0
+                    entered, returned = struct.unpack_from("<QQ", marks, 8)
+                    assert not marks[2], "Replacement raised; timing inconclusive"
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+        state = "missing"
+        if target.exists():
+            data = target.read_bytes()
+            state = "old" if data == child.OLD else "new" if data == child.NEW else "partial"
+        return entered, returned, state
+
+    durations = []
+    for index in range(3):
+        entered, returned, state = sample(index, None)
+        assert returned > entered > 0 and state == "new"
+        durations.append(returned - entered)
+    duration = statistics.median(durations)
+    rng = random.Random(2078)
+    phases = {"before": 0, "inside": 0, "after": 0}
+    outcomes = {"missing": 0, "partial": 0, "old": 0, "new": 0}
+    by_phase = {phase: dict.fromkeys(outcomes, 0) for phase in phases}
+    for index in range(64):
+        offset = int(duration * rng.uniform(-0.5, 2.5))
+        entered, returned, state = sample(index + 3, offset)
+        # These are CPython's native call boundaries, not kernel-internal timestamps.
+        phase = "after" if returned else "inside" if entered else "before"
+        phases[phase] += 1
+        outcomes[state] += 1
+        by_phase[phase][state] += 1
+    report = {
+        "interruptions": sum(phases.values()),
+        "calibration_median_ns": duration,
+        "call_boundaries_at_exit": phases,
+        "files": outcomes,
+        "files_by_phase": by_phase,
+    }
+    with capsys.disabled():
+        print("Current save:", json.dumps(report, sort_keys=True), flush=True)
+    assert sum(phases.values()) == sum(outcomes.values()) == 64
+    assert outcomes["missing"] == outcomes["partial"] == 0
+    assert all(phases.values()), "Inconclusive timing: did not sample all three call phases"
+
+
+@real
+@pytest.mark.parametrize("kind", ["junction", "short"])
+def test_private_inventory_windows_names(tmp_path: Path, kind: str) -> None:
+    from .test_history_storage import check_inventory, inventory_fixture
+
+    folder = inventory_fixture(tmp_path)
+    if kind == "junction":
+        alias = tmp_path / "alternate-view"
+        subprocess.run(["cmd", "/d", "/c", "mklink", "/J", alias, folder], check=True)
+    else:
+        alias = folder.with_name(_short_name(folder).name)
+        assert alias != folder, "No distinct short name on this volume"
+    check_inventory(tmp_path, alias)

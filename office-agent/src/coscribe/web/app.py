@@ -67,11 +67,10 @@ from ..code_runtime import (
     shutdown_code_services,
 )
 from ..config import Settings
-from ..conversation import ArtifactRegistry, ChatSessionLG, ThreadMetaStore
+from ..conversation import ChatSessionLG, ThreadMetaStore
 from ..runtime import (
     DEFAULT_ENVIRONMENT,
     LLMClient,
-    ToolMetadata,
     empty_hooks_config,
     env_resolve_secret_for_display,
     load_custom_providers,
@@ -100,6 +99,7 @@ from ..tools import (
     enabled_skill_names,
     sweep_folder_grants,
 )
+from . import chat_deletion
 from .background_events import BackgroundEventBus, agent_notifier
 from .connector_directory import CatalogDirectory
 from .connector_manager import ConnectorManager
@@ -119,6 +119,7 @@ from .scheduler import Scheduler
 from .session_start import SessionStartHooks
 from .startup_recovery import StartupConfigError, serve_with_recovery
 from .state import AppState
+from .storage import settle_interrupted_saves
 from .thread_files import ThreadFiles
 
 
@@ -287,7 +288,9 @@ def _make_lifespan(
             trim: asyncio.Task[int] | None = None
             try:
                 checkpointer_holder["checkpointer"] = checkpointer
+                await asyncio.to_thread(chat_deletion.recover, settings)
                 await migrate_to_environments(settings, checkpointer)
+                await settle_interrupted_saves(checkpointer, settings)
                 mcp_connect_task = await _start_mcp_connect(settings, mcp_oauth, connectors)
                 interrupted = reconcile_interrupted_runs(settings.state_dir)
                 if interrupted:
@@ -544,6 +547,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     async def _get_session(thread_id: str) -> ChatSessionLG:
         async with session_locks.setdefault(thread_id, asyncio.Lock()):
             if thread_id not in sessions:
+                await chat_deletion.before_open(settings, thread_id)
                 session = await _initial_session(thread_id, thread_files, _open_session)
                 sessions[thread_id] = session
                 session.activate_listeners()
@@ -556,33 +560,13 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
         await connectors.prepare(session)
         return session
 
-    async def _delete_thread_data(thread_id: str) -> bool:
+    async def _delete_thread_data(
+        thread_id: str, prepare: chat_deletion.Prepare | None = None
+    ) -> bool:
         async with session_locks.setdefault(thread_id, asyncio.Lock()):
-            return await _delete_locked(thread_id)
-
-    async def _delete_locked(thread_id: str) -> bool:
-        """Delete a thread's checkpoints plus every sidecar file that belongs
-        to it -- otherwise a new thread later reusing the same id would
-        inherit an old task list or workspace/skills choice. Returns
-        whether any checkpoint existed."""
-        checkpointer = checkpointer_holder["checkpointer"]
-        await checkpointer.setup()  # see list_threads' identical comment
-        lookup = "SELECT 1 FROM checkpoints WHERE thread_id = ? LIMIT 1"
-        cursor = await checkpointer.conn.execute(lookup, (thread_id,))
-        existed = await cursor.fetchone() is not None
-        retain = (
-            ArtifactRegistry(settings.state_dir).before_deletion(thread_id) if existed else None
-        )
-        await checkpointer.adelete_thread(thread_id)
-        await asyncio.to_thread(ToolMetadata.delete_effects, settings.state_dir, thread_id)
-        thread_files.delete(thread_id)
-        ThreadMetaStore(settings.state_dir).delete(thread_id)
-        sessions.pop(thread_id, None)
-        if retain is not None:
-            cursor = await checkpointer.conn.execute(lookup, (thread_id,))
-            if await cursor.fetchone() is None:
-                retain()
-        return existed
+            return await chat_deletion.finish_delete(
+                settings, checkpointer_holder["checkpointer"], sessions, thread_id, prepare
+            )
 
     scheduler = Scheduler(
         settings,

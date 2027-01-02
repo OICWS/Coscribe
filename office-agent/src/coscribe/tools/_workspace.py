@@ -20,6 +20,7 @@ from contextvars import Context, ContextVar
 from copy import copy
 from pathlib import Path, PureWindowsPath
 
+from .. import private_history
 from ..browser_viewport import TEST_VIEWPORT
 from ..needs_permission import NeedsPermission
 from ..runtime import current_agent
@@ -238,6 +239,7 @@ class WorkspaceScope:
     @staticmethod
     def check_preview_source(source: Path) -> None:
         """Check the original before making or rendering a temporary copy."""
+        private_history.check(source)
         if owner := WorkspaceScope.preview_owner():
             scope = owner[1]()
             if scope is None or scope.resolve(str(source)) != source:
@@ -353,6 +355,7 @@ class WorkspaceScope:
     def check_readable(self, path: Path) -> Path:
         """The rules on reading, for a file a tool opens without `resolve`, or every file of a
         folder it opens or moves whole."""
+        private_history.check(path, contents=True)
         if self._read_check is not None:
             self._read_check(str(path), path.resolve())
             for folder, _, names in os.walk(path):
@@ -385,6 +388,7 @@ class WorkspaceScope:
         resolved = (
             candidate.resolve() if candidate.is_absolute() else (self.root / candidate).resolve()
         )
+        private_history.check(resolved, contents=delete)
         _check_path_parts(resolved)
         if resolved.name.startswith("~$") and (delete or write and resolved.exists()):
             raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))

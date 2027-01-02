@@ -14,6 +14,7 @@ from ..runtime import LLMClient
 from ..runtime_lg import LoopbackCallback, McpOAuth, McpServerConnection
 from ..tools import ScheduledRun, SkillInfo
 from .background_events import BackgroundEventBus
+from .chat_deletion import Prepare
 from .thread_files import ThreadFiles
 from .webhook_listener import WebhookListener
 
@@ -43,7 +44,7 @@ class AppState:
     refresh_all_sessions_extra_tools: Callable[[], Coroutine[Any, Any, None]]
     oauth_callback_response: Callable[..., Any]
     thread_files: ThreadFiles
-    delete_thread_data: Callable[[str], Coroutine[Any, Any, bool]]
+    delete_thread_data: Callable[[str, Prepare | None], Coroutine[Any, Any, bool]]
     delete_run_threads: Callable[[list[ScheduledRun]], Coroutine[Any, Any, None]]
     execute_and_announce: Callable[[str, str], Coroutine[Any, Any, None]]
     announce_run: Callable[[str, ScheduledRun | None], Coroutine[Any, Any, None]]

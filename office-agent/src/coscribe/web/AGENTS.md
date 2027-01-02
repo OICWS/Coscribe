@@ -12,7 +12,7 @@ wakes and scheduled tasks and starts the daily removal of unused previews (`sche
 the browser panel (`browser_panel.py`, `browser_detect.py`) and the `Host`/`Origin` guard on every request and socket (`local_guard.py`). Does not own a conversation's turns
 or approvals (`conversation/`), the agent (`runtime_lg/`) or the UI (`frontend/`, built into `static/`).
 
-`problem_report.py` makes the file about a problem with the app that the person reads and saves. `doc_drafts.py` keeps private Doc changes outside the workspace. `preview_revision.py` pins Office previews to their file digest. `spreadsheet_preview.py` and `spreadsheet_drawings.py` read a worksheet in the conversation's scope. `storage.py` lists every place Coscribe writes, with its size and what may be cleared, for Settings › Storage (`routes/settings/storage.py`): a new name in the state folder needs a place there, or `tests/test_storage_places.py` fails.
+`chat_deletion.py` coordinates admission and restart cleanup after a conversation is deleted. `problem_report.py` makes the file about a problem with the app that the person reads and saves. `doc_drafts.py` keeps private Doc changes outside the workspace. `preview_revision.py` pins Office previews to their file digest. `spreadsheet_preview.py` and `spreadsheet_drawings.py` read a worksheet in the conversation's scope. `storage.py` lists every place Coscribe writes, with its size and what may be cleared, for Settings › Storage (`routes/settings/storage.py`): a new name in the state folder needs a place there, or `tests/test_storage_places.py` fails.
 
 ## Public interface
 None re-exported: `__all__` is empty. Entry points: `create_app_lg` and `main` in `app.py`
@@ -20,7 +20,7 @@ None re-exported: `__all__` is empty. Entry points: `create_app_lg` and `main` i
 `create_app_lg`; tests import them to patch (`tests/web/helpers.py` holds the shared fakes).
 
 ## Depends on
-`coscribe`, `coscribe.code_runtime`, `coscribe.config`, `coscribe.conversation`,
+`coscribe.chat_cleanup`, `coscribe.private_history`, `coscribe.file_history`, `coscribe`, `coscribe.code_runtime`, `coscribe.config`, `coscribe.conversation`,
 `coscribe.coordinator`, `coscribe.runtime`, `coscribe.state_files`, `coscribe.runtime_lg`, `coscribe.thread_paths`, `coscribe.tool_titles`, `coscribe.tools`,
 `coscribe.workflow_spec`, `coscribe.workflows`.
 

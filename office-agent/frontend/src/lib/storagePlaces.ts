@@ -1,6 +1,6 @@
 import { formatNumber } from "./i18n";
 
-export type ClearablePlace = "previews" | "script_output" | "scratch" | "old_logs";
+export type ClearablePlace = "previews" | "script_output" | "scratch" | "old_logs" | "file_history";
 export type PlaceId =
   | ClearablePlace
   | "python_packages" | "node_packages" | "libreoffice" | "code"

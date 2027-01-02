@@ -329,6 +329,11 @@ class ChatFiles:
                     )
         return hashlib.sha256(json.dumps(sorted(items)).encode()).hexdigest()
 
+    class IncompleteTrash(OSError):
+        def __init__(self, moved: list[str]) -> None:
+            super().__init__("Cleanup incomplete")
+            self.moved = moved
+
     async def trash(self, thread_id: str, revision: str) -> list[str]:
         """Moves the conversation's own files to the Recycle Bin; returns the paths that went. A
         file that can't be moved stays, and the conversation is deleted all the same."""
@@ -348,15 +353,22 @@ class ChatFiles:
                     raise OSError("A cleanup path changed")
                 if self.revision(listed) != revision:
                     raise OSError("The files offered for cleanup changed")
-                return self._move_list(thread_id, listed, groups)
+                moved: list[str] = []
+                try:
+                    self._move_list(thread_id, listed, groups, moved)
+                except Exception as exc:
+                    if moved:
+                        raise self.IncompleteTrash(moved) from exc
+                    raise
+                return moved
 
     def _move_list(
         self,
         thread_id: str,
         listed: list[dict[str, Any]],
         groups: dict[Path, tuple[Path, list[Path]]],
-    ) -> list[str]:
-        moved: list[str] = []
+        moved: list[str],
+    ) -> None:
         record = self.record(self._state_dir, thread_id)
         for file in listed:
             location = file["absolute_path"]
@@ -386,7 +398,6 @@ class ChatFiles:
         for entry in self._registry.entries():
             if file_key(entry["location"]) in gone:
                 self._registry.remove(entry["id"])
-        return moved
 
 
 def _trash_one(location: str) -> None:

@@ -24,6 +24,7 @@ from langchain_core.messages import BaseMessage, message_to_dict, messages_from_
 from langgraph.checkpoint.base import get_checkpoint_metadata
 from langgraph.checkpoint.serde.base import SerializerProtocol
 
+from .. import chat_cleanup, file_history
 from ..state_files import UnreadableChat
 from .checkpoint_store import WAL_LIMIT, BoundedSqliteSaver
 from .messages import starts_a_turn
@@ -454,6 +455,23 @@ class ChatSaver(BoundedSqliteSaver):
                 where = " WHERE thread_id=? AND checkpoint_ns='' AND checkpoint_id=?"
                 db.execute("DELETE FROM writes" + where, (thread, drop))
                 db.execute("DELETE FROM checkpoints" + where, (thread, drop))
+            owner = file_history.current_request.get()
+            stamp = None
+            if (
+                owner
+                and owner.fresh
+                and not owner.generation
+                and not ns
+                and owner.chat == thread
+                and self.database == chat_cleanup.database(owner.state)
+                and any(
+                    getattr(m, "id", None) == owner.key
+                    for m in cp["channel_values"].get("messages") or []
+                )
+            ):
+                stamp = chat_cleanup.stamp(db, thread)
+        if owner and stamp and stamp[1] == cp["id"]:
+            owner.checkpoint(stamp[0])
         return {"configurable": dict(thread_id=thread, checkpoint_ns=ns, checkpoint_id=cp["id"])}
 
     async def _save(self, config: Any, checkpoint: Any, metadata: Any, drop: str | None) -> Any:
@@ -682,17 +700,23 @@ class ChatSaver(BoundedSqliteSaver):
                 else:
                     yield message_to_dict(_decode(self.serde, json.loads(body)))
 
-    def _delete(self, thread: str) -> None:
+    def _delete(
+        self, thread: str, receipt: chat_cleanup.Receipt | None = None, checkpoint: str = ""
+    ) -> None:
         with closing(sqlite3.connect(self.database)) as db:
             with db:
                 db.execute("BEGIN IMMEDIATE")
+                if receipt is not None:
+                    receipt.record(db, thread, checkpoint)
                 discard(db, thread)
             with db:
                 cleanup(db, self.log.folder)
 
-    async def adelete_thread(self, thread_id: str) -> None:
+    async def adelete_thread(
+        self, thread_id: str, receipt: chat_cleanup.Receipt | None = None, checkpoint: str = ""
+    ) -> None:
         async with self.lock:
-            await asyncio.to_thread(self._delete, thread_id)
+            await asyncio.to_thread(self._delete, thread_id, receipt, checkpoint)
             self._recent.pop(thread_id, None)
             self._bounded.pop(thread_id, None)
 
@@ -729,7 +753,7 @@ def _prepare(saver: ChatSaver) -> None:
     folder = saver.database.parent
     saver.log = MessageLog(folder, saver.serde)
     with closing(sqlite3.connect(saver.database)) as db:
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + chat_cleanup.SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             cleanup(db, folder)

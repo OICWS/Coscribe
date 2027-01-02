@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Optional
 
+from .. import private_history
 from ..runtime import SAVED_STEP, current_agent, get_tool_metadata, tool_metadata
 from . import document_files
 from ._edit_every_format import fold_office_editors
@@ -243,7 +244,7 @@ class FileToolkit:
         depth = None if recursive or "**" in pattern else pattern.count("/") + 1
         found: list[tuple[float, str]] = []
         warnings = []
-        for folder, dirs, names in os.walk(base):
+        for folder, dirs, names in private_history.walk(base):
             here = Path(folder)
             warnings.extend(interrupted_doc_moves(self._scope, here, dirs, names))
             level = len(here.relative_to(base).parts) + 1
@@ -326,10 +327,7 @@ class FileToolkit:
         return {
             "path": self._relative(file_path),
             "is_directory": is_dir,
-            # A directory's own st_size is filesystem block-allocation
-            # bookkeeping, not the size of its contents -- reporting it
-            # would be misleading, so it's omitted rather than shown as a
-            # number that looks meaningful but isn't.
+            # Directory st_size is allocation bookkeeping, not a content size.
             "size_bytes": None if is_dir else stat.st_size,
             "modified": datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat(),
         }

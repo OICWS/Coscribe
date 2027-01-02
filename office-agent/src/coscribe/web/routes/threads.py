@@ -12,10 +12,12 @@ from typing import Any, Literal
 
 from fastapi import (
     APIRouter,
+    HTTPException,
     Request,
 )
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+from ... import file_history
 from ...conversation import (
     OPENABLE_EXTENSIONS,
     ChatFiles,
@@ -33,7 +35,6 @@ from ...tools import (
     BackgroundTaskStore,
     SubAgentTaskStore,
     TaskToolkit,
-    WakeStore,
     forget_finished_background_tasks,
     forget_finished_subagents,
     get_subagent_transcript,
@@ -97,9 +98,7 @@ def _thread_status(state: AppState, thread_id: str, waiting: set[str], meta: dic
     return "ready" if meta["unseen"] else "idle"
 
 
-async def _thread_file(
-    state: AppState, thread_id: str, path: str, *, current: bool
-) -> Path | None:
+async def _thread_file(state: AppState, thread_id: str, path: str, *, current: bool) -> Path | None:
     """The file a conversation means by `path`, None when that one was renamed: another file may
     hold its old path since. `current` asks for whatever is at the path now."""
     try:
@@ -129,6 +128,10 @@ def _listing_routes(router: APIRouter, state: AppState) -> None:
             checkpointer_holder["checkpointer"], state.thread_files.query_scope
         )
         thread_ids = [tid for tid in await reader.thread_ids() if is_thread_id(tid)]
+        pending = await asyncio.to_thread(file_history.pending_deletions, settings.state_dir)
+        thread_ids.extend(
+            sorted(tid for tid in pending.difference(thread_ids) if is_thread_id(tid))
+        )
         waiting = await _threads_waiting_for_input(state)
         environment_of = Environments(settings.state_dir).assignments()
         summaries: list[dict[str, Any]] = []
@@ -139,6 +142,8 @@ def _listing_routes(router: APIRouter, state: AppState) -> None:
             title_sidecar = _title_sidecar_path(thread_id)
             if title_sidecar.is_file():
                 preview = title_sidecar.read_text(encoding="utf-8").strip()
+            if thread_id in pending:
+                preview = "Deletion incomplete. Retry Delete. " + (preview or thread_id)
             meta = meta_store.get(thread_id)
             summaries.append(
                 {
@@ -286,21 +291,27 @@ def _delete_and_rename_routes(router: APIRouter, state: AppState) -> None:
     async def delete_thread(
         thread_id: str, files: Literal["keep", "trash"] = "keep", revision: str = ""
     ) -> JSONResponse:
-        # A poll already preparing the session must see the cancellation before starting a turn.
-        WakeStore(settings.state_dir).cancel_for_thread(thread_id)
-        session = state.sessions.get(thread_id)
-        if session is not None:
-            await session.stop_and_wait()
-        await adoption.adopt([thread_id])  # what it made stays, unless it goes below
-        # Read again here rather than taken from the page: what the dialog listed may have
-        # changed since, and a path from the page is never trusted with a delete.
+        trashed: list[str] = []
+
+        async def prepare() -> None:
+            if files == "trash":
+                try:
+                    trashed.extend(await chat_files.trash(thread_id, revision))
+                except ChatFiles.IncompleteTrash as exc:
+                    trashed.extend(exc.moved)
+                    raise HTTPException(503, "Deletion incomplete. Retry deletion.") from exc
+                except OSError as exc:
+                    raise HTTPException(409, "The files changed. Review the list again.") from exc
+            await adoption.adopt([thread_id])
+
         try:
-            trashed = await chat_files.trash(thread_id, revision) if files == "trash" else []
-        except OSError:
-            return JSONResponse(
-                {"error": "The files changed. Review the list again."}, status_code=409
-            )
-        existed = await _delete_thread_data(thread_id)
+            existed = await _delete_thread_data(thread_id, prepare)
+        except HTTPException as exc:
+            if exc.status_code == 409 or trashed:
+                return JSONResponse(
+                    {"error": exc.detail, "detail": exc.detail, "trashed": trashed}, exc.status_code
+                )
+            raise
         if not existed:
             return JSONResponse({"error": f"No thread {thread_id!r}"}, status_code=404)
         return JSONResponse({"deleted": thread_id, "trashed": trashed})
@@ -340,12 +351,27 @@ def _fork_route(router: APIRouter, state: AppState) -> None:
         # A task run's folders come from its task, which a copy would not have.
         if thread_id.startswith(SCHEDULED_THREAD_PREFIX):
             return JSONResponse({"error": "A task's run can't be forked."}, status_code=400)
+        if file_history.closing_chat(state.settings.state_dir, thread_id):
+            return JSONResponse({"error": "Conversation is closing"}, 409)
+        source = file_history.FileRequest(state.settings.state_dir, thread_id, "fork")
         if not await taken(thread_id):
             return JSONResponse({"error": f"No thread {thread_id!r}"}, status_code=404)
         # The app's own ids are 8 hex characters too (nav.ts' startNewThread).
         fork_id = uuid.uuid4().hex[:8]
         while await taken(fork_id):
             fork_id = uuid.uuid4().hex[:8]
+        target = file_history.FileRequest(state.settings.state_dir, fork_id, "fork")
+        if fork_id in await asyncio.to_thread(file_history.pending_deletions, target.state):
+            return JSONResponse({"error": "Conversation cleanup pending"}, 409)
+        try:
+            with file_history.operation(source), file_history.operation(target):
+                return await copy_chat(thread_id, fork_id, title)
+        except ValueError:
+            if file_history.closing_chat(source.state, thread_id):
+                return JSONResponse({"error": "Conversation is closing"}, 409)
+            raise
+
+    async def copy_chat(thread_id: str, fork_id: str, title: str) -> JSONResponse:
         refused = await (await state.get_session_async(thread_id)).fork_into(fork_id)
         if refused is not None:
             return JSONResponse({"error": refused}, status_code=409)
@@ -499,7 +525,7 @@ def _file_and_context_routes(router: APIRouter, state: AppState) -> None:
     async def open_thread_file(thread_id: str, body: OpenFileRequest) -> JSONResponse:
         resolved = await _thread_file(state, thread_id, body.path, current=body.current)
         if resolved is None:
-            return JSONResponse({"error": f"No file {body.path!r}"}, status_code=404)
+            return JSONResponse({"error": "File unavailable"}, status_code=404)
         if not body.reveal and resolved.suffix.lower() not in OPENABLE_EXTENSIONS:
             return JSONResponse(
                 {"error": f"{resolved.suffix or 'This'} files can't be opened from here"},
@@ -524,7 +550,7 @@ def _file_and_context_routes(router: APIRouter, state: AppState) -> None:
         headers = {"Cache-Control": "no-store"} if "v" not in request.query_params else {}
         resolved = await _thread_file(state, thread_id, path, current=current)
         if resolved is None:
-            return JSONResponse({"error": f"No file {path!r}"}, status_code=404, headers=headers)
+            return JSONResponse({"error": "File unavailable"}, status_code=404, headers=headers)
         return FileResponse(resolved, filename=resolved.name, headers=headers)
 
     router.add_api_route(

@@ -30,11 +30,13 @@ import inspect
 import os
 import threading
 from collections.abc import Callable
+from contextlib import nullcontext
 from functools import wraps
 from pathlib import Path
 from typing import Any, TypeVar
 from uuid import uuid4
 
+from .. import file_history
 from ..state_files import read_text_with_retry as read_text_with_retry
 from ..state_files import replace_with_retry as replace_with_retry
 
@@ -69,7 +71,12 @@ def publish_exclusive(staged: Path, target: Path) -> None:
 
 
 def write_atomically(
-    path: Path, write: Callable[[Path], object], *, create_only: bool = False
+    path: Path,
+    write: Callable[[Path], object],
+    *,
+    create_only: bool = False,
+    primary: bool = False,
+    check: Callable[[], None] | None = None,
 ) -> None:
     """`write` fills a hidden file beside `path`, which then replaces it whole: a write that
     fails half way leaves the old file as it was and no temporary file behind. A target open
@@ -78,16 +85,21 @@ def write_atomically(
     tmp = path.with_name(f".coscribe-{uuid4().hex}.tmp")
     try:
         write(tmp)
-        if not create_only:
-            replace_with_retry(tmp, path)
-            return
-        # The filesystem checks absence and publishes the staged file in one operation.
-        try:
-            publish_exclusive(tmp, path)
-        except FileExistsError as exc:
-            raise ValueError(
-                f"Document revision conflict. {path.name} was created while saving. Read it again."
-            ) from exc
+        # Only a main output counts, never a companion, internal write or rollback.
+        with file_history.staged(path, tmp, exclusive=create_only) if primary else nullcontext():
+            if check is not None:
+                check()
+            if not create_only:
+                replace_with_retry(tmp, path)
+                return
+            # The filesystem checks absence and publishes the staged file in one operation.
+            try:
+                publish_exclusive(tmp, path)
+            except FileExistsError as exc:
+                raise ValueError(
+                    f"Document revision conflict. {path.name} was created while saving. "
+                    "Read it again."
+                ) from exc
     finally:
         tmp.unlink(missing_ok=True)
 
