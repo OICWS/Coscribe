@@ -794,15 +794,27 @@ def test_a_question_the_investigation_asks_reaches_a_tab_opened_after_it_lg(
             with client.websocket_connect(f"/ws/{thread_id}") as ws:
                 question = _receive_until(ws, "question_required")[-1]
         with client.websocket_connect(f"/ws/{thread_id}") as ws:
-            _receive_until(ws, "question_required")
+            replay = _receive_until(ws, "question_required")
             ws.send_json(
                 {"type": "question_response", "id": question["id"], "answers": ["Don't save"]}
             )
             deadline = time.time() + 5
             while len(fake_model.received) < 3 and time.time() < deadline:
                 time.sleep(0.05)
+            at_poll_end = len(fake_model.received)
 
     assert "Count words in notes.txt only." in json.dumps(question)
+    # No further receive after answering. The final turn status is unknown.
+    count = len(fake_model.received)
+    if count < 3 or not fake_model.received[2]:
+        reason = "third request missing" if count < 3 else "third request has no messages"
+        pytest.fail(
+            f"Investigation after question_response: {reason}, "
+            f"received_at_poll_end={at_poll_end}, received_after_close={count}, "
+            f"same_question={replay[-1]['id'] == question['id']}, "
+            f"error_before_answer={any(event['type'] == 'error' for event in replay)}, "
+            "final_status=unobserved"
+        )
     assert "didn't save" in str(fake_model.received[2][-1].content)
 
 
