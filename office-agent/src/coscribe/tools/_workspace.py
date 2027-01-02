@@ -360,6 +360,13 @@ class WorkspaceScope:
                     self._read_check(os.path.join(folder, name), Path(folder) / name)
         return path
 
+    def _protects(self, path: Path, delete: bool) -> bool:
+        # Moving a folder removes its contents from their original locations too.
+        return any(
+            self._under(path, item) or (delete and self._under(item, path) and item.is_dir())
+            for item in self._protected
+        )
+
     def _allowed(self, path: str, *, write: bool, delete: bool, image: bool) -> Path:
         _check_path_parts(path)
         # Replacing an existing lock file takes it away as surely as deleting it.
@@ -382,7 +389,7 @@ class WorkspaceScope:
         if resolved.name.startswith("~$") and (delete or write and resolved.exists()):
             raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
         write = write or delete
-        if write and any(self._under(resolved, p) for p in self._protected):
+        if write and self._protects(resolved, delete):
             # The model writes files in Accept Edits without asking, so a settings file it could
             # reach (a policy, a hook, a connector list) would be changed with nobody asked.
             raise PermissionError(

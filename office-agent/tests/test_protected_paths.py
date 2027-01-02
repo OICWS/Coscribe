@@ -89,3 +89,21 @@ def test_ordinary_files_in_the_same_workspace_are_still_written(tmp_path: Path) 
     tools["Write"](path="notes/todo.txt", content="buy milk")  # type: ignore[operator]
 
     assert (tmp_path / "notes" / "todo.txt").read_text(encoding="utf-8") == "buy milk"
+
+
+@pytest.mark.parametrize("folder", ["project", "project/app"])
+def test_folder_operations_respect_protected_directories(tmp_path: Path, folder: str) -> None:
+    from coscribe.tools._workspace import WorkspaceScope
+
+    state = tmp_path / "project" / "app" / "state"
+    state.mkdir(parents=True)
+    sibling = state.parent / "notes"
+    sibling.mkdir()
+    settings = _settings(tmp_path).model_copy(update={"state_dir": state})
+    scope = WorkspaceScope(tmp_path, protected=settings.protected_paths())
+
+    # Both moving a source and removing it use this same preflight.
+    assert scope.resolve(folder) == tmp_path / folder
+    assert scope.resolve(str(sibling), delete=True) == sibling
+    with pytest.raises(PermissionError):
+        scope.resolve(folder, delete=True)
