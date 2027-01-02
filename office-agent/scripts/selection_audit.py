@@ -15,17 +15,21 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import importlib.util
+import json
 import random
 import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from collections import Counter
 from contextlib import suppress
 from pathlib import Path
 from time import monotonic
 
 import pytest
+from _pytest.junitxml import bin_xml_escape, mangle_test_address
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("ci_scope", ROOT / "scripts" / "ci_scope.py")
@@ -101,6 +105,21 @@ class IncompleteAudit(Exception):
     """No reliable comparison can be made for this round."""
 
 
+# Compare a multiset, including repeated items, without writing individual IDs.
+_Row = tuple[str, str, tuple[str, ...], str]
+
+
+def _digest(rows: list[_Row]) -> str:
+    return hashlib.sha256(json.dumps(sorted(rows)).encode("ascii")).hexdigest()
+
+
+def _row(nodeid: str, *tags: str) -> _Row:
+    # Use the same address and escaping as pytest's JUnit reporter.
+    *classes, name = mangle_test_address(nodeid)
+    file = nodeid.partition("::")[0] if {"failure", "error"}.intersection(tags) else ""
+    return ".".join(classes), bin_xml_escape(name), tuple(sorted(tags)), file
+
+
 class _Completion:
     """Observe the controller only. Every executed item reports teardown, even a setup skip."""
 
@@ -108,26 +127,64 @@ class _Completion:
         self.junit = junit
         self.finished = 0
         self.collection_errors = 0
+        self.inventory: Counter[str] | None = None
+        self.completed: Counter[str] = Counter()
+        self.rows: list[_Row] = []
+        self.pending: dict[tuple[str, str], str | None] = {}
+        self.split = 0
+        self.teardown_errors = 0
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_xdist_node_collection_finished(self, ids: list[str]) -> None:
+        # Each worker reports the full inventory. xdist checks agreement and order.
+        if self.inventory is None:
+            self.inventory = Counter(ids)
 
     def pytest_collectreport(self, report: pytest.CollectReport) -> None:
         # A failed collector can leave every worker with the same partial inventory.
         if report.failed:
             self.collection_errors += 1
+        elif report.skipped:
+            self.rows.append(_row(report.nodeid, "skipped"))
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
-        if report.when == "teardown":
-            self.finished += 1
-            if self.finished % 1000 == 0:
-                with suppress(OSError):
-                    self.junit.with_suffix(".progress").write_text(
-                        str(self.finished), encoding="ascii"
-                    )
+        key = (getattr(report, "worker_id", ""), report.nodeid)
+        tag = "skipped" if report.skipped else ""
+        if report.failed:
+            tag = "failure" if report.when == "call" else "error"
+        if report.when == "setup":
+            self.pending[key] = tag or None  # A passed setup still needs a call.
+            return
+        if report.when == "call":
+            if key in self.pending:
+                self.pending[key] = tag
+            return
+        if report.when != "teardown":
+            return
+        outcome = self.pending.pop(key, None)
+        if outcome is None:
+            return  # Missing setup or call. Inventory reconciliation will fail.
+        self.completed[report.nodeid] += 1
+        self.teardown_errors += int(report.failed)
+        if outcome == "failure" and report.failed:
+            self.split += 1
+            self.rows.append(_row(report.nodeid, outcome))
+            outcome = ""
+        self.rows.append(_row(report.nodeid, *(t for t in (outcome, tag) if t)))
+        self.finished += 1
+        if self.finished % 1000 == 0:
+            with suppress(OSError):
+                self.junit.with_suffix(".progress").write_text(str(self.finished), encoding="ascii")
 
     def pytest_sessionfinish(self, session: pytest.Session) -> None:
-        # xdist reports the common collection size, not the sum over workers.
+        if self.inventory is None:
+            self.inventory = Counter(item.nodeid for item in session.items)
+        if not self.pending and self.completed == self.inventory:
+            self.junit.with_suffix(".digest").write_text(_digest(self.rows), encoding="ascii")
         self.junit.with_suffix(".counts").write_text(
             f"{session.testscollected} {self.finished} "
-            f"{session.testsfailed} {self.collection_errors}",
+            f"{session.testsfailed} {self.collection_errors} "
+            f"{self.split} {self.teardown_errors}",
             encoding="ascii",
         )
 
@@ -139,7 +196,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 
 def _validate(junit: Path, root: ET.Element, status: int) -> None:
-    collected, finished, failed, collection_errors = map(
+    collected, finished, failed, collection_errors, split, teardown_errors = map(
         int, junit.with_suffix(".counts").read_text(encoding="ascii").split()
     )
     if collection_errors:
@@ -150,8 +207,14 @@ def _validate(junit: Path, root: ET.Element, status: int) -> None:
         raise IncompleteAudit("unexpected JUnit root")
     (suite,) = root.findall("testsuite")
     cases = suite.findall("testcase")
-    # Collection skips and a call failure followed by a teardown error can add rows.
-    if len(cases) < collected or int(suite.attrib["tests"]) != len(cases):
+    # A failed call followed by a teardown error has two rows for one item.
+    # pytest 9.2 counts rows. 9.0.3 counts that pair once, but counts a passing
+    # call and its teardown error twice even though they share a row.
+    items = len(cases) - split
+    legacy_total = items + teardown_errors - split
+    if items < collected or not 0 <= split <= teardown_errors <= int(suite.attrib["errors"]):
+        raise IncompleteAudit("inconsistent JUnit test count")
+    if int(suite.attrib["tests"]) not in (len(cases), legacy_total):
         raise IncompleteAudit("inconsistent JUnit test count")
     for tag, key in (("failure", "failures"), ("error", "errors"), ("skipped", "skipped")):
         if len(suite.findall(f"testcase/{tag}")) != int(suite.attrib[key]):
@@ -167,17 +230,25 @@ def failing_tests(junit: Path, status: int | None = None) -> set[str]:
     if status is not None:
         _validate(junit, root, status)
     failed = set()
+    rows = []
     for case in root.iter("testcase"):
-        if case.find("failure") is None and case.find("error") is None:
-            continue
-        parts = (case.get("classname") or "").split(".")
-        for i in range(len(parts), 0, -1):
-            candidate = "/".join(parts[:i]) + ".py"
-            if (ROOT / candidate).is_file():
-                failed.add(candidate)
-                break
-        else:
-            raise IncompleteAudit("unmapped JUnit failure")
+        tags = tuple(sorted(c.tag for c in case if c.tag in ("failure", "error", "skipped")))
+        classname = case.get("classname", "")
+        file = ""
+        if "failure" in tags or "error" in tags:
+            parts = classname.split(".")
+            for i in range(len(parts), 0, -1):
+                file = "/".join(parts[:i]) + ".py"
+                if (ROOT / file).is_file():
+                    failed.add(file)
+                    break
+            else:
+                raise IncompleteAudit("unmapped JUnit failure")
+        rows.append((classname, case.get("name", ""), tags, file))
+    if status is not None and junit.with_suffix(".digest").read_text(encoding="ascii") != _digest(
+        rows
+    ):
+        raise IncompleteAudit("JUnit identity or outcome mismatch")
     return failed
 
 

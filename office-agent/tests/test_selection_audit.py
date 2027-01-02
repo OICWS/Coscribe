@@ -166,13 +166,13 @@ def test_pass(): pass
     ("status", "counts", "xml"),
     [
         (3, None, None),
-        (1, "2 2 1 0", None),
-        (1, "2 2 1 0", "<"),
+        (1, "2 2 1 0 0 0", None),
+        (1, "2 2 1 0 0 0", "<"),
         (1, None, "<testsuites/>"),
-        (1, "2 2 1 0", '<testcase classname="test_toy"><failure/></testcase>'),
-        (1, "2 2 1 0", '<testcase classname="missing"><failure/></testcase><testcase/>'),
-        (1, "2 2 1 0", "<testcase/><testcase/>"),
-        (0, "2 2 1 0", '<testcase classname="test_toy"><failure/></testcase><testcase/>'),
+        (1, "2 2 1 0 0 0", '<testcase classname="test_toy"><failure/></testcase>'),
+        (1, "2 2 1 0 0 0", '<testcase classname="missing"><failure/></testcase><testcase/>'),
+        (1, "2 2 1 0 0 0", "<testcase/><testcase/>"),
+        (0, "2 2 1 0 0 0", '<testcase classname="test_toy"><failure/></testcase><testcase/>'),
     ],
 )
 def test_invalid_evidence_cannot_clear_an_audit(
@@ -224,3 +224,48 @@ def test_progress_waits_for_the_same_process(
         audit._run_suite(junit, [])
     process.assert_called_once()
     assert "finished>=1000" in capsys.readouterr().out
+
+
+def test_double_failure_can_count_once_in_junit(audit: ModuleType, toy: Path) -> None:
+    # pytest 9.0.3 emits two rows for this item but counts it once.
+    toy.with_name("test_toy.py").touch()
+    junit = toy.with_name("junit.xml")
+    junit.with_suffix(".counts").write_text("1 1 2 0 1 1", encoding="ascii")
+    junit.with_suffix(".digest").write_text(
+        audit._digest([audit._row("test_toy.py::both", tag) for tag in ("failure", "error")]),
+        encoding="ascii",
+    )
+    xml = (
+        '<testsuites><testsuite tests="1" failures="1" errors="1" skipped="0">'
+        '<testcase classname="test_toy" name="both"><failure/></testcase>'
+        '<testcase classname="test_toy" name="both"><error/></testcase>'
+        "</testsuite></testsuites>"
+    )
+    junit.write_text(xml, encoding="utf-8")
+    assert audit.failing_tests(junit, pytest.ExitCode.TESTS_FAILED) == {"test_toy.py"}
+    junit.write_text(xml.replace('name="both"', 'name="other"', 1), encoding="utf-8")
+    with pytest.raises(audit.IncompleteAudit, match="identity"):
+        audit.failing_tests(junit, pytest.ExitCode.TESTS_FAILED)
+    # Two rows for one failure cannot stand in for another completed item.
+    junit.with_suffix(".counts").write_text("2 2 2 0 1 1", encoding="ascii")
+    junit.write_text(xml.replace('tests="1"', 'tests="2"'), encoding="utf-8")
+    with pytest.raises(audit.IncompleteAudit, match="test count"):
+        audit.failing_tests(junit, pytest.ExitCode.TESTS_FAILED)
+
+
+def test_repeated_failure_cannot_hide_a_missing_file(audit: ModuleType, toy: Path) -> None:
+    import xml.etree.ElementTree as ET
+
+    for name in ("test_toy.py", "test_missed.py"):
+        toy.with_name(name).write_text("def test_same(): assert False", encoding="utf-8")
+    junit = toy.with_name("junit.xml")
+    failed = audit._run_suite(junit, ["-p", "xdist.plugin", "-n", "4"])
+    assert failed - {"test_toy.py"} == {"test_missed.py"}
+    report = ET.parse(junit)
+    suite = report.getroot()[0]
+    selected = suite.find("testcase[@classname='test_toy']")
+    assert selected is not None
+    suite[:] = [selected, selected]
+    report.write(junit)
+    with pytest.raises(audit.IncompleteAudit, match="identity"):
+        audit.failing_tests(junit, pytest.ExitCode.TESTS_FAILED)
