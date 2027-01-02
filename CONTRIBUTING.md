@@ -64,8 +64,8 @@ See [`README.md`](README.md). Then check your setup works:
 ones, is a pull request whose `test` check passes, squash-merged by the merger
 ([`docs/coordination.md`](docs/coordination.md#merging)), and for a frontend PR only
 once the maintainer has looked at it. Branch `<area>/<slug>`, open a draft PR on your first push that
-says what you are changing and which hot files it touches, and update it with
-`git merge origin/main`. The full rules are in
+says what you are changing and which hot files it touches. If it conflicts with
+`main`, run `git merge origin/main`. Being behind is fine. The full rules are in
 [`office-agent/CLAUDE.md`](office-agent/CLAUDE.md).
 
 ## Working with more than one person

@@ -16,3 +16,9 @@ it("applies one offset in a single change and leaves the middle object untouched
   expect(change).toHaveBeenCalledTimes(1);
   expect(els.map(boxOf)).toEqual([[2,31,30,40], null, [72,101,75,55]]);
 });
+
+it("keeps the measured text frame so a later insertion only adds one box", () => {
+  const els = elementsOf(parseSection('<section><p style="left:162.12px;top:455px;width:616.32px;height:138.6px">Q3</p></section>'));
+  moveMembers([0], els.map(boxOf), 0, -185, edit => edit(els));
+  expect(boxOf(els[0])).toEqual([162.12, 270, 616.32, 138.6]);
+});

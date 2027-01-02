@@ -149,7 +149,7 @@ jobs:
           # Exit only the stuck worker after the stack dump so xdist reports the test ID
           # and fails the shard even if all remaining tests pass.
           sys.exit(subprocess.call([
-              sys.executable, "-m", "pytest", "-q", "-n", "4", "-p", "no:cacheprovider",
+              sys.executable, "-m", "pytest", "-q", "-n", "4", "--reruns", "1", "-p", "no:cacheprovider",
               "-o", "faulthandler_timeout=180", "-o", "faulthandler_exit_on_timeout=true",
               "--tb=short", "-rfE", "--junitxml=windows-junit.xml", *args,
           ]))

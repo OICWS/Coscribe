@@ -1,7 +1,7 @@
 # 0108: Accepted deny and ask rules hold until the person accepts new ones
 
 Status: proposed (2026-12-30; Collins decided that accepted rules stay in force when the settings file
-changes or is removed outside Coscribe, until the person confirms). Changes 0107.
+changes or is removed outside Coscribe, until the person confirms). Changes 0107. Extended by 0109.
 
 ## Context
 0107 kept the `deny` and `ask` rules in force while something else in `.coscribe/` waits, as long as
@@ -24,8 +24,8 @@ so a change of the file made elsewhere is a proposal like any other.
   what is there now and asks again. The first **Use them** works the same way.
 - A rule saved in Edit workspace › Rules is the person's own change and applies at once, as before.
   While accepted rules outlive their file, Rules is read-only until the person confirms.
-- A record made under 0107 holds for the file it was made of, and is replaced the next time the folder
-  is seen as accepted.
+- A record made under 0107 holds for the file it was made of, and is replaced by the rules themselves
+  the next time the folder is read (0109).
 
 ## Consequences
 - Someone who edits `settings.json` by hand confirms it before a rule they removed stops applying.

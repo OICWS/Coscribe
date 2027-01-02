@@ -188,7 +188,10 @@ def _changes(before: etree._Element, after: etree._Element) -> list[Change] | No
 def _shift(leaf: etree._Element, names: tuple[str, ...], by: float) -> None:
     if by:
         for name in names:
-            leaf.set(name, f"{float(leaf.get(name, '0')) + by:.10g}")
+            # Keep the precision used when inserting a text box. Rounding a
+            # shifted baseline earlier can turn a 635 px top into 634.99999995
+            # and make the next formatting selection look like a move.
+            leaf.set(name, f"{float(leaf.get(name, '0')) + by:.14g}")
 
 
 def _positioned(leaf: etree._Element, axis: str) -> Iterator[etree._Element]:

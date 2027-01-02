@@ -19,12 +19,12 @@ from coscribe_pptx.manifest import (
     write_manifest,
 )
 from coscribe_pptx.slide_assets import asset_digest, assets_match
-from coscribe_pptx.slide_drawing import drawing_digest
+from coscribe_pptx.slide_drawing import drawing_digest, source_drawing
 from coscribe_pptx.verification import VerificationError
 from lxml import etree
 from pptx import Presentation
 
-from . import local_edit, object_ids
+from . import file_order, local_edit, object_ids
 from .build import DeckChangedError
 from .file_revision import CurrentFile
 from .panel_check import PanelCheck, Receipt, pictures_of
@@ -54,7 +54,7 @@ def matches(entry: dict[str, Any], slide: Any) -> bool:
     if not assets_match(entry, slide):
         return False
     if "drawing" in entry:
-        if entry["drawing"] != drawing_digest(slide):
+        if entry["drawing"] != source_drawing(slide, entry):
             return False
         if entry["page"].endswith(".svg"):
             return True
@@ -65,18 +65,21 @@ def _write(
     current: CurrentFile,
     check: PanelCheck,
     index: int,
+    target: int,
     edit: local_edit.Edit,
     projection: Path,
     candidate: Path,
 ) -> Receipt:
     live = Presentation(BytesIO(current.data))
-    saved = live.slides[index]
+    saved = file_order.slide_at(live, target)
+    scope = check.scope.on_current_slide(live, index, target)
     part = str(saved.part.partname).lstrip("/")
     rebuilt = Presentation(str(projection)).slides[index]
     # Apply the same measured changes on the actual drawing. Keep PowerPoint's
     # own table metadata, relationship IDs, and every untouched XML node.
     local_edit._project(saved, rebuilt, edit)
-    if drawing_digest(saved) != drawing_digest(rebuilt):
+    entry = current.original["pages"][index]
+    if source_drawing(saved, entry) != drawing_digest(rebuilt):
         raise VerificationError("The requested edit does not reproduce the current drawing")
     parts = {part: saved.part.blob}
     with ZipFile(BytesIO(current.data)) as actual, ZipFile(BytesIO(check.original)) as base:
@@ -86,7 +89,7 @@ def _write(
             saved._element, "PowerPoint slide", before=lambda: etree.fromstring(actual.read(part))
         )
         for name, data in check.planned.items():
-            if name == part:
+            if name == str(rebuilt.part.partname).lstrip("/"):
                 continue
             if data is None or actual.read(name) != base.read(name):
                 raise VerificationError("The chart or workbook was modified")
@@ -100,7 +103,7 @@ def _write(
         ):
             raise VerificationError("Unexpected package change")
     # Run the field-level check a second time on the exact bytes to publish.
-    receipt = check.scope.verify(current.data, candidate.read_bytes(), parts)
+    receipt = scope.verify(current.data, candidate.read_bytes(), parts)
     return {**receipt, "requested": check.requested, "unverified": []}
 
 
@@ -115,19 +118,26 @@ def save(
     removed_ids: list[str],
 ) -> tuple[Receipt, list[str]]:
     folder = page.parent
-    current = CurrentFile.open(deck, folder, root)
+    current = CurrentFile.open(deck, folder, root, source_edit=True)
     previous = current.original
     with revision(deck, folder, base, current=current) as (work, candidate):
         before = candidate.with_name("prior.pptx")
         _reproduce(folder, before, root, previous)
-        check = PanelCheck.page(
-            before, len(previous["pages"]), index, object_ids.changes(original, source, index + 1)
-        )
         live = Presentation(BytesIO(current.data))
-        slide, generated = live.slides[index], check.prs.slides[index]
+        target = index
+        index = file_order.source_index(live, previous, target)
+        entry = previous["pages"][index]
+        check = PanelCheck.page(
+            before, len(previous["pages"]), index, object_ids.changes(original, source, target + 1)
+        )
+        slide = file_order.slide_at(live, target)
+        generated = check.prs.slides[index]
         if (
             (live.slide_width, live.slide_height) != (check.prs.slide_width, check.prs.slide_height)
-            or drawing_digest(slide) != drawing_digest(generated)
+            or entry["page"] != page.name
+            or slide.slide_id != generated.slide_id
+            or entry.get("slide_part", str(generated.part.partname)) != str(generated.part.partname)
+            or source_drawing(slide, entry) != drawing_digest(generated)
             or pictures_of(slide.part) != pictures_of(generated.part)
             or not matches(previous["pages"][index], slide)
             or asset_digest(generated) != previous["pages"][index].get("assets")
@@ -142,18 +152,18 @@ def save(
         model.mkdir()
         for f in page_files(work, (".svg", ".html")):
             (model / f.name).write_bytes(f.read_bytes())
-        target = model / page.name
-        target.write_text(edit.svg, encoding="utf-8")
+        staged_page = model / page.name
+        staged_page.write_text(edit.svg, encoding="utf-8")
         projection = candidate.with_name("projection.pptx")
         write_manifest(model, {**previous, "deck": str(projection)})
         report, staged = local_edit.stage(
-            check, index, edit, target, projection, previous, folder, root
+            check, index, edit, staged_page, projection, previous, folder, root
         )
         if staged["unverified"] or staged["collateral"]:
             raise VerificationError("The recorded page edit was not fully verified")
-        receipt = _write(current, check, index, edit, projection, candidate)
+        receipt = _write(current, check, index, target, edit, projection, candidate)
         current.save(work, current.data, previous, by="powerpoint")
-        (work / page.name).write_bytes(target.read_bytes())
+        (work / page.name).write_bytes(staged_page.read_bytes())
         record = read_manifest(model / MANIFEST)
         current.save(work, candidate.read_bytes(), {**record, "deck": str(candidate)}, by="you")
     return receipt, report.pages[index].errors

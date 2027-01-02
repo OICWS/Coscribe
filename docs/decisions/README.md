@@ -98,7 +98,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0089](0089-one-agent-merges-and-any-agent-can-hold.md) | One agent merges, and any agent can hold a pull request (accepted; changes who merges in 0070, 0078, 0080 and 0081; who the merger is changed by 0101) |
 | [0090](0090-an-unmodelled-change-is-never-clean.md) | A change the comparison does not model is never clean (accepted; extends 0084) |
 | [0091](0091-plain-cell-values-are-patched-into-the-workbook.md) | Plain cell values are patched into the workbook (accepted for this kind of edit; narrows 0011, builds on 0090; extended by 0094) |
-| [0092](0092-full-checks-once-before-the-merge.md) | The full checks run once, before the merge, and CI limits what agents start (accepted; changes 0085 and 0071) |
+| [0092](0092-full-checks-once-before-the-merge.md) | The full checks run once, before the merge, and CI limits what agents start (accepted; changes 0085 and 0071; extended by 0110) |
 | [0093](0093-slide-edit-ownership.md) | Route slide edits by owner and share native operations (proposed) |
 | [0094](0094-formulas-looks-and-new-cells-are-patched-too.md) | Formulas, looks and new cells are patched into the workbook too (accepted; extends 0091; extended by 0097) |
 | [0095](0095-a-structure-change-takes-its-references-along.md) | A structure change takes its references along, or is refused (accepted; builds on 0084, 0090 and 0094) |
@@ -112,5 +112,8 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0104](0104-a-site-level-holds-wherever-a-steps-page-goes.md) | A site's level holds wherever a step's page goes, and a chosen level is kept (proposed; extends 0050) |
 | [0105](0105-choose-the-editor-for-each-slide.md) | Choose the editor for each slide (proposed, narrows 0072 and 0082, extends 0016 and 0093) |
 | [0106](0106-a-rule-on-reading-holds-in-the-file-tools.md) | A workspace's rule on reading holds in the file tools (proposed; extends 0048 and 0063) |
-| [0107](0107-accepted-rules-hold-while-a-folder-waits.md) | Accepted deny and ask rules hold while something else in the folder waits (proposed; extends 0044 and 0048; the unchanged file it needs changed by 0108) |
-| [0108](0108-accepted-rules-outlive-a-changed-settings-file.md) | Accepted deny and ask rules hold until the person accepts new ones (proposed; changes 0107) |
+| [0107](0107-accepted-rules-hold-while-a-folder-waits.md) | Accepted deny and ask rules hold while something else in the folder waits (proposed; extends 0044 and 0048; the unchanged file it needs changed by 0108, earlier records by 0109) |
+| [0108](0108-accepted-rules-outlive-a-changed-settings-file.md) | Accepted deny and ask rules hold until the person accepts new ones (proposed; changes 0107; extended by 0109) |
+| [0109](0109-every-file-counts-with-its-lengths.md) | Every file counts in a folder's fingerprint with its lengths (proposed; extends 0044 and 0108, changes 0107) |
+| [0110](0110-merging-does-not-wait-for-mains-own-run.md) | Merging does not wait for `main`'s own run (accepted; extends 0092) |
+| [0111](0111-look-upstream-before-building-a-general-capability.md) | Look upstream before building a general capability (accepted; builds on 0010) |

@@ -193,6 +193,13 @@ def _text_fields(text: Any, at: str, fields: dict[str, Any], asked: set[str]) ->
         fills = [(look, child) for look in looks for child in look if child.tag in _FILL]
         fields[f"text_color {at}"] = [_take(child) for _, child in fills]
         _drop_empty_looks(text)
+    if f"paragraph_end_color {at}" in asked:
+        fields[f"paragraph_end_color {at}"] = [
+            _take(child)
+            for end in text.iterfind(f"{_A}p/{_A}endParaRPr")
+            for child in list(end)
+            if child.tag in _FILL
+        ]
     if f"text_format {at}" in asked:
         fields[f"words {at}"] = [
             [node.text for node in line.iter(_A + "t")] for line in text.iterfind(_A + "p")
@@ -442,6 +449,27 @@ class EditScope:
         self.whole: set[str] = set()
         self.consequences: set[str] = set()
         self.link_targets: dict[str, str] = {}
+
+    def on_current_slide(self, presentation: Any, source: int, target: int) -> EditScope:
+        """Keep the approved field addresses, keyed by the live slide member.
+
+        Only a single-slide projection uses this scope. Never let the slide
+        occupying the former position inherit the original permissions.
+        """
+        current = EditScope(presentation)
+        old, saved = self._parts[source], current._parts[target]
+        if (
+            old[0] != saved[0]
+            or _unique_parts(self._parts).get(old[0]) != old[1]
+            or _unique_parts(current._parts).get(saved[0]) != saved[1]
+        ):
+            raise VerificationError("PowerPoint save refused, different slide identity.")
+        current.slides = {saved[1]: source + 1}
+        current.requested = self.requested.copy()
+        current.whole = self.whole.copy()
+        current.consequences = self.consequences.copy()
+        current.link_targets = self.link_targets.copy()
+        return current
 
     def slide_list(self) -> None:
         self.whole.add("slide list")

@@ -6,3 +6,4 @@ export { PanelCommentButton } from "./PanelCommentButton";
 export { PanelFileMenu } from "./PanelFileMenu";
 export { PanelTitleButton } from "./PanelTitleButton";
 export { ArtifactsIcon, KindIcon } from "./artifactIcons";
+export { type MenuEntry, SlideMenu } from "./SlideMenu";

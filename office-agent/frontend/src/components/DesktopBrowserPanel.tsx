@@ -400,6 +400,8 @@ export function DesktopBrowserPanel({
       </div>
 
       <BrowserToolbar
+        panelHidden={dock.hidden}
+        boundsKey={dock.boundsKey}
         back={browserPanelBack}
         forward={browserPanelForward}
         reload={browserPanelReload}
