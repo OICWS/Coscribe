@@ -301,6 +301,7 @@ export interface SaveOfferEvent {
 
 export interface ErrorEvent {
   reply_failure?: string;
+  unsent_request_id?: string;
   type: "error";
   message: string;
   stale_open_file?: boolean;

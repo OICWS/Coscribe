@@ -1,6 +1,8 @@
 {
   "sendUnconfirmed": "无法确认发送结果。文字和附件已放回输入框；请先检查会话再重新发送。",
   "replyInterruptedOffline": "断线期间回复失败。你可以在此会话中重试。",
+  "replyFailure_fallback_window": "消息未发送。请选择上下文窗口更大的模型。",
+  "replyFailure_switch_during_reply": "请等待当前回复完成，或停止回复后再切换模型。",
   "replyFailure_interrupted": "模型回复中断，重试一次后仍未完成。此前已完成的工作已保留，未完成的回复已丢弃。",
   "replyFailure_length": "模型达到输出上限，回复未完成。",
   "replyFailure_context_exceeded": "模型超过上下文限制，回复未完成。",

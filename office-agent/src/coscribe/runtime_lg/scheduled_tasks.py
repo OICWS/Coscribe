@@ -176,6 +176,8 @@ async def _run_in_session(
     current_model = getattr(session, "_model_string", None)
     if trigger.model is not None and trigger.model != current_model:
         await session.switch_model(trigger.model, socket)
+        if socket.error is not None:
+            return "failed", socket.error
 
     prompt = build_run_prompt(trigger, run, notes)
     session.run_approval_mode = trigger.approval_mode
@@ -504,6 +506,8 @@ async def start_investigation(
     socket.can_resolve_approvals = attended
     if model and model != getattr(session, "_model_string", None):
         await session.switch_model(model, socket)
+        if socket.error is not None:
+            raise RuntimeError(socket.error)
     session._title_path().parent.mkdir(parents=True, exist_ok=True)
     session._title_path().write_text(f"{title}: {trigger.name}", encoding="utf-8")
     await socket.send_json({"type": "scheduled_run_started", "text": prompt})

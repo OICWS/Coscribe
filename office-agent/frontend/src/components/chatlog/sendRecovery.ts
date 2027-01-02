@@ -40,6 +40,14 @@ class SendRecovery {
       if (event.stopped_request_id) pending.delete(event.stopped_request_id);
       if (event.handled_request_id) pending.delete(event.handled_request_id);
     }
+    if (event.type === "error" && event.unsent_request_id && current) {
+      const entry = pending.get(event.unsent_request_id);
+      if (entry) {
+        pending.delete(event.unsent_request_id);
+        this.returnDrafts([entry.draft]);
+      }
+      return;
+    }
     if (event.type !== "history" || !current) return;
     // A withheld history, or any missing receipt metadata, proves nothing.
     const { saved_requests: saved, pending_requests: waiting } = event;
@@ -53,12 +61,16 @@ class SendRecovery {
       }
     }
     if (!recovered.length) return;
+    this.returnDrafts(recovered);
+    this.dispatch({ type: "local_error", message: chat("sendUnconfirmed") });
+  }
+
+  private returnDrafts(recovered: ComposerDraft[]): void {
     this.restore(previous => ({
       text: [...recovered.map(draft => draft.text), previous?.text ?? ""].filter(Boolean).join("\n\n"),
       files: [...recovered.flatMap(draft => draft.files ?? []), ...(previous?.files ?? [])],
       images: [...recovered.flatMap(draft => draft.images ?? []), ...(previous?.images ?? [])],
     }));
-    this.dispatch({ type: "local_error", message: chat("sendUnconfirmed") });
   }
 }
 

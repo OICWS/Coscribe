@@ -749,6 +749,9 @@ class ConversationHistory:
                 if current is None or current.users != target.view.users[: target.ordinal]:
                     await self.send_history(websocket)
                     return
+                # Only a confirmed rewind invalidates the removed turn's usage.
+                # The switch guard can still read usage from the retained replies.
+                host.reset_context_usage()
                 self._view = current
                 reply: dict[str, Any] = {"type": "rewound", "index": target.ordinal}
                 if self._view_id is not None:

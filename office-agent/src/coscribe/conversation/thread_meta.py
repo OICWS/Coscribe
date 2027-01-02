@@ -254,6 +254,7 @@ class ThreadModelStore:
 
 
 class _Opening(Protocol):
+    _fallback_model: bool
     settings: Settings
     thread_id: str
     _model_string: str
@@ -268,6 +269,7 @@ def opening_model(session: _Opening) -> tuple[Any, Any]:
     model is still turned on and builds, else the default it was given, else none. Sets the
     session's model string and effort to the one it opens on."""
     saved = ThreadModelStore(session.settings.state_dir).get(session.thread_id)
+    session._fallback_model = False
     if saved and saved[0] in session._configured_models():
         try:
             fitted = session._conversation_model(*saved)
@@ -276,6 +278,7 @@ def opening_model(session: _Opening) -> tuple[Any, Any]:
         else:
             session._model_string, session._effort = saved
             return fitted
+    session._fallback_model = saved is not None
     try:
         return session._conversation_model(session._model_string, session._effort)
     except (ValueError, OpenAIError) as exc:

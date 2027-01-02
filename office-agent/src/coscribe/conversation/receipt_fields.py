@@ -34,6 +34,7 @@ class ModelDelta(TypedDict, total=False):
 
 
 class ModelFailure(TypedDict, total=False):
-    """Reason an unfinished turn needs a localized failure message."""
+    """Failure reason or identity of a draft rejected before model dispatch."""
 
     reply_failure: str
+    unsent_request_id: str

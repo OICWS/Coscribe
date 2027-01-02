@@ -156,3 +156,16 @@ it("localizes an invalid tool call before dispatch in both languages", () => {
     }
   } finally { setLocale("en"); }
 });
+
+it.each([
+  ["fallback_window", "Message not sent. Choose a model with a larger context window.", "消息未发送。请选择上下文窗口更大的模型。"],
+  ["switch_during_reply", "Wait for this reply to finish or stop it before switching.", "请等待当前回复完成，或停止回复后再切换模型。"],
+] as const)("localizes the %s refusal in both languages", (code, english, chinese) => {
+  try {
+    const event = { type: "error", message: "raw fallback", reply_failure: code } as const;
+    setLocale("zh-CN");
+    expect(run(stateWith(), event).error).toBe(chinese);
+    setLocale("en");
+    expect(run(stateWith(), event).error).toBe(english);
+  } finally { setLocale("en"); }
+});

@@ -88,3 +88,14 @@ it("retains selected context when queued notes become a new explicit Send now me
   act(() => update({ type: "tasks_changed" }));
   expect(sendMessage).toHaveBeenCalledExactlyOnceWith({ ...selection, isInstant: false });
 });
+
+it("returns just the refused switch-window draft once, including attachments", () => {
+  recovery.remember("thread", "draft", selection);
+  recovery.remember("thread", "other", { displayText: "other", outgoingText: "other" });
+  draft = { text: "new typing" };
+  const refused = { type: "error", message: "Choose a larger window", reply_failure: "fallback_window", unsent_request_id: "draft" } as const;
+  recovery.receive("thread", refused, true);
+  recovery.receive("thread", refused, true);
+  expect(restore).toHaveBeenCalledTimes(1);
+  expect(draft).toEqual({ text: selection.recoveryText + "\n\nnew typing", images: [image], files: selection.files });
+});
