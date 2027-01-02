@@ -20,7 +20,7 @@ Anything new or changed waits for your agreement. Meanwhile, the **Always asks f
 | File | What it does |
 |---|---|
 | `.coscribe/memory.md` | Notes on the folder’s purpose, conventions and names. Coscribe reads them at the start of each conversation. |
-| `.coscribe/skills/<name>/SKILL.md` | [Skills](../customize/skills.md) that apply only in this folder. |
+| `.coscribe/skills/<name>/SKILL.md` | [Skills](../customize/skills.md) that apply only in this folder. Coscribe checks the first 500 files in `skills`. It doesn’t use a skill with files past those, and **Task details** says which. |
 | `.coscribe/settings.json` | Permission rules (`allow`, `ask`, `deny`) and environment variables for scripts. |
 | `.coscribe/mcp.json` | [Connectors](../customize/connectors.md) this folder uses. |
 

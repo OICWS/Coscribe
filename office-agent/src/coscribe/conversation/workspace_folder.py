@@ -16,6 +16,7 @@ import os
 import re
 import stat
 from collections.abc import Callable, Sequence
+from functools import cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -24,6 +25,7 @@ from ..state_files import read_state, write_state
 from ..tools import SkillInfo, load_skills
 from .memory_turn import MemoryTurn as MemoryTurn
 from .read_rules import ReadRules
+from .skill_inventory import Discovery, inventory
 from .workspace_memory import MemoryConflict, WorkspaceMemory
 from .workspace_permissions import WorkspacePermissions
 
@@ -79,11 +81,22 @@ def read_notes(folder: Path) -> str:
         return ""
 
 
-def read_skills(folder: Path) -> list[SkillInfo]:
+def read_skills(folder: Path, seen: RuleSnapshot) -> tuple[list[SkillInfo], list[SkillInfo]]:
+    """The folder's skills, and apart from them those in its `uncounted` skill folders, which
+    can't be used: the person's yes doesn't cover all of their files (0109)."""
+    if not seen.entries or seen.discovery is None:
+        return [], []
+    root = _skills_dir(folder)
     try:
-        return load_skills(_skills_dir(folder), create_if_missing=False)
+        skills = load_skills(
+            root,
+            create_if_missing=False,
+            inventory=(seen.discovery.files, seen.discovery.roots, seen.discovery.read),
+        )
     except OSError:
-        return []
+        return [], []
+    left_out = [s for s in skills if s.dir.relative_to(root).parts[0] in seen.uncounted]
+    return [s for s in skills if s not in left_out], left_out
 
 
 def settings_path(folder: Path) -> Path:
@@ -161,6 +174,10 @@ class RuleSnapshot(NamedTuple):
     settings: bytes | None
     current: str
     proposed: str
+    # The folders under skills/ with a file after the ones that count.
+    uncounted: frozenset[str] = frozenset()
+    entries: frozenset[str] = frozenset()
+    discovery: Discovery | None = None
 
 
 def _strict_file(path: Path) -> bytes:
@@ -220,15 +237,8 @@ def _snapshot_content(path: Path, base: Path, *, strict: bool) -> _Content | Non
         return _Content(b"unreadable", b"?")
 
 
-def _files(folder: Path, *, strict: bool) -> list[Path]:
-    """The files a fingerprint counts, whether they are there or not, and then the skills'."""
-    files = [notes_path(folder), *(folder / COSCRIBE_DIR / f for f in SETTINGS_FILES)]
-    skills = _skills_dir(folder)
-    if strict:
-        return files + (_strict_skills(skills) if skills.exists() else [])
-    if skills.is_dir():
-        files += sorted(p for p in skills.rglob("*") if p.is_file())[:_MAX_FILES]
-    return files
+def _base_files(folder: Path) -> list[Path]:
+    return [notes_path(folder), *(folder / COSCRIBE_DIR / f for f in SETTINGS_FILES)]
 
 
 def _count(digest: hashlib._Hash, name: bytes, content: _Content) -> None:
@@ -238,7 +248,11 @@ def _count(digest: hashlib._Hash, name: bytes, content: _Content) -> None:
 
 
 def rule_snapshot(
-    folder: Path, *, settings_override: bytes | None = None, strict: bool = True
+    folder: Path,
+    *,
+    settings_override: bytes | None = None,
+    strict: bool = True,
+    limits: Callable[[Path], dict[str, Any]] | None = None,
 ) -> RuleSnapshot:
     """Hash the accepted and proposed folder using the very same bytes for every other file.
     Changing permissions requires a complete hash, never just a size, date or partial list.
@@ -255,8 +269,26 @@ def rule_snapshot(
     current, proposed = hashlib.sha256(), hashlib.sha256()
     original = None
     found = False
-    for path in _files(folder, strict=strict):
-        content = _snapshot_content(path, base, strict=strict)
+
+    @cache
+    def rules() -> list[WorkspacePermissions]:
+        settings = [read_settings(folder)]
+        if limits:
+            settings.append(limits(folder))
+        return [WorkspacePermissions(value, folder) for value in settings]
+
+    roots: dict[Path, Path] = {}
+    if strict:
+        checked = {p: p for p in _strict_skills(skills)} if skills.exists() else {}
+        entries: frozenset[str] = frozenset()
+    else:
+        checked, entries = inventory(folder, skills, rules, _MAX_FILES, roots)
+    discovery = Discovery(folder, checked, roots, rules) if entries else None
+    files = sorted(checked)
+    for path in _base_files(folder) + files[:_MAX_FILES]:
+        content = _snapshot_content(checked.get(path, path), base, strict=strict)
+        if discovery and path in checked:
+            discovery.record(path, *(content or _Content(b"missing", b"")))
         name = path.relative_to(folder).as_posix().encode()
         if content is not None:
             found = True
@@ -269,7 +301,12 @@ def rule_snapshot(
             _count(proposed, name, content)
     actual = current.hexdigest() if found else ""
     return RuleSnapshot(
-        original, actual, proposed.hexdigest() if settings_override is not None else actual
+        original,
+        actual,
+        proposed.hexdigest() if settings_override is not None else actual,
+        frozenset(path.relative_to(skills).parts[0] for path in files[_MAX_FILES:]),
+        entries,
+        discovery,
     )
 
 
@@ -278,7 +315,9 @@ def _earlier_snapshot(folder: Path) -> RuleSnapshot:
     everything else in it asks the person again."""
     digest = hashlib.sha256()
     settings = None
-    for path in _files(folder, strict=False):
+    skills = _skills_dir(folder)
+    found = sorted(p for p in skills.rglob("*") if p.is_file()) if skills.is_dir() else []
+    for path in _base_files(folder) + found[:_MAX_FILES]:
         content = _snapshot_content(path, folder / COSCRIBE_DIR, strict=False)
         if content is None:
             continue
@@ -315,6 +354,9 @@ class WorkspaceTrust:
     def trusted(self, folder: Path, current: str) -> bool:
         return bool(current) and self._all().get(str(folder)) == current
 
+    def snapshot(self, folder: Path) -> RuleSnapshot:
+        return rule_snapshot(folder, strict=False, limits=self.limits)
+
     def standing(self, folder: Path, seen: RuleSnapshot) -> Standing:
         trusted = self.trusted(folder, seen.current)
         limits = {} if trusted else self.limits(folder)
@@ -327,7 +369,7 @@ class WorkspaceTrust:
         """`revision` is of the card the person answered: only what it showed is accepted."""
         with tools.document_files.reserve_files(self.path):
             data = self._all(changing=True)
-            accepted = rule_snapshot(folder, strict=expected is not None)
+            accepted = rule_snapshot(folder) if expected is not None else self.snapshot(folder)
             if expected is not None and accepted.current != expected:
                 raise ValueError("Workspace settings changed during the edit.")
             if revision is not None and self.standing(folder, accepted).revision != revision:
@@ -388,7 +430,7 @@ class WorkspaceFolders:
         self.trust = WorkspaceTrust(state_dir)
 
     def shown(self, folder: Path) -> dict[str, Any] | None:
-        seen = rule_snapshot(folder, strict=False)
+        seen = self.trust.snapshot(folder)
         settings = _parsed_settings(seen.settings or b"")
         self._trusted(folder, seen)
         trusted, kept, revision = self.trust.standing(folder, seen)
@@ -397,9 +439,11 @@ class WorkspaceFolders:
             return None
         rules = WorkspacePermissions(settings, folder).listed()
         held = WorkspacePermissions(kept, folder).listed()
+        skills, left_out = read_skills(folder, seen)
         card = {
             "notes": bool(read_notes(folder)),
-            "skills": [skill.name for skill in read_skills(folder)],
+            "skills": [skill.name for skill in skills],
+            "skills_left_out": [skill.name for skill in left_out],
             "settings": seen.settings is not None,
             "rules": rules,
             "rules_changed": bool(kept) and kept != _limits(settings),
@@ -413,13 +457,19 @@ class WorkspaceFolders:
             "trusted": trusted,
         }
         # Read between two fingerprints: a mixed card gets a revision that nothing can match.
-        return {**card, "revision": revision if fingerprint(folder) == seen.current else ""}
+        return {
+            **card,
+            "revision": revision if self.trust.snapshot(folder) == seen else "",
+        }
 
     def _accepted(self, folder: Path, read: Callable[[Path], dict[str, Any]]) -> dict[str, Any]:
-        before = rule_snapshot(folder, strict=False)
+        before = self.trust.snapshot(folder)
         content = read(folder)
         # Read between two fingerprints: a file swapped after the check is not what applies.
-        if not self._trusted(folder, before) or fingerprint(folder) != before.current:
+        if (
+            not self._trusted(folder, before)
+            or self.trust.snapshot(folder).current != before.current
+        ):
             return {}
         return content
 
@@ -467,8 +517,8 @@ class WorkspaceFolders:
     def add_note(self, folder: Path, line: str) -> None:
         """The person saved a line here: coscribe's own write keeps the folder trusted, unless
         it held something not yet accepted, which still waits for the person."""
-        was_trusted = self._trusted(folder, rule_snapshot(folder, strict=False))
-        was_empty = not fingerprint(folder) and not self.trust.limits(folder)
+        was_trusted = self._trusted(folder, self.trust.snapshot(folder))
+        was_empty = not self.trust.snapshot(folder).current and not self.trust.limits(folder)
         path = notes_path(folder)
         current = path.read_text(encoding="utf-8").rstrip() if path.is_file() else ""
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -488,7 +538,7 @@ class WorkspaceFolders:
         them."""
         parts = [described]
         for folder in folders:
-            seen = rule_snapshot(folder, strict=False)
+            seen = self.trust.snapshot(folder)
             if not seen.current:
                 continue
             if not self._trusted(folder, seen):
@@ -506,7 +556,19 @@ class WorkspaceFolders:
                     f"Notes for work in {folder} (from {notes_path(folder)}; for that folder "
                     f"they come before the global instructions):\n{notes}"
                 )
-            skills = read_skills(folder)
+            skills, left_out = read_skills(folder, seen)
+            if seen.entries and (
+                self.trust.snapshot(folder) != seen or not self.trust.trusted(folder, seen.current)
+            ):
+                continue
+            if left_out:
+                parts.append(
+                    f"{_skills_dir(folder)} holds more than {_MAX_FILES} files, and coscribe "
+                    "checks only that many. Skills with a file past them are not used: don't "
+                    "follow or read any skill from there that isn't listed below. If the user "
+                    "asks for one, say why, and that removing files the skills don't need lets "
+                    "it be used."
+                )
             if skills:
                 lines = [f"- {s.name}: {s.description} ({s.dir / 'SKILL.md'})" for s in skills]
                 parts.append(

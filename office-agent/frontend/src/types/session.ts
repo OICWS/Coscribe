@@ -231,6 +231,8 @@ export interface FolderBrief {
 export interface WorkspaceNotes {
   notes: boolean;
   skills: string[];
+  /** Skills that aren't used: they have files past the number Coscribe checks. */
+  skills_left_out: string[];
   settings: boolean;
   /** The `permissions` rules of its settings.json, and whether they differ from the accepted ones. */
   rules: { deny: string[]; ask: string[]; allow: string[] };

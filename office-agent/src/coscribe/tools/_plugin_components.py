@@ -179,3 +179,47 @@ def _services(
                 continue
             if isinstance(data, dict):
                 entries(key, data.get(key, {} if fixed else data), path)
+
+
+def _workspace_manifest(
+    entry: Path, paths: set[Path], read: Callable[[Path], bytes]
+) -> tuple[str | None, dict[str, Any]]:
+    return manifest_at(lambda name: entry / name in paths, lambda name: read(entry / name))
+
+
+def workspace_members(
+    root: Path,
+    files: dict[Path, Path],
+    roots: dict[Path, Path],
+    read: Callable[[Path], bytes],
+    select: Callable[..., list[PurePosixPath]],
+) -> Iterable[tuple[Path, str | None, list[PurePosixPath]]]:
+    """Apply the existing plugin selection rules to a verified file list only."""
+    groups: dict[Path, set[Path]] = {}
+    for path in files:
+        parts = path.relative_to(root).parts
+        if len(parts) > 1 and not parts[0].startswith("."):
+            groups.setdefault(root / parts[0], set()).add(path)
+    for entry in sorted(groups):
+        if entry not in roots:
+            continue
+        paths = groups[entry]
+        try:
+            marker = entry / ".coscribe-skills.json"
+            selection = json.loads(read(marker)).get("skill_paths") if marker in paths else None
+            manifest_path, manifest = _workspace_manifest(entry, paths, read)
+            if not isinstance(selection, list):
+                selection = None
+            if not manifest_path and selection is None and entry / "SKILL.md" in paths:
+                yield entry, None, [PurePosixPath()]
+                continue
+            boundary = roots[entry]
+            tree = {
+                PurePosixPath(p.parent.relative_to(entry))
+                for p in paths
+                if p.name == "SKILL.md" and files[p].is_relative_to(boundary)
+            }
+            selected = select(tree, manifest, manifest_path, selection)
+            yield entry, str(manifest.get("name") or entry.name), selected
+        except (OSError, RuntimeError, ValueError, AttributeError):
+            continue
