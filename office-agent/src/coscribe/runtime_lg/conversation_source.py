@@ -114,13 +114,18 @@ def _image_input(root: str | None, path: str, result: ToolMessage | None) -> _In
     return _PREVIEW, path, None
 
 
-def _review_inputs(names: Any) -> Iterator[_Input]:
+def _review_inputs(names: Any, root: str | None, *, completed: bool) -> Iterator[_Input]:
     if not isinstance(names, str):
         yield None
         return
     for name in names.split(","):
-        if name.strip():
-            yield _PREVIEW, name.strip(), None
+        if path := name.strip():
+            # ReviewWork can only load generated names. An ordinary path in a
+            # completed review still needs the original workspace's file check.
+            if completed and not WorkspaceScope.preview_name(path):
+                yield _file_input(root, path)
+            else:
+                yield _PREVIEW, path, None
 
 
 def _called_tool(call: dict[str, Any]) -> dict[str, Any]:
@@ -138,12 +143,18 @@ def _call_inputs(
     root: str | None,
     inherited: dict[str, Any],
     result: ToolMessage | None,
+    *,
+    current_turn: bool = False,
 ) -> Iterator[_Input]:
     args = call.get("args")
     tool = call.get("name")
     if isinstance(args, dict):
         if tool == "ReviewWork" and args.get("preview_name"):
-            yield from _review_inputs(args["preview_name"])
+            yield from _review_inputs(
+                args["preview_name"],
+                root,
+                completed=current_turn and result is not None and result.status == "success",
+            )
         if tool == "ReadSkillFile":
             name, path = args.get("name"), args.get("path")
             yield (None, path, name) if isinstance(name, str) and isinstance(path, str) else None
@@ -248,7 +259,11 @@ def _viewed_image(call: dict[str, Any], result: ToolMessage | None, scope: Works
         return False
 
 
-def _inputs(turn: list[Any], image_scope: WorkspaceScope | None = None) -> Iterator[_Input]:
+def _inputs(
+    turn: list[Any],
+    image_scope: WorkspaceScope | None = None,
+    declined_writes: list[_Input] | None = None,
+) -> Iterator[_Input]:
     first = turn[0]
     root = first.response_metadata.get("coscribe_root") if isinstance(first, HumanMessage) else None
     for message in turn:
@@ -291,18 +306,31 @@ def _inputs(turn: list[Any], image_scope: WorkspaceScope | None = None) -> Itera
             and _viewed_image(call, result, image_scope)
         ):
             continue
-        yield from _call_inputs(call, root, inherited, result)
+        refs = _call_inputs(call, root, inherited, result, current_turn=image_scope is not None)
+        if declined_writes is not None and call.get("name") == "Write" and _rejected(result):
+            declined_writes.extend(refs)
+        else:
+            yield from refs
         if call.get("name") == "PreviewSlides":
             yield from _slide_picture_inputs(result)
+
+
+_DECLINED = "A tool call was declined. Do not retry it."
 
 
 def _visible_turn(
     turn: list[Any], scope: WorkspaceScope, *, for_model: bool, latest: bool
 ) -> list[Any]:
     images = scope if for_model and latest and starts_a_turn(turn[0]) else None
-    if all(_permitted(scope, ref) for ref in _inputs(turn, images)):
-        return turn
     first = turn[0]
+    declined: list[_Input] | None = [] if images is not None else None
+    if all(_permitted(scope, ref) for ref in _inputs(turn, images, declined)):
+        if not declined or all(_permitted(scope, ref) for ref in declined):
+            return turn
+        # The write never ran. Keep the checked request without replaying
+        # the declined arguments, which may themselves contain draft text.
+        request = extract_text(first.content)
+        return [first.model_copy(update={"content": f"{request}\n{_DECLINED}"})]
     if not isinstance(first, HumanMessage):
         return []
     if not starts_a_turn(first):
@@ -322,7 +350,7 @@ def _visible_turn(
     # one user position so that an edit in a later visible turn still targets its own turn.
     notice = "[Folder access changed]"
     if for_model and any(_rejected(m) for m in turn):
-        notice += "\nA tool call was declined. Do not retry it."
+        notice += f"\n{_DECLINED}"
     if kept:
         notice += f"\n{attached_files_note(kept)}"
     metadata = dict(first.response_metadata)
