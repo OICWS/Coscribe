@@ -18,6 +18,7 @@ import ast
 import hashlib
 import importlib.util
 import json
+import math
 import random
 import subprocess
 import sys
@@ -27,6 +28,7 @@ from collections import Counter
 from contextlib import suppress
 from pathlib import Path
 from time import monotonic
+from typing import Any
 
 import pytest
 from _pytest.junitxml import bin_xml_escape, mangle_test_address
@@ -120,6 +122,44 @@ def _row(nodeid: str, *tags: str) -> _Row:
     return ".".join(classes), bin_xml_escape(name), tuple(sorted(tags)), file
 
 
+_PROGRESS_SECONDS = 120
+_PHASES = ("ready", "collected", "setup", "call", "teardown", "down", "lost")
+
+
+def _progress(junit: Path) -> str:
+    # Only fixed labels, counts and elapsed times leave the temporary directory.
+    try:
+        count, stage, snapshot, workers = json.loads(
+            junit.with_suffix(".progress").read_text(encoding="ascii")
+        )
+        if type(count) is not int or stage not in (
+            "reports",
+            "expected-count-reached",
+            "sessionfinish-entered",
+        ):
+            return "progress unavailable"
+        if not isinstance(workers, list) or len(workers) > 8:
+            return "progress unavailable"
+        if type(snapshot) not in (int, float) or not math.isfinite(snapshot):
+            return "progress unavailable"
+        parts = [f"finished={count} stage={stage} snapshot_age={monotonic() - snapshot:.0f}s"]
+        for index, worker in enumerate(workers):
+            if not isinstance(worker, list) or len(worker) != 2:
+                return "progress unavailable"
+            phase, seen = worker
+            if (
+                phase not in _PHASES
+                or type(seen) not in (int, float)
+                or not math.isfinite(seen)
+                or seen > snapshot
+            ):
+                return "progress unavailable"
+            parts.append(f"w{index}_last={phase} age_at_snapshot={snapshot - seen:.0f}s")
+        return " ".join(parts)
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError):
+        return "progress unavailable"
+
+
 class _Completion:
     """Observe the controller only. Every executed item reports teardown, even a setup skip."""
 
@@ -133,12 +173,53 @@ class _Completion:
         self.pending: dict[tuple[str, str], str | None] = {}
         self.split = 0
         self.teardown_errors = 0
+        self.expected: int | None = None
+        self.next_snapshot = 0.0
+        self.milestones: set[tuple[str, str]] = set()
+        self.activity: dict[str, tuple[str, float]] = {}
+
+    def _observe(self, worker: str = "", phase: str = "") -> None:
+        # Controller arrival, not worker execution time. Stable anonymous slots in arrival order.
+        now = monotonic()
+        milestone = None
+        if phase in _PHASES and (worker in self.activity or len(self.activity) < 8):
+            self.activity[worker] = (phase, now)
+            if phase in ("ready", "collected", "down", "lost"):
+                milestone = (worker, phase)
+        stage = "reports"
+        if self.finished == self.expected:
+            stage = "expected-count-reached"
+        if not phase:
+            stage = "sessionfinish-entered"
+        if stage != "reports":
+            milestone = ("", stage) if milestone is None else milestone
+        # No timer thread. Silence leaves a dated snapshot, never a live count.
+        if milestone is not None and milestone not in self.milestones:
+            self.milestones.add(milestone)
+        elif now < self.next_snapshot:
+            return
+        self.next_snapshot = now + _PROGRESS_SECONDS
+        with suppress(OSError):
+            tmp = self.junit.with_suffix(".next")
+            data = [self.finished, stage, now, list(self.activity.values())]
+            tmp.write_text(json.dumps(data), encoding="ascii")
+            tmp.replace(self.junit.with_suffix(".progress"))
 
     @pytest.hookimpl(optionalhook=True)
-    def pytest_xdist_node_collection_finished(self, ids: list[str]) -> None:
+    def pytest_testnodeready(self, node: Any) -> None:
+        self._observe(node.gateway.id, "ready")
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_testnodedown(self, node: Any, error: object) -> None:
+        self._observe(node.gateway.id, "lost" if error is not None else "down")
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_xdist_node_collection_finished(self, node: Any, ids: list[str]) -> None:
         # Each worker reports the full inventory. xdist checks agreement and order.
         if self.inventory is None:
             self.inventory = Counter(ids)
+            self.expected = len(ids)
+        self._observe(node.gateway.id, "collected")
 
     def pytest_collectreport(self, report: pytest.CollectReport) -> None:
         # A failed collector can leave every worker with the same partial inventory.
@@ -149,6 +230,8 @@ class _Completion:
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         key = (getattr(report, "worker_id", ""), report.nodeid)
+        if report.when in ("setup", "call"):
+            self._observe(key[0], report.when)
         tag = "skipped" if report.skipped else ""
         if report.failed:
             tag = "failure" if report.when == "call" else "error"
@@ -163,6 +246,7 @@ class _Completion:
             return
         outcome = self.pending.pop(key, None)
         if outcome is None:
+            self._observe(key[0], "teardown")
             return  # Missing setup or call. Inventory reconciliation will fail.
         self.completed[report.nodeid] += 1
         self.teardown_errors += int(report.failed)
@@ -172,11 +256,10 @@ class _Completion:
             outcome = ""
         self.rows.append(_row(report.nodeid, *(t for t in (outcome, tag) if t)))
         self.finished += 1
-        if self.finished % 1000 == 0:
-            with suppress(OSError):
-                self.junit.with_suffix(".progress").write_text(str(self.finished), encoding="ascii")
+        self._observe(key[0], "teardown")
 
     def pytest_sessionfinish(self, session: pytest.Session) -> None:
+        self._observe()
         if self.inventory is None:
             self.inventory = Counter(item.nodeid for item in session.items)
         if not self.pending and self.completed == self.inventory:
@@ -272,14 +355,10 @@ def _run_suite(junit: Path, pytest_args: list[str]) -> set[str]:
     ) as process:
         while True:
             try:
-                status = process.wait(timeout=120)
+                status = process.wait(timeout=_PROGRESS_SECONDS)
                 break
             except subprocess.TimeoutExpired:
-                progress = junit.with_suffix(".progress")
-                count = 0
-                with suppress(OSError, ValueError):
-                    count = int(progress.read_text(encoding="ascii"))
-                print(f"   pytest {monotonic() - start:.1f}s finished>={count}", flush=True)
+                print(f"   pytest {monotonic() - start:.1f}s {_progress(junit)}", flush=True)
     print(f"   pytest {monotonic() - start:.1f}s exit={status}", flush=True)
     if status not in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED):
         raise IncompleteAudit("abnormal pytest exit")

@@ -213,7 +213,7 @@ def test_progress_waits_for_the_same_process(
     from unittest.mock import MagicMock
 
     junit = toy.with_name("junit.xml")
-    junit.with_suffix(".progress").write_text("1000", encoding="ascii")
+    junit.with_suffix(".progress").write_text('[1001,"reports",0,[]]', encoding="ascii")
     process = MagicMock()
     process.return_value.__enter__.return_value.wait.side_effect = [
         subprocess.TimeoutExpired("pytest", 120),
@@ -223,7 +223,7 @@ def test_progress_waits_for_the_same_process(
     with pytest.raises(audit.IncompleteAudit, match="abnormal pytest exit"):
         audit._run_suite(junit, [])
     process.assert_called_once()
-    assert "finished>=1000" in capsys.readouterr().out
+    assert "finished=1001 stage=reports" in capsys.readouterr().out
 
 
 def test_double_failure_can_count_once_in_junit(audit: ModuleType, toy: Path) -> None:
@@ -261,6 +261,9 @@ def test_repeated_failure_cannot_hide_a_missing_file(audit: ModuleType, toy: Pat
     junit = toy.with_name("junit.xml")
     failed = audit._run_suite(junit, ["-p", "xdist.plugin", "-n", "4"])
     assert failed - {"test_toy.py"} == {"test_missed.py"}
+    progress = audit._progress(junit)
+    assert progress.startswith("finished=2 stage=sessionfinish-entered")
+    assert progress.count("=down age_at_snapshot=") == 4
     report = ET.parse(junit)
     suite = report.getroot()[0]
     selected = suite.find("testcase[@classname='test_toy']")
@@ -269,3 +272,118 @@ def test_repeated_failure_cannot_hide_a_missing_file(audit: ModuleType, toy: Pat
     report.write(junit)
     with pytest.raises(audit.IncompleteAudit, match="identity"):
         audit.failing_tests(junit, pytest.ExitCode.TESTS_FAILED)
+
+
+def test_progress_tracks_controller_reports(
+    audit: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    junit = tmp_path / "junit.xml"
+    controller = audit._Completion(junit)
+    clock = 100.0
+    monkeypatch.setattr(audit, "monotonic", lambda: clock)
+    node = SimpleNamespace(gateway=SimpleNamespace(id="private-worker"))
+    controller.pytest_xdist_node_collection_finished(node, ["private-case"] * 11002)
+    controller.finished = 11000
+    controller._observe("other", "call")
+    report = SimpleNamespace(
+        worker_id=node.gateway.id, nodeid="private-case", failed=False, skipped=False
+    )
+    for n in (1, 2):
+        for phase in ("setup", "call", "teardown"):
+            if phase == "teardown":
+                clock += 120
+            report.when = phase
+            controller.pytest_runtest_logreport(report)
+        stage = "reports" if n == 1 else "expected-count-reached"
+        assert audit._progress(junit) == (
+            f"finished={11000 + n} stage={stage} snapshot_age=0s "
+            f"w0_last=teardown age_at_snapshot=0s w1_last=call age_at_snapshot={120 * n}s"
+        )
+    controller.pytest_testnodedown(node, None)
+    assert "w0_last=down age_at_snapshot=0s" in audit._progress(junit)
+    assert "private" not in junit.with_suffix(".progress").read_text(encoding="ascii")
+    junit.with_suffix(".progress").write_text("partial", encoding="ascii")
+    assert audit._progress(junit) == "progress unavailable"
+
+
+def test_progress_writes_are_bounded_by_time_and_milestones(
+    audit: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    clock = 0.0
+    monkeypatch.setattr(audit, "monotonic", lambda: clock)
+    writes = 0
+    original = Path.write_text
+
+    def record(path: Path, data: str, *, encoding: str) -> int:
+        nonlocal writes
+        if path.suffix == ".next":
+            writes += 1
+        return original(path, data, encoding=encoding)
+
+    monkeypatch.setattr(Path, "write_text", record)
+    junit = tmp_path / "junit.xml"
+    controller = audit._Completion(junit)
+    node = SimpleNamespace(gateway=SimpleNamespace(id="worker"))
+    controller.pytest_testnodeready(node)
+    controller.pytest_xdist_node_collection_finished(node, ["case"] * 4001)
+    report = SimpleNamespace(worker_id="worker", nodeid="case", failed=False, skipped=False)
+    for _ in range(4000):
+        for phase in ("setup", "call", "teardown"):
+            report.when = phase
+            controller.pytest_runtest_logreport(report)
+    assert controller.finished == 4000
+    assert writes == 2  # ready and collected, no writes from 12,000 phase reports
+    clock = 120.0
+    report.when = "setup"
+    controller.pytest_runtest_logreport(report)
+    assert writes == 3
+    assert (
+        audit._progress(junit)
+        == "finished=4000 stage=reports snapshot_age=0s w0_last=setup age_at_snapshot=0s"
+    )
+    clock += 300
+    assert "snapshot_age=300s w0_last=setup age_at_snapshot=0s" in audit._progress(junit)
+    assert writes == 3
+    for phase in ("call", "teardown"):
+        report.when = phase
+        controller.pytest_runtest_logreport(report)
+    assert "finished=4001 stage=expected-count-reached" in audit._progress(junit)
+    controller.pytest_testnodedown(node, None)
+    controller.pytest_sessionfinish(SimpleNamespace(testscollected=4001, testsfailed=0))
+    assert "stage=sessionfinish-entered" in audit._progress(junit)
+    assert writes == 7  # two periodic samples and five lifecycle transitions
+
+
+def test_progress_never_certifies_the_inventory(audit: ModuleType, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    junit = tmp_path / "junit.xml"
+    controller = audit._Completion(junit)
+    report = SimpleNamespace(nodeid="same", when="teardown", failed=False, skipped=False)
+    controller.pytest_runtest_logreport(report)
+    assert "finished=0 stage=reports" in audit._progress(junit)
+    assert "w0_last=teardown" in audit._progress(junit)
+    assert not controller.completed and not controller.rows
+    node = SimpleNamespace(gateway=SimpleNamespace(id="worker"))
+    controller.pytest_xdist_node_collection_finished(node, ["same", "missing"])
+    for _ in range(2):
+        for phase in ("setup", "call", "teardown"):
+            report.when = phase
+            controller.pytest_runtest_logreport(report)
+    assert "finished=2 stage=expected-count-reached" in audit._progress(junit)
+    controller.pytest_sessionfinish(SimpleNamespace(testscollected=2, testsfailed=0))
+    assert "stage=sessionfinish-entered" in audit._progress(junit)
+    assert not junit.with_suffix(".digest").exists()
+
+
+@pytest.mark.parametrize(
+    "workers", ["{}", '[{"setup":0,"call":1}]', '[["setup"]]', '[["call",{}]]']
+)
+def test_malformed_progress_is_optional(audit: ModuleType, tmp_path: Path, workers: str) -> None:
+    junit = tmp_path / "junit.xml"
+    junit.with_suffix(".progress").write_text(f'[1,"reports",2,{workers}]', encoding="ascii")
+    assert audit._progress(junit) == "progress unavailable"
