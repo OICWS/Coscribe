@@ -40,6 +40,7 @@ from ._plugin_components import (
     manifest_at,
     portable,
     usable,
+    workspace_members,
 )
 
 logger = logging.getLogger(__name__)
@@ -199,7 +200,12 @@ class SkillInfo:
         return self.dir.name.lower()
 
 
-def load_skills(skills_dir: str | Path, *, create_if_missing: bool = True) -> list[SkillInfo]:
+def load_skills(
+    skills_dir: str | Path,
+    *,
+    create_if_missing: bool = True,
+    inventory: tuple[dict[Path, Path], dict[Path, Path], Callable[[Path], bytes]] | None = None,
+) -> list[SkillInfo]:
     """Scan skills_dir's immediate subdirectories for a SKILL.md each.
 
     A subdirectory without one isn't a skill (silently skipped); a SKILL.md
@@ -207,7 +213,31 @@ def load_skills(skills_dir: str | Path, *, create_if_missing: bool = True) -> li
     write but got wrong -- logged and skipped, not fatal to startup. A folder's own
     `.coscribe/skills` is only read, never made (`create_if_missing=False`).
     """
+    if inventory is not None:
+        return _inventory_skills(Path(skills_dir), *inventory)
     return _scan_skills_dir(Path(skills_dir), create_if_missing=create_if_missing)
+
+
+def _inventory_skills(
+    root: Path, files: dict[Path, Path], roots: dict[Path, Path], read: Callable[[Path], bytes]
+) -> list[SkillInfo]:
+    skills: list[SkillInfo] = []
+    for entry, plugin, paths in workspace_members(root, files, roots, read, _skill_paths):
+        members: list[SkillInfo] = []
+        for path in paths:
+            folder = entry / path
+            try:
+                text = read(folder / "SKILL.md").decode("utf-8")
+                name, description, body = parse_skill_frontmatter(text, folder_name=folder.name)
+            except (OSError, RuntimeError, ValueError, TypeError, AttributeError, yaml.YAMLError):
+                continue
+            members.append(
+                SkillInfo(name, description, folder, body, plugin, entry if plugin else None)
+            )
+        if plugin:
+            _qualify_members(entry, members)
+        skills.extend(members)
+    return identify_skills(skills)
 
 
 _BUILTIN_SKILLS_DIR = Path(__file__).resolve().parent.parent / "builtin_skills"
