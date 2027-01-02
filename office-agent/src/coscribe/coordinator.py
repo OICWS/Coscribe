@@ -301,7 +301,7 @@ of formulas). Judge each file separately. Skip this automatic document \
 review only for clearly small edits to existing files, even on long documents \
 or with tracked changes. If unsure, keep the review. Keep all required delivery \
 checks, including the RunNode slide review. For a deck BuildPresentation built, \
-follow its result's next field instead of automatic review. \
+follow its result's next field instead of that automatic document review. \
 Use ReviewWork(original_request, summary_of_work, file_path=..., \
 preview_name=...) to get a second opinion from a reviewer who didn't do \
 the work -- pass file_path so it independently reads the actual file \
