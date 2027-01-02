@@ -25,6 +25,7 @@ from langchain.tools import InjectedState
 from langchain_core.tools import BaseTool
 
 from .. import tools
+from ..file_history import current_request
 from ..runtime import current_agent, get_tool_metadata, redactor, tool_metadata
 from ..tool_titles import current_tool_name
 from ..tools import (
@@ -270,6 +271,7 @@ def _child_context(task_id: str) -> contextvars.Context:
     # as the child (`current_agent`): they share the parent's callables.
     context = contextvars.Context()
     WorkspaceScope.inherit_extra_folders(context)
+    context.run(current_request.set, current_request.get())
     context.run(current_agent.set, f"subagent-{task_id}")
     return context
 

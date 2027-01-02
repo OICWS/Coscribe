@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
@@ -46,6 +46,7 @@ def _request() -> Any:
     from types import SimpleNamespace
 
     return SimpleNamespace(
+        state={"messages": [AIMessage("", id="reply")]},
         tool_call={"name": "send", "id": "c1", "args": {"to": "A", "body": "Hello"}},
         runtime=SimpleNamespace(config={"configurable": {"thread_id": "job"}}),
     )
@@ -94,3 +95,63 @@ async def test_duplicate_calls_claim_once_and_replay_the_result(tmp_path: Path) 
         release.set()
     assert await first == await _gate(tmp_path).ainvoke(other, perform)
     assert ran == ["c1"]
+
+
+def test_delayed_child_and_fork_do_not_share_the_next_receipt(tmp_path: Path) -> None:
+    from coscribe.file_history import FileRequest, current_request
+    from coscribe.runtime_lg.subagents import _child_context
+
+    def run(request: Any) -> ToolMessage:
+        return ToolMessage(content="saved", tool_call_id="c1")
+
+    first = FileRequest(tmp_path, "chat", "first")
+    with first.bind():
+        child = _child_context("worker")
+        saved = _gate(tmp_path).invoke(_request(), run)
+
+    with FileRequest(tmp_path, "chat", "second").bind():
+        assert child.run(current_request.get) == first
+        assert child.run(_gate(tmp_path).invoke, _request(), None) == saved
+        assert _gate(tmp_path).invoke(_request(), run) == saved
+    with FileRequest(tmp_path, "fork", "first").bind():
+        assert _gate(tmp_path).invoke(_request(), run) == saved
+
+
+async def test_request_channel_survives_removal_of_the_entire_visible_turn(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    from coscribe.runtime_lg import chat_turn
+
+    from .test_prompt_cache import _RecordingModel, _session, _Socket
+
+    model = _RecordingModel(responses=[_says("ok")])
+    session = _session(tmp_path, monkeypatch, model, "chat", tmp_path / "folder")
+    await session.handle_user_message("hello", _Socket())
+    graph, config = session.lg_agent, session.config
+    state = (await graph.aget_state(config)).values
+    owner = state["request_id"]
+    assert state["thread_id"] == "chat" and owner == state["messages"][0].id
+    await chat_turn.compact_history(graph, config, state["messages"], "Summary")
+    compact = (await graph.aget_state(config)).values
+    assert len(compact["messages"]) == 1
+    assert compact["messages"][0].id != owner
+    assert compact["request_id"] == owner
+
+
+def test_only_the_original_reply_replays_its_receipt(tmp_path: Path) -> None:
+    from coscribe.file_history import FileRequest
+
+    ran = []
+
+    def perform(request: Any) -> ToolMessage:
+        ran.append(request.state["messages"][-1].id)
+        return ToolMessage(content=str(len(ran)), tool_call_id="c1")
+
+    with FileRequest(tmp_path, "chat", "request").bind():
+        first = _gate(tmp_path).invoke(_request(), perform)
+    with FileRequest(tmp_path, "chat", "request").bind():
+        other = _request()
+        other.state["messages"] = [AIMessage("", id="later")]
+        assert _gate(tmp_path).invoke(other, perform).content == "2"
+        assert _gate(tmp_path).invoke(_request(), perform) == first
+    assert ran == ["reply", "later"]

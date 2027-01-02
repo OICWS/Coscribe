@@ -88,12 +88,19 @@ class ToolMetadata:
     recorded_replies = staticmethod(recorded_replies)
 
     def claim_effect(
-        self, state: Path, thread: str, call_id: str, name: str, arguments: dict[str, Any]
+        self,
+        state: Path,
+        thread: str,
+        call_id: str,
+        name: str,
+        arguments: dict[str, Any],
+        *,
+        reply_id: str | None = None,
     ) -> Effect:
         """Reserve execution only after the host has authorized this call."""
         if self.risk_category == "READ":
             raise ValueError("Reads do not have effect records")
-        return Effect.claim(state, thread, call_id, name, arguments)
+        return Effect.claim(state, thread, call_id, name, arguments, reply_id=reply_id)
 
     @property
     def requires_approval(self) -> bool:

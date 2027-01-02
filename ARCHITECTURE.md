@@ -54,6 +54,9 @@ tools, and repeat work on a schedule. It needs only a model API key.
   tasks, memory). Chat, scheduled and workflow messages live in one append-only JSONL
   file per thread. SQLite publishes the line references with each checkpoint and holds
   pending writes and approvals ([decision 0096](docs/decisions/0096-chat-messages.md)).
+  A chat request keeps its own checkpoint identity through compaction and approval.
+  Its children inherit that identity. After approval, a tool receipt is specific to
+  the chat, request, model reply, tool call ID, tool name and arguments.
   No database server. JSON records go through `coscribe/state_files.py`: one that can't be read is
   never written over, and a damaged one is kept beside the new one.
 - **Two modes in the nav rail.** Chat, and Scheduled (tasks and workflows); the sidebar also

@@ -860,7 +860,7 @@ class ChatSessionLG(PermissionModes):
     async def _stream_turn(
         self, turn_input: chat_turn.ChatInput | chat_turn.ChatAnswer, websocket: EventSink
     ) -> str:
-        return await self._turn_streamer.stream_turn(turn_input, websocket)
+        return await self._turn_streamer.resume_or_stream(turn_input, websocket)
 
     async def _send_tool_started(
         self, name: str, args: dict[str, Any], websocket: EventSink
@@ -1077,7 +1077,7 @@ class ChatSessionLG(PermissionModes):
                 await self._turn_streamer.send_cancelled(websocket, before_stream=True)
             raise
         try:
-            await self._run_model_turn(text, websocket, turn_input, saved)
+            await self._turn_streamer.run_request(text, websocket, turn_input, saved)
         finally:
             self._assembly.memory_turn = None
 

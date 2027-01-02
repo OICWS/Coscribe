@@ -38,7 +38,7 @@ from .certain_arguments import call_refusal
 from .context_editing import clear_old_tool_results_middleware, message_text, notes_in
 from .conversation_source import CheckpointConversations
 from .edit_guard import EditGuardMiddleware
-from .effects import RecordedEffects
+from .effects import RecordedEffects, remember_request
 from .messages import (
     pictures_as_user_message,
     starts_a_turn,
@@ -730,6 +730,9 @@ def build_langgraph_agent(
     } | set(extra_interrupt_tool_names)
     question_tool_names_set = set(question_tool_names)
     middleware = _dispatch(tools, effect_state, redact)
+    # The Python workflow runner shares only tool wrappers, not graph lifecycle hooks.
+    if effect_state is not None:
+        middleware.append(remember_request)
     if resolve_file is not None:
         middleware.append(_edit_guard(resolve_file, tools, on_write, on_move))
     # Only for an Anthropic model: importing langchain_anthropic pulls in the

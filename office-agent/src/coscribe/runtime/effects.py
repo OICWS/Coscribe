@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..file_history import current_request
+
 
 def _open(path: Path) -> sqlite3.Connection:
     db = sqlite3.connect(path)
@@ -46,12 +48,23 @@ class Effect:
 
     @classmethod
     def claim(
-        cls, state: Path, thread: str, call_id: str, name: str, arguments: dict[str, Any]
+        cls,
+        state: Path,
+        thread: str,
+        call_id: str,
+        name: str,
+        arguments: dict[str, Any],
+        *,
+        reply_id: str | None = None,
     ) -> Effect:
         if not thread or not call_id:
             raise ValueError("An effect needs a conversation or job and a tool call ID")
+        owner = current_request.get()
+        fields: list[object] = [thread, call_id, name, arguments]
+        if owner is not None:
+            fields.extend([owner.chat, owner.key, reply_id])
         identity = json.dumps(
-            [thread, call_id, name, arguments],
+            fields,
             sort_keys=True,
             separators=(",", ":"),
             allow_nan=False,
@@ -62,7 +75,7 @@ class Effect:
         with closing(_open(path)) as db, db:
             inserted = db.execute(
                 "INSERT INTO effects(id, thread) VALUES (?, ?) ON CONFLICT(id) DO NOTHING",
-                (key, thread),
+                (key, owner.chat if owner else thread),
             )
             (result,) = db.execute("SELECT result FROM effects WHERE id=?", (key,)).fetchone()
             return cls(path, key, inserted.rowcount == 1, result)
