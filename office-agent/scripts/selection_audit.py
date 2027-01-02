@@ -21,7 +21,11 @@ import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from contextlib import suppress
 from pathlib import Path
+from time import monotonic
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("ci_scope", ROOT / "scripts" / "ci_scope.py")
@@ -93,9 +97,77 @@ def imports_cleanly(rel: str) -> bool:
     return result.returncode == 0
 
 
-def failing_tests(junit: Path) -> set[str]:
+class IncompleteAudit(Exception):
+    """No reliable comparison can be made for this round."""
+
+
+class _Completion:
+    """Observe the controller only. Every executed item reports teardown, even a setup skip."""
+
+    def __init__(self, junit: Path) -> None:
+        self.junit = junit
+        self.finished = 0
+        self.collection_errors = 0
+
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+        # A failed collector can leave every worker with the same partial inventory.
+        if report.failed:
+            self.collection_errors += 1
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        if report.when == "teardown":
+            self.finished += 1
+            if self.finished % 1000 == 0:
+                with suppress(OSError):
+                    self.junit.with_suffix(".progress").write_text(
+                        str(self.finished), encoding="ascii"
+                    )
+
+    def pytest_sessionfinish(self, session: pytest.Session) -> None:
+        # xdist reports the common collection size, not the sum over workers.
+        self.junit.with_suffix(".counts").write_text(
+            f"{session.testscollected} {self.finished} "
+            f"{session.testsfailed} {self.collection_errors}",
+            encoding="ascii",
+        )
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    config = session.config
+    if not hasattr(config, "workerinput"):
+        config.pluginmanager.register(_Completion(Path(config.getoption("--junitxml"))))
+
+
+def _validate(junit: Path, root: ET.Element, status: int) -> None:
+    collected, finished, failed, collection_errors = map(
+        int, junit.with_suffix(".counts").read_text(encoding="ascii").split()
+    )
+    if collection_errors:
+        raise IncompleteAudit("collection failed")
+    if collected <= 0 or collected != finished:
+        raise IncompleteAudit(f"collected={collected} finished={finished}")
+    if root.tag != "testsuites":
+        raise IncompleteAudit("unexpected JUnit root")
+    (suite,) = root.findall("testsuite")
+    cases = suite.findall("testcase")
+    # Collection skips and a call failure followed by a teardown error can add rows.
+    if len(cases) < collected or int(suite.attrib["tests"]) != len(cases):
+        raise IncompleteAudit("inconsistent JUnit test count")
+    for tag, key in (("failure", "failures"), ("error", "errors"), ("skipped", "skipped")):
+        if len(suite.findall(f"testcase/{tag}")) != int(suite.attrib[key]):
+            raise IncompleteAudit("inconsistent JUnit outcomes")
+    if failed != int(suite.attrib["failures"]) + int(suite.attrib["errors"]) or (
+        bool(failed) != (status == pytest.ExitCode.TESTS_FAILED)
+    ):
+        raise IncompleteAudit("pytest and JUnit disagree")
+
+
+def failing_tests(junit: Path, status: int | None = None) -> set[str]:
+    root = ET.parse(junit).getroot()
+    if status is not None:
+        _validate(junit, root, status)
     failed = set()
-    for case in ET.parse(junit).getroot().iter("testcase"):
+    for case in root.iter("testcase"):
         if case.find("failure") is None and case.find("error") is None:
             continue
         parts = (case.get("classname") or "").split(".")
@@ -104,7 +176,46 @@ def failing_tests(junit: Path) -> set[str]:
             if (ROOT / candidate).is_file():
                 failed.add(candidate)
                 break
+        else:
+            raise IncompleteAudit("unmapped JUnit failure")
     return failed
+
+
+def _run_suite(junit: Path, pytest_args: list[str]) -> set[str]:
+    command = [
+        sys.executable,
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "-p",
+        "scripts.selection_audit",
+        f"--junitxml={junit}",
+        *pytest_args,
+    ]
+    start = monotonic()
+    print("   pytest started", flush=True)
+    with subprocess.Popen(
+        command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    ) as process:
+        while True:
+            try:
+                status = process.wait(timeout=120)
+                break
+            except subprocess.TimeoutExpired:
+                progress = junit.with_suffix(".progress")
+                count = 0
+                with suppress(OSError, ValueError):
+                    count = int(progress.read_text(encoding="ascii"))
+                print(f"   pytest {monotonic() - start:.1f}s finished>={count}", flush=True)
+    print(f"   pytest {monotonic() - start:.1f}s exit={status}", flush=True)
+    if status not in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED):
+        raise IncompleteAudit("abnormal pytest exit")
+    try:
+        return failing_tests(junit, status)
+    except (OSError, ET.ParseError, KeyError, ValueError) as exc:
+        raise IncompleteAudit("missing or invalid completion evidence") from exc
 
 
 def audit(rel: str, pytest_args: list[str]) -> list[str]:
@@ -121,23 +232,7 @@ def audit(rel: str, pytest_args: list[str]) -> list[str]:
             print("   skipped: the module runs its own functions on import", flush=True)
             return []
         with tempfile.TemporaryDirectory() as tmp:
-            junit = Path(tmp) / "junit.xml"
-            subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "pytest",
-                    "-q",
-                    "-p",
-                    "no:cacheprovider",
-                    f"--junitxml={junit}",
-                    *pytest_args,
-                ],
-                cwd=ROOT,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            failed = failing_tests(junit) if junit.is_file() else set()
+            failed = _run_suite(Path(tmp) / "junit.xml", pytest_args)
     finally:
         path.write_text(original, encoding="utf-8")
     missed = sorted(failed - selected)
@@ -156,11 +251,21 @@ def main(argv: list[str]) -> int:
     if args.pick:
         pool = [m for m in candidates() if m not in modules]
         modules += random.Random(args.seed).sample(pool, min(args.pick, len(pool)))
-    misses = {m: audit(m, args.pytest_args.split()) for m in modules}
+    misses = {}
+    incomplete = False
+    for index, module in enumerate(modules, 1):
+        start = monotonic()
+        print(f"Round {index}/{len(modules)} started", flush=True)
+        try:
+            misses[module] = audit(module, args.pytest_args.split())
+        except IncompleteAudit as exc:
+            print(f"::error::Round {index} incomplete: {exc}", flush=True)
+            incomplete = True
+        print(f"Round {index} elapsed {monotonic() - start:.1f}s", flush=True)
     misses = {m: t for m, t in misses.items() if t}
     for module, tests in misses.items():
         print(f"::error::A change to {module} breaks {', '.join(tests)}, which it does not select.")
-    return 1 if misses else 0
+    return 1 if misses or incomplete else 0
 
 
 if __name__ == "__main__":

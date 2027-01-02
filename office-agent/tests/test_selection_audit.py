@@ -72,3 +72,155 @@ def test_the_candidates_leave_vendored_code_alone(audit: ModuleType) -> None:
     found = audit.candidates()
     assert "packages/coscribe-pdf/src/coscribe_pdf/text.py" in found
     assert not any("_native_" in path for path in found)
+
+
+@pytest.fixture
+def toy(audit: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("PYTHONPATH", str(SCRIPT.parents[1]))
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setattr(audit, "ROOT", tmp_path)
+    monkeypatch.setattr(audit, "imports_cleanly", lambda rel: True)
+    monkeypatch.setattr(audit.ci_scope, "plan", lambda paths: ("selected", ["test_toy.py"]))
+    source = tmp_path / "toy.py"
+    source.write_text("def f(): return 7\n", encoding="utf-8")
+    return source
+
+
+@pytest.mark.parametrize(
+    ("tests", "args", "expected"),
+    [
+        ("def test_ok(): pass", "", 0),
+        ("def test_selected(): f()", "", 0),
+        ("def test_a(): f()\ndef test_b(): pass", "-x", 1),
+        ("raise ValueError()", "", 1),
+        ("", "", 1),
+        ("def test_ok(): pass", "--invalid-option", 1),
+    ],
+)
+def test_round_completion(
+    audit: ModuleType, toy: Path, tests: str, args: str, expected: int
+) -> None:
+    original = toy.read_bytes()
+    toy.with_name("test_toy.py").write_text("from toy import f\n" + tests, encoding="utf-8")
+    assert audit.main(["toy.py", "--pytest-args=" + args]) == expected
+    assert toy.read_bytes() == original
+
+
+def test_parallel_collection_error_is_not_a_selected_failure(
+    audit: ModuleType, toy: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A class collection error maps to the selected file in JUnit. All workers
+    # still agree on the one runnable item, so completion counts alone match.
+    toy.with_name("test_toy.py").write_text(
+        """import os
+import pytest
+from pathlib import Path
+
+if os.environ["PYTEST_XDIST_WORKER"] == "gw0":
+    class TestBroken:
+        @pytest.mark.parametrize("unused", [1])
+        def test_bad(self): pass
+
+def test_ok(): Path("finished").touch()
+""",
+        encoding="utf-8",
+    )
+    status = audit.main(["toy.py", "--pytest-args=-p xdist.plugin -n 4"])
+    assert toy.with_name("finished").exists()
+    assert status == 1
+    assert "incomplete: collection failed" in capsys.readouterr().out
+
+
+def test_parallel_failure_and_teardown_error_are_a_complete_run(
+    audit: ModuleType,
+    toy: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    toy.with_name("test_skip.py").write_text(
+        "import pytest\npytest.skip(allow_module_level=True)", encoding="utf-8"
+    )
+    toy.with_name("test_toy.py").write_text(
+        """import pytest
+from toy import f
+
+@pytest.fixture
+def cleanup():
+    yield
+    f()
+
+def test_both(cleanup): f()
+def test_teardown(cleanup): pass
+@pytest.mark.skip
+def test_skip(): pass
+def test_pass(): pass
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(audit.ci_scope, "plan", lambda paths: ("selected", []))
+    assert audit.main(["toy.py", "--pytest-args=-p xdist.plugin -n 4"]) == 1
+    assert "breaks test_toy.py" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("status", "counts", "xml"),
+    [
+        (3, None, None),
+        (1, "2 2 1 0", None),
+        (1, "2 2 1 0", "<"),
+        (1, None, "<testsuites/>"),
+        (1, "2 2 1 0", '<testcase classname="test_toy"><failure/></testcase>'),
+        (1, "2 2 1 0", '<testcase classname="missing"><failure/></testcase><testcase/>'),
+        (1, "2 2 1 0", "<testcase/><testcase/>"),
+        (0, "2 2 1 0", '<testcase classname="test_toy"><failure/></testcase><testcase/>'),
+    ],
+)
+def test_invalid_evidence_cannot_clear_an_audit(
+    audit: ModuleType,
+    toy: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    counts: str | None,
+    xml: str | None,
+) -> None:
+    from unittest.mock import MagicMock
+
+    junit = toy.with_name("junit.xml")
+    if counts:
+        junit.with_suffix(".counts").write_text(counts, encoding="ascii")
+    if xml:
+        if xml.startswith("<testcase"):
+            xml = (
+                '<testsuites><testsuite tests="2" failures="1" errors="0" skipped="0">'
+                + xml
+                + "</testsuite></testsuites>"
+            )
+        junit.write_text(xml, encoding="utf-8")
+    process = MagicMock()
+    process.return_value.__enter__.return_value.wait.return_value = status
+    monkeypatch.setattr(audit.subprocess, "Popen", process)
+    with pytest.raises(audit.IncompleteAudit):
+        audit._run_suite(junit, [])
+
+
+def test_progress_waits_for_the_same_process(
+    audit: ModuleType,
+    toy: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import subprocess
+    from unittest.mock import MagicMock
+
+    junit = toy.with_name("junit.xml")
+    junit.with_suffix(".progress").write_text("1000", encoding="ascii")
+    process = MagicMock()
+    process.return_value.__enter__.return_value.wait.side_effect = [
+        subprocess.TimeoutExpired("pytest", 120),
+        3,
+    ]
+    monkeypatch.setattr(audit.subprocess, "Popen", process)
+    with pytest.raises(audit.IncompleteAudit, match="abnormal pytest exit"):
+        audit._run_suite(junit, [])
+    process.assert_called_once()
+    assert "finished>=1000" in capsys.readouterr().out
