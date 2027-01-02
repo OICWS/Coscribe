@@ -39,3 +39,21 @@ it("announces a change after a turn on the default folder but stays quiet on rec
   const reconnecting = chatReducer(chat, { type: "local_connection_reset" });
   expect(chatReducer(reconnecting, chosen).items).toEqual(chat.items);
 });
+
+it.each(["/project", "/project/"])("announces applying %s to the same empty workspace", (folder) => {
+  const pending = chatReducer(empty, {
+    ...fallback, environment: "env_1",
+    workspace_update: { saved: "v2", applied: "v1", folder, changes: "name, folders" },
+  });
+  const applied = chatReducer(pending, { ...chosen, environment: "env_1", workspace_update: null });
+  expect(applied.items).toEqual([
+    expect.objectContaining({ kind: "system", text: "Working folder changed to /project" }),
+  ]);
+  expect(applied.workspaceUpdate).toBeNull();
+  const stillPending = chatReducer(pending, {
+    ...chosen, environment: "env_1", workspace_update: pending.workspaceUpdate,
+  });
+  expect(stillPending.items).toEqual([]);
+  const other = chatReducer(pending, { ...chosen, environment: "env_2" });
+  expect(other.items).toEqual([]);
+});

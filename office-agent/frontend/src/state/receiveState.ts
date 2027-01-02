@@ -3,7 +3,10 @@ import type { ChatState, LogItem } from "./reducer";
 
 export function receiveState(state: ChatState, action: StateEvent, genId: () => string): ChatState {
   // A new chat gets a fallback root before the person chooses their first folder.
-  const firstChoice = !state.workspaceExplicit && action.workspace_explicit &&
+  // The saved folder spelling may differ from the applied root (e.g. a trailing slash).
+  const applyingFolder = state.environment === action.environment &&
+    state.workspaceUpdate?.changes?.split(", ").includes("folders") && !action.workspace_update;
+  const firstChoice = !applyingFolder && !state.workspaceExplicit && action.workspace_explicit &&
     state.items.length === 0 && state.olderItems.length === 0;
   const moved = state.historyReceived && !firstChoice && state.workspaceRoot && action.workspace_root !== state.workspaceRoot;
   const items: LogItem[] = moved
