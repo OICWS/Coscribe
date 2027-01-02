@@ -626,9 +626,7 @@ class ChatSessionLG(PermissionModes):
                 self.model, self.lg_agent, self._model_string = prior[:3]
                 self._effort, self._effort_fit = prior[3:]
                 self._context_window = None
-                await websocket.send_json(
-                    {"type": "error", "message": f"Could not switch to {model!r}: {exc}"}
-                )
+                await websocket.send_json(self._assembly.switch_error(exc, model=model))
 
     async def refresh_extra_tools(self, extra_tools: list[Any]) -> None:
         """Take a connector's tools added, removed or changed after this conversation opened. Its

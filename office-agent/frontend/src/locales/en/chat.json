@@ -1,6 +1,8 @@
 {
   "sendUnconfirmed": "Delivery could not be confirmed. Your text and attachments are back in the composer; check the conversation before sending again.",
   "replyInterruptedOffline": "The reply failed while you were disconnected. You can retry from the conversation.",
+  "replyFailure_fallback_window": "Message not sent. Choose a model with a larger context window.",
+  "replyFailure_switch_during_reply": "Wait for this reply to finish or stop it before switching.",
   "replyFailure_interrupted": "The model reply was interrupted again after one retry. Earlier completed work was kept; the unfinished reply was discarded.",
   "replyFailure_length": "The reply stopped because the model reached its output limit.",
   "replyFailure_context_exceeded": "The reply stopped because the model exceeded its context limit.",

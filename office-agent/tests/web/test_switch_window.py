@@ -4,11 +4,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from coscribe.conversation import ThreadModelStore
 from coscribe.runtime_lg.scheduled_tasks import _run_in_session
 
-from .helpers import _client_lg, _FakeContextWindowClient
+from .helpers import FakeToolCallingChatModel, _client_lg, _FakeContextWindowClient, _receive_until
 from .test_chat_compaction import _open, _Script, _stored, _turn
 
 
@@ -52,6 +53,7 @@ def test_disabled_saved_model_returns_the_unsent_message(tmp_path, monkeypatch):
             result = ws.receive_json()
             assert result["type"] == "error" and "larger" in result["message"]
             assert result["unsent_request_id"] == "draft"
+            assert result["reply_failure"] == "fallback_window"
             assert not small.received
             assert client.portal.call(_stored, state) == before
             assert store.get("memo") == ("fake:disabled", "medium")
@@ -137,6 +139,7 @@ async def test_active_turn_cannot_switch_to_a_smaller_window(tmp_path, monkeypat
     sink = AsyncMock()
     await session.switch_model("fake:other", sink)
     assert "finish" in sink.send_json.await_args.args[0]["message"]
+    assert sink.send_json.await_args.args[0]["reply_failure"] == "switch_during_reply"
     assert session.model_string == "fake:model" and not model.received
     monkeypatch.setattr(session._context_window_client, "get_context_window", lambda _: 1000000)
     await session.switch_model("fake:larger", sink)
@@ -157,3 +160,44 @@ async def test_failed_workflow_resolution_cannot_use_default(tmp_path):
     outcome = await harness.run(InMemorySaver()).start({})
     assert outcome.status == "failed" and outcome.step_id == "summarize"
     assert not harness.model.received
+
+
+@pytest.mark.parametrize("kept_input", [100, 51200])
+def test_rewind_uses_only_retained_input_usage(tmp_path, monkeypatch, kept_input):
+    def answer(tokens):
+        return AIMessage(
+            content="Ready.",
+            usage_metadata={"input_tokens": tokens, "output_tokens": 1, "total_tokens": tokens + 1},
+        )
+
+    model = FakeToolCallingChatModel(responses=[answer(kept_input), answer(60000)])
+    monkeypatch.setattr(
+        _FakeContextWindowClient,
+        "get_context_window",
+        lambda self, name: 64000 if name == "fake:small" else 128000,
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/memo?identity=1") as ws:
+            _open(ws)
+            _turn(ws, "Keep this.")
+            ws.send_json({"type": "user_message", "text": "Discard this.", "request_id": "later"})
+            [saved] = [
+                e for e in _receive_until(ws, "tasks_changed") if e["type"] == "message_saved"
+            ]
+            ws.send_json(
+                {
+                    "type": "rewind_message",
+                    "view_id": saved["view_id"],
+                    "message_id": saved["message_id"],
+                }
+            )
+            assert ws.receive_json()["type"] == "rewound"
+            before = client.portal.call(_stored, tmp_path / "state")
+            ws.send_json({"type": "switch_model", "model": "fake:small"})
+            event = ws.receive_json()
+            if kept_input == 100:
+                assert event["type"] == "state" and event["model"] == "fake:small"
+            else:
+                assert event["type"] == "error" and "larger" in event["message"]
+            assert client.portal.call(_stored, tmp_path / "state") == before
+            assert len(model.received) == 2

@@ -189,6 +189,12 @@ def risks_of_gated_tools(lg_tools: list[Any]) -> dict[str, str]:
     return risks
 
 
+class _WindowRefusal(ValueError):
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 def _input_limit(plan: ContextSnapshot, model: Any) -> int:
     profile = getattr(model, "profile", None)
     limit = profile.get("max_input_tokens") if isinstance(profile, Mapping) else None
@@ -552,6 +558,18 @@ class AgentAssembly:
     def _current_plan(self) -> ContextSnapshot:
         return self._plans[type(self._host).lg_agent.peek(self._host)]
 
+    @staticmethod
+    def switch_error(
+        exc: Exception, *, model: str | None = None, unsent_request_id: str | None = None
+    ) -> dict[str, str]:
+        message = str(exc) if model is None else f"Could not switch to {model!r}: {exc}"
+        event = {"type": "error", "message": message}
+        if isinstance(exc, _WindowRefusal):
+            event["reply_failure"] = exc.reason
+        if unsent_request_id:
+            event["unsent_request_id"] = unsent_request_id
+        return event
+
     async def check_switch_window(self, graph: Any, model: Any, *, opening: bool = False) -> None:
         plan = self._plans[graph]
         if not opening and plan.model == self._host._model_string:
@@ -561,7 +579,10 @@ class AgentAssembly:
         page = await chat_turn.history_page(self._host.lg_agent, self._host.config)
         if not opening and (self._host.turn_running or page.paused):
             if smaller:
-                raise ValueError("Wait for this reply to finish or stop it before switching.")
+                raise _WindowRefusal(
+                    "switch_during_reply",
+                    "Wait for this reply to finish or stop it before switching.",
+                )
             return
         messages = self.model_messages(page.transcript.messages)
         if opening and not messages:
@@ -579,10 +600,15 @@ class AgentAssembly:
         last = reported["input_tokens"] if reported else 0
         estimate = await asyncio.to_thread(_input_size, plan, messages)
         if smaller and self._host.turn_running and not opening:
-            raise ValueError("Wait for this reply to finish or stop it before switching.")
+            raise _WindowRefusal(
+                "switch_during_reply", "Wait for this reply to finish or stop it before switching."
+            )
         if max(last, estimate) >= self.compact_limits(target)[0]:
             if opening:
-                raise ValueError("Message not sent. Choose a model with a larger context window.")
+                raise _WindowRefusal(
+                    "fallback_window",
+                    "Message not sent. Choose a model with a larger context window.",
+                )
             raise ValueError(
                 "The conversation is too large for this model. Your model and history are "
                 "unchanged. Run /compact on the current model first or choose a larger window."

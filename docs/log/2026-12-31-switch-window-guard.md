@@ -12,6 +12,13 @@ task can also continue on its previous model after a failed switch.
 - Stop scheduled work and investigations on a failed model switch. Workflow
   model resolution still fails the step directly.
 
+## Review corrections
+- Localize the fallback and active-reply refusals using the existing error
+  codes and keep the unsent draft attached to its request.
+- After a confirmed rewind, check the retained messages and their latest
+  reported usage. A removed turn no longer blocks a switch. The retained
+  input still blocks a switch at the destination's compaction threshold.
+
 ## Not verified
 - Provider tokenization, live models and desktop rendering. Estimates are
   conservative. Explicit compaction before switching remains separate.

@@ -13,13 +13,6 @@ from ..browser_panel import BrowserPanelError, BrowserPanelSession
 from ..state import AppState
 
 
-def _unsent(message: str, unsent_request_id: str | None) -> dict[str, str]:
-    error = {"type": "error", "message": message}
-    if unsent_request_id:
-        error["unsent_request_id"] = unsent_request_id
-    return error
-
-
 async def _stop(session: ChatSessionLG, websocket: WebSocket) -> None:
     if not session.request_stop():
         # The page thought a reply was running and waits for its end, with "Send now" holding
@@ -95,7 +88,9 @@ async def _message(
                     )
                     session._fallback_model = False
                 except ValueError as exc:
-                    await websocket.send_json(_unsent(str(exc), request_id))
+                    await websocket.send_json(
+                        session._assembly.switch_error(exc, unsent_request_id=request_id)
+                    )
                     return
             await state.wait_for_session_start(session.thread_id)
             await state.prepare_workspace_connectors(session)
