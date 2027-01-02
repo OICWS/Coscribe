@@ -64,7 +64,17 @@ async def _stored(state: Path) -> list[Any]:
         return view.messages
 
 
-@pytest.mark.parametrize("summary", ["", " \n "], ids=["empty", "blank"])
+_INVISIBLE = " \u200b\n\u200c\u200d\u2060\ufeff "
+
+
+def test_visible_summary_keeps_its_joiners():
+    from coscribe.runtime_lg.messages import summary_text
+
+    text = "记录：👩\u200d💻"
+    assert summary_text(text) == text
+
+
+@pytest.mark.parametrize("summary", ["", " \n ", _INVISIBLE], ids=["empty", "blank", "invisible"])
 def test_failed_manual_summary_preserves_context(tmp_path, monkeypatch, summary):
     model = _Script(responses=[], summary=summary)
     with _client_lg(tmp_path, monkeypatch, model) as client:
@@ -100,12 +110,16 @@ async def test_manual_overflow_leaves_the_active_checkpoint_intact(tmp_path, mon
     assert await session._current_messages() == before
 
 
-@pytest.mark.parametrize("failure", ["empty", "overflow"])
-def test_automatic_failure_keeps_the_full_prefix(tmp_path, monkeypatch, failure):
+@pytest.mark.parametrize(
+    ("summary", "limit"),
+    [(" \n ", None), (_INVISIBLE, None), (_BRIEF, 8000)],
+    ids=["empty", "invisible", "overflow"],
+)
+def test_automatic_failure_keeps_the_full_prefix(tmp_path, monkeypatch, summary, limit):
     model = _Script(
         responses=[],
-        summary=" \n " if failure == "empty" else _BRIEF,
-        limit=8000 if failure == "overflow" else None,
+        summary=summary,
+        limit=limit,
     )
     monkeypatch.setattr(
         _FakeContextWindowClient,
