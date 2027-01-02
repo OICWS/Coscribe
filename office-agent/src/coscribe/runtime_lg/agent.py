@@ -599,8 +599,6 @@ def _dispatch(
     # the redacted tool result, after the approval gate and outside the edit guard.
     middleware: list[Any] = [CallOrderMiddleware()]
     if state is not None or redact is not None:
-        if state is not None:
-            middleware.append(remember_request)
         effects = {
             tool_name(t): meta
             for t in tools
@@ -732,6 +730,9 @@ def build_langgraph_agent(
     } | set(extra_interrupt_tool_names)
     question_tool_names_set = set(question_tool_names)
     middleware = _dispatch(tools, effect_state, redact)
+    # The Python workflow runner shares only tool wrappers, not graph lifecycle hooks.
+    if effect_state is not None:
+        middleware.append(remember_request)
     if resolve_file is not None:
         middleware.append(_edit_guard(resolve_file, tools, on_write, on_move))
     # Only for an Anthropic model: importing langchain_anthropic pulls in the
