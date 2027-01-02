@@ -7,8 +7,10 @@ are read, a link is never followed, and no file's content is shown."""
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import os
+import sqlite3
 import stat
 from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass
@@ -16,6 +18,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Literal
 
+from .. import file_history, tools
 from ..config import Settings
 from ..runtime import Environments, app_data_dir, dotenv_path
 from ..state_files import read_state
@@ -74,6 +77,7 @@ PLACES: tuple[Place, ...] = (
             "doc-rename.json",
             "doc_edits",
             "effects.sqlite*",
+            "*.chat-cleanup",
             "folder-briefs.json",
             "script-commits",
             "selfwake_seq.json",
@@ -91,6 +95,7 @@ PLACES: tuple[Place, ...] = (
     Place("skills", "elsewhere", ("skills.json", "plugin_sources.json")),
     Place("templates", "elsewhere"),
     Place("browser_data", "elsewhere", (), ("Partitions", "electron")),
+    Place("file_history", "clear", ("file-history",)),
     Place("chat_database", "shown", ("chats",)),
     Place("workspace_memory", "shown", ("workspace-memory",)),
     Place("web_pictures", "shown", ("screenshots",)),
@@ -181,7 +186,7 @@ class Storage:
     def folder(self, place_id: str) -> Path | None:
         """The one folder to name and open for a place; None when it is spread over several."""
         # Private memory records are for sizing only, even if the folder is a link.
-        if place_id == "workspace_memory":
+        if place_id in {"workspace_memory", "file_history"}:
             return None
         paths = self.paths(place_id)
         if len(paths) == 1 and paths[0].is_dir():
@@ -193,7 +198,14 @@ class Storage:
         total = Size()
         taken = self._taken(place_id)
         for path in self.paths(place_id):
-            _measure(path, taken, total)
+            if place_id == "file_history":
+                try:
+                    total.size += file_history.usage(self._state)
+                    total.files += 1
+                except (OSError, sqlite3.Error):
+                    total.unreadable = True
+            else:
+                _measure(path, taken, total)
         return total
 
     def _taken(self, place_id: str) -> set[Path]:
@@ -374,3 +386,71 @@ def _measure(path: Path, skip: set[Path], total: Size) -> None:
                 continue
             except OSError:
                 total.unreadable = True
+
+
+async def _latest_checkpoint(checkpointer: Any, chat: str) -> str | None:
+    cursor = await checkpointer.conn.execute(
+        "SELECT checkpoint_id FROM checkpoints WHERE thread_id=? "
+        "ORDER BY checkpoint_id DESC LIMIT 1",
+        (chat,),
+    )
+    row = await cursor.fetchone()
+    return row[0] if row else None
+
+
+def _can_observe(settings: Settings, chat: str, path: Path) -> bool:
+    from types import SimpleNamespace
+
+    from ..conversation import WorkspaceFolders
+    from .thread_files import ThreadFiles
+
+    try:
+        files = ThreadFiles(settings)
+        if not path.is_absolute() or path.is_relative_to(settings.state_dir.resolve()):
+            return False
+        if Environments(settings.state_dir).workspace_update(chat, settings.workspace_root):
+            return False
+        scope = files.query_scope(chat)
+        if scope is None or not any(path.is_relative_to(p) for p in files.workspace_folders(chat)):
+            return False
+        if scope.resolve(str(path)) != path:
+            return False
+        host = SimpleNamespace(workspace_root=scope.root)
+        WorkspaceFolders(settings.state_dir).read_rules(host).check(str(path), path)
+        return True
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+async def settle_interrupted_saves(checkpointer: Any, settings: Settings) -> None:
+    """Before sessions or background work start, use only today's authority."""
+    root = settings.state_dir
+    for row, chat, path in await asyncio.to_thread(file_history.interrupted, root):
+        checkpoint = await _latest_checkpoint(checkpointer, chat)
+        cursor = await checkpointer.conn.execute(
+            "SELECT 1 FROM writes WHERE thread_id=? AND channel='__interrupt__' "
+            "AND checkpoint_id=(SELECT MAX(checkpoint_id) FROM checkpoints "
+            "WHERE thread_id=? AND checkpoint_ns='') LIMIT 1",
+            (chat, chat),
+        )
+        paused = await cursor.fetchone() is not None
+
+        await asyncio.to_thread(_observe, settings, row, chat, path, bool(checkpoint), paused)
+
+
+def _observe(
+    settings: Settings, row: int, chat: str, path: Path, present: bool, paused: bool
+) -> None:
+    root = settings.state_dir
+    if (
+        not present
+        or not file_history.belongs(root, row, chat)
+        or not _can_observe(settings, chat, path)
+    ):
+        file_history.settle(root, row, chat, path, readable=False, paused=paused)
+        return
+    # A busy reservation leaves the prepared row protected.
+    with contextlib.suppress(OSError), tools.document_files.reserve_files(path):
+        file_history.settle(
+            root, row, chat, path, readable=_can_observe(settings, chat, path), paused=paused
+        )

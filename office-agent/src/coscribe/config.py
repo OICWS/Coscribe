@@ -9,6 +9,8 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from . import private_history
+
 PermissionMode = Literal["manual", "accept-edits", "plan", "auto"]
 
 
@@ -348,6 +350,10 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [entry.strip() for entry in value.split(",") if entry.strip()]
         return value
+
+    def model_post_init(self, context: object) -> None:
+        super().model_post_init(context)
+        private_history.register(self.state_dir)
 
     def protected_paths(self) -> list[Path]:
         """The files and folders coscribe itself reads its settings, policies and state from. The

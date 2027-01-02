@@ -98,23 +98,32 @@ async def test_duplicate_calls_claim_once_and_replay_the_result(tmp_path: Path) 
 
 
 def test_delayed_child_and_fork_do_not_share_the_next_receipt(tmp_path: Path) -> None:
-    from coscribe.file_history import FileRequest, current_request
+    from coscribe import file_history
     from coscribe.runtime_lg.subagents import _child_context
 
+    executions = []
+
     def run(request: Any) -> ToolMessage:
+        executions.append(file_history.current_request.get())
         return ToolMessage(content="saved", tool_call_id="c1")
 
-    first = FileRequest(tmp_path, "chat", "first")
+    first = file_history.FileRequest(tmp_path, "chat", "first")
     with first.bind():
         child = _child_context("worker")
         saved = _gate(tmp_path).invoke(_request(), run)
 
-    with FileRequest(tmp_path, "chat", "second").bind():
-        assert child.run(current_request.get) == first
+    with file_history.FileRequest(tmp_path, "chat", "second").bind():
+        assert child.run(file_history.current_request.get) == first
         assert child.run(_gate(tmp_path).invoke, _request(), None) == saved
         assert _gate(tmp_path).invoke(_request(), run) == saved
-    with FileRequest(tmp_path, "fork", "first").bind():
+    with file_history.FileRequest(tmp_path, "fork", "first").bind():
         assert _gate(tmp_path).invoke(_request(), run) == saved
+        assert _gate(tmp_path).invoke(_request(), run) == saved
+    assert [(r.chat, r.key) for r in executions] == [
+        ("chat", "first"),
+        ("chat", "second"),
+        ("fork", "first"),
+    ]
 
 
 async def test_request_channel_survives_removal_of_the_entire_visible_turn(

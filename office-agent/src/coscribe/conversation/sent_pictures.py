@@ -10,10 +10,10 @@ import base64
 import binascii
 import hashlib
 import mimetypes
-import os
 from pathlib import Path
 from typing import Any
 
+from .. import private_history
 from ..runtime_lg import AuditLog
 from .events import EventSink, deliver_steers
 from .wire import PictureHeldEvent
@@ -36,7 +36,7 @@ def _saved_as(root: Path, url: str) -> tuple[list[str], str]:
     name it has when there is none: a picture taken in the app is sent without being saved."""
     data, ending = _bytes_of(url)
     digest, found = hashlib.sha256(data).digest(), []
-    for folder, _, names in os.walk(root / _UPLOADS):
+    for folder, _, names in private_history.walk(root / _UPLOADS):
         for name in names:
             file = Path(folder) / name
             try:

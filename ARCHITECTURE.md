@@ -57,6 +57,10 @@ tools, and repeat work on a schedule. It needs only a model API key.
   A chat request keeps its own checkpoint identity through compaction and approval.
   Its children inherit that identity. After approval, a tool receipt is specific to
   the chat, request, model reply, tool call ID, tool name and arguments.
+  Ordinary saves may keep private earlier bytes in file-history.sqlite. Their
+  recorded digest is checked, but the current publisher cannot demonstrate which
+  bytes it displaced. No platform receives a stronger grade. Deleting the chat
+  clears its records after outstanding file work and retention are settled.
   No database server. JSON records go through `coscribe/state_files.py`: one that can't be read is
   never written over, and a damaged one is kept beside the new one.
 - **Two modes in the nav rail.** Chat, and Scheduled (tasks and workflows); the sidebar also

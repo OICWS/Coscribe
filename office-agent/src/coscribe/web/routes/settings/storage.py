@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sqlite3
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -14,6 +15,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from .... import file_history
 from ....conversation import PreviewCleanup, open_in_os, trash_file
 from ....runtime_lg import AuditLog, record_decision
 from ....state_files import read_text_with_retry
@@ -156,10 +158,17 @@ class _Pages:
         return {"opened": str(folder)}
 
     async def clear_place(self, place_id: str) -> Any:
-        if place_id != "previews" and place_id not in places.EMPTIED:
+        if place_id not in {"previews", "file_history"} and place_id not in places.EMPTIED:
             return _refused("not_clearable", 400)
         async with self._clearing:
-            if place_id == "previews":
+            if place_id == "file_history":
+                if refused := await self._refusal():
+                    return refused
+                try:
+                    result = await asyncio.to_thread(file_history.clear_idle, self._state_dir)
+                except (OSError, sqlite3.Error):
+                    return _refused("cannot_tell")
+            elif place_id == "previews":
                 done = await self._previews.run()
                 if done.kept_all_because:
                     return _refused("at_work" if done.changed else "cannot_tell")

@@ -22,6 +22,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from .. import private_history
 from ..runtime_lg import chat_turn
 from ..state_files import read_state, write_state
 
@@ -48,9 +49,16 @@ _IN_FLIGHT: dict[tuple[asyncio.AbstractEventLoop, Path, str], asyncio.Task[str]]
 
 def _children(folder: Path) -> list[os.DirEntry[str]]:
     try:
+        private_history.check(folder)
         with os.scandir(folder) as entries:
             return sorted(
-                (e for e in entries if e.name not in _SKIP and not e.name.startswith("~$")),
+                (
+                    e
+                    for e in entries
+                    if e.name not in _SKIP
+                    and not e.name.startswith("~$")
+                    and not private_history.hidden(Path(e.path))
+                ),
                 key=lambda e: e.name.lower(),
             )
     except OSError:

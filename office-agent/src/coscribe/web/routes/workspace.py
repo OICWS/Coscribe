@@ -11,6 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+from ... import private_history
 from ...tools.office.xlsx import decode_csv
 from ..state import AppState
 
@@ -43,6 +44,8 @@ def _heavy(name: str) -> bool:
 
 
 def _entry(item: os.DirEntry[str]) -> dict[str, Any] | None:
+    if private_history.hidden(Path(item.path)):
+        return None
     try:
         is_dir = item.is_dir()
         size = None if is_dir else item.stat().st_size
@@ -57,6 +60,7 @@ def _entry(item: os.DirEntry[str]) -> dict[str, Any] | None:
 def list_folder(folder: Path) -> dict[str, Any]:
     """One level of a folder: its `.coscribe` first, then folders, then files, each by name
     ignoring case."""
+    private_history.check(folder)
     with os.scandir(folder) as items:
         entries = [e for item in items if not _hidden(item.name) and (e := _entry(item))]
     entries.sort(key=lambda e: (e["name"] != ".coscribe", not e["dir"], e["name"].casefold()))
@@ -66,6 +70,7 @@ def list_folder(folder: Path) -> dict[str, Any]:
 def find_files(root: Path, query: str) -> dict[str, Any]:
     """Files and folders whose name holds `query`, as paths under `root`, breadth first so the
     shallow ones come before a deep tree uses up the budget."""
+    private_history.check(root)
     needle = query.casefold()
     found: list[dict[str, Any]] = []
     queue, visits = [root], 0
@@ -98,6 +103,8 @@ def _inside(root: Path, path: str) -> Path | None:
     if Path(path).is_absolute():
         return None
     resolved = (root / path).resolve()
+    if private_history.hidden(resolved):
+        return None
     return resolved if resolved == root or resolved.is_relative_to(root) else None
 
 
@@ -152,7 +159,7 @@ def router(state: AppState) -> APIRouter:
         base = await root_of(thread_id, root)
         folder = _inside(base, path) if base else None
         if folder is None or not folder.is_dir():
-            return JSONResponse({"error": f"No folder {path!r}"}, status_code=404)
+            return JSONResponse({"error": "Folder unavailable"}, status_code=404)
         try:
             return list_folder(folder)
         except OSError as exc:
@@ -178,7 +185,7 @@ def router(state: AppState) -> APIRouter:
         base = await root_of(thread_id, root)
         file = _inside(base, path) if base else None
         if file is None or not file.is_file():
-            return JSONResponse({"error": f"No file {path!r}"}, status_code=404)
+            return JSONResponse({"error": "File unavailable"}, status_code=404)
         if decoded and (shown := await asyncio.to_thread(_converted_csv, file)) is not None:
             return shown
         # A PDF keeps the browser's own viewer, which a CSP without plugins would refuse.

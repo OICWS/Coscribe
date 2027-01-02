@@ -307,7 +307,7 @@ def _publish_new(
 
     with reserve_files(path, target):
         if base is None:
-            write_atomically(target, temporary.replace, create_only=True)
+            write_atomically(target, temporary.replace, create_only=True, primary=True)
         else:
             try:
                 publish_copy(path, target, temporary, base, digest)
@@ -394,7 +394,7 @@ def _finish(
         elif edit:
             report.update(edit.commit(edit.files))
         else:
-            write_atomically(target, lambda stage: temporary.replace(stage))
+            write_atomically(target, lambda stage: temporary.replace(stage), primary=True)
         return report
     finally:
         temporary.unlink(missing_ok=True)

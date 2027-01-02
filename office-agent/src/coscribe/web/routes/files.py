@@ -18,7 +18,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from ... import tools
+from ... import private_history, tools
 from ...conversation import ChatFiles, viewer_file
 from ...runtime import Environments
 from ...tools import (
@@ -68,6 +68,7 @@ def _upload_name(filename: str, *, pasted: bool) -> str:
 
 def _save_upload(root: Path, filename: str, content: bytes, *, pasted: bool) -> Path:
     folder = root / ".coscribe" / "uploads" / _upload_folder(filename, pasted=pasted)
+    private_history.check(folder)
     folder.mkdir(parents=True, exist_ok=True)
     # A name never changes once the model has the path, so a second file with it gets a new one.
     return tools.document_files.publish_new(
@@ -77,7 +78,7 @@ def _save_upload(root: Path, filename: str, content: bytes, *, pasted: bool) -> 
 
 def _png_in(folder: Path, name: str) -> Response:
     path = folder / name
-    if not _PREVIEW_NAME_RE.fullmatch(name) or not path.is_file():
+    if not _PREVIEW_NAME_RE.fullmatch(name) or private_history.hidden(path) or not path.is_file():
         return JSONResponse({"error": "not found"}, status_code=404)
     return FileResponse(path, media_type="image/png")
 
@@ -372,27 +373,33 @@ def router(state: AppState) -> APIRouter:
         # broken with no error surfaced. Same deliberately-unrestricted
         # trust model as before: no auth, local-only, and the user could
         # already type any absolute path into that field by hand.
-        target = Path(path).expanduser() if path else Path.home()
-        try:
-            resolved = target.resolve()
-        except OSError as exc:
-            return {"error": str(exc)}
-        if not resolved.is_dir():
-            return {"error": f"Not a directory: {resolved}"}
-        directories = []
-        try:
-            for entry in resolved.iterdir():
-                try:
-                    if entry.is_dir():
-                        directories.append({"name": entry.name, "path": str(entry)})
-                except OSError:
-                    continue  # unreadable entry (permissions, broken link, ...) -- skip it
-        except OSError as exc:
-            return {"error": str(exc)}
-        return {
-            "path": str(resolved),
-            "parent": str(resolved.parent) if resolved.parent != resolved else None,
-            "directories": sorted(directories, key=lambda d: d["name"].lower()),
-        }
+        return _directories(path)
 
     return router
+
+
+def _directories(path: str | None) -> dict[str, Any]:
+    target = Path(path).expanduser() if path else Path.home()
+    try:
+        resolved = target.resolve()
+    except OSError as exc:
+        return {"error": str(exc)}
+    if private_history.hidden(resolved):
+        return {"error": "Folder unavailable"}
+    if not resolved.is_dir():
+        return {"error": f"Not a directory: {resolved}"}
+    directories = []
+    try:
+        for entry in resolved.iterdir():
+            try:
+                if not private_history.hidden(entry) and entry.is_dir():
+                    directories.append({"name": entry.name, "path": str(entry)})
+            except OSError:
+                continue  # unreadable entry (permissions, broken link, ...) -- skip it
+    except OSError as exc:
+        return {"error": str(exc)}
+    return {
+        "path": str(resolved),
+        "parent": str(resolved.parent) if resolved.parent != resolved else None,
+        "directories": sorted(directories, key=lambda d: d["name"].lower()),
+    }

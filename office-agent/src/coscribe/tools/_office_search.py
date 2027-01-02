@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -13,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from zipfile import BadZipFile, ZipFile
 
+from .. import private_history
 from ._output_truncation import MAX_READ_CHARS
 from ._workspace import HeldByRule, WorkspaceScope
 
@@ -89,7 +89,7 @@ def _candidates(base: Path, pattern: str, skip: frozenset[str]) -> Iterator[Path
     if base.is_file():
         yield base
         return
-    for folder, dirs, names in os.walk(base):
+    for folder, dirs, names in private_history.walk(base):
         dirs[:] = sorted(d for d in dirs if d not in skip)
         for name in sorted(names):
             candidate = Path(folder) / name

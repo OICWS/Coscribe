@@ -15,6 +15,7 @@ class TurnLock(asyncio.Lock):
     def __init__(self, on_change: Callable[[bool], None]) -> None:
         super().__init__()
         self._on_change = on_change
+        self.closing = False
         # When the turn holding the lock took it, in ms since the epoch.
         self.turn_started_at: float | None = None
 
@@ -29,6 +30,9 @@ class TurnLock(asyncio.Lock):
 
     async def acquire(self) -> Literal[True]:
         await super().acquire()
+        if self.closing:
+            super().release()
+            raise ValueError("Conversation is closing")
         self._start()
         return True
 
@@ -42,7 +46,7 @@ class TurnLock(asyncio.Lock):
         except TimeoutError:
             return False
         try:
-            if not await ready():
+            if self.closing or not await ready() or self.closing:
                 return False
             self._start()
             return True
