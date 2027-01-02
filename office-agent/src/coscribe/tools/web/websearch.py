@@ -29,6 +29,7 @@ from ._provider_search import (
     current_provider_search,
     provider_search,
 )
+from ._youcom_search import YouComSearchError, youcom_enabled, youcom_search
 
 DEFAULT_MAX_RESULTS = 5
 _SEARCH_RETRY_SECONDS = 1.5
@@ -69,15 +70,19 @@ def _web_search(
         failure = str(exc)
     except (OSError, ValueError, RuntimeError):
         failure = "Coscribe couldn't read the paid search setting."
+    found, youcom_failure = _optional_youcom_search(query, max_results)
+    if found:
+        return found
+    earlier = " ".join(part for part in (failure, youcom_failure) if part)
     try:
         results = _free_search(query, max_results)
     except _search.SearchUnreachableError as exc:
-        if failure:
-            raise _search.SearchUnreachableError(f"{failure} {exc}") from exc
+        if earlier:
+            raise _search.SearchUnreachableError(f"{earlier} {exc}") from exc
         raise
     except _search.SearchEmptyError as exc:
-        if failure:
-            raise _search.SearchEmptyError(f"{failure} {exc}", refused=exc.refused) from exc
+        if earlier:
+            raise _search.SearchEmptyError(f"{earlier} {exc}", refused=exc.refused) from exc
         if exc.refused:
             raise
         # A brief empty response can clear up. A refusal has its own cooldown.
@@ -91,6 +96,20 @@ def _web_search(
         }
         for result in results
     ]
+
+
+def _optional_youcom_search(query: str, max_results: int) -> tuple[list[dict[str, str]], str]:
+    """Optional, and only after the selected account's paid search: You.com goes before the
+    free engines when the person turned it on. Returns its results, or why it gave none."""
+    if not youcom_enabled():
+        return [], ""
+    try:
+        found = youcom_search(query, max_results)
+    except YouComSearchError as youcom_error:
+        return [], f"Searching through You.com failed: {youcom_error}"
+    if found:
+        return found, ""
+    return [], "Searching through You.com failed: You.com found nothing."
 
 
 def _free_search(query: str, max_results: int) -> list[dict[str, Any]]:

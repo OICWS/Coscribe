@@ -754,6 +754,15 @@ usable results. It never tries another paid account. The switch affects WebSearc
 `WebFetch` can still use its separate [billable DeepSeek fallback](https://api-docs.deepseek.com/guides/fetch/)
 to read an unreachable page when the conversation has no site list.
 
+Optionally, `WebSearch` can ask You.com before the free engines. Set
+`COSCRIBE_WEB_SEARCH_BACKEND=youcom` in the environment or `.env`. If
+`YDC_API_KEY` is set too, the search uses You.com's Search API with that
+key; otherwise it uses You.com's keyless MCP endpoint, with no key. The
+selected account's paid search, when it is on, still goes first. If
+You.com fails or finds nothing, the search continues with the free engines
+as usual, and an error names both. Without the setting, nothing changes
+and You.com is never contacted.
+
 ## The browser (desktop app)
 
 In the desktop app, Coscribe has its own browser: the **Browser panel**
